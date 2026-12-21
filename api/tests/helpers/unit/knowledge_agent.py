@@ -526,6 +526,7 @@ class World:
     member_account: Account
     admin_account: Account
     service: KnowledgeAgentAccessService
+    policy: KnowledgeAgentAccessPolicy
     grants: KnowledgeAgentGrantConsole
     authorization: AuthorizationServer
     sessions: sessionmaker[Session]
@@ -607,6 +608,7 @@ def knowledge_agent_world(
             member_account=member,
             admin_account=admin,
             service=service,
+            policy=policy,
             grants=grants,
             authorization=authorization,
             sessions=session_factory,

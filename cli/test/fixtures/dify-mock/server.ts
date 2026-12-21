@@ -590,7 +590,9 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     const tag = c.req.query('tag')
     const name = c.req.query('name')
     const workspaceId = c.req.query('workspace_id') ?? ACCOUNT.current_workspace_id
-    let filtered = APPS.filter((a) => a.workspace_id === workspaceId)
+    // An outside SSO login belongs to no workspace, so every app is listed.
+    const outsideSso = (c.req.header('Authorization') ?? '').includes(' dfoe_')
+    let filtered = outsideSso ? APPS : APPS.filter((a) => a.workspace_id === workspaceId)
     if (getScenario() === 'resource-token') filtered = filtered.filter((a) => a.id === APPS[0]!.id)
     if (mode !== undefined && mode !== '') filtered = filtered.filter((a) => a.mode === mode)
     if (tag !== undefined && tag !== '')
@@ -624,39 +626,6 @@ export function buildApp(getScenario: () => Scenario, state?: MockState): Hono {
     const app = APPS.find(
       (a) => a.id === id && (wsId === undefined || wsId === '' || a.workspace_id === wsId),
     )
-    if (app === undefined) return errorResponse(ServerErrorCode.NotFound, 'app not found', 404)
-    const wantInfo = fields.length === 0 || fields.includes('info')
-    const wantParams = fields.length === 0 || fields.includes('parameters')
-    const wantInputSchema = fields.length === 0 || fields.includes('input_schema')
-    return c.json({
-      info: wantInfo
-        ? {
-            id: app.id,
-            name: app.name,
-            description: app.description,
-            mode: app.mode,
-            updated_at: app.updated_at,
-            service_api_enabled: app.service_api_enabled ?? false,
-            is_agent: app.is_agent ?? false,
-          }
-        : null,
-      parameters: wantParams ? (app.parameters ?? null) : null,
-      input_schema: wantInputSchema ? (app.input_schema ?? null) : null,
-    })
-  })
-
-  app.get('/openapi/v1/permitted-external-apps/:id', (c) => {
-    const id = c.req.param('id')
-    const fieldsRaw = c.req.query('fields') ?? ''
-    const fields =
-      fieldsRaw === ''
-        ? []
-        : fieldsRaw
-            .split(',')
-            .map((s) => s.trim())
-            .filter((s) => s !== '')
-    // External subjects have no workspace scope; the app is reachable across workspaces.
-    const app = APPS.find((a) => a.id === id)
     if (app === undefined) return errorResponse(ServerErrorCode.NotFound, 'app not found', 404)
     const wantInfo = fields.length === 0 || fields.includes('info')
     const wantParams = fields.length === 0 || fields.includes('parameters')

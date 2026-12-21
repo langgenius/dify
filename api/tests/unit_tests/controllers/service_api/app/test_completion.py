@@ -13,6 +13,7 @@ Focus on:
 
 import sys
 import uuid
+from collections.abc import Mapping
 from decimal import Decimal
 from inspect import unwrap
 from unittest.mock import MagicMock, Mock, create_autospec, patch
@@ -20,7 +21,6 @@ from unittest.mock import MagicMock, Mock, create_autospec, patch
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
@@ -45,7 +45,6 @@ from controllers.service_api.app.error import (
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import QuotaExceededError
-from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError as ProviderInvokeRateLimitError
@@ -54,13 +53,15 @@ from models.enums import ConversationFromSource, EndUserType
 from models.model import App, AppMode, Conversation, EndUser, IconType, Message
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
-from services.billing_service import BillingService
 from services.conversation_service import ConversationService
-from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
+from services.errors.app import (
+    IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
+    WorkflowIdFormatError,
+    WorkflowNotFoundError,
+)
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
-from tests.helpers import billing_builders as builders
-from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -641,91 +642,32 @@ class TestChatApiController:
         assert exc_info.value.error_code == error_code
         assert exc_info.value.description == "rate limit reached"
 
-    def test_rejects_sandbox_plan_workflow_version(
+    def test_a_version_the_plan_does_not_allow_returns_the_upgrade_error(
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
         orm_session: Session,
         app_generation: AppGenerateService,
     ) -> None:
-        """Given a Cloud sandbox subscription and a version id, reject before invoking generation."""
-        sys.modules["controllers.service_api.app.completion"]
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        asked: list[object] = []
 
-        billing_get_info = mocker.patch.object(
-            BillingService, "get_info", return_value=builders.subscription_info("sandbox")
-        )
-        generate = Mock()
-        monkeypatch.setattr(app_generation, "generate", generate)
+        def refuse(*, args: Mapping[str, object], **_kwargs: object) -> None:
+            asked.append(args["workflow_id"])
+            raise PinnedWorkflowVersionNotAllowedError
 
+        monkeypatch.setattr(app_generation, "generate", refuse)
         api = ChatApi()
-        handler = unwrap(api.post)
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
         workflow_id = str(uuid.uuid4())
 
         with app.test_request_context(
-            "/chat-messages",
-            method="POST",
-            json={"inputs": {}, "query": "hi", "workflow_id": workflow_id},
+            "/chat-messages", method="POST", json={"inputs": {}, "query": "hi", "workflow_id": workflow_id}
         ):
             with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
-                handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+                unwrap(api.post)(api, session=orm_session, app_model=app_model, end_user=end_user)
 
-        billing_get_info.assert_called_once_with(app_model.tenant_id, exclude_vector_space=True)
-        generate.assert_not_called()
-        assert exc_info.value.code == 403
-        assert exc_info.value.error_code == "workflow_version_execution_not_allowed"
-
-    @pytest.mark.parametrize(
-        ("deployment_edition", "plan", "workflow_id"),
-        [
-            (DeploymentEdition.COMMUNITY, CloudPlan.SANDBOX, str(uuid.uuid4())),
-            (DeploymentEdition.ENTERPRISE, CloudPlan.SANDBOX, str(uuid.uuid4())),
-            (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL, str(uuid.uuid4())),
-            (DeploymentEdition.CLOUD, CloudPlan.SANDBOX, None),
-        ],
-        ids=["community-version", "enterprise-version", "cloud-paid-version", "cloud-default-version"],
-    )
-    def test_allows_default_or_entitled_workflow_version_execution(
-        self,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
-        orm_session: Session,
-        deployment_edition: DeploymentEdition,
-        plan: CloudPlan,
-        workflow_id: str | None,
-        app_generation: AppGenerateService,
-    ) -> None:
-        """Allow entitled/default requests and invoke only the injected generation service once."""
-        completion_module = sys.modules["controllers.service_api.app.completion"]
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=deployment_edition)
-
-        billing_get_info = mocker.patch.object(
-            BillingService, "get_info", return_value=builders.subscription_info(plan)
-        )
-        generate = Mock(return_value={"result": "ok"})
-        monkeypatch.setattr(app_generation, "generate", generate)
-        monkeypatch.setattr(completion_module.helper, "compact_generate_response", lambda response: response)
-
-        api = ChatApi()
-        handler = unwrap(api.post)
-        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
-        request_json = {"inputs": {}, "query": "hi"}
-        if workflow_id:
-            request_json["workflow_id"] = workflow_id
-
-        with app.test_request_context("/chat-messages", method="POST", json=request_json):
-            response = handler(api, session=orm_session, app_model=app_model, end_user=end_user)
-
-        assert response == {"result": "ok"}
-        generate.assert_called_once()
-        assert "external_retrieval" not in generate.call_args.kwargs
-        if deployment_edition == DeploymentEdition.CLOUD and workflow_id:
-            billing_get_info.assert_called_once_with(app_model.tenant_id, exclude_vector_space=True)
-        else:
-            billing_get_info.assert_not_called()
+        assert asked == [workflow_id]
+        assert (exc_info.value.code, exc_info.value.error_code) == (403, "workflow_version_execution_not_allowed")
 
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:
         api = ChatApi()

@@ -74,10 +74,27 @@ class DeviceWorkspace:
 
 
 @dataclass(frozen=True, slots=True)
+class OAuthDeviceTokenRowState:
+    """A device token row's values before a rotation overwrote them, kept so a rollback can write them back."""
+
+    id: str
+    subject_email: str
+    subject_issuer: str | None
+    prefix: str
+    token_hash: str | None
+    account_id: str | None
+    expires_at: datetime
+    created_at: datetime
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class OAuthDeviceTokenRotation:
+    """The minted token, and the reused row's previous values (``None`` when the device had no row yet)."""
+
     token_id: str
-    replaced_token_id: str | None
-    replaced_token_hash: str | None
+    replaced: OAuthDeviceTokenRowState | None
 
 
 @dataclass(frozen=True, slots=True)

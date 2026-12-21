@@ -33,17 +33,24 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.run_access import AppRunAccessService
+from services.app.run_access_gateway import MemberAppPermissions
+from services.app.webapp_access_settings import WebAppAccessSettingsService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
 from services.app_tracing_config_service import AppTracingConfigService
+from services.enterprise.enterprise_service import EnterpriseService
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
+from services.rbac.resource_queries import ResourceQueryService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
+from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow.dsl_import import DslImportService
 
 
@@ -53,6 +60,8 @@ class AppServices:
     exports: AppExportService
     dsl_imports: DslImportService
     discovery: AppDiscoveryService
+    run_access: AppRunAccessService
+    webapp_access_settings: WebAppAccessSettingsService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
     triggers: AppTriggerStore
@@ -90,7 +99,9 @@ def build_app_services(
     agent_packages: RosterAgentPackageExporter,
     agent_repository: RosterAgentPackageImportStore,
     repository: ConsoleAppRepository,
+    webapp_access: WebAppAccessQueryService,
     rbac_members: MemberService,
+    rbac_resources: ResourceQueryService,
     tracing_configs: AppTracingConfigService,
 ) -> AppServices:
     transfers = AppTransferGateway(
@@ -104,6 +115,8 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    workspaces = WorkspaceRepository(database_client)
+    member_permissions = MemberAppPermissions(resources=rbac_resources, workspaces=workspaces)
     return AppServices(
         imports=AppImportService(accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers),
         exports=AppExportService(
@@ -112,8 +125,15 @@ def build_app_services(
         dsl_imports=DslImportService(store=DslImportRepository(session_factory=database_client)),
         discovery=AppDiscoveryService(
             apps=repository,
-            workspaces=WorkspaceRepository(database_client),
+            workspaces=workspaces,
             access=EnterpriseAppDiscoveryAccess(),
+        ),
+        run_access=AppRunAccessService(console=member_permissions, web=webapp_access),
+        webapp_access_settings=WebAppAccessSettingsService(
+            apps=repository,
+            permissions=member_permissions,
+            store=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
+            public_access_enabled=dify_config.WEBAPP_PUBLIC_ACCESS_ENABLED,
         ),
         console=ConsoleAppService(
             apps=repository,

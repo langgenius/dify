@@ -33,6 +33,7 @@ def _row(account_id: uuid.UUID | None) -> ResolvedRow:
         account_id=account_id,
         client_id="client",
         token_id=uuid.uuid4(),
+        created_at=datetime.now(UTC),
         expires_at=datetime.now(UTC),
     )
 
@@ -49,9 +50,7 @@ def test_a_row_matches_its_subject_only_when_its_account_binding_agrees(token_ty
 def test_scope_sets_are_pinned_exactly() -> None:
     """`dfoa_` relies on the `Scope.FULL` umbrella; the explicit scopes are reserved for `dfoe_`."""
     assert SubjectType.ACCOUNT.scopes == frozenset({Scope.FULL})
-    assert SubjectType.EXTERNAL_SSO.scopes == frozenset(
-        {Scope.APPS_RUN, Scope.APPS_READ_PERMITTED_EXTERNAL, Scope.APPS_READ}
-    )
+    assert SubjectType.EXTERNAL_SSO.scopes == frozenset({Scope.APPS_RUN, Scope.APPS_READ})
 
 
 @pytest.mark.parametrize(
@@ -134,6 +133,8 @@ def test_token_cache_treats_malformed_payload_as_miss(
         ("client_id", {}),
         ("token_id", None),
         ("token_id", "not a uuid"),
+        ("created_at", None),
+        ("created_at", "not a timestamp"),
         ("expires_at", 42),
         ("expires_at", "not a timestamp"),
     ],
@@ -149,6 +150,17 @@ def test_token_cache_treats_invalid_fields_as_miss(
     resolver = OAuthAccessTokenResolver(sessionmaker(), redis)
 
     assert resolver.cache_get("token-hash") is None
+
+
+def test_token_cache_reads_an_entry_without_a_login_time_as_a_miss(
+    redis_transport: tuple[RedisClientWrapper, MagicMock],
+) -> None:
+    """The enterprise server, and Dify before it cached the time, write entries without ``created_at``."""
+    payload = {name: value for name, value in _row(None).to_cache().items() if name != "created_at"}
+    redis, commands = redis_transport
+    commands.return_value = json.dumps(payload)
+
+    assert OAuthAccessTokenResolver(sessionmaker(), redis).cache_get("token-hash") is None
 
 
 def test_token_resolver_recovers_from_malformed_cache(
@@ -179,6 +191,7 @@ def test_token_resolver_recovers_from_malformed_cache(
         assert resolved.token_id == uuid.UUID(token.id)
         assert resolved.subject_email == token.subject_email
         assert resolved.account_id == account_id
+        assert resolved.created_at == token.created_at.replace(tzinfo=UTC)
     commands.assert_called_with(
         "SETEX", TOKEN_CACHE_KEY_FMT.format(hash="token-hash"), POSITIVE_TTL_SECONDS, json.dumps(resolved.to_cache())
     )

@@ -46,6 +46,8 @@ class AuthContext:
     client_id: str | None
     token_id: uuid.UUID
     expires_at: datetime | None
+    # Aware UTC time of the login. None for `sk-` and `dpat_`, which no one signs in with.
+    signed_in_at: datetime | None = None
 
     @property
     def subject_type(self) -> SubjectType:
@@ -83,6 +85,8 @@ class _CachedResolvedRow(TypedDict):
     account_id: str | None
     client_id: NotRequired[str | None]
     token_id: str
+    # Required: an entry written before it was cached, or by the enterprise Go server, is read as a miss.
+    created_at: str
     expires_at: str | None
 
 
@@ -96,6 +100,8 @@ class ResolvedRow:
     account_id: uuid.UUID | None
     client_id: str | None
     token_id: uuid.UUID
+    # Aware UTC. When this login was made; a new login on the same device resets it.
+    created_at: datetime
     expires_at: datetime | None
 
     def to_cache(self) -> _CachedResolvedRow:
@@ -105,6 +111,7 @@ class ResolvedRow:
             "account_id": str(self.account_id) if self.account_id else None,
             "client_id": self.client_id,
             "token_id": str(self.token_id),
+            "created_at": self.created_at.isoformat(),
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
         }
 
@@ -116,6 +123,7 @@ class ResolvedRow:
             account_id=uuid.UUID(data["account_id"]) if data["account_id"] else None,
             client_id=data.get("client_id"),
             token_id=uuid.UUID(data["token_id"]),
+            created_at=datetime.fromisoformat(data["created_at"]),
             expires_at=datetime.fromisoformat(data["expires_at"]) if data["expires_at"] else None,
         )
 
@@ -164,6 +172,7 @@ class BearerAuthenticator:
             client_id=row.client_id,
             token_id=row.token_id,
             expires_at=row.expires_at,
+            signed_in_at=row.created_at,
         )
 
 
@@ -250,6 +259,11 @@ class OAuthAccessTokenResolver:
         self.cache_set_negative(token_hash)
 
 
+def _aware_utc(value: datetime) -> datetime:
+    """Dialects without zone-aware DATETIME (MySQL, SQLite) return naive values stored in UTC."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 class _TokenTypeResolver:
     def __init__(self, parent: OAuthAccessTokenResolver, token_type: TokenType) -> None:
         self._parent = parent
@@ -273,10 +287,7 @@ class _TokenTypeResolver:
             return None
 
         now = datetime.now(UTC)
-        expires_at = row.expires_at
-        # Dialects without zone-aware DATETIME (MySQL, SQLite) return naive values stored in UTC.
-        if expires_at is not None and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
+        expires_at = _aware_utc(row.expires_at) if row.expires_at is not None else None
         if expires_at is not None and expires_at <= now:
             self._parent.hard_expire(session, row.id, token_hash)
             return None
@@ -295,6 +306,7 @@ class _TokenTypeResolver:
             account_id=uuid.UUID(str(row.account_id)) if row.account_id else None,
             client_id=row.client_id,
             token_id=uuid.UUID(str(row.id)),
+            created_at=_aware_utc(row.created_at),
             expires_at=expires_at,
         )
         self._parent.cache_set_positive(token_hash, resolved)

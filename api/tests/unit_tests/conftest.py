@@ -428,11 +428,12 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
 
     from extensions.application_services.agent import build_agent_app_repository
     from extensions.application_services.app import build_app_services
-    from extensions.ext_application_services import _build_oauth_server_service
+    from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
     from extensions.ext_redis import redis_client
     from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
+    from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
     from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
@@ -441,7 +442,12 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
         agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
+        webapp_access=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
+            webapp_auth_enabled=False,
+        ),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
             # Unit tests never reach a tracing vendor; an unexpected request fails the test.

@@ -40,6 +40,7 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
+from controllers.console.app.error import AppDeployUnavailableError, AppInUseError
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
 from controllers.console.flask_admission import console_account_admission
@@ -110,6 +111,7 @@ from services.app_service import CreateAppParams
 from services.entities.agent_entities import RosterListQuery
 from services.entities.app_entities import AppListParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
@@ -599,7 +601,7 @@ class AgentAppApi(Resource):
             raise AgentNameConflictError from exc
         return _agent_app_detail_response(detail)
 
-    @error_responses(AgentNotFoundError)
+    @error_responses(AgentNotFoundError, AppInUseError, AppDeployUnavailableError)
     @console_ns.response(HTTPStatus.NO_CONTENT, "Agent app deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
@@ -612,6 +614,10 @@ class AgentAppApi(Resource):
             application_services().agent_apps.lifecycle.delete(request_context, str(agent_id))
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
+        except AppStillDeployedError as exc:
+            raise AppInUseError from exc
+        except AppDeploymentCheckError as exc:
+            raise AppDeployUnavailableError from exc
         return "", HTTPStatus.NO_CONTENT
 
 

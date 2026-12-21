@@ -129,10 +129,6 @@ class AppListResponse(PaginationEnvelope[AppListRow]):
     pass
 
 
-class PermittedExternalAppsListResponse(PaginationEnvelope[AppListRow]):
-    pass
-
-
 class AppInfo(BaseModel):
     id: str
     name: str
@@ -530,15 +526,6 @@ class DeviceMutateRequest(BaseModel):
     user_code: str
 
 
-class PermittedExternalAppsListQuery(PageQuery):
-    """Strict (extra='forbid')."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    mode: AppTypeFilter = None
-    name: str | None = Field(None, max_length=200)
-
-
 # Closed enum for invite/update-role payloads. Owner is intentionally not
 # assignable through these endpoints — ownership transfer goes through the
 # console's three-step email-verification flow.
@@ -582,7 +569,7 @@ class MemberInviteResponse(BaseModel):
     email: str
     role: str
     member_id: str
-    invite_url: str
+    invite_url: str | None = Field(description="Null when the account joined at once and needs no link")
     tenant_id: str
 
 

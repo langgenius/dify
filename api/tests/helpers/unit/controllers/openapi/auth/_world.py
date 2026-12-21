@@ -8,19 +8,25 @@ those models had to be chased through six files.
 from __future__ import annotations
 
 import uuid
-from typing import NoReturn
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Final, NoReturn
+from unittest.mock import create_autospec
 
+import pytest
 from sqlalchemy.orm import Session
 
 from constants.oauth_bearer import SubjectType, TokenType
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from enums import DeploymentEdition
+from extensions.ext_application_services import build_webapp_access
 from libs.oauth_bearer import AuthContext
 from models import Account, App, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
+from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.enterprise.enterprise_service import WebAppSettings
 from services.entities.feature_entities import (
     LicenseStatus,
@@ -28,6 +34,8 @@ from services.entities.feature_entities import (
     SystemFeatureModel,
     WebAppAuthModel,
 )
+from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.webapp_access_query_service import WebAppAccessQueryService
 
 APP_ID = "00000000-0000-0000-0000-000000000001"
 TENANT_ID = "00000000-0000-0000-0000-000000000002"
@@ -39,6 +47,8 @@ CLIENT_ID = "openapi-client"
 ACCOUNT_EMAIL = "account@example.com"
 SSO_EMAIL = "user@sso.com"
 SSO_ISSUER = "https://idp.example"
+
+SIGNED_IN_AT: Final = datetime(2026, 1, 2, tzinfo=UTC)
 
 
 def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
@@ -52,6 +62,7 @@ def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
         "client_id": CLIENT_ID,
         "token_id": uuid.UUID(TOKEN_ID),
         "expires_at": None,
+        "signed_in_at": SIGNED_IN_AT,
     }
     fields.update(overrides)
     return AuthContext(**fields)  # type: ignore[arg-type]
@@ -129,3 +140,24 @@ def webapp_settings(access_mode: str) -> WebAppSettings:
 def never_reached(*_args: object, **_kwargs: object) -> NoReturn:
     """Stand-in for anything a test's own setup says the code under test must not reach."""
     raise AssertionError("reached a call this test's setup says nothing should have made")
+
+
+@dataclass(frozen=True)
+class _SignInServices:
+    webapp_access: WebAppAccessQueryService
+
+
+def outside_sso_last_changed(monkeypatch: pytest.MonkeyPatch, answer: datetime | Exception) -> None:
+    """Make the outside SSO settings' last change ``answer``, or fail to tell it."""
+    policy = create_autospec(EnterpriseWebAppAccessPolicyGateway, instance=True)
+    if isinstance(answer, Exception):
+        policy.sso_updated_at.side_effect = answer
+    else:
+        policy.sso_updated_at.return_value = answer
+    webapp_access = build_webapp_access(
+        webapp_access_repository=create_autospec(WebAppAccessQueryRepository, instance=True), webapp_auth_enabled=True
+    )
+    monkeypatch.setattr(webapp_access, "_policy", policy)
+    monkeypatch.setattr(
+        "controllers.openapi.auth.pipelines.application_services", lambda: _SignInServices(webapp_access)
+    )
