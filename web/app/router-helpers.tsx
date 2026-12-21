@@ -3,7 +3,6 @@ import type { RouteHandle } from '@/next/navigation'
 import { Suspense, use, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useRouteError } from 'react-router'
-import { env } from '@/env'
 import {
   isNotFoundError,
   isRedirectError,
@@ -40,19 +39,6 @@ function searchParamsToObject(
     record[key] = values.length > 1 ? values : values[0]
   }
   return record
-}
-
-function stripBasePath(href: string): string {
-  const basePath = env.NEXT_PUBLIC_BASE_PATH
-  if (!basePath || !href.startsWith('/')) return href
-  if (href === basePath) return '/'
-  if (
-    href.startsWith(`${basePath}/`) ||
-    href.startsWith(`${basePath}?`) ||
-    href.startsWith(`${basePath}#`)
-  )
-    return href.slice(basePath.length) || '/'
-  return href
 }
 
 function AsyncPromiseRenderer({ promise }: { promise: Promise<ReactNode | void> }) {
@@ -172,7 +158,7 @@ export function AppRouteErrorBoundary() {
   const handleRetry = useRouteErrorRetry()
 
   if (isRedirectError(error)) {
-    return <Navigate to={stripBasePath(error.destination)} replace />
+    return <Navigate to={error.destination} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />
@@ -186,7 +172,7 @@ export function RootErrorBoundary() {
   const handleRetry = useRouteErrorRetry({ resetGlobalQueries: true })
 
   if (isRedirectError(error)) {
-    return <Navigate to={stripBasePath(error.destination)} replace />
+    return <Navigate to={error.destination} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />
@@ -208,7 +194,7 @@ export function ConsoleErrorBoundary() {
   const handleRetry = useRouteErrorRetry()
 
   if (isRedirectError(error)) {
-    return <Navigate to={stripBasePath(error.destination)} replace />
+    return <Navigate to={error.destination} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />

@@ -33,13 +33,24 @@ export type RouteHandle = {
   }
 }
 
-function stripLeadingBasePath(href: string): string {
+function stripLeadingBasePath(pathname: string): string {
+  const basePath = env.NEXT_PUBLIC_BASE_PATH
+  if (!basePath || !pathname.startsWith('/')) return pathname
+  if (pathname === basePath) return '/'
+  if (
+    pathname.startsWith(`${basePath}/`) ||
+    pathname.startsWith(`${basePath}?`) ||
+    pathname.startsWith(`${basePath}#`)
+  )
+    return pathname.slice(basePath.length) || '/'
+  return pathname
+}
+
+function withBasePath(href: string): string {
   const basePath = env.NEXT_PUBLIC_BASE_PATH
   if (!basePath || !href.startsWith('/')) return href
-  if (href === basePath) return '/'
-  if (href.startsWith(`${basePath}/`) || href.startsWith(`${basePath}?`) || href.startsWith(`${basePath}#`))
-    return href.slice(basePath.length) || '/'
-  return href
+  if (href === '/') return basePath
+  return `${basePath}${href}`
 }
 
 function isExternalHref(href: string): boolean {
@@ -172,14 +183,18 @@ function createFallbackRouter(
         standaloneRouter.push(href, options)
         return
       }
-      if (canNavigateDocument) window.location.assign(href)
+      if (canNavigateDocument) {
+        window.location.assign(isExternalHref(href) ? href : withBasePath(href))
+      }
     },
     replace: (href, options) => {
       if (standaloneRouter?.replace) {
         standaloneRouter.replace(href, options)
         return
       }
-      if (canNavigateDocument) window.location.replace(href)
+      if (canNavigateDocument) {
+        window.location.replace(isExternalHref(href) ? href : withBasePath(href))
+      }
     },
     back: () => {
       if (standaloneRouter?.back) {
@@ -219,7 +234,7 @@ function useActiveRouterHooks(): AppRouterInstance {
           window.location.assign(href)
           return
         }
-        void navigate(stripLeadingBasePath(href), {
+        void navigate(href, {
           preventScrollReset: options?.scroll === false,
         })
       },
@@ -228,7 +243,7 @@ function useActiveRouterHooks(): AppRouterInstance {
           window.location.replace(href)
           return
         }
-        void navigate(stripLeadingBasePath(href), {
+        void navigate(href, {
           replace: true,
           preventScrollReset: options?.scroll === false,
         })

@@ -2,7 +2,8 @@ import type { RouteHandle } from '@/next/navigation'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router'
-import { useParams, useSearchParams } from '@/next/navigation'
+import Link from '@/next/link'
+import { redirect, useParams, useRouter, useSearchParams } from '@/next/navigation'
 import { AgentDetailSidebarSlot } from '../(console)/detail-sidebar-slots'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { TanStackQueryProvider } from '../query-provider'
@@ -245,5 +246,92 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
     expect(router.state.location.pathname).toBe('/')
     expect(router.state.location.search).toBe('?pricing=open')
     expect(router.state.location.hash).toBe('#plans')
+  })
+
+  it('preserves logical routes matching the configured basename across Link, router.push, and redirect()', async () => {
+    document.documentElement.dataset.basePath = '/datasets'
+    try {
+      function HomeNav() {
+        const nextRouter = useRouter()
+        return (
+          <div>
+            <main>Home</main>
+            <Link href="/datasets">Knowledge</Link>
+            <button type="button" onClick={() => nextRouter.push('/datasets/ds-42/documents')}>
+              OpenDatasetDocs
+            </button>
+          </div>
+        )
+      }
+
+      function RedirectToDatasets(): never {
+        redirect('/datasets')
+      }
+
+      const router = createMemoryRouter(
+        [
+          {
+            ErrorBoundary: AppRouteErrorBoundary,
+            children: [
+              {
+                path: '/',
+                Component: HomeNav,
+              },
+              {
+                path: '/datasets',
+                element: (
+                  <div>
+                    <main>Knowledge List</main>
+                    <Link href="/">BackHome</Link>
+                    <Link href="/datasets/new">LegacyNew</Link>
+                  </div>
+                ),
+              },
+              {
+                path: '/datasets/new',
+                Component: RedirectToDatasets,
+              },
+              {
+                path: '/datasets/:datasetId/documents',
+                element: <main>Dataset Documents</main>,
+              },
+            ],
+          },
+        ],
+        {
+          basename: '/datasets',
+          initialEntries: ['/datasets/'],
+        },
+      )
+
+      render(<RouterProvider router={router} />)
+
+      const knowledgeLink = screen.getByRole('link', { name: 'Knowledge' })
+      expect(knowledgeLink).toHaveAttribute('href', '/datasets/datasets')
+
+      await act(async () => {
+        knowledgeLink.click()
+      })
+      expect(screen.getByRole('main')).toHaveTextContent('Knowledge List')
+
+      await act(async () => {
+        screen.getByRole('link', { name: 'BackHome' }).click()
+      })
+      expect(screen.getByRole('main')).toHaveTextContent('Home')
+
+      await act(async () => {
+        screen.getByRole('button', { name: 'OpenDatasetDocs' }).click()
+      })
+      expect(screen.getByRole('main')).toHaveTextContent('Dataset Documents')
+
+      await act(async () => {
+        await router.navigate('/datasets/new')
+      })
+      await waitFor(() => {
+        expect(screen.getByRole('main')).toHaveTextContent('Knowledge List')
+      })
+    } finally {
+      delete document.documentElement.dataset.basePath
+    }
   })
 })

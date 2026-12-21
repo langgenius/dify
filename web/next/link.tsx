@@ -62,13 +62,11 @@ function isModifiedEvent(event: MouseEvent<HTMLAnchorElement>): boolean {
   )
 }
 
-function stripBasePath(href: string): string {
+function withBasePath(href: string): string {
   const basePath = env.NEXT_PUBLIC_BASE_PATH
   if (!basePath || !href.startsWith('/')) return href
-  if (href === basePath) return '/'
-  if (href.startsWith(`${basePath}/`) || href.startsWith(`${basePath}?`) || href.startsWith(`${basePath}#`))
-    return href.slice(basePath.length) || '/'
-  return href
+  if (href === '/') return basePath
+  return `${basePath}${href}`
 }
 
 export default function Link({
@@ -131,12 +129,14 @@ export default function Link({
       }
       if (replace && typeof window !== 'undefined') {
         event.preventDefault()
-        window.location.replace(resolvedHref)
+        window.location.replace(withBasePath(resolvedHref))
       }
     }
 
+    const fallbackHref = testCtx || standaloneRouter ? resolvedHref : withBasePath(resolvedHref)
+
     return (
-      <a ref={ref} href={resolvedHref} onClick={handleFallbackClick} {...rest}>
+      <a ref={ref} href={fallbackHref} onClick={handleFallbackClick} {...rest}>
         {children}
       </a>
     )
@@ -157,7 +157,7 @@ export default function Link({
   return (
     <ReactRouterLink
       ref={ref}
-      to={stripBasePath(resolvedHref)}
+      to={resolvedHref}
       replace={replace}
       preventScrollReset={scroll === false}
       onClick={handleRouterClick}
