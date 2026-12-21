@@ -29,7 +29,7 @@ const WorkflowProcessItem = ({
   hideProcessDetail = false,
   readonly = false,
 }: WorkflowProcessProps) => {
-  const { t } = useTranslation(['workflow'])
+  const { t } = useTranslation(['workflow', 'agentV2'])
   const workflowStore = use(WorkflowContext)
   const atomStore = useAtomStore()
   const appId = workflowStore ? atomStore.get(editorAppIdAtom) : undefined
@@ -43,8 +43,13 @@ const WorkflowProcessItem = ({
     data.status === WorkflowRunningStatus.Running ||
     (data.status === WorkflowRunningStatus.Paused && isExternalWaitOnly(data.pauseReasons))
   const succeeded = data.status === WorkflowRunningStatus.Succeeded
-  const failed =
-    data.status === WorkflowRunningStatus.Failed || data.status === WorkflowRunningStatus.Stopped
+  const failed = data.status === WorkflowRunningStatus.Failed
+  const stopLabel =
+    data.status === WorkflowRunningStatus.Stopped
+      ? t(($) => $['tracing.status.stopped'], { ns: 'workflow' })
+      : data.status === WorkflowRunningStatus.StopUnconfirmed
+        ? t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })
+        : undefined
   const paused = data.status === WorkflowRunningStatus.Paused && !running
   const latestNode = data.tracing[data.tracing.length - 1]
   const localizeError = (error?: string) =>
@@ -65,7 +70,10 @@ const WorkflowProcessItem = ({
     ? localizedError || localizedLatestNodeError || latestNode?.title || fallbackTitle
     : latestNode?.title || fallbackTitle
 
-  if (readonly) return null
+  if (readonly)
+    return stopLabel ? (
+      <span className="system-xs-medium text-text-secondary">{stopLabel}</span>
+    ) : null
 
   return (
     <div
@@ -107,6 +115,13 @@ const WorkflowProcessItem = ({
             className="me-1 i-custom-vender-solid-general-check-circle size-3.5 shrink-0 text-text-success"
           />
         )}
+        {stopLabel && (
+          <span
+            role="img"
+            aria-label={stopLabel}
+            className="me-1 i-ri-stop-circle-line size-3.5 shrink-0 text-text-tertiary"
+          />
+        )}
         {failed && (
           <span
             role="img"
@@ -128,6 +143,7 @@ const WorkflowProcessItem = ({
           )}
         >
           {!collapse ? fallbackTitle : collapsedTitle}
+          {stopLabel && <span className="ms-1 text-text-tertiary">{stopLabel}</span>}
         </div>
         <span
           aria-hidden

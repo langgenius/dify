@@ -3,12 +3,14 @@ import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { produce } from 'immer'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { fetchRunDetail, fetchTracingList, getRunOwnerId } from '@/service/log'
+import { settleActiveTraces } from '@/utils/workflow-run-status'
 import { getExternalAgentInvocationId } from '../nodes/agent-v2/execution'
 import { useStore } from '../store/workflow'
 import OutputPanel from './output-panel'
@@ -19,7 +21,7 @@ import TracingPanel from './tracing-panel'
 type RunProps = {
   appId?: string
   hideResult?: boolean
-  showSubagentCalls?: boolean
+  subagentCalls?: 'published' | 'draft'
   activeTab?: 'RESULT' | 'DETAIL' | 'TRACING'
   getResultCallback?: (result: WorkflowRunDetailResponse) => void
   // The run is loaded only when `runId` is set.
@@ -39,7 +41,7 @@ const RunPanel = ({
   appId,
   activeTab = 'RESULT',
   hideResult,
-  showSubagentCalls,
+  subagentCalls,
   getResultCallback,
   runOwner,
   runId,
@@ -57,7 +59,7 @@ const RunPanel = ({
       key={JSON.stringify([runOwner.kind, getRunOwnerId(runOwner), runId])}
       appId={appId}
       hideResult={hideResult}
-      showSubagentCalls={showSubagentCalls}
+      subagentCalls={subagentCalls}
       getResultCallback={getResultCallback}
       runOwner={runOwner}
       runId={runId}
@@ -77,7 +79,7 @@ type RunSessionProps = Omit<RunProps, 'activeTab'> & {
 function RunSession({
   appId,
   hideResult,
-  showSubagentCalls,
+  subagentCalls,
   getResultCallback,
   runOwner,
   runId,
@@ -89,11 +91,16 @@ function RunSession({
   const [loading, setLoading] = useState(true)
   const [runDetail, setRunDetail] = useState<WorkflowRunDetailResponse>()
   const [list, setList] = useState<NodeTracing[]>([])
-  const externalWait = list.some(
+  const status = runDetail?.status
+  const traces = useMemo(() => {
+    if (status !== 'stopped') return list
+    return produce(list, (draft) => settleActiveTraces(draft, true))
+  }, [list, status])
+  const externalWait = traces.some(
     (execution) =>
       execution.status === 'paused' && Boolean(getExternalAgentInvocationId(execution)),
   )
-  const humanInputWait = list.some(
+  const humanInputWait = traces.some(
     (execution) => execution.status === 'paused' && execution.node_type === 'human-input',
   )
   const requestLifetimeRef = useRef<RequestLifetime | null>(null)
@@ -301,13 +308,20 @@ function RunSession({
                 appId && runDetail ? { appId, workflowRunId: runDetail.id } : undefined
               }
               workflowLogRun={
-                showSubagentCalls && runOwner.kind === 'app' && runDetail
+                subagentCalls === 'published' && runOwner.kind === 'app' && runDetail
                   ? { appId: runOwner.appId, workflowRunId: runDetail.id }
                   : undefined
               }
               key={runDetail?.id}
               className="bg-background-section-burn"
-              list={list}
+              list={traces}
+              workflowDraftAppId={
+                subagentCalls === 'draft' &&
+                runOwner.kind === 'app' &&
+                runDetail?.version === 'draft'
+                  ? runOwner.appId
+                  : undefined
+              }
               workflowRun={
                 appId && runDetail
                   ? { appId, runId: runDetail.id, status: runDetail.status }

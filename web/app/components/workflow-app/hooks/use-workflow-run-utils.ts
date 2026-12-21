@@ -18,6 +18,7 @@ import { consoleClient } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
 
 export type HandleRunOptions = {
+  signal?: AbortSignal
   mode?: TriggerType
   scheduleNodeId?: string
   webhookNodeId?: string
@@ -41,8 +42,7 @@ type ListeningStateActions = {
   setWorkflowRunningData: (
     data:
       | ReturnType<typeof createRunningWorkflowState>
-      | ReturnType<typeof createFailedWorkflowState>
-      | ReturnType<typeof createStoppedWorkflowState>,
+      | ReturnType<typeof createFailedWorkflowState>,
   ) => void
   setIsListening: (value: boolean) => void
   setShowVariableInspectPanel: (value: boolean) => void
@@ -89,19 +89,6 @@ export const createRunningWorkflowState = () => {
     resultText: '',
     reasoningContent: {},
     reasoningFinished: false,
-  }
-}
-
-const createStoppedWorkflowState = () => {
-  return {
-    result: {
-      status: WorkflowRunningStatus.Stopped,
-      inputs_truncated: false,
-      process_data_truncated: false,
-      outputs_truncated: false,
-    },
-    tracing: [],
-    resultText: '',
   }
 }
 
@@ -269,23 +256,6 @@ export const clearListeningState = (
   actions.setListeningTriggerNodeId(null)
   actions.setListeningTriggerNodeIds([])
   actions.setListeningTriggerIsAll(false)
-}
-
-export const applyStoppedState = (
-  actions: Pick<
-    ListeningStateActions,
-    | 'setWorkflowRunningData'
-    | 'setIsListening'
-    | 'setShowVariableInspectPanel'
-    | 'setListeningTriggerType'
-    | 'setListeningTriggerNodeId'
-  >,
-) => {
-  actions.setWorkflowRunningData(createStoppedWorkflowState())
-  actions.setIsListening(false)
-  actions.setListeningTriggerType(null)
-  actions.setListeningTriggerNodeId(null)
-  actions.setShowVariableInspectPanel(true)
 }
 
 export const clearWindowDebugControllers = (controllerTarget: Record<string, unknown>) => {

@@ -614,6 +614,31 @@ it.each([false, true])('shows progress while waiting for run data, listening=%s'
   expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
 })
 
+it.each([
+  { status: WorkflowRunningStatus.Stopped, label: 'workflow.tracing.status.stopped' },
+  { status: WorkflowRunningStatus.StopUnconfirmed, label: 'agentV2.toolCalls.stopUnconfirmed' },
+])(
+  'shows $status in an empty trace and keeps partial output without a failure',
+  async ({ status, label }) => {
+    const user = userEvent.setup()
+    renderPreview({
+      initialStoreState: {
+        workflowRunningData: createPreviewRunningData({
+          result: createWorkflowResult({ status, error: 'User requested stop' }),
+          tracing: [],
+          resultText: 'Partial answer',
+        }),
+      },
+    })
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    await user.click(screen.getByText('runLog.result'))
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText('Partial answer')).toBeInTheDocument()
+    expect(screen.queryByText('User requested stop')).not.toBeInTheDocument()
+  },
+)
+
 it('keeps the input form available until a run exists, then exposes results and node traces', async () => {
   const user = userEvent.setup()
   const { store } = renderPreview({ initialStoreState: { showInputsPanel: true } })

@@ -449,6 +449,7 @@ describe('useChat – updateCurrentQAOnTree with parent_message_id', () => {
     expect(mockHandleRun).toHaveBeenLastCalledWith(
       expect.objectContaining({ query: 'follow up', parent_message_id: 'msg-1' }),
       expect.any(Object),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
     act(() => {
       capturedCallbacks.onData('answer2', true, {

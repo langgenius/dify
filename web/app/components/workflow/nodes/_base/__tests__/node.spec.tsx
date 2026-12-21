@@ -103,6 +103,18 @@ it('removes the missing-plugin lock when the catalog gains the tool and accepts 
   expect(store.getState().pendingSingleRun).toEqual({ nodeId: 'tool', action: 'run' })
 })
 
+it('distinguishes a pending stop confirmation from a stopped Agent on the canvas', () => {
+  const node = createNode({
+    id: 'agent',
+    data: { type: BlockEnum.AgentV2, _runningStatus: NodeRunningStatus.StopUnconfirmed },
+  })
+  const { rerender } = renderNode(node)
+  expect(screen.getByText('agentV2.toolCalls.stopUnconfirmed')).toBeInTheDocument()
+  rerender(view({ ...node, data: { ...node.data, _runningStatus: NodeRunningStatus.Stopped } }))
+  expect(screen.getByText('workflow.tracing.status.stopped')).toBeInTheDocument()
+  expect(screen.queryByText('agentV2.toolCalls.stopUnconfirmed')).not.toBeInTheDocument()
+})
+
 it('caps parallel iteration progress and explains parallel execution from the node header', async () => {
   const user = userEvent.setup()
   renderNode(

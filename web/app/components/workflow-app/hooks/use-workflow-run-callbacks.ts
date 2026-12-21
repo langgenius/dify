@@ -378,9 +378,6 @@ export const createFinalWorkflowRunCallbacks = ({
 
   const finalCallbacks: StreamCallbacks = {
     ...baseSseOptions,
-    getAbortController: (controller: AbortController) => {
-      setAbortController(controller)
-    },
     onWorkflowFinished: (params) => {
       handleWorkflowFinished(params)
       invalidateRunHistory()
@@ -491,6 +488,10 @@ export const createFinalWorkflowRunCallbacks = ({
       if (onHumanInputFormTimeout) onHumanInputFormTimeout(params)
     },
     ...restCallback,
+    getAbortController: (controller) => {
+      setAbortController(controller)
+      restCallback.getAbortController?.(controller)
+    },
   }
 
   registerResume?.((runId) => resume(runId, finalCallbacks))

@@ -52,7 +52,7 @@ function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) 
 }
 
 const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
-  const { t } = useTranslation(['common', 'runLog', 'workflow'])
+  const { t } = useTranslation(['common', 'runLog', 'workflow', 'agentV2'])
   const panelId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
@@ -62,6 +62,12 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
   const isRunActive =
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
     workflowRunningData?.result.status === WorkflowRunningStatus.Paused
+  const stopLabel =
+    workflowRunningData?.result.status === WorkflowRunningStatus.Stopped
+      ? t(($) => $['tracing.status.stopped'], { ns: 'workflow' })
+      : workflowRunningData?.result.status === WorkflowRunningStatus.StopUnconfirmed
+        ? t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })
+        : undefined
   const isListening = useStore((s) => s.isListening)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
   const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
@@ -278,6 +284,14 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
               />
             </>
           )}
+          {(currentTab === 'RESULT' || currentTab === 'TRACING') && stopLabel && (
+            <p
+              role="status"
+              className="px-4 pt-3 pb-1 system-sm-medium text-text-warning-secondary"
+            >
+              {stopLabel}
+            </p>
+          )}
           {currentTab === 'RESULT' && (
             <div className="p-2">
               {humanInputFormDataList && humanInputFormDataList.length > 0 && (
@@ -303,24 +317,28 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
                     }
                   />
                 )}
-              <ResultText
-                isRunning={
-                  workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
-                  !workflowRunningData?.result
-                }
-                isPaused={
-                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
-                  !workflowRunningData?.result?.external_wait
-                }
-                isExternalWaiting={
-                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
-                  workflowRunningData?.result?.external_wait
-                }
-                outputs={workflowRunningData?.resultText}
-                allFiles={workflowRunningData?.result?.files}
-                error={workflowRunningData?.result?.error}
-                onClick={() => switchTab('DETAIL')}
-              />
+              {(!stopLabel ||
+                workflowRunningData?.resultText ||
+                !!workflowRunningData?.result.files?.length) && (
+                <ResultText
+                  isRunning={
+                    workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
+                    !workflowRunningData?.result
+                  }
+                  isPaused={
+                    workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                    !workflowRunningData?.result?.external_wait
+                  }
+                  isExternalWaiting={
+                    workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                    workflowRunningData?.result?.external_wait
+                  }
+                  outputs={workflowRunningData?.resultText}
+                  allFiles={workflowRunningData?.result?.files}
+                  error={stopLabel ? undefined : workflowRunningData?.result?.error}
+                  onClick={() => switchTab('DETAIL')}
+                />
+              )}
               {workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded &&
                 workflowRunningData?.resultText &&
                 typeof workflowRunningData?.resultText === 'string' && (
@@ -405,11 +423,13 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
               />
             </AgentInputTruncationCanvasScope>
           )}
-          {currentTab === 'TRACING' && !workflowRunningData?.tracing?.length && (
-            <div className="flex h-full items-center justify-center bg-background-section-burn!">
-              <LoadingPlaceholder />
-            </div>
-          )}
+          {currentTab === 'TRACING' &&
+            (!workflowRunningData || isRunActive) &&
+            !workflowRunningData?.tracing?.length && (
+              <div className="flex h-full items-center justify-center bg-background-section-burn!">
+                <LoadingPlaceholder />
+              </div>
+            )}
         </div>
       </div>
     </div>

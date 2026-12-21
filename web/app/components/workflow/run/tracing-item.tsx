@@ -13,6 +13,7 @@ export const tracingItemTitleClassName =
 const statusIconClassName: Record<string, string> = {
   succeeded: 'i-ri-checkbox-circle-fill text-text-success',
   failed: 'i-ri-error-warning-fill text-text-destructive',
+  stop_unconfirmed: 'i-ri-alert-fill text-text-warning-secondary',
   stopped: 'i-ri-alert-fill text-text-warning-secondary',
   exception: 'i-ri-alert-fill text-text-warning-secondary',
   cancelled: 'i-ri-alert-fill text-text-warning-secondary',

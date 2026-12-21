@@ -449,6 +449,29 @@ it('updates a subagent call in place during editor preview and enriches it after
   })
 })
 
+it('uses the persisted draft execution for a stopped Agent with no binding metadata', async () => {
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_execution_id: graphAttemptId,
+    node_id: 'agent-node',
+    title: 'Stopped agent',
+    node_type: BlockEnum.Agent,
+    status: NodeRunningStatus.Stopped,
+    process_data: null,
+  })
+  const screen = await renderTracing({ workflowDraftAppId: TEST_APP_ID, list: [agent] })
+  await screen.getByRole('button', { name: /Stopped agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await screen.getByRole('button', { name: /Schedule analyst.*Success/i }).click()
+  const draft =
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+  expect(draft.get).toHaveBeenCalledWith({
+    params: { app_id: TEST_APP_ID, node_id: agent.node_id, node_execution_id: nodeExecutionId },
+    query: expect.objectContaining({ historical: false }),
+  })
+  await expect.element(screen.getByRole('code').nth(1)).toMatchTextContent(/Stock\s+confirmed/)
+})
+
 // spec: agent-v2-conversation-runtime/explain-external-authorization
 it('shows the external reply and authorization instructions in Messages without raw metadata', async () => {
   const path = 'https://provider.example/help'
