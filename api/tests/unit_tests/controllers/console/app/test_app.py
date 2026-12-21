@@ -97,7 +97,6 @@ from services.app_site_service import (
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigNotFoundError,
-    AppTracingConfigService,
     AppTracingConfigVerificationFailedError,
 )
 from services.entities.app_entities import (
@@ -113,6 +112,10 @@ from services.entities.app_entities import (
 from services.entities.dsl_entities import Import, ImportStatus
 from services.recommended_app_query_service import RecommendedAppDetailRecord
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.services.recording_app_tracing_configs import (
+    RecordingAppTracingConfigService,
+    TracingConfigCall,
+)
 
 """Unit coverage for console app controller contracts and response mapping."""
 
@@ -314,10 +317,8 @@ class TestAppApisCases:
     class TestOpsTraceEndpoints:
         @staticmethod
         def _trace_app_config_api(
-            tracing_configs: AppTracingConfigService | MagicMock,
+            tracing_configs: RecordingAppTracingConfigService,
         ) -> ops_trace_module.TraceAppConfigApi:
-            if not isinstance(tracing_configs, AppTracingConfigService):
-                raise TypeError("tracing_configs must be an AppTracingConfigService")
             return ops_trace_module.TraceAppConfigApi(
                 app_tracing_config_service_factory=lambda: tracing_configs,
             )
@@ -331,8 +332,7 @@ class TestAppApisCases:
             assert payload.tracing_config["api_key"] == "k"
 
         def test_trace_app_config_get_empty(self, app: Flask) -> None:
-            tracing_configs = MagicMock(spec=AppTracingConfigService)
-            tracing_configs.get.return_value = None
+            tracing_configs = RecordingAppTracingConfigService()
             api = self._trace_app_config_api(tracing_configs)
             method = unwrap(api.get)
 
@@ -345,15 +345,13 @@ class TestAppApisCases:
                 )
 
             assert result == {"has_not_configured": True}
-            tracing_configs.get.assert_called_once_with(
-                context=_make_request_context(),
-                app_id=_APP_APIS_APP_ID,
-                tracing_provider="langfuse",
-            )
+            assert tracing_configs.calls == [
+                TracingConfigCall("get", _make_request_context(), _APP_APIS_APP_ID, "langfuse"),
+            ]
 
         def test_trace_app_config_post_invalid(self, app: Flask) -> None:
-            tracing_configs = MagicMock(spec=AppTracingConfigService)
-            tracing_configs.create.side_effect = AppTracingConfigVerificationFailedError()
+            tracing_configs = RecordingAppTracingConfigService()
+            tracing_configs.errors["post"] = AppTracingConfigVerificationFailedError()
             api = self._trace_app_config_api(tracing_configs)
             method = unwrap(api.post)
 
@@ -370,8 +368,8 @@ class TestAppApisCases:
                     )
 
         def test_trace_app_config_delete_not_found(self, app: Flask) -> None:
-            tracing_configs = MagicMock(spec=AppTracingConfigService)
-            tracing_configs.delete.side_effect = AppTracingConfigNotFoundError()
+            tracing_configs = RecordingAppTracingConfigService()
+            tracing_configs.errors["delete"] = AppTracingConfigNotFoundError()
             api = self._trace_app_config_api(tracing_configs)
             method = unwrap(api.delete)
 
