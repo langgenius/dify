@@ -854,11 +854,6 @@
       "count": 99
     }
   },
-  "web/app/components/base/chat/chat/__tests__/question.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/base/chat/chat/__tests__/use-chat-layout.spec.tsx": {
     "react/refs": {
       "count": 3
@@ -998,11 +993,6 @@
     "dify/feature-boundary": {
       "count": 2
     },
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat/question.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
     }
