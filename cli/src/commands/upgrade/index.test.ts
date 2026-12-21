@@ -8,6 +8,7 @@ import { redirect, startReleaseHost, text } from '@test/fixtures/release-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { main } from '@/main'
 import { ENV } from '@/plugins/env'
+import { NO_NOTICE_ENV } from '@/plugins/upgrade-notice'
 import { assetName, checksumsName, RELEASE_BASE_ENV, releaseTarget } from '@/upgrade/github'
 
 const fake = vi.hoisted(() => ({
@@ -38,7 +39,9 @@ vi.mock('@/version/info', async (importOriginal) => ({
 }))
 
 const NEW_BUILD = 'difyctl 1.21.0'
-const LEFTOVER = '.difyctl.old.1.exe'
+const DEAD_PID = 2 ** 31 - 1 // above every system's highest pid
+// What an upgrade killed mid-download leaves on this platform.
+const LEFTOVER = `.difyctl.upgrade.${DEAD_PID}${process.platform === 'win32' ? '.exe' : ''}`
 const target = releaseTarget(process.platform, process.arch)
 
 let host: ReleaseHost
@@ -108,21 +111,30 @@ it('--dry-run reports without downloading or writing anything', async () => {
   expect((await readdir(w.dir)).sort()).toEqual([LEFTOVER, 'difyctl'])
 })
 
+it('leaves the folder alone when there is nothing to install', async () => {
+  host.routes.set('/releases/latest', redirect('/releases/tag/1.20.0'))
+  publish('1.20.0', 'difyctl 1.20.0')
+  const { body } = await run(['upgrade'], { leftover: true })
+  expect(body).toMatchObject({ updated: false })
+  expect((await readdir(w.dir)).sort()).toEqual([LEFTOVER, 'difyctl'])
+})
+
 // On Windows the install itself leaves a new .difyctl.old.<pid>.exe for the next run.
-it('removes earlier Windows leftovers, not the binary, when it installs', async () => {
+it('removes an earlier leftover, not the binary, when it installs', async () => {
   await run(['upgrade'], { leftover: true })
   const files = await readdir(w.dir)
   expect(files).not.toContain(LEFTOVER)
   expect(files).toContain('difyctl')
 })
 
-it('starts the new binary without a Dify server, token or the real config dir', async () => {
+it('starts the new binary without a Dify server, token, the real config dir or its own update check', async () => {
   await run(['upgrade'], { env: true })
   expect(fake.probeEnvs).toHaveLength(1)
   const probeEnv = fake.probeEnvs[0] as NodeJS.ProcessEnv
   expect(probeEnv[ENV.Server]).toBeUndefined()
   expect(probeEnv[ENV.Token]).toBeUndefined()
   expect(probeEnv[ENV.ConfigDir]).not.toBe(w.dir)
+  expect(probeEnv[NO_NOTICE_ENV]).toBeTruthy()
 })
 
 it('refuses a build run from source', async () => {

@@ -1,6 +1,17 @@
+import type { FileHandle } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmod, copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  copyFile,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -49,6 +60,26 @@ describe('stage', () => {
     expect(staged.sha256).toBe(createHash('sha256').update(NEW_BYTES).digest('hex'))
   })
 
+  it('writes the whole chunk when the system takes it in pieces', async () => {
+    const probe = await open(target, 'r')
+    const proto = Object.getPrototypeOf(probe) as FileHandle
+    await probe.close()
+    const write = proto.write as (bytes: Uint8Array, ...rest: number[]) => unknown
+    const spy = vi.spyOn(proto, 'write').mockImplementation(function (
+      this: FileHandle,
+      bytes: Uint8Array,
+      offset = 0,
+    ) {
+      return write.call(this, bytes, offset, 1)
+    } as never)
+    try {
+      const staged = await installer(target).stage(streamOf(NEW_BYTES))
+      expect(await readFile(staged.file, 'utf8')).toBe(NEW_BYTES)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it.skipIf(isWindows)('keeps the installed mode', async () => {
     await chmod(target, 0o750)
     const staged = await installer(target).stage(streamOf(NEW_BYTES))
@@ -71,6 +102,35 @@ describe('stage', () => {
     })
     await expect(installer(target).stage(broken)).rejects.toThrow('connection reset')
     expect(await readdir(dir)).toEqual([isWindows ? 'difyctl.exe' : 'difyctl'])
+  })
+})
+
+describe('files a killed upgrade left behind', () => {
+  const dead = 2 ** 31 - 1 // above every system's highest pid
+  const running = process.ppid
+
+  async function filesAfterStage(platform: NodeJS.Platform, names: readonly string[]) {
+    sys.platform = platform
+    for (const name of names) await writeFile(join(dir, name), 'leftover')
+    await installer(target).stage(streamOf(NEW_BYTES))
+    return readdir(dir)
+  }
+
+  it.each<[NodeJS.Platform, string[]]>([
+    ['linux', [`.difyctl.upgrade.${dead}`]],
+    ['win32', [`.difyctl.upgrade.${dead}.exe`, `.difyctl.old.${dead}.exe`]],
+  ])('go with the next install on %s', async (platform, names) => {
+    const files = await filesAfterStage(platform, names)
+    expect(files.filter((name) => names.includes(name))).toEqual([])
+  })
+
+  it.each<[string, NodeJS.Platform, string]>([
+    ['the partial file of an upgrade still running', 'linux', `.difyctl.upgrade.${running}`],
+    ['a file that only starts like one', 'linux', `.difyctl.upgrade.${dead}.notes`],
+    ['an aside copy no POSIX upgrade makes', 'linux', `.difyctl.old.${dead}.exe`],
+    ['a file that only starts like one', 'win32', '.difyctl.old.notes'],
+  ])('keeps %s on %s', async (_what, platform, name) => {
+    expect(await filesAfterStage(platform, [name])).toContain(name)
   })
 })
 

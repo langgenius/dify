@@ -81,9 +81,14 @@ GET <base>/releases/download/<v>/difyctl-v<v>-<target>[.exe]
 - **WHEN** the CLI asks for the latest release or a checksums file
 - **THEN** that request fails `network_connection` after 10 seconds; the binary download has no deadline and ends only on completion, failure or Ctrl-C
 
+#### Scenario: Connection drops during the download
+
+- **GIVEN** a release host that closes the connection before the whole build has arrived
+- **THEN** the upgrade fails `network_connection` with a hint to check the connection and run the command again, and the partial file is removed
+
 ### Requirement: Change nothing unless the new build is whole and starts
 
-The CLI SHALL leave the installed binary untouched on any failure before the swap, SHALL remove any staged file it did not install, and SHALL refuse what it cannot do before downloading.
+The CLI SHALL leave the installed binary untouched on any failure before the swap, SHALL remove any staged file it did not install, SHALL install nothing after Ctrl-C unless the swap has already begun, and SHALL refuse what it cannot do before downloading.
 
 #### Scenario: Checksum mismatch
 
@@ -92,8 +97,19 @@ The CLI SHALL leave the installed binary untouched on any failure before the swa
 
 #### Scenario: New build does not start
 
-- **GIVEN** a downloaded build that does not exit 0 from `version` within 10 seconds
-- **THEN** the upgrade fails `upgrade_integrity` and the installed binary is unchanged; that start check runs with a fresh empty config directory and without `DIFY_SERVER`, `DIFY_TOKEN` or `DIFY_WORKSPACE_ID`, so it never contacts a Dify server
+- **GIVEN** a downloaded build that does not exit 0 from `version` within 10 seconds, including one that ignores the request to stop and exits 0 later
+- **THEN** the upgrade fails `upgrade_integrity` and the installed binary is unchanged; that start check runs with a fresh empty config directory and without `DIFY_SERVER`, `DIFY_TOKEN` or `DIFY_WORKSPACE_ID`, so it never contacts a Dify server, and with the update notice off, so it never contacts the release host either
+
+#### Scenario: Ctrl-C
+
+- **WHEN** the user presses Ctrl-C while the CLI looks up a release, downloads a build or runs the start check
+- **THEN** that step ends at once, the command exits 1, the staged file is removed and the installed binary is unchanged; a swap that has begun finishes
+
+#### Scenario: Leftovers of a killed upgrade
+
+- **GIVEN** a `.difyctl.upgrade.<pid>` file (`.difyctl.upgrade.<pid>.exe` on Windows) left beside the binary by an upgrade that was killed
+- **WHEN** a later `upgrade` installs a build
+- **THEN** that file is removed first; a file whose `<pid>` still runs and a file with any other name stay, and an `upgrade` that installs nothing removes nothing
 
 #### Scenario: Folder not writable
 
@@ -111,7 +127,7 @@ The CLI SHALL leave the installed binary untouched on any failure before the swa
 
 - **GIVEN** a Windows install whose `.exe` is running
 - **WHEN** the upgrade swaps the file
-- **THEN** the running `.exe` is renamed to `.difyctl.old.<pid>.exe` beside it and the new build takes its name, the old name is restored if the second rename fails, and leftover `.difyctl.old.*.exe` files are removed at the start of a later `upgrade` run that installs
+- **THEN** the running `.exe` is renamed to `.difyctl.old.<pid>.exe` beside it and the new build takes its name, the old name is restored if the second rename fails, and leftover `.difyctl.old.<pid>.exe` files are removed by a later `upgrade` that installs, once nothing runs that file and `<pid>` has ended
 
 ### Requirement: Announce a newer build without waiting for the network
 

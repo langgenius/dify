@@ -9,8 +9,9 @@ import { runSignal } from '@/plugins/commands/cancel'
 import { Command } from '@/plugins/commands/command'
 import { ENV } from '@/plugins/env'
 import { io } from '@/plugins/io'
+import { NO_NOTICE_ENV } from '@/plugins/upgrade-notice'
 import { env, execPath, isCompiledBinary, runFile } from '@/sys'
-import { installer, sweepOld } from '@/upgrade/install'
+import { installer } from '@/upgrade/install'
 import { releaseSource } from '@/upgrade/source'
 import { runUpgrade } from '@/upgrade/upgrade'
 import { versionInfo } from '@/version/info'
@@ -32,14 +33,18 @@ const PROBE_TIMEOUT_MS = 10_000
 const PROBE_DIR_PREFIX = 'difyctl-probe-'
 const SKILL_REMINDER = 'run `difyctl install skills <skills root>` to refresh the skill'
 
-// The staged binary runs `version` with a throwaway config dir and no env login, so
-// the start check never waits on a Dify server.
-async function probe(file: string): Promise<void> {
+// The staged binary runs `version` with a throwaway config dir, no env login and no
+// update notice, so the start check never talks to a Dify server or the release host.
+async function probe(file: string, signal: AbortSignal): Promise<void> {
   const configDir = await mkdtemp(join(tmpdir(), PROBE_DIR_PREFIX))
-  const probeEnv: NodeJS.ProcessEnv = { ...env(), [ENV.ConfigDir]: configDir }
+  const probeEnv: NodeJS.ProcessEnv = {
+    ...env(),
+    [ENV.ConfigDir]: configDir,
+    [NO_NOTICE_ENV]: '1',
+  }
   for (const name of [ENV.Server, ENV.Token, ENV.WorkspaceId]) delete probeEnv[name]
   try {
-    await runFile(file, ['version'], { env: probeEnv, timeoutMs: PROBE_TIMEOUT_MS })
+    await runFile(file, ['version'], { env: probeEnv, timeoutMs: PROBE_TIMEOUT_MS, signal })
   } finally {
     await rm(configDir, { recursive: true, force: true })
   }
@@ -76,8 +81,6 @@ export default class Upgrade extends Command<typeof INPUT> {
     const refusal = refuse(input)
     if (refusal !== undefined) throw refusal
     const path = execPath()
-    // --dry-run changes nothing on disk, not even the Windows leftovers.
-    if (!input.dry_run) await sweepOld(path)
     const streams = await ctx.get(io)
     const result = await runUpgrade(
       { version: input.version, dryRun: input.dry_run },

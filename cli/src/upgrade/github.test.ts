@@ -1,4 +1,4 @@
-import type { ReleaseHost } from '@test/fixtures/release-host'
+import type { ReleaseHost, Route } from '@test/fixtures/release-host'
 import type { ReleaseTarget } from './github'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +12,7 @@ const NAMING_SCRIPT = fileURLToPath(new URL('../../scripts/release-naming.mjs', 
 const TARGET: ReleaseTarget = { id: 'linux-x64', exe: false }
 const SHA = 'ab'.repeat(32)
 const BINARY = 'binary bytes'
+const RUNNING = new AbortController().signal
 
 let host: ReleaseHost
 let base: string
@@ -40,28 +41,30 @@ describe('release', () => {
     host.routes.set('/releases/latest', redirect(`${base}/releases/tag/1.21.0`))
     publish('1.21.0', sumsFor('1.21.0'))
     const source = githubReleases({ base, target: TARGET })
-    expect(await source.release()).toEqual({ version: '1.21.0', sha256: SHA })
+    expect(await source.release(undefined, RUNNING)).toEqual({ version: '1.21.0', sha256: SHA })
   })
 
   it('is null when the release has no checksums file', async () => {
     host.routes.set('/releases/latest', redirect('/releases/tag/1.21.0'))
-    expect(await githubReleases({ base, target: TARGET }).release()).toBeNull()
+    expect(await githubReleases({ base, target: TARGET }).release(undefined, RUNNING)).toBeNull()
   })
 
   it('is null when the checksums file does not list this target', async () => {
     publish('1.21.0', `${SHA}  ${assetName('1.21.0', { id: 'darwin-arm64', exe: false })}\n`)
-    expect(await githubReleases({ base, target: TARGET }).release('1.21.0')).toBeNull()
+    expect(await githubReleases({ base, target: TARGET }).release('1.21.0', RUNNING)).toBeNull()
   })
 
   it('ignores a malformed line for another target', async () => {
     publish('1.21.0', `${sumsFor('1.21.0')}not a checksum line\n`)
     const source = githubReleases({ base, target: TARGET })
-    expect(await source.release('1.21.0')).toEqual({ version: '1.21.0', sha256: SHA })
+    expect(await source.release('1.21.0', RUNNING)).toEqual({ version: '1.21.0', sha256: SHA })
   })
 
   it('fails with a clear upgrade_integrity when the line for this target is malformed', async () => {
     publish('1.21.0', `${SHA.slice(1)}  ${assetName('1.21.0', TARGET)}\n`)
-    await expect(githubReleases({ base, target: TARGET }).release('1.21.0')).rejects.toMatchObject({
+    await expect(
+      githubReleases({ base, target: TARGET }).release('1.21.0', RUNNING),
+    ).rejects.toMatchObject({
       code: ErrorCode.UpgradeIntegrity,
       message: expect.stringContaining(assetName('1.21.0', TARGET)),
       hint: expect.stringContaining('difyctl upgrade <v>'),
@@ -73,7 +76,9 @@ describe('release', () => {
     ['a 5xx', text('down', 503)],
   ])('reports %s as a server error', async (_name, route) => {
     host.routes.set('/releases/latest', route)
-    await expect(githubReleases({ base, target: TARGET }).release()).rejects.toMatchObject({
+    await expect(
+      githubReleases({ base, target: TARGET }).release(undefined, RUNNING),
+    ).rejects.toMatchObject({
       code: ErrorCode.ServerError,
     })
   })
@@ -81,19 +86,70 @@ describe('release', () => {
   it('ends a hung request at the timeout', async () => {
     host.routes.set('/releases/latest', () => {})
     const source = githubReleases({ base, target: TARGET, timeoutMs: 50 })
-    await expect(source.release()).rejects.toMatchObject({ code: ErrorCode.NetworkConnection })
+    await expect(source.release(undefined, RUNNING)).rejects.toMatchObject({
+      code: ErrorCode.NetworkConnection,
+    })
+  })
+})
+
+async function read(bytes: AsyncIterable<Uint8Array>): Promise<number> {
+  let size = 0
+  for await (const chunk of bytes) size += chunk.length
+  return size
+}
+
+// Aborts once the host has the request, then never answers it.
+function abortOnRequest(run: AbortController): Route {
+  return () => run.abort()
+}
+
+describe('Ctrl-C', () => {
+  it.each([
+    ['the latest release', '/releases/latest'],
+    ['the checksums file', `/releases/download/1.21.0/${checksumsName('1.21.0')}`],
+  ])('ends a request for %s at once, as an abort', async (_name, path) => {
+    const run = new AbortController()
+    host.routes.set('/releases/latest', redirect('/releases/tag/1.21.0'))
+    host.routes.set(path, abortOnRequest(run))
+    await expect(
+      githubReleases({ base, target: TARGET }).release(undefined, run.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('ends a download as an abort, not as a network error', async () => {
+    const run = new AbortController()
+    const name = assetName('1.21.0', TARGET)
+    host.routes.set(`/releases/download/1.21.0/${name}`, abortOnRequest(run))
+    const source = githubReleases({ base, target: TARGET })
+    await expect(
+      read(source.download({ version: '1.21.0', sha256: SHA }, run.signal)),
+    ).rejects.toMatchObject({ name: 'AbortError' })
   })
 })
 
 describe('download', () => {
+  it('reports a connection that drops partway as network_connection with a hint', async () => {
+    host.routes.set(`/releases/download/1.21.0/${assetName('1.21.0', TARGET)}`, (res) => {
+      res.writeHead(200, { 'content-length': 1000 })
+      res.write(BINARY, () => res.destroy())
+    })
+    const source = githubReleases({ base, target: TARGET })
+    await expect(
+      read(source.download({ version: '1.21.0', sha256: SHA }, RUNNING)),
+    ).rejects.toMatchObject({
+      code: ErrorCode.NetworkConnection,
+      hint: expect.stringContaining('connection'),
+    })
+  })
+
   it('never sends an Authorization header', async () => {
     process.env.GITHUB_TOKEN = 'ghp_secret'
     try {
       host.routes.set('/releases/latest', redirect('/releases/tag/1.21.0'))
       publish('1.21.0', sumsFor('1.21.0'))
       const source = githubReleases({ base, target: TARGET })
-      const release = await source.release()
-      await new Response(await source.download(release!, new AbortController().signal)).text()
+      const release = await source.release(undefined, RUNNING)
+      await read(source.download(release!, RUNNING))
     } finally {
       delete process.env.GITHUB_TOKEN
     }

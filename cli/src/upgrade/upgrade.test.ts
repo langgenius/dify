@@ -19,19 +19,21 @@ type WorldOptions = {
   stagedSha?: string
   probeFails?: boolean
   commitFails?: boolean
+  cancelDuringProbe?: boolean
 }
 
 function world(opts: WorldOptions = {}): World {
   const published = opts.published ?? { '1.21.0': GOOD_SHA }
   const latest = opts.latest ?? '1.21.0'
   const log: string[] = []
+  const run = new AbortController()
   const lookup = (version: string): Release | null => {
     const sha256 = published[version]
     return sha256 === undefined ? null : { version, sha256 }
   }
   const source: ReleaseSource = {
     release: async (version) => lookup(version ?? latest),
-    download: async (release) => {
+    download: (release) => {
       log.push(`download ${release.version}`)
       return new ReadableStream<Uint8Array>()
     },
@@ -55,10 +57,11 @@ function world(opts: WorldOptions = {}): World {
     installer,
     probe: async (file) => {
       log.push(`probe ${file}`)
+      if (opts.cancelDuringProbe === true) run.abort()
       if (opts.probeFails === true) throw new Error('exit 1')
     },
     notice: () => {},
-    signal: new AbortController().signal,
+    signal: run.signal,
   }
   return { deps, log }
 }
@@ -115,6 +118,15 @@ describe('runUpgrade', () => {
     await expect(runUpgrade(UNPINNED, w.deps)).rejects.toMatchObject({
       code: ErrorCode.UpgradeIntegrity,
     })
+    expect(w.log).toEqual(['download 1.21.0', 'stage', `probe ${STAGED}`, `discard ${STAGED}`])
+  })
+
+  it.each([
+    ['passes', false],
+    ['fails', true],
+  ])('installs nothing after Ctrl-C in a start check that %s', async (_name, probeFails) => {
+    const w = world({ cancelDuringProbe: true, probeFails })
+    await expect(runUpgrade(UNPINNED, w.deps)).rejects.toMatchObject({ name: 'AbortError' })
     expect(w.log).toEqual(['download 1.21.0', 'stage', `probe ${STAGED}`, `discard ${STAGED}`])
   })
 

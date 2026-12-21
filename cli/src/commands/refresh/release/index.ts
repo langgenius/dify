@@ -1,5 +1,6 @@
 import type { CommandContext } from '@/plugins/base'
 import { z } from 'zod'
+import { runSignal } from '@/plugins/commands/cancel'
 import { Command } from '@/plugins/commands/command'
 import { upgradeNotice } from '@/plugins/upgrade-notice'
 import { releaseSource } from '@/upgrade/source'
@@ -14,7 +15,7 @@ export default class ReleaseRefresh extends Command<typeof INPUT> {
   static override hidden = true
 
   async run(_input: z.infer<typeof INPUT>, ctx: CommandContext) {
-    const release = await releaseSource().release()
+    const release = await releaseSource().release(undefined, runSignal())
     if (release !== null) await (await ctx.get(upgradeNotice)).record(release.version)
     return { latest: release?.version ?? null }
   }

@@ -12,6 +12,7 @@ export const DEFAULT_RELEASE_BASE = 'https://github.com/langgenius/dify'
 
 const NAMING = pkg.difyctl.release
 const SMALL_REQUEST_TIMEOUT_MS = 10_000
+const NETWORK_HINT = 'check the connection to the release host, then run the command again'
 const LOOPBACK_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]']
 const RELEASE_VERSION = /^\d+\.\d+\.\d+$/
 const CHECKSUM_LINE = /^([0-9a-f]{64}) [ *](\S+)$/i
@@ -63,23 +64,36 @@ function releaseBase(base: string): string {
   return url.href.replace(/\/+$/, '')
 }
 
-async function network<T>(url: string, call: () => Promise<T>): Promise<T> {
-  try {
-    return await call()
-  } catch (cause) {
-    throw new BaseError({
-      code: ErrorCode.NetworkConnection,
-      message: `network error calling GET ${url}`,
-      cause,
-    })
-  }
+// Ctrl-C ends the run as the abort it is; every other failure is the connection's.
+function failed(url: string, cancel: AbortSignal, cause: unknown): never {
+  cancel.throwIfAborted()
+  throw new BaseError({
+    code: ErrorCode.NetworkConnection,
+    message: `network error calling GET ${url}`,
+    hint: NETWORK_HINT,
+    cause,
+  })
 }
 
-function get(url: string, init: RequestInit): Promise<Response> {
-  const dispatcher = proxyDispatcher()
-  return network(url, () =>
-    fetch(url, buildFetchInit({ ...init, method: 'GET' }, { insecure: false, dispatcher })),
-  )
+type GetOptions = Readonly<{
+  cancel: AbortSignal
+  timeoutMs?: number
+  redirect?: RequestInit['redirect']
+}>
+
+async function get(url: string, opts: GetOptions): Promise<Response> {
+  const { cancel, timeoutMs, redirect } = opts
+  const signal =
+    timeoutMs === undefined ? cancel : AbortSignal.any([cancel, AbortSignal.timeout(timeoutMs)])
+  const init: RequestInit = { method: 'GET', redirect, signal }
+  try {
+    return await fetch(
+      url,
+      buildFetchInit(init, { insecure: false, dispatcher: proxyDispatcher() }),
+    )
+  } catch (cause) {
+    return failed(url, cancel, cause)
+  }
 }
 
 function unexpected(url: string, res: Response): BaseError {
@@ -119,12 +133,12 @@ export function githubReleases(opts: GithubReleasesOptions): ReleaseSource {
   const base = releaseBase(opts.base ?? DEFAULT_RELEASE_BASE)
   const downloadUrl = (version: string, name: string) =>
     `${base}/releases/download/${version}/${name}`
-  const small = () => AbortSignal.timeout(opts.timeoutMs ?? SMALL_REQUEST_TIMEOUT_MS)
+  const timeoutMs = opts.timeoutMs ?? SMALL_REQUEST_TIMEOUT_MS
 
   // The Dify release tag is the difyctl version; the redirect names the tag.
-  async function latest(): Promise<string> {
+  async function latest(cancel: AbortSignal): Promise<string> {
     const url = `${base}/releases/latest`
-    const res = await get(url, { redirect: 'manual', signal: small() })
+    const res = await get(url, { cancel, timeoutMs, redirect: 'manual' })
     await res.body?.cancel()
     const location = res.headers.get('location')
     if (
@@ -142,29 +156,33 @@ export function githubReleases(opts: GithubReleasesOptions): ReleaseSource {
     return version
   }
 
-  async function sha256Of(version: string): Promise<string | undefined> {
+  async function sha256Of(version: string, cancel: AbortSignal): Promise<string | undefined> {
     const url = downloadUrl(version, checksumsName(version))
-    const res = await get(url, { signal: small() })
+    const res = await get(url, { cancel, timeoutMs })
     if (res.status === HttpStatus.NotFound) {
       await res.body?.cancel()
       return undefined
     }
     if (!res.ok) throw unexpected(url, res)
-    const text = await network(url, () => res.text())
+    const text = await res.text().catch((cause: unknown) => failed(url, cancel, cause))
     return checksumFor(url, text, assetName(version, opts.target))
   }
 
   return {
-    release: async (pinned) => {
-      const version = pinned ?? (await latest())
-      const sha256 = await sha256Of(version)
+    release: async (pinned, cancel) => {
+      const version = pinned ?? (await latest(cancel))
+      const sha256 = await sha256Of(version, cancel)
       return sha256 === undefined ? null : ({ version, sha256 } satisfies Release)
     },
-    download: async (release, signal) => {
+    async *download(release, cancel) {
       const url = downloadUrl(release.version, assetName(release.version, opts.target))
-      const res = await get(url, { signal })
+      const res = await get(url, { cancel })
       if (!res.ok || res.body === null) throw unexpected(url, res)
-      return res.body as ReadableStream<Uint8Array>
+      try {
+        yield* res.body
+      } catch (cause) {
+        failed(url, cancel, cause)
+      }
     },
   }
 }

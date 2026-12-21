@@ -66,11 +66,26 @@ export function execPath(): string {
   return process.execPath
 }
 
-export type RunFileOptions = Readonly<{ env: NodeJS.ProcessEnv; timeoutMs: number }>
+const NO_SUCH_PROCESS = 'ESRCH'
+
+/** Any answer but "no such process" counts as running: it may belong to another user. */
+export function isRunning(id: number): boolean {
+  try {
+    return process.kill(id, 0)
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== NO_SUCH_PROCESS
+  }
+}
+
+export type RunFileOptions = Readonly<{
+  env: NodeJS.ProcessEnv
+  timeoutMs: number
+  signal: AbortSignal
+}>
 
 const execFileAsync = promisify(execFile)
 
-/** Runs `path` to completion; rejects unless it exits 0 within the timeout. */
+/** Runs `path` to completion; rejects unless it exits 0 within the timeout and before `signal`. */
 export async function runFile(
   path: string,
   args: readonly string[],
@@ -79,6 +94,9 @@ export async function runFile(
   await execFileAsync(path, [...args], {
     env: opts.env,
     timeout: opts.timeoutMs,
+    // The child may ignore SIGTERM, and execFile would then wait for it past the timeout.
+    killSignal: 'SIGKILL',
+    signal: opts.signal,
     windowsHide: true,
   })
 }

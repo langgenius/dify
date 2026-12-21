@@ -4,16 +4,17 @@ import { ErrorCode } from '@/errors/codes'
 export type Release = Readonly<{ version: string; sha256: string }>
 
 export type ReleaseSource = Readonly<{
-  // No argument: the build this one should move to next. A version: exactly that one.
+  // No version: the build this one should move to next. A version: exactly that one.
   // null: no build is published for it.
-  release: (version?: string) => Promise<Release | null>
-  download: (release: Release, signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>
+  release: (version: string | undefined, signal: AbortSignal) => Promise<Release | null>
+  // Lazy: the request starts at the first read.
+  download: (release: Release, signal: AbortSignal) => AsyncIterable<Uint8Array>
 }>
 
 export type Staged = Readonly<{ file: string; sha256: string }>
 
 export type Installer = Readonly<{
-  stage: (bytes: ReadableStream<Uint8Array>) => Promise<Staged>
+  stage: (bytes: AsyncIterable<Uint8Array>) => Promise<Staged>
   commit: (file: string) => Promise<void>
   discard: (file: string) => Promise<void>
 }>
@@ -24,7 +25,7 @@ export type UpgradeDeps = Readonly<{
   current: string
   source: ReleaseSource
   installer: Installer
-  probe: (file: string) => Promise<void>
+  probe: (file: string, signal: AbortSignal) => Promise<void>
   notice: (text: string) => void
   signal: AbortSignal
 }>
@@ -77,7 +78,7 @@ export async function runUpgrade(
   request: UpgradeRequest,
   deps: UpgradeDeps,
 ): Promise<UpgradeResult> {
-  const release = await deps.source.release(request.version)
+  const release = await deps.source.release(request.version, deps.signal)
   if (release === null) throw missing(request.version)
 
   const result: UpgradeResult = {
@@ -90,15 +91,18 @@ export async function runUpgrade(
   if (request.dryRun || !install) return result
 
   deps.notice(`downloading difyctl ${release.version}`)
-  const staged = await deps.installer.stage(await deps.source.download(release, deps.signal))
+  const staged = await deps.installer.stage(deps.source.download(release, deps.signal))
   let committed = false
   try {
     if (staged.sha256 !== release.sha256)
       throw integrity(`the downloaded difyctl ${release.version} does not match its sha256`)
     try {
-      await deps.probe(staged.file)
+      await deps.probe(staged.file, deps.signal)
     } catch (cause) {
       throw integrity(`the downloaded difyctl ${release.version} did not start`, cause)
+    } finally {
+      // The last point Ctrl-C can stop at: a swap that has begun always finishes.
+      deps.signal.throwIfAborted()
     }
     await deps.installer.commit(staged.file)
     committed = true

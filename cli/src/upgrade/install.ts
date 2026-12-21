@@ -5,7 +5,7 @@ import { open, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
-import { pid, platform } from '@/sys'
+import { isRunning, pid, platform } from '@/sys'
 
 const STAGE_PREFIX = '.difyctl.upgrade.'
 const OLD_PREFIX = '.difyctl.old.'
@@ -14,18 +14,22 @@ const NOT_WRITABLE_HINT = 'run the upgrade with sudo, or reinstall difyctl into 
 
 type Swap = Readonly<{
   suffix: string
+  // The files an upgrade can leave behind here; the group is the pid that made them.
+  leftover: RegExp
   commit: (staged: string, target: string) => Promise<void>
 }>
 
 const posixSwap: Swap = {
   suffix: '',
+  leftover: /^\.difyctl\.upgrade\.(\d+)$/,
   commit: (staged, target) => rename(staged, target),
 }
 
 // A running .exe cannot be replaced, but it can be renamed aside; the old copy is
-// removed by sweepOld on a later run, once nothing runs it.
+// removed by a later install, once nothing runs it.
 const windowsSwap: Swap = {
   suffix: '.exe',
+  leftover: /^\.difyctl\.(?:upgrade|old)\.(\d+)\.exe$/,
   commit: async (staged, target) => {
     const old = join(dirname(target), `${OLD_PREFIX}${pid()}.exe`)
     await rename(target, old)
@@ -57,21 +61,33 @@ async function openStaged(file: string, mode: number): Promise<FileHandle> {
   }
 }
 
+// Best effort: a file whose upgrade still runs, or that cannot be removed yet, stays
+// for a later install.
+async function sweep(dir: string, leftover: RegExp): Promise<void> {
+  const names = await readdir(dir).catch(() => [])
+  await Promise.all(
+    names
+      .filter((name) => {
+        const owner = leftover.exec(name)?.[1]
+        return owner !== undefined && !isRunning(Number(owner))
+      })
+      .map((name) => rm(join(dir, name), { force: true }).catch(() => {})),
+  )
+}
+
 export function installer(target: string): Installer {
-  const { suffix, commit } = swap()
+  const { suffix, leftover, commit } = swap()
   return {
     stage: async (bytes) => {
+      await sweep(dirname(target), leftover)
       const file = join(dirname(target), `${STAGE_PREFIX}${pid()}${suffix}`)
       const mode = (await stat(target)).mode & PERMISSION_BITS
-      const handle = await openStaged(file, mode).catch(async (err: unknown) => {
-        await bytes.cancel()
-        throw err
-      })
+      const handle = await openStaged(file, mode)
       const hash = createHash('sha256')
       try {
         for await (const chunk of bytes) {
           hash.update(chunk)
-          await handle.write(chunk)
+          await handle.writeFile(chunk)
         }
         // open() applies the umask; the swap must keep the installed binary's mode.
         await handle.chmod(mode)
@@ -97,15 +113,4 @@ export function installer(target: string): Installer {
     },
     discard: (file) => rm(file, { force: true }),
   }
-}
-
-// Best effort: an old copy another difyctl still runs stays until a later run.
-export async function sweepOld(target: string): Promise<void> {
-  const dir = dirname(target)
-  const names = await readdir(dir).catch(() => [])
-  await Promise.all(
-    names
-      .filter((name) => name.startsWith(OLD_PREFIX))
-      .map((name) => rm(join(dir, name), { force: true }).catch(() => {})),
-  )
 }
