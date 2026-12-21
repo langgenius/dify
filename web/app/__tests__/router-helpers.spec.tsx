@@ -3,13 +3,14 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router'
 import Link from '@/next/link'
-import { redirect, useParams, useRouter, useSearchParams } from '@/next/navigation'
+import { redirect, useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { AgentDetailSidebarSlot } from '../(console)/detail-sidebar-slots'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
 import {
   AppRouteErrorBoundary,
+  CanonicalPathGuard,
   ConsoleErrorBoundary,
   RootErrorBoundary,
   RoutePageAdapter,
@@ -333,5 +334,85 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
     } finally {
       delete document.documentElement.dataset.basePath
     }
+  })
+
+  it('normalizes trailing slashes during initial route load and client navigation', async () => {
+    function WorkflowPage() {
+      const pathname = usePathname()
+      const searchParams = useSearchParams()
+      return (
+        <div>
+          <span data-testid="pathname">{pathname}</span>
+          <span data-testid="ends-workflow">{String(pathname.endsWith('/workflow'))}</span>
+          <span data-testid="debug-param">{searchParams.get('debug') ?? ''}</span>
+        </div>
+      )
+    }
+
+    function HomePage() {
+      const nextRouter = useRouter()
+      return (
+        <div>
+          <Link href="/app/app-1/workflow/?debug=link">OpenWorkflowLink</Link>
+          <button
+            type="button"
+            onClick={() => nextRouter.push('/app/app-2/workflow/?debug=router#canvas')}
+          >
+            PushWorkflow
+          </button>
+        </div>
+      )
+    }
+
+    const router = createMemoryRouter(
+      [
+        {
+          Component: CanonicalPathGuard,
+          children: [
+            {
+              path: '/',
+              Component: HomePage,
+            },
+            {
+              path: '/app/:appId/workflow',
+              Component: WorkflowPage,
+            },
+          ],
+        },
+      ],
+      { initialEntries: ['/app/app-init/workflow/?debug=initial'] },
+    )
+
+    render(<RouterProvider router={router} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('pathname')).toHaveTextContent('/app/app-init/workflow')
+    })
+    expect(screen.getByTestId('ends-workflow')).toHaveTextContent('true')
+    expect(screen.getByTestId('debug-param')).toHaveTextContent('initial')
+
+    await act(async () => {
+      await router.navigate('/')
+    })
+
+    const workflowLink = screen.getByRole('link', { name: 'OpenWorkflowLink' })
+    expect(workflowLink).toHaveAttribute('href', '/app/app-1/workflow?debug=link')
+    await act(async () => {
+      workflowLink.click()
+    })
+    expect(screen.getByTestId('pathname')).toHaveTextContent('/app/app-1/workflow')
+    expect(screen.getByTestId('ends-workflow')).toHaveTextContent('true')
+    expect(screen.getByTestId('debug-param')).toHaveTextContent('link')
+
+    await act(async () => {
+      await router.navigate('/')
+    })
+    await act(async () => {
+      screen.getByRole('button', { name: 'PushWorkflow' }).click()
+    })
+    expect(screen.getByTestId('pathname')).toHaveTextContent('/app/app-2/workflow')
+    expect(screen.getByTestId('ends-workflow')).toHaveTextContent('true')
+    expect(screen.getByTestId('debug-param')).toHaveTextContent('router')
+    expect(router.state.location.hash).toBe('#canvas')
   })
 })

@@ -125,6 +125,30 @@ function normalizeRouteError(error: unknown): Error {
   return new Error(typeof error === 'string' ? error : 'Unexpected route error')
 }
 
+function normalizeRedirectDestination(href: string): string {
+  if (!href.startsWith('/')) return href
+  const suffixIndex = href.search(/[?#]/)
+  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
+  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
+  const canonicalPathname =
+    rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') || '/' : rawPathname
+  return `${canonicalPathname}${suffix}`
+}
+
+export function CanonicalPathGuard() {
+  const location = useLocation()
+  if (location.pathname.length > 1 && location.pathname.endsWith('/')) {
+    const canonicalPathname = location.pathname.replace(/\/+$/, '') || '/'
+    return (
+      <Navigate
+        to={{ pathname: canonicalPathname, search: location.search, hash: location.hash }}
+        replace
+      />
+    )
+  }
+  return <Outlet />
+}
+
 export function RootHydrateFallback() {
   return <div className="min-h-dvh flex-1 bg-background-body" />
 }
@@ -158,7 +182,7 @@ export function AppRouteErrorBoundary() {
   const handleRetry = useRouteErrorRetry()
 
   if (isRedirectError(error)) {
-    return <Navigate to={error.destination} replace />
+    return <Navigate to={normalizeRedirectDestination(error.destination)} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />
@@ -172,7 +196,7 @@ export function RootErrorBoundary() {
   const handleRetry = useRouteErrorRetry({ resetGlobalQueries: true })
 
   if (isRedirectError(error)) {
-    return <Navigate to={error.destination} replace />
+    return <Navigate to={normalizeRedirectDestination(error.destination)} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />
@@ -194,7 +218,7 @@ export function ConsoleErrorBoundary() {
   const handleRetry = useRouteErrorRetry()
 
   if (isRedirectError(error)) {
-    return <Navigate to={error.destination} replace />
+    return <Navigate to={normalizeRedirectDestination(error.destination)} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />

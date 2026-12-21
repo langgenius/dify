@@ -60,6 +60,15 @@ export function createWebServerApp({
   const basePath = (basePathOption ?? env.NEXT_PUBLIC_BASE_PATH) || ''
   const serverRoutes = createServerRoutesApp(basePath)
 
+  app.use('*', async (c, next) => {
+    const requestUrl = new URL(c.req.url)
+    if (requestUrl.pathname.length > 1 && requestUrl.pathname.endsWith('/')) {
+      const canonicalPathname = `/${requestUrl.pathname.replace(/^\/+|\/+$/g, '')}`
+      return c.redirect(`${canonicalPathname}${requestUrl.search}`, 308)
+    }
+    return next()
+  })
+
   const exploreRedirectPaths = basePath
     ? [`${basePath}/explore/apps`, '/explore/apps']
     : ['/explore/apps']

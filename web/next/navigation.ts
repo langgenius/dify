@@ -46,6 +46,18 @@ function stripLeadingBasePath(pathname: string): string {
   return pathname
 }
 
+function normalizePathname(pathname: string): string {
+  return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname
+}
+
+function normalizeInternalHref(href: string): string {
+  if (!href.startsWith('/')) return href
+  const suffixIndex = href.search(/[?#]/)
+  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
+  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
+  return `${normalizePathname(rawPathname)}${suffix}`
+}
+
 function withBasePath(href: string): string {
   const basePath = env.NEXT_PUBLIC_BASE_PATH
   if (!basePath || !href.startsWith('/')) return href
@@ -179,21 +191,23 @@ function createFallbackRouter(
 
   return {
     push: (href, options) => {
+      const normalized = isExternalHref(href) ? href : normalizeInternalHref(href)
       if (standaloneRouter?.push) {
-        standaloneRouter.push(href, options)
+        standaloneRouter.push(normalized, options)
         return
       }
       if (canNavigateDocument) {
-        window.location.assign(isExternalHref(href) ? href : withBasePath(href))
+        window.location.assign(isExternalHref(normalized) ? normalized : withBasePath(normalized))
       }
     },
     replace: (href, options) => {
+      const normalized = isExternalHref(href) ? href : normalizeInternalHref(href)
       if (standaloneRouter?.replace) {
-        standaloneRouter.replace(href, options)
+        standaloneRouter.replace(normalized, options)
         return
       }
       if (canNavigateDocument) {
-        window.location.replace(isExternalHref(href) ? href : withBasePath(href))
+        window.location.replace(isExternalHref(normalized) ? normalized : withBasePath(normalized))
       }
     },
     back: () => {
@@ -234,7 +248,7 @@ function useActiveRouterHooks(): AppRouterInstance {
           window.location.assign(href)
           return
         }
-        void navigate(href, {
+        void navigate(normalizeInternalHref(href), {
           preventScrollReset: options?.scroll === false,
         })
       },
@@ -243,7 +257,7 @@ function useActiveRouterHooks(): AppRouterInstance {
           window.location.replace(href)
           return
         }
-        void navigate(href, {
+        void navigate(normalizeInternalHref(href), {
           replace: true,
           preventScrollReset: options?.scroll === false,
         })
@@ -289,12 +303,12 @@ export function usePathname(): string {
   if (testCtx) return testCtx.pathname
   if (!inRouter) {
     return typeof window !== 'undefined'
-      ? stripLeadingBasePath(window.location.pathname)
+      ? normalizePathname(stripLeadingBasePath(window.location.pathname))
       : '/'
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   const routerLocation = useLocation()
-  return resolveRouterWithHistoryLocation(routerLocation, revision).pathname
+  return normalizePathname(resolveRouterWithHistoryLocation(routerLocation, revision).pathname)
 }
 
 const emptySearchParams = new ReadonlyURLSearchParams()

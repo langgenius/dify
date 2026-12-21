@@ -12,6 +12,7 @@ import ConsoleNotFound from './(console)/not-found'
 import RootLayout from './layout'
 import {
   AppRouteErrorBoundary,
+  CanonicalPathGuard,
   ConsoleErrorBoundary,
   ConsoleRouteShell,
   ExploreAppsRedirect,
@@ -751,6 +752,7 @@ export const appRoutes: RouteObject[] = withCaseSensitiveRoutes([
     HydrateFallback: RootHydrateFallback,
     children: [
       {
+        Component: CanonicalPathGuard,
         ErrorBoundary: AppRouteErrorBoundary,
         children: rootChildren,
       },

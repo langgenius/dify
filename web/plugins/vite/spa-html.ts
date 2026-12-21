@@ -46,6 +46,14 @@ export function spaDevPlugin(projectRoot: string): Plugin {
             ? pathname.slice(configuredBasePath.length) || '/'
             : pathname
 
+        if (routePathname.length > 1 && routePathname.endsWith('/')) {
+          const canonicalRoutePath = `/${routePathname.replace(/^\/+|\/+$/g, '')}`
+          res.statusCode = 308
+          res.setHeader('Location', `${configuredBasePath}${canonicalRoutePath}${search}`)
+          res.end()
+          return
+        }
+
         if (routePathname === '/explore/apps') {
           res.statusCode = 308
           res.setHeader('Location', `${configuredBasePath || '/'}${search}`)

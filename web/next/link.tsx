@@ -62,6 +62,16 @@ function isModifiedEvent(event: MouseEvent<HTMLAnchorElement>): boolean {
   )
 }
 
+function normalizeInternalHref(href: string): string {
+  if (!href.startsWith('/')) return href
+  const suffixIndex = href.search(/[?#]/)
+  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
+  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
+  const canonicalPathname =
+    rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') || '/' : rawPathname
+  return `${canonicalPathname}${suffix}`
+}
+
 function withBasePath(href: string): string {
   const basePath = env.NEXT_PUBLIC_BASE_PATH
   if (!basePath || !href.startsWith('/')) return href
@@ -80,7 +90,8 @@ export default function Link({
   ref,
   ...rest
 }: LinkProps) {
-  const resolvedHref = formatHref(href)
+  const rawHref = formatHref(href)
+  const resolvedHref = isExternalHref(rawHref) ? rawHref : normalizeInternalHref(rawHref)
   const testCtx = useContext(TestNavigationContext)
   const standaloneRouter = useContext(StandaloneRouterContext)
   const inRouter = useInRouterContext()
