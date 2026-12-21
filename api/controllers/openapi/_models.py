@@ -840,12 +840,13 @@ class AppPackageCheckResponse(Hinted):
     issues: list[FolderIssueRow]
 
     @classmethod
-    def of(cls, check: FolderCheck) -> AppPackageCheckResponse:
+    def of(cls, check: FolderCheck, *, hints: list[Hint]) -> AppPackageCheckResponse:
         return cls(
             valid=check.valid,
             savable=check.savable,
             changes=[FolderChangeRow.of(change) for change in check.changes],
             issues=[FolderIssueRow.of(issue) for issue in check.issues],
+            hints=hints,
         )
 
 
@@ -856,8 +857,8 @@ class AppPackageImportResponse(AppPackageCheckResponse):
     )
 
     @classmethod
-    def of_import(cls, result: FolderImport) -> AppPackageImportResponse:
-        return cls(**AppPackageCheckResponse.of(result.check).model_dump(), saved=result.saved)
+    def of_import(cls, result: FolderImport, *, hints: list[Hint]) -> AppPackageImportResponse:
+        return cls(**AppPackageCheckResponse.of(result.check, hints=hints).model_dump(), saved=result.saved)
 
 
 class ReleaseCheckName(StrEnum):

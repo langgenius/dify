@@ -38,6 +38,7 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.installed_plugin_gateway import InstalledPluginGateway
 from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
 from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.query_service import AppDiscoveryService
@@ -142,6 +143,7 @@ def build_app_services(
             tools=StepToolGateway(),
             sign_ins=StepSignInRepository(session_factory=database_client),
             knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
+            plugins=InstalledPluginGateway(),
             limits=FolderLimits(
                 max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
             ),

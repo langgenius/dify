@@ -679,6 +679,12 @@ def folder_graph(folder: Folder) -> dict[str, Any]:
     return _graph(load_app_document(folder))
 
 
+def with_graph(folder: Folder, graph: Mapping[str, Any]) -> dict[str, bytes]:
+    """``folder`` with another graph. Precondition: its ``app.yaml`` is readable and has a workflow."""
+    app = load_app_document(folder)
+    return {**folder, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**app[_WORKFLOW_KEY], _GRAPH_KEY: graph}})}
+
+
 def complete_folder(
     sent: Folder,
     current: Folder,
@@ -693,10 +699,8 @@ def complete_folder(
     Precondition: both folders have a readable ``app.yaml`` and a well-formed graph. A folder with nothing to fill in
     comes back as sent.
     """
-    app = load_app_document(sent)
-    workflow = _mapping(app.get(_WORKFLOW_KEY))
-    graph = workflow.get(_GRAPH_KEY)
-    if not isinstance(graph, dict):
+    graph = folder_graph(sent)
+    if not graph:
         return dict(sent)
     keys = saved_keys or {}
     shown = folder_graph(current)
@@ -706,9 +710,7 @@ def complete_folder(
         for node in graph["nodes"]
     ]
     completed = complete_graph({**graph, "nodes": nodes}, shown=shown, tool_defaults=tool_defaults)
-    if completed == graph:
-        return dict(sent)
-    return {**sent, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**workflow, _GRAPH_KEY: completed}})}
+    return dict(sent) if completed == graph else with_graph(sent, completed)
 
 
 def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:

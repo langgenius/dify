@@ -62,7 +62,7 @@ def test_each_step_with_its_own_account_is_named(
     sign_ins = StepSignInRepository(session_factory=sqlite_session_factory).saved(_CONTEXT, "app-1")
 
     assert sign_ins.accounts == {
-        "search": StepAccount(name="Work", identity=step_identity(_tool("search", work)["data"]))
+        "search": StepAccount(name="Work", short_id=work[-8:], identity=step_identity(_tool("search", work)["data"]))
     }
     assert sign_ins.typed_keys == {}
 

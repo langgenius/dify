@@ -154,7 +154,9 @@ def _with_tool(step_id: str, **data: object) -> dict[str, object]:
 
 def test_an_account_is_lost_when_its_step_is_renamed_or_calls_another_tool() -> None:
     shown = _with_tool("search")
-    lookups = _Lookups(accounts={"search": StepAccount(name="Work", identity=step_identity(_SEARCH))})
+    lookups = _Lookups(
+        accounts={"search": StepAccount(name="Work", short_id="a041330f", identity=step_identity(_SEARCH))}
+    )
 
     assert _found(_with_tool("search", tool_name="images"), shown=shown, lookups=lookups) == []
     assert _found(_with_tool("find"), shown=shown, lookups=lookups) == [(FolderIssueCode.ACCOUNT_LOST, "find")]
@@ -165,7 +167,9 @@ def test_an_account_is_lost_when_its_step_is_renamed_or_calls_another_tool() -> 
 
 
 def test_an_account_is_lost_when_the_step_signs_in_another_way() -> None:
-    lookups = _Lookups(accounts={"search": StepAccount(name="Work", identity=step_identity(_SEARCH))})
+    lookups = _Lookups(
+        accounts={"search": StepAccount(name="Work", short_id="a041330f", identity=step_identity(_SEARCH))}
+    )
 
     found = _found(_with_tool("search", credential_source="end_user"), shown=_with_tool("search"), lookups=lookups)
 
@@ -210,7 +214,9 @@ def test_only_a_credential_typed_into_a_header_is_warned_about() -> None:
 
 
 def test_a_removed_step_takes_its_account_with_it_silently() -> None:
-    lookups = _Lookups(accounts={"search": StepAccount(name="Work", identity=step_identity(_SEARCH))})
+    lookups = _Lookups(
+        accounts={"search": StepAccount(name="Work", short_id="a041330f", identity=step_identity(_SEARCH))}
+    )
 
     assert _found(_graph(_step("start", "start")), shown=_with_tool("search"), lookups=lookups) == []
 

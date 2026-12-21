@@ -1,26 +1,22 @@
 """Read what the steps of a draft sign in with: connected accounts, and API keys typed into HTTP steps."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from typing import Any, Final, override
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
-from graphon.enums import BuiltinNodeTypes
 from machinery.context import RequestContext
 from models.tools import BuiltinToolProvider
 from models.trigger import TriggerSubscription
 from repositories.app.console_repository import require_console_app
+from services.app.package_folder_accounts import STEP_ACCOUNT_KEYS
 from services.app.package_folder_rules import SavedSignIns, StepAccount, StepSignIns
 from services.workflow.http_keys import typed_key
 from services.workflow.kept_values import step_identity
 from services.workflow_service import WorkflowService
 
-_ACCOUNT_KEYS: Final[Mapping[str, str]] = {
-    BuiltinNodeTypes.TOOL: "credential_id",
-    TRIGGER_PLUGIN_NODE_TYPE: "subscription_id",
-}
+_SHORT_ID_LENGTH: Final = 8
 
 
 class StepSignInRepository(StepSignIns):
@@ -37,12 +33,14 @@ class StepSignInRepository(StepSignIns):
             used = {
                 str(node["id"]): (account_id, node["data"])
                 for node in nodes
-                if (account_id := node["data"].get(_ACCOUNT_KEYS.get(node["data"].get("type", ""), "")))
+                if (account_id := node["data"].get(STEP_ACCOUNT_KEYS.get(node["data"].get("type", ""), "")))
             }
             names = self._names(session, context.active_workspace_id, {account_id for account_id, _ in used.values()})
         return SavedSignIns(
             accounts={
-                node_id: StepAccount(name=names[account_id], identity=step_identity(data))
+                node_id: StepAccount(
+                    name=names[account_id], short_id=account_id[-_SHORT_ID_LENGTH:], identity=step_identity(data)
+                )
                 for node_id, (account_id, data) in used.items()
                 if account_id in names
             },

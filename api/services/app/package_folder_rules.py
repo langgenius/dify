@@ -40,10 +40,18 @@ _CREDENTIAL_ID_KEY: Final = "credential_id"
 
 @dataclass(frozen=True)
 class StepAccount:
-    """The connected account a saved step uses. ``identity`` is the ``step_identity`` a step needs to keep it."""
+    """The connected account a saved step uses. ``identity`` is the ``step_identity`` a step needs to keep it.
+
+    ``short_id`` is the end of its id, since two accounts of one provider may share a name.
+    """
 
     name: str
+    short_id: str
     identity: tuple[object, ...]
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} ({self.short_id})"
 
 
 @dataclass(frozen=True)

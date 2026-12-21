@@ -1,5 +1,5 @@
 import io
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
 import pytest
 from flask import Flask, Response
@@ -9,6 +9,7 @@ from werkzeug.exceptions import NotFound
 
 from configs import dify_config
 from controllers.common.errors import ForbiddenError
+from controllers.openapi import app_package
 from controllers.openapi._errors import (
     AppFolderInvalid,
     AppFolderNotExportable,
@@ -16,7 +17,7 @@ from controllers.openapi._errors import (
     DraftChanged,
     DraftNotFound,
 )
-from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse
+from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse, Hint
 from controllers.openapi.app_package import AppPackageCheckApi, AppPackageExportApi, AppPackageImportApi
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
@@ -275,3 +276,28 @@ def test_a_save_that_cannot_run_answers_with_its_reason(
 
     with pytest.raises(answer):
         _import(app, {"app.yaml": b"app: {}\n"})
+
+
+def test_check_and_import_say_how_to_install_what_is_missing(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = FolderCheck(changes=[], issues=[], missing_plugins=("acme/search",))
+    hint = Hint(summary="Install", op="install.plugin", input={"identifiers": ["acme/search:1.0.0@x"]})
+
+    def check_folder(context: RequestContext, app_id: str, folder: Folder) -> FolderCheck:
+        assert (context, app_id, [*folder]) == (_CONTEXT, _APP_ID, ["app.yaml"])
+        return check
+
+    def import_folder(context: RequestContext, app_id: str, folder: Folder) -> FolderImport:
+        return FolderImport(check=check_folder(context, app_id, folder), saved=True)
+
+    def hints(workspace_id: str, plugin_ids: Sequence[str]) -> list[Hint]:
+        assert (workspace_id, plugin_ids) == ("workspace-1", ("acme/search",))
+        return [hint]
+
+    monkeypatch.setattr(app_query_services.apps.package_folders, "check_folder", check_folder)
+    monkeypatch.setattr(app_query_services.apps.package_folders, "import_folder", import_folder)
+    monkeypatch.setattr(app_package, "missing_plugin_hints", hints)
+
+    assert _check(app, {"app.yaml": b"app: {}"}).hints == [hint]
+    assert _import(app, {"app.yaml": b"app: {}"}).hints == [hint]

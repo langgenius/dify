@@ -67,7 +67,7 @@ _PROVIDER_EXAMPLE: Final = "langgenius/tavily/tavily"
 _STANDARD_OUTPUTS: Final = (("text", "string"), ("files", "array[file]"), ("json", "array[object]"))
 _SUGGESTED_PLUGINS: Final = 3
 # A workspace that cannot reach the marketplace still gets its answer soon.
-_SUGGESTION_TIMEOUT: Final = 5.0
+SUGGESTION_TIMEOUT: Final = 5.0
 _ToolProviderController = BuiltinToolProviderController | PluginToolProviderController
 _PROVIDER_PATH: Final = "/workspaces/<string:workspace_id>/tool-providers/<path:provider>"
 
@@ -366,7 +366,7 @@ def _install_hints(ctx: Context, provider: str) -> list[Hint]:
             category=PluginCategory.Tool.value,
             page=1,
             page_size=_SUGGESTED_PLUGINS,
-            timeout=_SUGGESTION_TIMEOUT,
+            timeout=SUGGESTION_TIMEOUT,
         )
     except MarketplaceSearchUnavailableError:
         return _marketplace_hints(ctx, words)

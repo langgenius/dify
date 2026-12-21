@@ -21,7 +21,7 @@ from services.app.package_folder import (
     package_of_folder,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.app.package_folder_rules import SavedSignIns
+from services.app.package_folder_rules import SavedSignIns, StepAccount
 from services.app.package_folder_service import (
     AppPackageFolderService,
     FolderCheck,
@@ -40,6 +40,7 @@ from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
 from services.workflow.graph_completion import ToolDefaults
 from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
+from services.workflow.kept_values import step_identity
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _APP_ID = "app-1"
@@ -186,10 +187,11 @@ class _Defaults:
 @dataclass
 class _SignIns:
     typed_keys: Mapping[str, TypedKey] = field(default_factory=dict)
+    accounts: Mapping[str, StepAccount] = field(default_factory=dict)
 
     def saved(self, context: RequestContext, app_id: str) -> SavedSignIns:
         assert (context, app_id) == (_CONTEXT, _APP_ID)
-        return SavedSignIns(accounts={}, typed_keys=self.typed_keys)
+        return SavedSignIns(accounts=self.accounts, typed_keys=self.typed_keys)
 
 
 class _KnowledgeBases:
@@ -197,6 +199,18 @@ class _KnowledgeBases:
         assert context == _CONTEXT
         assert references
         return ()
+
+
+@dataclass
+class _Plugins:
+    """The workspace has every plugin except ``absent``; None when it cannot be asked."""
+
+    absent: Collection[str] | None = ()
+
+    def missing(self, context: RequestContext, plugin_ids: Collection[str]) -> Collection[str] | None:
+        assert context == _CONTEXT
+        assert plugin_ids
+        return None if self.absent is None else [plugin_id for plugin_id in plugin_ids if plugin_id in self.absent]
 
 
 _LIMITS = FolderLimits(max_entries=100, max_bytes=1024 * 1024)
@@ -210,6 +224,7 @@ def _service(
     saves: _Saves | None = None,
     tools: StepTools | None = None,
     sign_ins: _SignIns | None = None,
+    plugins: _Plugins | None = None,
 ) -> AppPackageFolderService:
     saves = saves or _Saves()
     saves.app = exports
@@ -221,6 +236,7 @@ def _service(
         tools=tools or _Tools(),
         sign_ins=sign_ins or _SignIns(),
         knowledge_bases=_KnowledgeBases(),
+        plugins=plugins or _Plugins(),
         limits=limits,
     )
 
@@ -827,3 +843,119 @@ def test_an_odd_setting_never_breaks_the_check(step_type: str, setting: str, val
 
     assert FolderChange(ChangeKind.ADDED, "step New") in result.changes
     assert result.savable
+
+
+_SEARCH: dict[str, object] = {
+    "type": "tool",
+    "title": "Search",
+    "provider_type": "builtin",
+    "provider_id": "acme/search/search",
+    "provider_name": "acme/search/search",
+    "tool_name": "find",
+    "tool_label": "Find",
+    "tool_node_version": "2",
+    "tool_parameters": dict[str, object](),
+    "tool_configurations": dict[str, object](),
+}
+_TEAM_KEY = StepAccount(name="Team key", short_id="a041330f", identity=step_identity(_SEARCH))
+_LINE = "Team key (a041330f)"
+
+
+def _searching() -> dict[str, bytes]:
+    return _with_step({"id": "search", "data": _SEARCH}, {"source": "start", "target": "search"})
+
+
+def _exported(service: AppPackageFolderService) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(service.export_folder(_CONTEXT, _APP_ID).content)) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def _with_line(folder: Mapping[str, bytes], line: object) -> dict[str, bytes]:
+    app = yaml.safe_load(folder[APP_FILE])
+    app["workflow"]["graph"]["nodes"][-1]["data"]["account"] = line
+    return {**folder, APP_FILE: dump_yaml(app)}
+
+
+def test_the_folder_names_the_account_of_a_step_and_a_save_leaves_the_name_out() -> None:
+    saves = _Saves()
+    service = _service(
+        _Exports(folder=_searching()),
+        sign_ins=_SignIns(accounts={"search": _TEAM_KEY}),
+        saves=saves,
+    )
+    folder = _exported(service)
+
+    assert yaml.safe_load(folder[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]["account"] == _LINE
+    assert service.check_folder(_CONTEXT, _APP_ID, folder) == FolderCheck(changes=[], issues=[])
+
+    renamed = {**folder, APP_FILE: folder[APP_FILE].replace(b"title: Search", b"title: Look up")}
+    assert service.import_folder(_CONTEXT, _APP_ID, renamed).saved
+    [package] = saves.saved
+    assert b"Team key" not in folder_of_package(package)[APP_FILE]
+
+
+@pytest.mark.parametrize("line", ["Another key (12345678)", ["x"]])
+def test_an_account_written_into_the_folder_changes_nothing_and_says_so(line: object) -> None:
+    service = _service(
+        _Exports(folder=_searching()),
+        sign_ins=_SignIns(accounts={"search": _TEAM_KEY}),
+    )
+
+    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_exported(service), line))
+
+    assert check.changes == []
+    [issue] = check.issues
+    assert (issue.code, issue.node_id) == (FolderIssueCode.ACCOUNT_IGNORED, "search")
+    assert "It keeps 'Team key (a041330f)'" in issue.message
+
+
+def test_an_empty_account_line_is_one_left_out() -> None:
+    service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_exported(service), None))
+
+    assert check == FolderCheck(changes=[], issues=[])
+
+
+def test_a_copied_step_does_not_get_the_account_its_copy_names() -> None:
+    service = _service(_Exports(folder=_folder()))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, _with_line(_with_step({"id": "copy", "data": _SEARCH}), _LINE))
+
+    assert [issue.message for issue in check.issues if issue.code is FolderIssueCode.ACCOUNT_IGNORED] == [
+        "Step 'copy' says it uses the account 'Team key (a041330f)', but a folder cannot choose an account. It has "
+        "none of its own; a person can connect another one in Dify"
+    ]
+
+
+def test_each_step_and_agent_that_needs_a_missing_plugin_is_an_error_that_can_be_saved() -> None:
+    soul: dict[str, object] = {
+        "schema_version": 1,
+        "config_skills": [{"name": "research"}],
+        "config_files": [],
+        "model": {"plugin_id": "acme/chat", "model_provider": "acme/chat/chat", "model": "m"},
+    }
+    sent = _searching()
+    app = yaml.safe_load(sent[APP_FILE])
+    app["agent_packages"]["helper"]["soul"] = soul
+    service = _service(_Exports(folder=_folder()), plugins=_Plugins(absent=["acme/search", "acme/chat"]))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, {**sent, APP_FILE: dump_yaml(app)})
+
+    found = [issue for issue in check.issues if issue.code is FolderIssueCode.PLUGIN_MISSING]
+    assert [(issue.message, issue.node_id) for issue in found] == [
+        ("Step 'search' needs the plugin 'acme/search', which is not installed here", "search"),
+        ("Agent 'helper' needs the plugin 'acme/chat', which is not installed here", None),
+    ]
+    assert check.missing_plugins == ("acme/chat", "acme/search")
+    assert not check.valid
+    assert check.savable
+
+
+def test_an_unanswered_plugin_lookup_is_a_warning() -> None:
+    service = _service(_Exports(folder=_folder()), plugins=_Plugins(absent=None))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, _searching())
+
+    assert [issue.code for issue in check.issues] == [FolderIssueCode.PLUGINS_UNKNOWN]
+    assert (check.valid, check.missing_plugins) == (True, ())

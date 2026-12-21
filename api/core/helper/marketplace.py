@@ -27,7 +27,9 @@ def download_plugin_pkg(plugin_unique_identifier: str) -> bytes:
     return download_with_size_limit(get_plugin_pkg_url(plugin_unique_identifier), dify_config.PLUGIN_MAX_PACKAGE_SIZE)
 
 
-def batch_fetch_plugin_manifests(plugin_ids: list[str]) -> Sequence[MarketplacePluginDeclaration]:
+def batch_fetch_plugin_manifests(
+    plugin_ids: list[str], *, timeout: float = MARKETPLACE_TIMEOUT
+) -> Sequence[MarketplacePluginDeclaration]:
     if len(plugin_ids) == 0:
         return []
 
@@ -36,7 +38,7 @@ def batch_fetch_plugin_manifests(plugin_ids: list[str]) -> Sequence[MarketplaceP
         url,
         json={"plugin_ids": plugin_ids},
         headers={"X-Dify-Version": dify_config.project.version},
-        timeout=MARKETPLACE_TIMEOUT,
+        timeout=timeout,
     )
     response.raise_for_status()
 

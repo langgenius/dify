@@ -30,6 +30,7 @@ from controllers.openapi._errors import (
 )
 from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
+from controllers.openapi.plugins import missing_plugin_hints
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
@@ -133,7 +134,8 @@ class AppPackageCheckApi(Resource):
             raise NotFound(str(error)) from error
         except WorkflowNotFoundError as error:
             raise DraftNotFound() from error
-        return AppPackageCheckResponse.of(result), HTTPStatus.OK
+        hints = missing_plugin_hints(ctx.active_workspace_id, result.missing_plugins)
+        return AppPackageCheckResponse.of(result, hints=hints), HTTPStatus.OK
 
 
 @openapi_ns.route("/apps/<string:app_id>/package:import")
@@ -173,4 +175,5 @@ class AppPackageImportApi(Resource):
             raise ForbiddenError(str(error)) from error
         except DraftChangedError as error:
             raise DraftChanged() from error
-        return AppPackageImportResponse.of_import(result), HTTPStatus.OK
+        hints = missing_plugin_hints(ctx.active_workspace_id, result.check.missing_plugins)
+        return AppPackageImportResponse.of_import(result, hints=hints), HTTPStatus.OK

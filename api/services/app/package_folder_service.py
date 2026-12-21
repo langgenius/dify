@@ -18,7 +18,7 @@ Invariants:
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Protocol
 
 from machinery.context import RequestContext
@@ -40,7 +40,9 @@ from services.app.package_folder import (
     path_problems,
     zip_folder,
 )
+from services.app.package_folder_accounts import account_line_issues, with_account_lines, without_account_lines
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_plugins import InstalledPlugins, plugin_report
 from services.app.package_folder_rules import (
     KnowledgeBases,
     SavedSignIns,
@@ -155,6 +157,7 @@ class FolderCheck:
 
     changes: list[FolderChange]
     issues: list[FolderIssue]
+    missing_plugins: tuple[str, ...] = ()
 
     @property
     def valid(self) -> bool:
@@ -210,6 +213,7 @@ class AppPackageFolderService:
         tools: StepTools,
         sign_ins: StepSignIns,
         knowledge_bases: KnowledgeBases,
+        plugins: InstalledPlugins,
         limits: FolderLimits,
     ) -> None:
         self._packages = packages
@@ -219,6 +223,7 @@ class AppPackageFolderService:
         self._tools = tools
         self._sign_ins = sign_ins
         self._knowledge_bases = knowledge_bases
+        self._plugins = plugins
         self._limits = limits
 
     def _current_app(self, context: RequestContext, app_id: str) -> _CurrentApp:
@@ -233,7 +238,8 @@ class AppPackageFolderService:
         and what ``AppPackageExports`` raises for the app itself.
         """
         current = self._current_app(context, app_id)
-        folder = folder_of_package(current.package)
+        accounts = self._sign_ins.saved(context, app_id).accounts
+        folder = with_account_lines(folder_of_package(current.package), accounts)
         problems = [*path_problems(folder), *self._limit_problems(folder)]
         if problems:
             raise FolderNotExportableError(problems)
@@ -292,7 +298,7 @@ class AppPackageFolderService:
                 raise
             return self._import(context, app_id, folder, attempts=attempts - 1)
         failed = [] if result.error is None else [FolderIssue(FolderIssueCode.SAVE_FAILED, result.error, None)]
-        saved_check = FolderCheck(changes=check.changes, issues=[*check.issues, *failed, *result.warnings])
+        saved_check = replace(check, issues=[*check.issues, *failed, *result.warnings])
         return FolderImport(check=saved_check, saved=result.error is None)
 
     def _checked(self, context: RequestContext, app_id: str, folder: Folder) -> _Checked:
@@ -303,10 +309,14 @@ class AppPackageFolderService:
             refused = FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems])
             return _Checked(refused, None, saved.token)
         current = folder_of_package(saved.package, like=sent_app)
-        issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
+        sign_ins = self._sign_ins.saved(context, app_id)
+        folder, account_lines = without_account_lines(folder)
+        issues = [
+            *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
+            *account_line_issues(account_lines, sign_ins.accounts),
+        ]
         sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
         unreadable = unreadable_parts(sent_graph)
-        sign_ins = self._sign_ins.saved(context, app_id)
         if not unreadable:
             tools = self._tools.defaults(context)
             folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=sign_ins.typed_keys)
@@ -324,11 +334,17 @@ class AppPackageFolderService:
         else:
             issues.extend(self._package_issues(packed))
             compared = folder_of_package(packed.package, like=sent_app)
+        missing_plugins: tuple[str, ...] = ()
+        if packed is not None and not unreadable:
+            report = plugin_report(context, load_app_document(folder), self._plugins)
+            issues.extend(report.issues)
+            missing_plugins = report.missing
         issues.extend(
             [FolderIssue.of_graph(issue) for issue in unreadable]
             or self._graph_issues(context, app_id, sent=folder, current=current, sign_ins=sign_ins)
         )
-        return _Checked(FolderCheck(changes=folder_changes(current, compared), issues=issues), packed, saved.token)
+        check = FolderCheck(folder_changes(current, compared), issues, missing_plugins)
+        return _Checked(check, packed, saved.token)
 
     def _package_issues(self, packed: PackedFolder) -> list[FolderIssue]:
         validation = self._validator.validate_package(packed.package)
