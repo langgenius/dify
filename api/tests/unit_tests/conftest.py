@@ -429,7 +429,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
     from extensions.application_services.app import build_app_services
     from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
-    from extensions.ext_redis import redis_client
+    from extensions.ext_redis import RedisClientWrapper, redis_client
     from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
@@ -441,6 +441,8 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
     from tests.helpers.unit.services.dataset_ports import ListedDatasets
 
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
+    redis = create_autospec(RedisClientWrapper, instance=True)
+    redis.get.return_value = None
     return build_app_services(
         webapp_access=build_webapp_access(
             webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
@@ -465,6 +467,7 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
             store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ),
         datasets=ListedDatasets(),
+        redis=redis,
     )
 
 

@@ -7,6 +7,8 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.ext_redis import RedisClientWrapper
+from extensions.ext_socketio import sio
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -18,6 +20,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.open_editor_repository import RedisReplacementIds, SQLAlchemyDraftStamps
 from repositories.app.step_sign_in_repository import StepSignInRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
@@ -35,11 +38,13 @@ from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app.console_service import ConsoleAppService
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
+from services.app.editor_notice_gateway import EditorNoticeGateway
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.installed_plugin_gateway import InstalledPluginGateway
 from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
+from services.app.open_editors import OpenEditors
 from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.query_service import AppDiscoveryService
 from services.app.step_tool_gateway import StepToolGateway
@@ -64,6 +69,7 @@ class AppServices:
     exports: AppExportService
     dsl_imports: DslImportService
     package_folders: AppPackageFolderService
+    open_editors: OpenEditors
     discovery: AppDiscoveryService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
@@ -108,7 +114,13 @@ def build_app_services(
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
     datasets: AccessibleDatasets,
+    redis: RedisClientWrapper,
 ) -> AppServices:
+    open_editors = OpenEditors(
+        drafts=SQLAlchemyDraftStamps(session_factory=database_client),
+        replacements=RedisReplacementIds(redis_client=redis),
+        notices=EditorNoticeGateway(emit=sio.emit),
+    )
     transfers = AppTransferGateway(
         session_factory=database_client,
         dsl_factory=AppDslService,
@@ -130,7 +142,9 @@ def build_app_services(
             provider=audio_provider_gateway,
             access=webapp_access,
         ),
-        imports=AppImportService(accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers),
+        imports=AppImportService(
+            accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers, open_editors=open_editors
+        ),
         exports=AppExportService(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
         ),
@@ -144,10 +158,12 @@ def build_app_services(
             sign_ins=StepSignInRepository(session_factory=database_client),
             knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
             plugins=InstalledPluginGateway(),
+            open_editors=open_editors,
             limits=FolderLimits(
                 max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
             ),
         ),
+        open_editors=open_editors,
         discovery=AppDiscoveryService(
             apps=repository,
             workspaces=WorkspaceRepository(database_client),

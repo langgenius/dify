@@ -71,6 +71,7 @@ from fields.workflow_run_fields import (
     node_execution_response_source,
 )
 from fields.workflow_version_fields import (
+    DraftWorkflowResponse,
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
     WorkflowPaginationResponse,
@@ -146,7 +147,9 @@ class SyncDraftWorkflowPayload(BaseModel):
     features: dict[str, Any]
     hash: str | None = None
     force: bool = Field(default=False, strict=True, description="Explicitly confirm saving an empty workflow graph.")
-    is_collaborative: bool = Field(default=False, alias="_is_collaborative")
+    is_collaborative: bool = Field(
+        default=False, alias="_is_collaborative", description="Sent by pages from before every save was graph only."
+    )
     environment_variable_patch: SyncEnvironmentVariablePatchPayload | None = None
     conversation_variables: list[dict[str, Any]] = Field(
         default_factory=list,
@@ -411,6 +414,7 @@ register_response_schema_models(
     WorkflowConversationVariableResponse,
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
+    DraftWorkflowResponse,
     WorkflowResponse,
     WorkflowPaginationResponse,
     WorkflowOnlineUser,
@@ -459,7 +463,7 @@ class DraftWorkflowApi(Resource):
     @console_ns.response(
         200,
         "Draft workflow retrieved successfully",
-        console_ns.models[WorkflowResponse.__name__],
+        console_ns.models[DraftWorkflowResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
     @setup_required
@@ -473,6 +477,8 @@ class DraftWorkflowApi(Resource):
         """
         Get draft workflow
         """
+        # Read before the graph: an old id with a new graph costs a page one load, the reverse would lose an import.
+        replacement_id = application_services().apps.open_editors.replacement_id(app_model.id)
         # fetch draft workflow by app_model
         workflow_service = WorkflowService()
         workflow = workflow_service.get_draft_workflow(app_model=app_model, session=session)
@@ -484,13 +490,14 @@ class DraftWorkflowApi(Resource):
 
         # Return workflow with response-only Agent node job projection so the
         # front-end can treat draft graph node data as the editing source.
-        response = WorkflowResponse.model_validate(
+        response = DraftWorkflowResponse.model_validate(
             WorkflowResponseSource(workflow, session=session), from_attributes=True
         ).model_dump(mode="json")
         response["graph"] = WorkflowAgentPublishService.project_draft_bindings_to_graph(
             session=session,
             draft_workflow=workflow,
         )
+        response["replacement_id"] = replacement_id
         return response
 
     @error_responses(DraftWorkflowNotSync)
@@ -566,7 +573,8 @@ class DraftWorkflowApi(Resource):
                 environment_variable_upserts=environment_variable_upserts,
                 deleted_environment_variable_ids=deleted_environment_variable_ids,
                 preserve_environment_variables=True,
-                graph_only=args_model.is_collaborative,
+                # Settings have their own endpoints. The ones sent here may be older than the saved ones.
+                graph_only=True,
                 serialize_creation=True,
             )
         except WorkflowHashNotEqualError as caught_error:

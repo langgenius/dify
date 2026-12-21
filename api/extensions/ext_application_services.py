@@ -773,6 +773,7 @@ def build_application_services(
         rbac_members=rbac.members,
         tracing_configs=tracing_configs,
         datasets=knowledge.datasets,
+        redis=redis,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
