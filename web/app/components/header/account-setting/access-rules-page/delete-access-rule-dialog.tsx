@@ -63,7 +63,6 @@ export function DeleteAccessRuleDialog({
       {({ payload: rule }) =>
         rule && (
           <AlertDialogContent
-            backdropProps={{ forceRender: true }}
             finalFocus={() => {
               if (canDeleteRule(rule.id)) return true
               const fallback = fallbackFocusRef.current

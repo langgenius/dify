@@ -82,7 +82,6 @@ export function GitHubInstallContent({
       <DialogContent
         ref={popupRef}
         className="max-h-[calc(100dvh-3rem)] w-140"
-        backdropProps={{ forceRender: true }}
         initialFocus={(interaction) =>
           interaction === 'touch'
             ? popupRef.current

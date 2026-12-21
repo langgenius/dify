@@ -6,7 +6,11 @@ import { cn } from '../cn'
 import { IconButton } from '../icon-button'
 import { focusRingClassName } from '../internal/focus'
 import { modalBackdropClassName, nestedDialogVeilClassName } from '../internal/overlay'
-import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
+import {
+  OverlayModalityProvider,
+  SharedBackdropProvider,
+  useOverlayModality,
+} from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const SheetClose = BaseDialog.Close
@@ -62,13 +66,13 @@ type SheetContentProps = Omit<BaseDialog.Popup.Props, 'children'> & {
  * Renders a `<div>` element.
  */
 function SheetContent({ children, className, side = 'end', ...props }: SheetContentProps) {
-  const { modal, nestedInNonModal } = useOverlayModality()
+  const { modal, needsBackdrop } = useOverlayModality()
 
   return (
     <BaseDialog.Portal>
       {modal && (
         <BaseDialog.Backdrop
-          forceRender={nestedInNonModal}
+          forceRender={needsBackdrop}
           className={cn(
             modalBackdropClassName,
             'duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out',
@@ -91,7 +95,7 @@ function SheetContent({ children, className, side = 'end', ...props }: SheetCont
         data-side={side}
         data-modal={modal ? '' : undefined}
       >
-        {children}
+        <SharedBackdropProvider>{children}</SharedBackdropProvider>
       </BaseDialog.Popup>
     </BaseDialog.Portal>
   )
