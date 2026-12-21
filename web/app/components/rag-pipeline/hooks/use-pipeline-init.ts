@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toIconInfo } from '@/app/components/datasets/dataset-fields'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { importedPipelineDraft } from '@/app/components/workflow/utils/imported-draft'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { consoleClient } from '@/service/console'
@@ -38,7 +39,8 @@ export const usePipelineInit = () => {
       setRagPipelineVariables,
     } = workflowStore.getState()
     try {
-      const res = await fetchPipelineWorkflowDraft(pipelineId)
+      const res =
+        importedPipelineDraft.take(pipelineId) ?? (await fetchPipelineWorkflowDraft(pipelineId))
       setData(res)
       setDraftUpdatedAt(res.updated_at)
       setToolPublished(res.tool_published)

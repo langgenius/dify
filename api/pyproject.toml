@@ -7,6 +7,7 @@ dependencies = [
     # Legacy: mature and widely deployed
     "bleach>=6.4.0,<7.0.0",
     "boto3>=1.43.107,<2.0.0",
+    "cachetools>=6.2.6,<7.0.0",
     "celery>=5.6.3,<6.0.0",
     "croniter>=6.2.2,<7.0.0",
     "dify-agent",
@@ -57,7 +58,7 @@ dependencies = [
     "botbuilder-schema>=4.17.0,<5.0.0",
     "botframework-connector>=4.17.0,<5.0.0",
     "fastopenapi[flask]==0.7.0",
-    "graphon==0.9.0",
+    "graphon==0.10.0",
     "httpx-sse==0.4.3",
     "json-repair==0.60.1",
     "lark-oapi==1.7.2",
@@ -79,8 +80,6 @@ exclude = ["providers/vdb/__pycache__", "providers/trace/__pycache__"]
 [tool.uv.sources]
 dify-agent = { path = "../dify-agent", editable = true }
 flask-restx = { git = "https://github.com/asukaminato0721/flask-restx", rev = "e44a2861b854" }
-# Draft only: use the upstream ExternalWait implementation until a release contains it.
-graphon = { url = "https://github.com/langgenius/graphon/archive/58e5c313c8518b25d7db353c0a3262eebfb00186.tar.gz" }
 dify-vdb-alibabacloud-mysql = { workspace = true }
 dify-vdb-analyticdb = { workspace = true }
 dify-vdb-baidu = { workspace = true }
@@ -151,6 +150,7 @@ dev = [
     "faker>=40.44.0",
     "lxml-stubs>=0.5.1",
     "ruff>=0.17.3",
+    "pymysql>=1.1.2,<2.0.0",
     "pytest>=9.2.0",
     "pytest-benchmark>=5.3.0",
     "pytest-cov>=7.1.0",

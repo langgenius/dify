@@ -151,15 +151,16 @@ const ModelLoadBalancingConfigs = ({
     return draftConfig.configs
   }, [draftConfig])
 
+  const draftConfigs = draftConfig?.configs
   const handleRemove = useCallback(
     (credentialId: string) => {
-      const index = draftConfig?.configs.findIndex(
+      const index = draftConfigs?.findIndex(
         (item) => item.credential_id === credentialId && item.name !== '__inherit__',
       )
       if (typeof index === 'number' && index > -1) updateConfigEntry(index, () => undefined)
       onRemove?.(credentialId)
     },
-    [draftConfig?.configs, updateConfigEntry, onRemove],
+    [draftConfigs, updateConfigEntry, onRemove],
   )
 
   if (!draftConfig) return null

@@ -263,7 +263,7 @@ function ClassicSettingsFields({
                   ($) =>
                     $['agentDetail.configure.knowledgeRetrieval.dialog.query.customInputLabel'],
                 )}
-                className="h-20 resize-none rounded-lg px-3 py-2 system-sm-regular"
+                className="h-20 resize-none"
                 placeholder={t(
                   ($) =>
                     $['agentDetail.configure.knowledgeRetrieval.dialog.query.customPlaceholder'],

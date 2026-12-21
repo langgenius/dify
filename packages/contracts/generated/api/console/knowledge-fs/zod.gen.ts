@@ -445,43 +445,6 @@ export const zKnowledgeFsQueryImageReference = z.object({
 })
 
 /**
- * KnowledgeFSAdmittedQueryRequest
- */
-export const zKnowledgeFsAdmittedQueryRequest = z.object({
-  activeDocumentIds: z.array(z.string()).max(100).optional(),
-  activeEntityIds: z.array(z.string()).max(100).optional(),
-  knowledgeSpaceId: z.string().min(1),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
-  query: z.string().max(16000).nullish(),
-  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
-  sessionId: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSQueryCreatePayload
- */
-export const zKnowledgeFsQueryCreatePayload = z.object({
-  activeDocumentIds: z.array(z.string()).max(100).optional(),
-  activeEntityIds: z.array(z.string()).max(100).optional(),
-  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
-  query: z.string().max(16000).nullish(),
-  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
-  sessionId: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSQueryAdmissionResponse
- */
-export const zKnowledgeFsQueryAdmissionResponse = z.object({
-  expires_at: z.iso.datetime(),
-  operation_id: z.literal('createQuery'),
-  request: zKnowledgeFsAdmittedQueryRequest,
-  token: z.string(),
-  trace_id: z.string(),
-  url: z.string(),
-})
-
-/**
  * KnowledgeFSResearchTaskPlanPayload
  */
 export const zKnowledgeFsResearchTaskPlanPayload = z.object({
@@ -3931,6 +3894,109 @@ export const zKnowledgeFsUploadSessionMutationResponse = z.object({
  */
 export const zKnowledgeFsSmallFileUploadResponse = z.object({
   session: zKnowledgeFsUploadSessionResponse,
+})
+
+/**
+ * KnowledgeFSRetrievalCustomMetadataCondition
+ */
+export const zKnowledgeFsRetrievalCustomMetadataCondition = z.object({
+  comparisonOperator: z.enum([
+    '<',
+    '=',
+    '>',
+    'after',
+    'before',
+    'contains',
+    'empty',
+    'end with',
+    'in',
+    'is',
+    'is not',
+    'not contains',
+    'not empty',
+    'not in',
+    'start with',
+    '≠',
+    '≤',
+    '≥',
+  ]),
+  fieldType: z.enum(['number', 'string', 'time']),
+  name: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[a-z][a-z0-9_]*$/),
+  value: z.union([z.string(), z.int(), z.number()]).nullish(),
+})
+
+/**
+ * KnowledgeFSRetrievalCustomMetadataFilter
+ */
+export const zKnowledgeFsRetrievalCustomMetadataFilter = z.object({
+  conditions: z.array(zKnowledgeFsRetrievalCustomMetadataCondition).max(50).optional(),
+  logicalOperator: z.enum(['and', 'or']).optional().default('and'),
+})
+
+/**
+ * KnowledgeFSRetrievalMetadataFilters
+ *
+ * Accept workflow field names and public aliases, emitting only supplied filters on admission.
+ */
+export const zKnowledgeFsRetrievalMetadataFilters = z.object({
+  createdAfter: z.string().max(64).nullish(),
+  createdBefore: z.string().max(64).nullish(),
+  customMetadata: zKnowledgeFsRetrievalCustomMetadataFilter.nullish(),
+  documentTypes: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  entities: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  freshnessStatuses: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  languages: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  nodeKinds: z
+    .array(z.enum(['chunk', 'image', 'section', 'summary', 'table']))
+    .max(100)
+    .nullish(),
+  sourceIds: z.array(z.string().min(1).max(512)).max(100).nullish(),
+  tags: z.array(z.string().min(1).max(512)).max(100).nullish(),
+})
+
+/**
+ * KnowledgeFSAdmittedQueryRequest
+ */
+export const zKnowledgeFsAdmittedQueryRequest = z.object({
+  activeDocumentIds: z.array(z.string()).max(100).optional(),
+  activeEntityIds: z.array(z.string()).max(100).optional(),
+  filters: zKnowledgeFsRetrievalMetadataFilters.nullish(),
+  knowledgeSpaceId: z.string().min(1),
+  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
+  query: z.string().max(16000).nullish(),
+  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
+  sessionId: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSQueryCreatePayload
+ *
+ * Public interactive query. Filters narrow one request and confer no permission.
+ */
+export const zKnowledgeFsQueryCreatePayload = z.object({
+  activeDocumentIds: z.array(z.string()).max(100).optional(),
+  activeEntityIds: z.array(z.string()).max(100).optional(),
+  filters: zKnowledgeFsRetrievalMetadataFilters.nullish(),
+  mode: z.enum(['auto', 'deep', 'fast', 'research']).nullish(),
+  query: z.string().max(16000).nullish(),
+  queryImages: z.array(zKnowledgeFsQueryImageReference).max(4).optional(),
+  sessionId: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSQueryAdmissionResponse
+ */
+export const zKnowledgeFsQueryAdmissionResponse = z.object({
+  expires_at: z.iso.datetime(),
+  operation_id: z.literal('createQuery'),
+  request: zKnowledgeFsAdmittedQueryRequest,
+  token: z.string(),
+  trace_id: z.string(),
+  url: z.string(),
 })
 
 /**

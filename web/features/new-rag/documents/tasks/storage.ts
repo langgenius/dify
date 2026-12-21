@@ -53,16 +53,18 @@ export const dismissBackgroundTaskAtom = atom(null, (get, set, taskId: string) =
   })
 })
 
-export const restoreBackgroundTaskAtom = atom(null, (get, set, taskId: string) => {
-  const knowledgeSpaceId = get(documentsKnowledgeSpaceIdAtom)
-  set(backgroundTaskDismissalsAtom, (current) => {
-    const taskIds = current[knowledgeSpaceId]
-    if (!taskIds?.includes(taskId)) return current
+export const restoreBackgroundTaskAtom = atom(
+  null,
+  (_get, set, { knowledgeSpaceId, taskId }: { knowledgeSpaceId: string; taskId: string }) => {
+    set(backgroundTaskDismissalsAtom, (current) => {
+      const taskIds = current[knowledgeSpaceId]
+      if (!taskIds?.includes(taskId)) return current
 
-    const nextTaskIds = taskIds.filter((id) => id !== taskId)
-    if (nextTaskIds.length) return { ...current, [knowledgeSpaceId]: nextTaskIds }
+      const nextTaskIds = taskIds.filter((id) => id !== taskId)
+      if (nextTaskIds.length) return { ...current, [knowledgeSpaceId]: nextTaskIds }
 
-    const { [knowledgeSpaceId]: _removed, ...rest } = current
-    return rest
-  })
-})
+      const { [knowledgeSpaceId]: _removed, ...rest } = current
+      return rest
+    })
+  },
+)

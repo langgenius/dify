@@ -1,7 +1,7 @@
 'use client'
 import type { HumanInputV2FormTransport } from './types'
 import type { Locale } from '@/i18n/locale'
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { isTerminalFormError, normalizeHumanInputV2Error } from './errors'
 import { humanInputV2SessionReducer, initialHumanInputV2SessionState } from './session-reducer'
 
@@ -19,24 +19,25 @@ export const useHumanInputV2FormSession = ({
   language,
 }: UseHumanInputV2FormSessionOptions) => {
   const [state, dispatch] = useReducer(humanInputV2SessionReducer, initialHumanInputV2SessionState)
-  const [runtime] = useState(() => ({
+  const runtimeRef = useRef({
     token,
     transport,
     controller: undefined as AbortController | undefined,
     accessing: false,
     submitting: false,
-  }))
+  })
   const requestLanguageRef = useRef(language)
   useEffect(() => {
     // A locale change affects the next request without restarting this challenge.
     requestLanguageRef.current = language
   }, [language])
   const isCurrent = useCallback(
-    (signal: AbortSignal) => runtime.controller?.signal === signal && !signal.aborted,
-    [runtime],
+    (signal: AbortSignal) => runtimeRef.current.controller?.signal === signal && !signal.aborted,
+    [],
   )
   const requestAccess = useCallback(
     async (signal: AbortSignal, preserveChallenge: boolean) => {
+      const runtime = runtimeRef.current
       if (!isCurrent(signal) || runtime.accessing || runtime.submitting) return
       runtime.accessing = true
       dispatch({ type: 'access-requested' })
@@ -67,11 +68,12 @@ export const useHumanInputV2FormSession = ({
         if (isCurrent(signal)) runtime.accessing = false
       }
     },
-    [isCurrent, now, runtime],
+    [isCurrent, now],
   )
 
   const load = useCallback(
     async (signal: AbortSignal) => {
+      const runtime = runtimeRef.current
       try {
         const definition = await runtime.transport.getForm(runtime.token, { signal })
         if (!isCurrent(signal)) return
@@ -87,17 +89,18 @@ export const useHumanInputV2FormSession = ({
         })
       }
     },
-    [isCurrent, requestAccess, runtime],
+    [isCurrent, requestAccess],
   )
 
   useEffect(() => {
+    const runtime = runtimeRef.current
     const controller = new AbortController()
     runtime.controller = controller
     runtime.accessing = false
     runtime.submitting = false
     void load(controller.signal)
     return () => runtime.controller?.abort()
-  }, [load, runtime])
+  }, [load])
 
   useEffect(() => {
     if (!state.challenge || state.phase === 'submitting') return
@@ -117,6 +120,7 @@ export const useHumanInputV2FormSession = ({
   }, [now, state.challenge, state.phase])
 
   const retryForm = useCallback(() => {
+    const runtime = runtimeRef.current
     runtime.controller?.abort()
     const controller = new AbortController()
     runtime.controller = controller
@@ -124,17 +128,17 @@ export const useHumanInputV2FormSession = ({
     runtime.submitting = false
     dispatch({ type: 'reset' })
     void load(controller.signal)
-  }, [load, runtime])
+  }, [load])
 
   const retryAccess = useCallback(() => {
-    const signal = runtime.controller?.signal
+    const signal = runtimeRef.current.controller?.signal
     if (signal) void requestAccess(signal, false)
-  }, [requestAccess, runtime])
+  }, [requestAccess])
   const resendAccess = useCallback(() => {
-    const signal = runtime.controller?.signal
+    const signal = runtimeRef.current.controller?.signal
     if (!signal || !state.challenge || now() < state.challenge.resendAt) return
     void requestAccess(signal, now() < state.challenge.expiresAt)
-  }, [now, requestAccess, runtime, state.challenge])
+  }, [now, requestAccess, state.challenge])
   const setOtpCode = useCallback((otpCode: string) => {
     dispatch({ type: 'otp-changed', otpCode: otpCode.replace(/\D/g, '').slice(0, 6) })
   }, [])
@@ -146,6 +150,7 @@ export const useHumanInputV2FormSession = ({
   )
   const submit = useCallback(
     async (inputs: Record<string, unknown>, action: string) => {
+      const runtime = runtimeRef.current
       const signal = runtime.controller?.signal
       if (!signal || !isCurrent(signal) || runtime.submitting) return
       const challenge = state.challenge
@@ -184,7 +189,7 @@ export const useHumanInputV2FormSession = ({
         if (isCurrent(signal)) runtime.submitting = false
       }
     },
-    [isCurrent, now, runtime, state.challenge, state.otpCode],
+    [isCurrent, now, state.challenge, state.otpCode],
   )
 
   return { state, canSubmit, retryForm, retryAccess, resendAccess, setOtpCode, submit }

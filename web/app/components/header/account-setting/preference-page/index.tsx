@@ -1,6 +1,7 @@
 'use client'
 import type { ThemePreference } from '@/features/theme/theme'
 import type { Locale } from '@/i18n/locale'
+import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
@@ -17,7 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { TimezoneCombobox } from '@/features/account-profile/timezone-combobox'
+import { TimezoneSelect } from '@/features/account-profile/timezone-select'
 import { useThemePreference } from '@/features/theme/hooks'
 import { themeOptions } from '@/features/theme/theme'
 import { setLocaleOnClient } from '@/i18n/client'
@@ -116,12 +117,14 @@ export default function PreferencePage() {
           </SelectContent>
         </Select>
       </div>
-      <TimezoneCombobox
-        label={t(($) => $['language.timezone'], { ns: 'common' })}
-        value={userProfile.timezone}
-        readOnly={updateProfile.isPending}
-        onValueChange={(timezone) => updateProfile.mutate({ body: { timezone } })}
-      />
+      <Field>
+        <TimezoneSelect
+          label={t(($) => $['language.timezone'], { ns: 'common' })}
+          value={userProfile.timezone}
+          readOnly={updateProfile.isPending}
+          onValueChange={(timezone) => updateProfile.mutate({ body: { timezone } })}
+        />
+      </Field>
     </div>
   )
 }
