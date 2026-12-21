@@ -51,7 +51,6 @@ def test_clear_orphaned_file_records_keeps_files_used_as_segment_attachments(
     assert sqlite_session.get(SegmentAttachmentBinding, binding_id) is not None
 
 
-
 def test_migrate_oss_updates_storage_type_with_an_owned_session(
     sqlite_session: Session,
     sqlite_engine: Engine,
