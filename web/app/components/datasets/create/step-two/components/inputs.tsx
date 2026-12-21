@@ -69,9 +69,9 @@ export const DelimiterInput = ({
       }
     >
       <Input
+        size="lg"
         id={inputId}
         type="text"
-        className="h-9"
         placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })}
         value={isComposing.current ? compositionValue : value}
         onValueChange={(value) => {
@@ -95,7 +95,7 @@ export const DelimiterInput = ({
 }
 
 type CompoundNumberInputProps = Omit<NumberFieldProps, 'children' | 'className' | 'onValueChange'> &
-  Omit<NumberFieldInputProps, 'children' | 'size' | 'onChange'> & {
+  Omit<NumberFieldInputProps, 'children' | 'onChange'> & {
     label: string
     unit?: ReactNode
     size?: NumberFieldSize
@@ -144,17 +144,16 @@ function CompoundNumberInput({
         <NumberFieldInput
           {...inputProps}
           aria-label={label}
-          size={size}
           // min-w-[64px] overrides the component's default min-w-0 so the input
           // can never collapse to an unusable sliver, even in an unforeseen
           // container; belt to the row's flex-wrap braces.
           className={cn('min-w-16', className)}
           onBlur={onBlur}
         />
-        {Boolean(unit) && <NumberFieldUnit size={size}>{unit}</NumberFieldUnit>}
+        {Boolean(unit) && <NumberFieldUnit>{unit}</NumberFieldUnit>}
         <NumberFieldControls>
-          <NumberFieldIncrement size={size} />
-          <NumberFieldDecrement size={size} />
+          <NumberFieldIncrement />
+          <NumberFieldDecrement />
         </NumberFieldControls>
       </NumberFieldGroup>
     </NumberField>

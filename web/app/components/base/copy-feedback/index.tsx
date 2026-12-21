@@ -1,28 +1,46 @@
 'use client'
-import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
+import type { ReactElement } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { mergeProps } from '@langgenius/dify-ui/merge-props'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useRender } from '@langgenius/dify-ui/use-render'
 import { useClipboard } from 'foxact/use-clipboard'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type CopyFeedbackProps = Pick<IconButtonProps, 'ref' | 'onClick'> & {
+type CopyFeedbackState = {
+  copied: boolean
+}
+
+type CopyFeedbackButtonProps = Omit<
+  useRender.ElementProps<'button'>,
+  'aria-label' | 'aria-labelledby' | 'children'
+> & {
+  'aria-label': string
+  'aria-labelledby'?: never
+  children: ReactElement
+}
+
+type CopyFeedbackProps = Omit<
+  useRender.ComponentProps<'button', CopyFeedbackState, CopyFeedbackButtonProps>,
+  'aria-label' | 'aria-labelledby' | 'children'
+> & {
   content: string
-  className?: string
   copiedLabel?: string
   copyLabel?: string
   onCopyError?: () => void
 }
 
+const defaultRender = (props: CopyFeedbackButtonProps) => <IconButton {...props} />
+
 export function CopyFeedback({
   ref,
+  render = defaultRender,
   content,
-  className,
   copiedLabel,
   copyLabel,
-  onClick,
   onCopyError,
+  ...otherProps
 }: CopyFeedbackProps) {
   const { t } = useTranslation(['common'])
   // Rely on useClipboard's own timer to flip `copied` back to false so the
@@ -36,27 +54,34 @@ export function CopyFeedback({
   /* v8 ignore next -- i18n test mock always returns a non-empty string; runtime fallback is defensive. -- @preserve */
   const safeText = tooltipText || ''
 
-  const handleCopy = useCallback<NonNullable<IconButtonProps['onClick']>>(
-    (event) => {
-      copy(content)
-      onClick?.(event)
-    },
-    [copy, content, onClick],
-  )
+  const button = useRender({
+    defaultTagName: 'button',
+    // `useRender.ComponentProps` supports a narrowed `RenderFunctionProps` generic, but `useRender`
+    // types its `render` parameter against `HTMLAttributes<any>`. `props` below always supplies the
+    // required `aria-label` and icon `children`.
+    render: render as useRender.RenderProp<CopyFeedbackState>,
+    ref,
+    state: { copied },
+    props: mergeProps<'button'>(
+      {
+        'aria-label': safeText,
+        onClick: () => {
+          void copy(content)
+        },
+        children: (
+          <span
+            aria-hidden="true"
+            className={cn('size-4', copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
+          />
+        ),
+      },
+      otherProps,
+    ),
+  })
 
   return (
     <Tooltip>
-      <TooltipTrigger
-        closeOnClick={false}
-        render={
-          <IconButton ref={ref} aria-label={safeText} className={className} onClick={handleCopy}>
-            <span
-              aria-hidden="true"
-              className={cn('size-4', copied ? 'i-ri-clipboard-fill' : 'i-ri-clipboard-line')}
-            />
-          </IconButton>
-        }
-      />
+      <TooltipTrigger closeOnClick={false} render={button} />
       <TooltipContent>{safeText}</TooltipContent>
     </Tooltip>
   )

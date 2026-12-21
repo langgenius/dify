@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Thiết lập inline",
   "nodes.agent.roster.inlineSetup.type": "Chỉ trong nút này",
   "nodes.agent.roster.makeCopy": "Tạo bản sao",
-  "nodes.agent.roster.more": "Thêm hành động tác nhân",
   "nodes.agent.roster.openPanel": "Mở chi tiết {{name}}",
   "nodes.agent.roster.panelLabel": "Chi tiết {{name}}",
   "nodes.agent.sessionContinuity.description": "Khi bật, tác nhân sẽ giữ lại lịch sử trong cuộc trò chuyện này. Khi tắt, tác nhân sẽ bắt đầu phiên mới cho mỗi tin nhắn của người dùng.",

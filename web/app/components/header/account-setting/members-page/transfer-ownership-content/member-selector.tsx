@@ -1,132 +1,147 @@
 'use client'
+import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Field } from '@langgenius/dify-ui/field'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+  useSelectFilter,
+} from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
 
-type Props = {
+type Props = Readonly<{
   value?: string
   onSelect: (value: string) => void
-  exclude?: string[]
+  exclude?: readonly string[]
+}>
+
+const formatMemberLabel = (member: Pick<AccountWithRoleResponse, 'name' | 'email'>) =>
+  [member.name, member.email].filter(Boolean).join(' ')
+
+function MemberIdentity({ member }: { member: AccountWithRoleResponse }) {
+  return (
+    <>
+      <Avatar size="sm" aria-hidden="true">
+        <AvatarFallback>{getAvatarInitial(member.name)}</AvatarFallback>
+        <AvatarImage src={member.avatar_url || undefined} alt="" />
+      </Avatar>
+      <span className="min-w-0 grow truncate system-sm-medium text-text-secondary">
+        {member.name}
+      </span>
+      <span dir="ltr" className="min-w-0 truncate system-xs-regular text-text-quaternary">
+        {member.email}
+      </span>
+    </>
+  )
 }
 
-export const MemberSelector = ({ value, onSelect, exclude = [] }: Props) => {
+export function MemberSelector({ value, onSelect, exclude }: Props) {
   const { t } = useTranslation(['common', 'workspaceMembers'])
-  const [open, setOpen] = useState(false)
-  const [searchValue, setSearchValue] = useState('')
+  const label = t(($) => $['members.transferModal.transferLabel'], { ns: 'workspaceMembers' })
+  const placeholder = t(($) => $['members.transferModal.transferPlaceholder'], {
+    ns: 'workspaceMembers',
+  })
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })
+  const { contains } = useSelectFilter({ sensitivity: 'base', ignorePunctuation: false })
 
   const { data } = useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }))
 
-  const currentValue = useMemo(() => {
-    if (!data?.accounts || !value) return null
-    return data.accounts.find((account) => account.id === value) ?? null
-  }, [data, value])
+  const membersById = useMemo(
+    () => new Map((data?.accounts ?? []).map((account) => [account.id, account])),
+    [data?.accounts],
+  )
 
-  const filteredList = useMemo(() => {
-    if (!data?.accounts) return []
-    const accounts = data.accounts
-    if (!searchValue) return accounts.filter((account) => !exclude.includes(account.id))
-    return accounts
-      .filter((account) => {
-        const name = account.name || ''
-        const email = account.email || ''
-        return (
-          name.toLowerCase().includes(searchValue.toLowerCase()) ||
-          email.toLowerCase().includes(searchValue.toLowerCase())
-        )
-      })
-      .filter((account) => !exclude.includes(account.id))
-  }, [data, exclude, searchValue])
+  const selectedMember = value ? (membersById.get(value) ?? null) : null
+
+  const members = useMemo(
+    () => (data?.accounts ?? []).filter((account) => !exclude?.includes(account.id)),
+    [data?.accounts, exclude],
+  )
+
+  const memberItems = useMemo(
+    () =>
+      members.map((member) => ({
+        value: member.id,
+        label: formatMemberLabel(member),
+      })),
+    [members],
+  )
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className="group flex appearance-none items-center gap-1.5 rounded-lg bg-components-input-bg-normal px-2 py-1 text-start hover:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt"
-          />
-        }
-      >
-        {!currentValue && (
-          <span className="grow p-1 system-sm-regular text-components-input-text-placeholder">
-            {t(($) => $['members.transferModal.transferPlaceholder'], { ns: 'workspaceMembers' })}
-          </span>
-        )}
-        {currentValue && (
-          <>
-            <Avatar size="sm" aria-hidden="true">
-              <AvatarFallback>{getAvatarInitial(currentValue.name)}</AvatarFallback>
-              <AvatarImage src={currentValue.avatar_url || undefined} alt="" />
-            </Avatar>
-            <span className="grow truncate system-sm-medium text-text-secondary">
-              {currentValue.name}
-            </span>
-            <span dir="ltr" className="system-xs-regular text-text-quaternary">
-              {currentValue.email}
-            </span>
-          </>
-        )}
-        <span
-          aria-hidden
-          className="i-ri-arrow-down-s-line size-4 text-text-quaternary group-hover:text-text-secondary group-data-popup-open:text-text-secondary"
-        />
-      </PopoverTrigger>
-      <PopoverContent
-        sideOffset={4}
-        className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
-      >
-        <div className="min-w-93 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg backdrop-blur-xs">
-          <div className="p-2 pb-1">
-            <InputGroup>
-              <InputGroupInput
-                type="search"
-                aria-label={searchLabel}
-                autoComplete="off"
-                className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                placeholder={searchLabel}
-                value={searchValue}
-                onValueChange={setSearchValue}
-              />
-              <InputGroupAddon className="ps-2 pe-0.5">
-                <span
-                  aria-hidden="true"
-                  className="i-ri-search-line size-4 text-components-input-text-placeholder"
-                />
-              </InputGroupAddon>
-            </InputGroup>
-          </div>
-          <div className="p-1">
-            {filteredList.map((account) => (
-              <button
-                type="button"
-                key={account.id}
-                className="flex w-full appearance-none items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                onClick={() => {
-                  onSelect(account.id)
-                  setOpen(false)
-                }}
-              >
-                <Avatar size="sm" aria-hidden="true">
-                  <AvatarFallback>{getAvatarInitial(account.name)}</AvatarFallback>
-                  <AvatarImage src={account.avatar_url || undefined} alt="" />
-                </Avatar>
-                <span className="grow truncate system-sm-medium text-text-secondary">
-                  {account.name}
-                </span>
-                <span dir="ltr" className="system-xs-regular text-text-quaternary">
-                  {account.email}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </PopoverContent>
-    </Popover>
+    <Field>
+      <SelectFilterProvider filter={contains}>
+        <Select<string>
+          items={memberItems}
+          value={selectedMember?.id ?? null}
+          onValueChange={(memberId) => {
+            if (memberId) onSelect(memberId)
+          }}
+        >
+          <SelectLabel>{label}</SelectLabel>
+          <SelectTrigger className="gap-1.5 not-data-placeholder:py-1 not-data-placeholder:ps-2">
+            <SelectValue<string> className="not-data-placeholder:flex not-data-placeholder:items-center not-data-placeholder:gap-1.5">
+              {(selectedId) => {
+                const member = selectedId ? membersById.get(selectedId) : null
+                return member ? <MemberIdentity member={member} /> : placeholder
+              }}
+            </SelectValue>
+            <SelectIcon />
+          </SelectTrigger>
+          <SelectPortal>
+            <SelectPositioner>
+              <SelectPopup>
+                <SelectInputGroup>
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+                  />
+                  <SelectInput
+                    aria-label={searchLabel}
+                    placeholder={searchLabel}
+                    spellCheck={false}
+                    enterKeyHint="search"
+                  />
+                  <SelectClear />
+                </SelectInputGroup>
+                <SelectEmpty>{t(($) => $.noData, { ns: 'common' })}</SelectEmpty>
+                <SelectList>
+                  {members.map((member) => (
+                    <SelectItem<string>
+                      key={member.id}
+                      value={member.id}
+                      label={formatMemberLabel(member)}
+                    >
+                      <SelectItemText className="flex items-center gap-2">
+                        <MemberIdentity member={member} />
+                      </SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectList>
+              </SelectPopup>
+            </SelectPositioner>
+          </SelectPortal>
+        </Select>
+      </SelectFilterProvider>
+    </Field>
   )
 }

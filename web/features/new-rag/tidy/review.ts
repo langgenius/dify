@@ -13,6 +13,19 @@ type TidyDocumentCard = KnowledgeFsTidyDocumentCardResponse
 /** Actions that need no text; `adopt` carries a replacement and is requested on its own. */
 type TidyAction = Exclude<KnowledgeFsTidyActionPayload['action'], 'adopt'>
 
+export function overlapLabelKey(finding: TidyFinding | null) {
+  if (finding?.reason !== 'semantic_overlap') return 'tidy.overlap'
+  // Older scans rounded to three decimals, so a stored 1 can include partial coverage.
+  return finding.similarity === 1 ? 'tidy.semanticCoverageEstimate' : 'tidy.semanticCoverage'
+}
+
+/** Keep known partial coverage below 100%. Only exact copies are identical. */
+export function matchPercent(finding: TidyFinding) {
+  if (finding.kind === 'duplicate') return 100
+  if (finding.reason === 'semantic_overlap' && finding.similarity === 1) return 100
+  return Math.min(99, Math.round((finding.similarity ?? 0) * 100))
+}
+
 /**
  * Identical documents linked by duplicate findings: one connected component of the findings
  * given to `groupDuplicates`. It is the whole set of copies only if those were every open

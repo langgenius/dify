@@ -280,7 +280,7 @@
   "noAccessResourcePermission": "目前沒有權限訪問此資源",
   "noUserInputNode": "缺少使用者輸入節點",
   "notPublishedYet": "應用程式尚未發布",
-  "openInExplore": "開啟左側 Web App",
+  "openInExplore": "在「已發佈應用」中開啟",
   "publishApp.notSet": "未設定",
   "removeOriginal": "刪除原應用",
   "structOutput.configure": "配置",
