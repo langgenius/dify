@@ -1,4 +1,5 @@
 """Decode difyctl responses without forwarding raw stderr or credentials."""
+
 import json
 import re
 import subprocess

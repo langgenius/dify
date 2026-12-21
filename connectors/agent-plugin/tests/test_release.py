@@ -1,4 +1,5 @@
 """Offline tests for the release scripts: the difyctl release file, the build and the publish rules."""
+
 import hashlib
 import json
 from pathlib import Path
@@ -41,10 +42,13 @@ class ReleaseFile(unittest.TestCase):
     def test_broken_files_say_what_is_wrong(self):
         missing = dict(SHA)
         missing.pop("windows-x64")
-        for text, why in (("{", "broken"), ("[]", "not a JSON object"),
-                          (json.dumps({"version": "1.22", "sha256": SHA}), "not X.Y.Z"),
-                          (json.dumps({"version": "1.22.0", "sha256": missing}), "exactly"),
-                          (json.dumps({"version": "1.22.0", "sha256": dict(SHA, **{"linux-x64": "zz"})}), "not a SHA-256")):
+        for text, why in (
+            ("{", "broken"),
+            ("[]", "not a JSON object"),
+            (json.dumps({"version": "1.22", "sha256": SHA}), "not X.Y.Z"),
+            (json.dumps({"version": "1.22.0", "sha256": missing}), "exactly"),
+            (json.dumps({"version": "1.22.0", "sha256": dict(SHA, **{"linux-x64": "zz"})}), "not a SHA-256"),
+        ):
             release, error = self.load(text)
             self.assertIsNone(release, text)
             self.assertIn(why, error, text)
@@ -109,8 +113,9 @@ class Build(unittest.TestCase):
         old = self.built("1.22.0")
         new = build.rebuild(old, "1.22.0+2", self.tmp / "rollback")
         self.assertEqual(json.loads((new / ".claude-plugin/plugin.json").read_text())["version"], "1.22.0+2")
-        self.assertEqual((new / "scripts/difyctl_release.json").read_bytes(),
-                         (old / "scripts/difyctl_release.json").read_bytes())
+        self.assertEqual(
+            (new / "scripts/difyctl_release.json").read_bytes(), (old / "scripts/difyctl_release.json").read_bytes()
+        )
 
 
 class VersionRule(unittest.TestCase):
@@ -118,23 +123,27 @@ class VersionRule(unittest.TestCase):
         return resolve.plan(kind, resolve.parse_published(published) if published else None, tag)
 
     def test_release(self):
-        cases = ((None, "1.22.0", Action.PUBLISH, "1.22.0"),
-                 ("1.22.0+2", "1.23.0", Action.PUBLISH, "1.23.0"),
-                 ("1.22.0", "1.22.0", Action.SKIP, None),
-                 ("1.22.0+3", "1.22.0", Action.SKIP, None),
-                 ("1.23.0", "1.22.1", Action.SKIP, None),
-                 (None, "1.21.0", Action.SKIP, None))
+        cases = (
+            (None, "1.22.0", Action.PUBLISH, "1.22.0"),
+            ("1.22.0+2", "1.23.0", Action.PUBLISH, "1.23.0"),
+            ("1.22.0", "1.22.0", Action.SKIP, None),
+            ("1.22.0+3", "1.22.0", Action.SKIP, None),
+            ("1.23.0", "1.22.1", Action.SKIP, None),
+            (None, "1.21.0", Action.SKIP, None),
+        )
         for published, tag, action, version in cases:
             got = self.plan(Kind.RELEASE, published, tag)
             self.assertEqual((got.action, got.version), (action, version), (published, tag))
 
     def test_fix_always_targets_the_newest_release(self):
-        cases = ((None, "1.22.0", Action.PUBLISH, "1.22.0"),
-                 ("1.22.0", "1.22.0", Action.PUBLISH, "1.22.0+1"),
-                 ("1.22.0+9", "1.22.0", Action.PUBLISH, "1.22.0+10"),
-                 ("1.22.0+1", "1.23.0", Action.PUBLISH, "1.23.0"),
-                 ("1.23.0", "1.22.0", Action.REFUSE, None),
-                 (None, "1.21.0", Action.REFUSE, None))
+        cases = (
+            (None, "1.22.0", Action.PUBLISH, "1.22.0"),
+            ("1.22.0", "1.22.0", Action.PUBLISH, "1.22.0+1"),
+            ("1.22.0+9", "1.22.0", Action.PUBLISH, "1.22.0+10"),
+            ("1.22.0+1", "1.23.0", Action.PUBLISH, "1.23.0"),
+            ("1.23.0", "1.22.0", Action.REFUSE, None),
+            (None, "1.21.0", Action.REFUSE, None),
+        )
         for published, tag, action, version in cases:
             got = self.plan(Kind.FIX, published, tag)
             self.assertEqual((got.action, got.version), (action, version), (published, tag))
@@ -160,10 +169,24 @@ class VersionRule(unittest.TestCase):
 
 
 class PublishRule(unittest.TestCase):
-    RELEASE = {"repository": "langgenius/dify", "ref": "refs/tags/1.22.0", "sha": "a", "action": "released",
-               "event_tag": "1.22.0", "release_tag": "1.22.0", "main_head": None}
-    MANUAL = {"repository": "langgenius/dify", "ref": "refs/heads/main", "sha": "a", "action": None,
-              "event_tag": None, "release_tag": "", "main_head": "a"}
+    RELEASE = {
+        "repository": "langgenius/dify",
+        "ref": "refs/tags/1.22.0",
+        "sha": "a",
+        "action": "released",
+        "event_tag": "1.22.0",
+        "release_tag": "1.22.0",
+        "main_head": None,
+    }
+    MANUAL = {
+        "repository": "langgenius/dify",
+        "ref": "refs/heads/main",
+        "sha": "a",
+        "action": None,
+        "event_tag": None,
+        "release_tag": "",
+        "main_head": "a",
+    }
 
     def may(self, kind, event, dry_run=False, **change):
         return resolve.may_publish(kind, dict(event, **change), dry_run)[0]
@@ -206,8 +229,16 @@ class NewestRelease(unittest.TestCase):
         def release(tag, files=True, **kw):
             assets = [{"name": f"difyctl-v{tag}-checksums.txt"}] if files else []
             return dict({"tag_name": tag, "draft": False, "prerelease": False, "assets": assets}, **kw)
-        pages = [[release("1.22.0"), release("1.23.0", files=False), release("1.22.1"),
-                  release("1.24.0-rc.1", prerelease=True), release("1.10.0")]]
+
+        pages = [
+            [
+                release("1.22.0"),
+                release("1.23.0", files=False),
+                release("1.22.1"),
+                release("1.24.0-rc.1", prerelease=True),
+                release("1.10.0"),
+            ]
+        ]
         with patch.object(resolve, "sh", return_value=json.dumps(pages)):
             self.assertEqual(resolve.newest_release("langgenius/dify"), "1.22.1")
 

@@ -1,4 +1,5 @@
 """Offline tests for the review fixes. No real difyctl, account or network."""
+
 import contextlib
 import io
 import json
@@ -44,17 +45,22 @@ class SetModelKey(unittest.TestCase):
         def prompt(_label):
             shown_before_prompt.append(buf.getvalue())
             return "sk-fixture"
-        with patch.object(sys, "argv", ["set_model_key.py", *argv]), \
-             patch.object(sys.stdin, "isatty", return_value=True), \
-             patch.object(set_model_key.getpass, "getpass", side_effect=prompt), \
-             patch.object(set_model_key.difyctl_setup, "find", return_value=(INSTALLED, False)), \
-             patch.object(set_model_key.subprocess, "run", return_value=done) as run, \
-             contextlib.redirect_stdout(buf):
+
+        with (
+            patch.object(sys, "argv", ["set_model_key.py", *argv]),
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(set_model_key.getpass, "getpass", side_effect=prompt),
+            patch.object(set_model_key.difyctl_setup, "find", return_value=(INSTALLED, False)),
+            patch.object(set_model_key.subprocess, "run", return_value=done) as run,
+            contextlib.redirect_stdout(buf),
+        ):
             set_model_key.main()
         return run, shown_before_prompt
 
     def test_every_difyctl_call_uses_the_named_workspace(self):
-        run, shown = self.save(["--workspace", WORKSPACE, "--provider", "langgenius/openai/openai", "--secret", "openai_api_key"])
+        run, shown = self.save(
+            ["--workspace", WORKSPACE, "--provider", "langgenius/openai/openai", "--secret", "openai_api_key"]
+        )
         self.assertEqual(run.call_count, 2)
         for call in run.call_args_list:
             self.assertEqual(call.kwargs["env"]["DIFY_WORKSPACE_ID"], WORKSPACE)
@@ -62,9 +68,11 @@ class SetModelKey(unittest.TestCase):
         self.assertIn(WORKSPACE, shown[0])
 
     def test_workspace_is_required(self):
-        with patch.object(sys, "argv", ["set_model_key.py", "--provider", "p", "--secret", "k"]), \
-             patch.object(set_model_key.getpass, "getpass") as prompt, \
-             contextlib.redirect_stderr(io.StringIO()):
+        with (
+            patch.object(sys, "argv", ["set_model_key.py", "--provider", "p", "--secret", "k"]),
+            patch.object(set_model_key.getpass, "getpass") as prompt,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             with self.assertRaises(SystemExit) as stop:
                 set_model_key.main()
         self.assertEqual(stop.exception.code, 2)
@@ -73,9 +81,11 @@ class SetModelKey(unittest.TestCase):
 
 class ModelStatus(unittest.TestCase):
     def models(self, *responses):
-        with patch.object(sys, "argv", ["model_status.py"]), \
-             patch.object(model_status.difyctl_setup, "find", return_value=(INSTALLED, False)), \
-             patch.object(model_status, "query", side_effect=responses) as query:
+        with (
+            patch.object(sys, "argv", ["model_status.py"]),
+            patch.object(model_status.difyctl_setup, "find", return_value=(INSTALLED, False)),
+            patch.object(model_status, "query", side_effect=responses) as query,
+        ):
             return json.loads(run_main(model_status.main)), query
 
     def test_finds_difyctl_installed_outside_path(self):
@@ -92,9 +102,13 @@ class Detect(unittest.TestCase):
     def detect(self, openapi, console):
         def probe(url):
             return openapi if dify_server.OPENAPI_PATH in url else console
+
         buf = io.StringIO()
-        with patch.dict(os.environ, {}, clear=True), patch.object(dify_server, "probe", side_effect=probe), \
-             contextlib.redirect_stdout(buf):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(dify_server, "probe", side_effect=probe),
+            contextlib.redirect_stdout(buf),
+        ):
             try:
                 dify_server.cmd_detect(Mock(server="http://localhost"))
             except SystemExit:
@@ -105,10 +119,12 @@ class Detect(unittest.TestCase):
         self.assertEqual(self.detect((404, None), (200, {"deployment_edition": "SELF_HOSTED"}))["path"], "upgrade")
 
     def test_other_answers_are_not_told_to_upgrade(self):
-        for openapi, console in (((404, None), (200, None)),  # any website answering 200 with a page
-                                 ((500, None), (200, {"deployment_edition": "SELF_HOSTED"})),  # a broken Dify
-                                 ((404, None), (500, None)),
-                                 ((200, None), (200, {}))):
+        for openapi, console in (
+            ((404, None), (200, None)),  # any website answering 200 with a page
+            ((500, None), (200, {"deployment_edition": "SELF_HOSTED"})),  # a broken Dify
+            ((404, None), (500, None)),
+            ((200, None), (200, {})),
+        ):
             result = self.detect(openapi, console)
             self.assertIsNone(result["path"], (openapi, console))
             self.assertNotEqual(result["next"], dify_server.UPGRADE)
@@ -121,7 +137,7 @@ class SkillText(unittest.TestCase):
         return (ROOT / rel).read_text(encoding="utf-8")
 
     def test_model_key_command_names_the_workspace(self):
-        self.assertIn("set_model_key.py\" --workspace <workspace id>", self.read("skills/setup/references/models.md"))
+        self.assertIn('set_model_key.py" --workspace <workspace id>', self.read("skills/setup/references/models.md"))
 
     def test_new_app_retries_an_expired_sign_in_once(self):
         self.assertIn("run the same command once more", self.read("skills/new-app/SKILL.md"))
@@ -131,7 +147,9 @@ class SkillText(unittest.TestCase):
         pages = set()
         for path in (ROOT / "skills").rglob("*.md"):
             pages.update(re.findall(r"skills/difyctl/([\w./-]+\.md)", path.read_text(encoding="utf-8")))
-        self.assertLessEqual({"SKILL.md", "references/setup.md", "references/app-mcp.md", "references/plugins.md"}, pages)
+        self.assertLessEqual(
+            {"SKILL.md", "references/setup.md", "references/app-mcp.md", "references/plugins.md"}, pages
+        )
         for page in pages:
             self.assertTrue((root_skill / page).is_file(), page)
         setup = (root_skill / "references/setup.md").read_text(encoding="utf-8")

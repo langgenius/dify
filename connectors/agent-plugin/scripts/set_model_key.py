@@ -9,6 +9,7 @@ chat, the shell history, a file, or this script's output.
 
 Needs difyctl, signed in (or DIFY_SERVER and DIFY_TOKEN set).
 """
+
 import argparse
 import getpass
 import json
@@ -31,21 +32,36 @@ def workspace_env(workspace):
 def active_models(difyctl, provider, workspace):
     """How many of this provider's LLMs are active now, or why that is unknown. Never raises."""
     try:
-        r = subprocess.run([difyctl, "get", "model", "--model-type", "llm", "--json", "--limit", "100"],
-                           capture_output=True, text=True, timeout=60, env=workspace_env(workspace))
+        r = subprocess.run(
+            [difyctl, "get", "model", "--model-type", "llm", "--json", "--limit", "100"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=workspace_env(workspace),
+        )
         data = json.loads(r.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return "could not check; Claude will check for you"
     rows = data.get("data") if isinstance(data, dict) else data
     if not isinstance(rows, list):
         return "could not check; Claude will check for you"
-    mine = [m for m in rows if isinstance(m, dict) and (str(m.get("provider")) == provider or str(m.get("provider", "")).startswith(provider.rsplit("/", 1)[0] + "/"))]
+    mine = [
+        m
+        for m in rows
+        if isinstance(m, dict)
+        and (
+            str(m.get("provider")) == provider
+            or str(m.get("provider", "")).startswith(provider.rsplit("/", 1)[0] + "/")
+        )
+    ]
     return f"{sum(1 for m in mine if m.get('status') == 'active')} of {len(mine)}"
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--workspace", required=True, help="id of the workspace to save the key in, from `difyctl get workspace`")
+    p.add_argument(
+        "--workspace", required=True, help="id of the workspace to save the key in, from `difyctl get workspace`"
+    )
     p.add_argument("--provider", required=True, help="provider id from `difyctl describe model_provider`")
     p.add_argument("--secret", action="append", default=[], help="a secret field (asked without echo); repeatable")
     p.add_argument("--plain", action="append", default=[], help="a non-secret field (asked with echo); repeatable")
@@ -68,7 +84,17 @@ def main():
         if value:
             creds[name] = value
 
-    cmd = [a.difyctl, "create", "model_provider", "credential", "--provider", a.provider, "--credentials", "@-", "--json"]
+    cmd = [
+        a.difyctl,
+        "create",
+        "model_provider",
+        "credential",
+        "--provider",
+        a.provider,
+        "--credentials",
+        "@-",
+        "--json",
+    ]
     try:
         r = subprocess.run(cmd, input=json.dumps(creds), capture_output=True, text=True, env=workspace_env(a.workspace))
     except FileNotFoundError:
@@ -79,7 +105,7 @@ def main():
     if r.returncode == 0:
         print("Saved in Dify.", flush=True)
         print(f"Active models from {a.provider}: {active_models(a.difyctl, a.provider, a.workspace)}")
-        print("Go back to your chat and reply \"done\".")
+        print('Go back to your chat and reply "done".')
     else:
         print("Dify did not accept it; nothing was saved. Server message:")
         print(text[:2000])

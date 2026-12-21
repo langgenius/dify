@@ -7,6 +7,7 @@ page was read. Read-only.
 
 usage: model_status.py [--difyctl PATH] [--model-type llm]
 """
+
 import argparse
 import json
 import pathlib
@@ -77,16 +78,28 @@ def main():
 
     active = [r for r in all_rows if isinstance(r, dict) and r.get("status") == "active"]
     statuses = sorted({str(r.get("status")) for r in all_rows if isinstance(r, dict)})
-    print(json.dumps({
-        "active_count": len(active),
-        "total": len(all_rows),
-        "complete": error is None,
-        **({"error": error} if error else {}),
-        "statuses_seen": statuses,
-        "active_not_shown": max(0, len(active) - 30),  # the list below stops at 30; the rest: difyctl get model
-        "active": [{"provider": r.get("provider"), "model": r.get("model") or r.get("name"),
-                    "node_model": r.get("node_model")} for r in active][:30],
-    }, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                "active_count": len(active),
+                "total": len(all_rows),
+                "complete": error is None,
+                **({"error": error} if error else {}),
+                "statuses_seen": statuses,
+                "active_not_shown": max(0, len(active) - 30),  # the list below stops at 30; the rest: difyctl get model
+                "active": [
+                    {
+                        "provider": r.get("provider"),
+                        "model": r.get("model") or r.get("name"),
+                        "node_model": r.get("node_model"),
+                    }
+                    for r in active
+                ][:30],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ prints the whole URL when it succeeds.
   python3 add_mcp_server.py dify-feedback-bot --scope user           # Claude Code
   python3 add_mcp_server.py dify-feedback-bot --agent codex          # Codex
 """
+
 import argparse
 import getpass
 import re
@@ -39,14 +40,18 @@ def main():
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", a.name):
         sys.exit("The server name must be lowercase letters, digits and hyphens, for example dify-feedback-bot.")
     if not sys.stdin.isatty():
-        sys.exit("STOPPED: this needs a terminal window where you can type. Claude Code's `!` prompt cannot read "
-                 "hidden input, so nothing was added. Open your own terminal (Terminal, iTerm, PowerShell) and run "
-                 "the same command there.")
+        sys.exit(
+            "STOPPED: this needs a terminal window where you can type. Claude Code's `!` prompt cannot read "
+            "hidden input, so nothing was added. Open your own terminal (Terminal, iTerm, PowerShell) and run "
+            "the same command there."
+        )
     # Check the command before asking for the URL, so a wrong path never wastes the secret's entry.
     if a.bin:
         agent = shutil.which(a.bin)
         if not agent:
-            sys.exit(f"--bin {a.bin}: no such program, or it cannot be run. Check the path. Nothing was asked or added.")
+            sys.exit(
+                f"--bin {a.bin}: no such program, or it cannot be run. Check the path. Nothing was asked or added."
+            )
     else:
         agent = shutil.which(a.agent)
         if not agent:
@@ -54,7 +59,9 @@ def main():
 
     url = getpass.getpass("Dify MCP Server URL (hidden): ").strip()
     if not URL_SHAPE.match(url):
-        sys.exit("That does not look like a Dify MCP Server URL (https://<host>/mcp/server/<code>/mcp). Nothing was added.")
+        sys.exit(
+            "That does not look like a Dify MCP Server URL (https://<host>/mcp/server/<code>/mcp). Nothing was added."
+        )
 
     if a.agent == "claude":
         cmd = [agent, "mcp", "add", "--transport", "http", "--scope", a.scope, a.name, url]

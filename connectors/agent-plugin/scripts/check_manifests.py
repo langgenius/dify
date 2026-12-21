@@ -6,6 +6,7 @@ which checks them on the built plugin, so the source holds none of them.
 
 usage: python3 scripts/check_manifests.py    (exit 1 and a list when something differs)
 """
+
 import json
 import pathlib
 import sys
@@ -23,7 +24,10 @@ def load(path):
 
 claude, codex = load(".claude-plugin/plugin.json"), load(".codex-plugin/plugin.json")
 # Each app reads its marketplace file from the repository root.
-claude_market, codex_market = load("../../.claude-plugin/marketplace.json"), load("../../.agents/plugins/marketplace.json")
+claude_market, codex_market = (
+    load("../../.claude-plugin/marketplace.json"),
+    load("../../.agents/plugins/marketplace.json"),
+)
 
 
 def same(label, a, b):
@@ -45,8 +49,12 @@ same("marketplace name", claude_market.get("name"), codex_market.get("name"))
 same("marketplace plugins", [p["name"] for p in claude_market["plugins"]], [p["name"] for p in codex_market["plugins"]])
 # Both apps install the plugin the release workflow publishes to one branch.
 # Full https URL: the owner/repo shorthand makes Claude Code fetch over SSH, which fails without a GitHub SSH key.
-EXPECTED_SOURCE = {"source": "git-subdir", "url": "https://github.com/langgenius/dify.git",
-                   "path": "connectors/agent-plugin", "ref": "agent-plugin-stable"}
+EXPECTED_SOURCE = {
+    "source": "git-subdir",
+    "url": "https://github.com/langgenius/dify.git",
+    "path": "connectors/agent-plugin",
+    "ref": "agent-plugin-stable",
+}
 for label, market in (("claude", claude_market), ("codex", codex_market)):
     for p in market["plugins"]:
         same(f"{label} marketplace source of {p['name']}", p.get("source"), EXPECTED_SOURCE)

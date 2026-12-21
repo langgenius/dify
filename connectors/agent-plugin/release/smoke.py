@@ -7,6 +7,7 @@ on PATH, and that doctor.py runs and reports it. Exits 1 with a reason on failur
 
 usage: smoke.py --plugin-root DIR [--skip-install]
 """
+
 import argparse
 import json
 import pathlib
@@ -14,10 +15,10 @@ import subprocess
 import sys
 
 
-
 def run(scripts, script, *args, timeout=600):
-    r = subprocess.run([sys.executable, "-I", str(scripts / script), *args],
-                       capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run(
+        [sys.executable, "-I", str(scripts / script), *args], capture_output=True, text=True, timeout=timeout
+    )
     sys.stderr.write(r.stderr)
     try:
         return r.returncode, json.loads(r.stdout)
@@ -40,8 +41,12 @@ def main():
     print(f"Python {sys.version.split()[0]} at {sys.executable}")
     sys.path.insert(0, str(scripts))
     import difyctl_setup
-    check(difyctl_setup.RELEASE is not None, "the plugin is built (difyctl_release.json is valid)",
-          {"error": difyctl_setup.RELEASE_ERROR})
+
+    check(
+        difyctl_setup.RELEASE is not None,
+        "the plugin is built (difyctl_release.json is valid)",
+        {"error": difyctl_setup.RELEASE_ERROR},
+    )
     pinned = difyctl_setup.RELEASE.version
 
     if not a.skip_install:
@@ -58,7 +63,11 @@ def main():
     check(report.get("plugin_version"), "doctor.py reports the plugin version", report)
     check((report.get("difyctl") or {}).get("installed"), "doctor.py sees difyctl", report)
     check(not report.get("signed_in"), "doctor.py does not claim a sign-in on a fresh machine", report)
-    check((pathlib.Path(a.plugin_root) / "skills" / "difyctl" / "SKILL.md").is_file(), "the difyctl skill is in skills/difyctl", {})
+    check(
+        (pathlib.Path(a.plugin_root) / "skills" / "difyctl" / "SKILL.md").is_file(),
+        "the difyctl skill is in skills/difyctl",
+        {},
+    )
     check(report.get("problems"), "doctor.py says what to do next", report)
 
 
