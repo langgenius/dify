@@ -1,4 +1,5 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
+import { createPreviewCardHandle, PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -7,14 +8,13 @@ import { RecipientContactPreview } from '../components/recipient-contact-preview
 import { contact } from './fixtures/contact-api'
 
 function Harness({ target }: { target: ContactOption }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const [handle] = useState(() => createPreviewCardHandle<ContactOption>())
   return (
     <>
-      <div ref={setAnchor} className="ms-80 h-10 w-40" />
-      <RecipientContactPreview
-        preview={anchor ? { contact: target, sourceLabel: 'Workspace' } : undefined}
-        anchor={anchor}
-      />
+      <PreviewCardTrigger handle={handle} payload={target} href="#contact">
+        Contact
+      </PreviewCardTrigger>
+      <RecipientContactPreview handle={handle} getSourceLabel={() => 'Workspace'} />
     </>
   )
 }
@@ -34,6 +34,7 @@ describe('recipient contact preview', () => {
         }}
       />,
     )
+    await page.getByRole('link', { name: 'Contact' }).hover()
     await expect.element(page.getByText(contact.name)).toBeVisible()
     const channels = page.getByRole('group', { name: 'contacts.details.channels' })
     for (const name of [
@@ -52,6 +53,7 @@ describe('recipient contact preview', () => {
 
   it('shows a bound IM channel even when the contact has no email', async () => {
     await render(<Harness target={{ ...contact, email: null, im_providers: ['feishu'] }} />)
+    await page.getByRole('link', { name: 'Contact' }).hover()
     await expect.element(page.getByText(contact.name)).toBeVisible()
     await expect.element(page.getByRole('img', { name: 'Feishu' })).toBeVisible()
     await expect
@@ -61,6 +63,7 @@ describe('recipient contact preview', () => {
 
   it('does not imply an IM binding for an email-only contact', async () => {
     await render(<Harness target={contact} />)
+    await page.getByRole('link', { name: 'Contact' }).hover()
     await expect.element(page.getByText(contact.name)).toBeVisible()
     await expect
       .element(page.getByRole('img', { name: 'contacts.directory.channel.email' }))
@@ -71,6 +74,7 @@ describe('recipient contact preview', () => {
 
   it('does not display a channel when no email or IM provider is available', async () => {
     await render(<Harness target={{ ...contact, email: null }} />)
+    await page.getByRole('link', { name: 'Contact' }).hover()
     await expect.element(page.getByText(contact.name)).toBeVisible()
     await expect
       .element(page.getByRole('group', { name: 'contacts.details.channels' }))

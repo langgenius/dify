@@ -26,6 +26,7 @@ import {
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { createPreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
@@ -110,8 +111,8 @@ const RecipientsContent = ({
   const isDebouncing = keyword !== query.trim()
   const [source, setSource] = useState<SourceFilter>('all')
   const [emailError, setEmailError] = useState(false)
-  const [highlight, setHighlight] = useState<{ key: string; row?: Element }>()
-  const listRef = useRef<HTMLDivElement>(null)
+  const [highlighted, setHighlighted] = useState<string>()
+  const [previewHandle] = useState(() => createPreviewCardHandle<ContactOption>())
   const inputRef = useRef<HTMLInputElement>(null)
   const activeSourceRef = useRef<HTMLButtonElement>(null)
   const variableTriggerRef = useRef<HTMLButtonElement>(null)
@@ -378,7 +379,6 @@ const RecipientsContent = ({
     if (!item) addEmail()
     else if (!isDisabled(item)) choose(item)
   }
-  const previewed = highlight?.row && results.find((item) => item.key === highlight.key)?.contact
   const inputHint = t(($) => $['nodes.humanInputV2.recipients.selectionHint'], {
     ns: 'workflow',
     count: value.length,
@@ -425,14 +425,7 @@ const RecipientsContent = ({
           setQuery(next)
           setEmailError(false)
         }}
-        onItemHighlighted={(key, details) => {
-          // Typing highlights the first match on its own; only a row the user moved to is previewed.
-          const row =
-            details.reason === 'none'
-              ? undefined
-              : listRef.current?.querySelectorAll('[role="option"]')[details.index]
-          setHighlight(key === undefined ? undefined : { key, row })
-        }}
+        onItemHighlighted={setHighlighted}
         onValueChange={(next, details) => {
           if (readonly || details.reason === 'escape-key') {
             details.cancel()
@@ -628,7 +621,7 @@ const RecipientsContent = ({
                         event.preventBaseUIHandler()
                         return
                       }
-                      if (event.key === 'Enter' && query.trim() && (!open || !highlight)) {
+                      if (event.key === 'Enter' && query.trim() && (!open || !highlighted)) {
                         event.preventDefault()
                         event.preventBaseUIHandler()
                         submitQuery()
@@ -775,7 +768,7 @@ const RecipientsContent = ({
                         count: results.length,
                       })}
               </ComboboxStatus>
-              <ComboboxList<PickerItem> ref={listRef}>
+              <ComboboxList<PickerItem>>
                 {(item) => {
                   const disabled = isDisabled(item)
                   if ('action' in item) {
@@ -810,6 +803,7 @@ const RecipientsContent = ({
                         key={item.key}
                         value={item.key}
                         contact={item.contact}
+                        previewHandle={previewHandle}
                         added={disabled}
                         sourceLabel={sourceLabel(item.contact.type)}
                         conflictMessage={
@@ -894,12 +888,7 @@ const RecipientsContent = ({
                   )
                 }}
               </ComboboxList>
-              <RecipientContactPreview
-                preview={
-                  previewed && { contact: previewed, sourceLabel: sourceLabel(previewed.type) }
-                }
-                anchor={highlight?.row}
-              />
+              <RecipientContactPreview handle={previewHandle} getSourceLabel={sourceLabel} />
             </ComboboxPopup>
           </ComboboxPositioner>
         </ComboboxPortal>

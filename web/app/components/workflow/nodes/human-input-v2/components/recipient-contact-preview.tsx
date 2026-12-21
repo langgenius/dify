@@ -1,12 +1,7 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { PreviewCardPositionerProps } from '@langgenius/dify-ui/preview-card'
+import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import { Badge } from '@langgenius/dify-ui/badge'
-import {
-  PreviewCard,
-  PreviewCardPopup,
-  PreviewCardPortal,
-  PreviewCardPositioner,
-} from '@langgenius/dify-ui/preview-card'
+import { PreviewCard, PreviewCardContent } from '@langgenius/dify-ui/preview-card'
 import { useTranslation } from 'react-i18next'
 import { ContactChannelIcon } from '@/features/contacts/management/channel-icon'
 import { getContactChannelLabel } from '@/features/contacts/management/channel-utils'
@@ -102,26 +97,21 @@ function ContactCard({ contact, sourceLabel }: ContactCardProps) {
 }
 
 export function RecipientContactPreview({
-  preview,
-  anchor,
+  handle,
+  getSourceLabel,
 }: {
-  preview?: ContactCardProps
-  anchor: PreviewCardPositionerProps['anchor']
+  handle: PreviewCardHandle<ContactOption>
+  getSourceLabel: (source: ContactOption['type']) => string
 }) {
   return (
-    <PreviewCard open={!!preview}>
-      {preview && (
-        <PreviewCardPortal>
-          <PreviewCardPositioner
-            anchor={anchor}
-            side="left"
-            className="pointer-events-none max-md:hidden"
-          >
-            <PreviewCardPopup className="w-60 rounded-xl border-[0.5px] border-components-panel-border bg-components-tooltip-bg p-4 shadow-lg backdrop-blur-[5px]">
-              <ContactCard {...preview} />
-            </PreviewCardPopup>
-          </PreviewCardPositioner>
-        </PreviewCardPortal>
+    <PreviewCard handle={handle}>
+      {({ payload }) => (
+        <PreviewCardContent
+          side="left"
+          className="w-60 bg-components-tooltip-bg p-4 backdrop-blur-[5px] max-md:hidden"
+        >
+          {payload && <ContactCard contact={payload} sourceLabel={getSourceLabel(payload.type)} />}
+        </PreviewCardContent>
       )}
     </PreviewCard>
   )

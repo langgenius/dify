@@ -1,5 +1,7 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import { ComboboxItem } from '@langgenius/dify-ui/combobox'
+import { PreviewCardTrigger } from '@langgenius/dify-ui/preview-card'
 import { useTranslation } from 'react-i18next'
 import { RecipientAvatar } from './recipient-avatar'
 import { RecipientContactSummary } from './recipient-contact-preview'
@@ -8,6 +10,7 @@ type ContactOptionItemProps = {
   value: string
   contact: ContactOption
   sourceLabel: string
+  previewHandle: PreviewCardHandle<ContactOption>
   added: boolean
   conflictMessage?: string
 }
@@ -16,6 +19,7 @@ export function ContactOptionItem({
   value,
   contact,
   sourceLabel,
+  previewHandle,
   added,
   conflictMessage,
 }: ContactOptionItemProps) {
@@ -25,6 +29,15 @@ export function ContactOptionItem({
     <ComboboxItem<string>
       value={value}
       disabled={added}
+      render={
+        <PreviewCardTrigger
+          handle={previewHandle}
+          payload={contact}
+          delay={150}
+          closeDelay={150}
+          render={<div />}
+        />
+      }
       className="group/contact py-1 pe-3 data-disabled:opacity-100"
     >
       <span className="flex min-w-0 items-center gap-2 group-data-disabled/contact:opacity-50">
