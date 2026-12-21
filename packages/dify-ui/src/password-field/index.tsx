@@ -1,56 +1,82 @@
 'use client'
 
-import type { InputGroupProps } from '../input-group'
-import { Input as BaseInput } from '@base-ui/react/input'
+import type { AccessibleName } from '../internal/accessible-name'
+import type { NonNullableVariantProps } from '../internal/variant-props'
+import { PasswordFieldPreview as BasePasswordField } from '@base-ui/react/password-field'
+import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
-import { IconButton } from '../icon-button'
-import { InputGroup, InputGroupAddon } from '../input-group'
-import { textControlGroupInputClassName } from '../internal/form-control'
+import { iconButtonVariants } from '../icon-button'
+import {
+  textControlGroupClassName,
+  textControlGroupInputClassName,
+  textControlLineBySize,
+  textControlRadiusBySize,
+} from '../internal/form-control'
 import { resolveClassName } from '../internal/resolve-class-name'
 
-type PasswordFieldContextValue = {
-  visible: boolean
-  setVisible: React.Dispatch<React.SetStateAction<boolean>>
-  disabled: boolean
-}
+/**
+ * Provides the revealed state and the disabled state to the other parts.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Password Field](https://base-ui.com/react/components/password-field)
+ */
+const PasswordField = BasePasswordField.Root
+type PasswordFieldProps = BasePasswordField.Root.Props
+type PasswordFieldChangeEventReason = BasePasswordField.Root.ChangeEventReason
+type PasswordFieldChangeEventDetails = BasePasswordField.Root.ChangeEventDetails
 
-const PasswordFieldContext = React.createContext<PasswordFieldContextValue | null>(null)
+const passwordFieldGroupVariants = cva(
+  [
+    textControlGroupClassName,
+    'relative items-center overflow-hidden',
+    'has-[input[readonly]]:cursor-default has-[input[readonly]]:not-data-disabled:not-data-invalid:hover:border-transparent has-[input[readonly]]:not-data-disabled:not-data-invalid:hover:bg-components-input-bg-normal has-[input[readonly]]:not-data-disabled:not-data-invalid:has-[input:focus]:bg-components-input-bg-normal',
+  ],
+  {
+    variants: {
+      /**
+       * The size of the group and the input and toggle inside it.
+       * @default 'md'
+       */
+      size: textControlRadiusBySize,
+    },
+    defaultVariants: {
+      size: 'md',
+    },
+  },
+)
 
-function usePasswordFieldContext() {
-  const context = React.use(PasswordFieldContext)
-  if (!context) throw new Error('PasswordField parts must be placed within <PasswordField>.')
-  return context
-}
+type PasswordFieldSize = NonNullable<
+  NonNullableVariantProps<typeof passwordFieldGroupVariants>['size']
+>
 
-type PasswordFieldProps = InputGroupProps & {
-  /**
-   * Whether the input and the visibility toggle should ignore user interaction.
-   * @default false
-   */
-  disabled?: boolean
-}
+const PasswordFieldGroupSizeContext = React.createContext<PasswordFieldSize>('md')
+
+type PasswordFieldGroupProps = BasePasswordField.Group.Props &
+  NonNullableVariantProps<typeof passwordFieldGroupVariants>
+type PasswordFieldInputChangeEventReason = BasePasswordField.Input.ChangeEventReason
+type PasswordFieldInputChangeEventDetails = BasePasswordField.Input.ChangeEventDetails
 
 /**
- * A compound password input with a built-in visibility toggle on the `InputGroup` surface.
+ * The field surface around the input and the toggle.
  * Renders a `<div>` element.
- *
- * Upstream: [Base UI Input](https://base-ui.com/react/components/input)
  */
-function PasswordField({ disabled = false, ...props }: PasswordFieldProps) {
-  const [visible, setVisible] = React.useState(false)
-  const contextValue = React.useMemo(() => ({ visible, setVisible, disabled }), [visible, disabled])
-
+function PasswordFieldGroup({ className, size = 'md', ...props }: PasswordFieldGroupProps) {
   return (
-    <PasswordFieldContext value={contextValue}>
-      <InputGroup {...props} />
-    </PasswordFieldContext>
+    <PasswordFieldGroupSizeContext value={size}>
+      <BasePasswordField.Group
+        className={(state) =>
+          cn(passwordFieldGroupVariants({ size }), resolveClassName(className, state))
+        }
+        {...props}
+      />
+    </PasswordFieldGroupSizeContext>
   )
 }
 
 type PasswordFieldInputProps = Omit<
-  BaseInput.Props,
-  'autoComplete' | 'render' | 'size' | 'type'
+  BasePasswordField.Input.Props,
+  'autoComplete' | 'render' | 'size'
 > & {
   /**
    * Tells password managers whether the field signs in with an existing password or sets a new
@@ -59,69 +85,95 @@ type PasswordFieldInputProps = Omit<
   autoComplete: 'current-password' | 'new-password'
 }
 
+const passwordFieldInputVariants = cva(textControlGroupInputClassName, {
+  variants: {
+    size: {
+      sm: [textControlLineBySize.sm, 'ps-2 pe-6'],
+      md: [textControlLineBySize.md, 'ps-3 pe-7'],
+      lg: [textControlLineBySize.lg, 'ps-4 pe-8.5'],
+    } satisfies Record<PasswordFieldSize, string[]>,
+  },
+  defaultVariants: {
+    size: 'md',
+  },
+})
+
 /**
- * The password input inside `PasswordField`; requires `autoComplete` (`'current-password'` or
- * `'new-password'`).
+ * The password input; requires `autoComplete` (`'current-password'` or `'new-password'`).
  * Renders an `<input>` element.
  */
-function PasswordFieldInput({ className, disabled, ...props }: PasswordFieldInputProps) {
-  const { visible, disabled: rootDisabled } = usePasswordFieldContext()
-
+function PasswordFieldInput({ className, ...props }: PasswordFieldInputProps) {
+  const size = React.use(PasswordFieldGroupSizeContext)
   return (
-    <BaseInput
-      spellCheck={false}
-      autoCapitalize="off"
-      autoCorrect="off"
+    <BasePasswordField.Input
       {...props}
-      type={visible ? 'text' : 'password'}
-      disabled={rootDisabled || disabled}
       className={(state) =>
-        cn(textControlGroupInputClassName, 'px-3', resolveClassName(className, state))
+        cn(passwordFieldInputVariants({ size }), resolveClassName(className, state))
       }
     />
   )
 }
 
-type PasswordFieldToggleProps = {
-  /**
-   * Names the toggle for assistive technology.
-   */
-  'aria-label': string
-  /**
-   * Whether the toggle should ignore user interaction.
-   * Also disabled when the surrounding `PasswordField` is disabled.
-   * @default false
-   */
-  disabled?: boolean
-}
+type PasswordFieldToggleProps = Omit<
+  BasePasswordField.Toggle.Props,
+  'aria-label' | 'aria-labelledby' | 'children' | 'nativeButton' | 'render'
+> &
+  AccessibleName
+
+const passwordFieldToggleVariants = cva('absolute top-1/2 -translate-y-1/2 *:[grid-area:1/1]', {
+  variants: {
+    size: {
+      sm: [iconButtonVariants({ size: 'sm' }), 'end-0.5 -outline-offset-2 *:size-3.5'],
+      md: [iconButtonVariants({ size: 'md' }), 'end-1 *:size-4'],
+      lg: [iconButtonVariants({ size: 'md' }), 'end-1.5 *:size-4'],
+    } satisfies Record<PasswordFieldSize, string[]>,
+  },
+  defaultVariants: {
+    size: 'md',
+  },
+})
+
+const indicatorClassName =
+  'transition-[opacity,scale,filter] duration-150 ease-out data-starting-style:scale-50 data-starting-style:opacity-0 data-starting-style:blur-[2px] data-ending-style:scale-50 data-ending-style:opacity-0 data-ending-style:blur-[2px] motion-reduce:transition-none'
 
 /**
- * An inline-end add-on containing an icon button that toggles password visibility; requires
- * `aria-label`.
- * Renders a `<div>` element containing a `<button>`.
+ * An icon button that reveals or masks the password; requires an accessible name that stays the
+ * same in both states, while `aria-pressed` reports the state.
+ * Renders a `<button>` element.
  */
-function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
-  const { visible, setVisible, disabled: rootDisabled } = usePasswordFieldContext()
-
+function PasswordFieldToggle({ className, ...props }: PasswordFieldToggleProps) {
+  const size = React.use(PasswordFieldGroupSizeContext)
   return (
-    <InputGroupAddon align="inline-end">
-      <IconButton
-        {...props}
-        aria-pressed={visible}
-        disabled={rootDisabled || disabled}
-        onMouseDown={(event) => {
-          if (event.button === 0) event.preventDefault()
-        }}
-        onClick={() => setVisible((current) => !current)}
-      >
-        <span
-          aria-hidden="true"
-          className={visible ? 'i-dify-ui-ri-eye-off-line size-4' : 'i-dify-ui-ri-eye-line size-4'}
-        />
-      </IconButton>
-    </InputGroupAddon>
+    <BasePasswordField.Toggle
+      {...props}
+      className={(state) =>
+        cn(
+          passwordFieldToggleVariants({ size }),
+          'grid place-items-center',
+          resolveClassName(className, state),
+        )
+      }
+    >
+      <BasePasswordField.ToggleIndicator
+        match="off"
+        className={cn('i-dify-ui-ri-eye-line', indicatorClassName)}
+      />
+      <BasePasswordField.ToggleIndicator
+        match="on"
+        className={cn('i-dify-ui-ri-eye-off-line', indicatorClassName)}
+      />
+    </BasePasswordField.Toggle>
   )
 }
 
-export { PasswordField, PasswordFieldInput, PasswordFieldToggle }
-export type { PasswordFieldInputProps, PasswordFieldProps, PasswordFieldToggleProps }
+export { PasswordField, PasswordFieldGroup, PasswordFieldInput, PasswordFieldToggle }
+export type {
+  PasswordFieldChangeEventDetails,
+  PasswordFieldChangeEventReason,
+  PasswordFieldGroupProps,
+  PasswordFieldInputChangeEventDetails,
+  PasswordFieldInputChangeEventReason,
+  PasswordFieldInputProps,
+  PasswordFieldProps,
+  PasswordFieldToggleProps,
+}

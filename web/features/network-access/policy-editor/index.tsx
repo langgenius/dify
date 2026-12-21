@@ -2,10 +2,8 @@
 
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
-import type { IpPolicyFormSession } from './policy-form-analytics'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogClose,
   DialogContent,
@@ -30,7 +28,6 @@ import { consoleQuery } from '@/service/console'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { AllowlistField } from './allowlist-field'
 import { createAllowlistRow } from './allowlist-row'
-import { recordPolicyValidation } from './policy-form-analytics'
 
 export type IpPolicyDialogSubmit = {
   name: string
@@ -52,40 +49,12 @@ type IpPolicyFormProps = {
   onSubmit?: (payload: IpPolicyDialogSubmit) => void
 }
 
-export function IpPolicyDialog({
-  open,
-  onOpenChange,
-  analyticsSession,
-  ...formProps
-}: Omit<IpPolicyFormProps, 'onValidateEntries'> & {
-  analyticsSession?: IpPolicyFormSession
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <IpPolicyDialogContent>
-        <IpPolicyForm
-          {...formProps}
-          onValidateEntries={(entries) => {
-            if (analyticsSession) recordPolicyValidation(analyticsSession, entries)
-          }}
-        />
-      </IpPolicyDialogContent>
-    </Dialog>
-  )
-}
-
 export function IpPolicyDialogContent({
   children,
   finalFocus,
 }: Pick<DialogContentProps, 'children' | 'finalFocus'>) {
   return (
-    <DialogContent
-      backdropProps={{ forceRender: true }}
-      className="max-h-[80dvh] w-120"
-      finalFocus={finalFocus}
-    >
+    <DialogContent className="max-h-[80dvh] w-120" finalFocus={finalFocus}>
       {children}
     </DialogContent>
   )

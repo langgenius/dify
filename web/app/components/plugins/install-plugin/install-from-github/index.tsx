@@ -222,7 +222,7 @@ const InstallFromGitHub = ({
                 onValueChange={(value) =>
                   setState((prevState) => ({ ...prevState, repoUrl: value }))
                 }
-                className="flex grow items-center gap-0.5 self-stretch overflow-hidden rounded-lg border-components-input-border-active bg-components-input-bg-active p-2 text-ellipsis"
+                className="text-ellipsis"
                 placeholder="Please enter GitHub repo URL"
               />
             </Field>

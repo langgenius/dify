@@ -281,7 +281,7 @@ export function NewKnowledgeList() {
             <Link
               href="/datasets/new/create"
               className={cn(
-                buttonVariants({ variant: 'primary', size: 'medium' }),
+                buttonVariants({ variant: 'primary', size: 'md' }),
                 'w-24 gap-0.5 overflow-hidden p-2!',
               )}
             >

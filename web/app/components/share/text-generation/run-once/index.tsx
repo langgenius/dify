@@ -194,7 +194,7 @@ const RunOnce = ({
                         {item.type === 'paragraph' && (
                           <Textarea
                             aria-labelledby={`${baseId}-${item.key}-label`}
-                            className="h-26 sm:text-xs"
+                            className="h-26"
                             placeholder={item.name}
                             value={inputs[item.key] as string}
                             onValueChange={(value) => {
