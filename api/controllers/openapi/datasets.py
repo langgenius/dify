@@ -17,6 +17,8 @@ from controllers.common.rbac import DatasetId, RBACCheck, RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
 from controllers.openapi._models import (
+    DatasetAccessPayload,
+    DatasetAccessResponse,
     DatasetCreatePayload,
     DatasetDetailResponse,
     DatasetListQuery,
@@ -44,6 +46,7 @@ from controllers.openapi.auth.requirements import (
     CheckVectorSpaceQuota,
     workspace_write_guards,
 )
+from enums.credentials import PermissionEnum
 from extensions.ext_application_services import application_services
 from libs.helper import to_timestamp
 from models.account import TenantAccountRole
@@ -51,6 +54,7 @@ from models.enums import DocumentCreatedFrom
 from services.errors.dataset import DatasetNameDuplicateError as DatasetNameDuplicateFailure
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.datasets.application import DatasetListFilter
+from services.knowledge.datasets.member_access import DatasetMemberAccess, DatasetMemberAccessRequiresRBACError
 from services.knowledge.documents.application import (
     DocumentApplicationError,
     DocumentListFilter,
@@ -78,6 +82,8 @@ _DOCUMENT_UPDATE: Final = f"{_DOCUMENT}:updateByText"
 _DOCUMENT_BATCH: Final = f"{_ITEM}/document-batches/<string:batch>"
 
 _PAT: Final = PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS
+_SET_DATASET_ACCESS_OP: Final = "set.dataset_access"
+_RBAC_ACCESS_HINT: Final = f"With RBAC on, set who may reach a knowledge base with {_SET_DATASET_ACCESS_OP}."
 
 
 _DATASET_CREATE_GUARDS: Final = workspace_write_guards(
@@ -87,6 +93,12 @@ _DATASET_CREATE_GUARDS: Final = workspace_write_guards(
 )
 _DATASET_UPDATE_GUARDS: Final = workspace_write_guards(
     RBACPermission.DATASET_EDIT,
+    roles=_DATASET_EDIT_ROLES,
+    locator=DatasetId(),
+    extra=(CheckKnowledgeRateLimit(),),
+)
+_DATASET_ACCESS_GUARDS: Final = workspace_write_guards(
+    RBACPermission.DATASET_ACCESS_CONFIG,
     roles=_DATASET_EDIT_ROLES,
     locator=DatasetId(),
     extra=(CheckKnowledgeRateLimit(),),
@@ -131,6 +143,8 @@ def _dataset_errors() -> Generator[None]:
         raise Forbidden(str(error)) from error
     except DatasetNameDuplicateFailure as error:
         raise Conflict(str(error)) from error
+    except DatasetMemberAccessRequiresRBACError as error:
+        raise BadRequest("RBAC is off: set who may reach a knowledge base with set.dataset.") from error
     except ValueError as error:
         raise BadRequest(str(error)) from error
 
@@ -175,7 +189,7 @@ def _dataset_row(record: Mapping[str, Any]) -> DatasetResponse:
 def _dataset_detail_row(record: Mapping[str, Any]) -> DatasetDetailResponse:
     return DatasetDetailResponse(
         **_dataset_row(record).model_dump(),
-        partial_member_list=None if dify_config.RBAC_ENABLED else record.get("partial_member_list"),
+        partial_member_list=record.get("partial_member_list"),
     )
 
 
@@ -285,10 +299,12 @@ class DatasetsApi(Resource):
     )
     def get(self, ctx: Context, workspace_id: str, *, query: DatasetListQuery):
         """List the workspace's knowledge bases, optionally filtered by name."""
-        page = application_services().knowledge.datasets.list_accessible_datasets(
+        datasets = application_services().knowledge.datasets
+        page = datasets.list_accessible_datasets(
             ctx.request_context,
             DatasetListFilter(page=query.page, limit=query.limit, keyword=query.query or None),
         )
+        datasets.attach_member_access(ctx.request_context, page["data"])
         return DatasetListResponse.build(
             page=page["page"],
             limit=page["limit"],
@@ -316,11 +332,14 @@ class DatasetsApi(Resource):
         knowledge API instead of indexing documents locally."""
         if not dify_config.RBAC_ENABLED and body.permission == DatasetPermission.PARTIAL_MEMBERS:
             raise BadRequest("partial_members is not supported when creating a dataset.")
+        # The console creates RBAC knowledge bases for their creator alone.
+        if dify_config.RBAC_ENABLED and body.permission not in (None, DatasetPermission.ONLY_ME):
+            raise BadRequest(f"A new knowledge base is reachable only by its creator. {_RBAC_ACCESS_HINT}")
         # `exclude_none` keeps schema defaults (description, permission,
         # provider) while dropping unset optional fields; `create_empty_dataset`
         # requires `description` even when the client omits it.
         values = body.model_dump(exclude_none=True, exclude={"retrieval_model"})
-        # RBAC owns dataset access; the legacy permission value is inert there.
+        # RBAC owns dataset access; the dataset row's value is not enforced there.
         if dify_config.RBAC_ENABLED:
             values.pop("permission", None)
         # The legacy adapter takes `indexing_technique` as an argument even when null.
@@ -330,8 +349,10 @@ class DatasetsApi(Resource):
         if body.retrieval_model is not None:
             # The payload validates the shape so this can no longer escape as a 500.
             values["retrieval_model"] = RetrievalModel.model_validate(body.retrieval_model)
+        datasets = application_services().knowledge.datasets
         with _dataset_errors():
-            result = application_services().knowledge.datasets.create_dataset(ctx.request_context, values=values)
+            result = datasets.create_dataset(ctx.request_context, values=values)
+        datasets.attach_member_access(ctx.request_context, [result])
         return _dataset_row(result), HTTPStatus.CREATED
 
 
@@ -348,8 +369,10 @@ class DatasetApi(Resource):
     )
     def get(self, ctx: Context, workspace_id: str, dataset_id: str):
         """Read one knowledge base by id."""
+        datasets = application_services().knowledge.datasets
         with _dataset_errors():
-            result = application_services().knowledge.datasets.get_dataset(ctx.request_context, dataset_id=dataset_id)
+            result = datasets.get_dataset(ctx.request_context, dataset_id=dataset_id)
+        datasets.attach_member_access(ctx.request_context, [result])
         return _dataset_detail_row(result)
 
     @endpoint(
@@ -371,17 +394,18 @@ class DatasetApi(Resource):
         whole index and is not exposed here.
         """
         values = body.model_dump(exclude_unset=True)
-        if dify_config.RBAC_ENABLED:
-            values.pop("permission", None)
-            values.pop("partial_member_list", None)
-        elif (body.permission == DatasetPermission.PARTIAL_MEMBERS) != (body.partial_member_list is not None):
+        if dify_config.RBAC_ENABLED and values.keys() & {"permission", "partial_member_list"}:
+            raise BadRequest(f"permission and partial_member_list are not set here. {_RBAC_ACCESS_HINT}")
+        if (body.permission == DatasetPermission.PARTIAL_MEMBERS) != (body.partial_member_list is not None):
             raise BadRequest("partial_member_list must be supplied exactly when permission is partial_members")
+        datasets = application_services().knowledge.datasets
         with _dataset_errors():
-            result = application_services().knowledge.datasets.update_dataset(
+            result = datasets.update_dataset(
                 ctx.request_context,
                 dataset_id=dataset_id,
                 values=values,
             )
+        datasets.attach_member_access(ctx.request_context, [result])
         return _dataset_detail_row(result)
 
     @endpoint(
@@ -399,6 +423,45 @@ class DatasetApi(Resource):
         with _dataset_errors():
             application_services().knowledge.datasets.delete_dataset(ctx.request_context, dataset_id=dataset_id)
         return SimpleResultResponse(result="success")
+
+
+@openapi_ns.route(f"{_ITEM}/access")
+class DatasetAccessApi(Resource):
+    @endpoint(
+        op=_SET_DATASET_ACCESS_OP,
+        pat_policy=_PAT,
+        kind=Kind.OBJECT,
+        summary="Set who may reach a knowledge base (RBAC on; otherwise set.dataset)",
+        examples=(
+            Example(
+                title="Let two members reach a knowledge base",
+                input={
+                    "dataset_id": "<dataset_id>",
+                    "permission": "partial_members",
+                    "partial_member_list": [{"user_id": "<account_id>"}, {"user_id": "<account_id>"}],
+                },
+            ),
+            Example(
+                title="Let every member reach a knowledge base",
+                input={"dataset_id": "<dataset_id>", "permission": "all_team_members"},
+            ),
+        ),
+        requirements=_DATASET_ACCESS_GUARDS,
+        body=DatasetAccessPayload,
+        returns=(HTTPStatus.OK, DatasetAccessResponse, "Access after the change"),
+    )
+    def put(self, ctx: Context, workspace_id: str, dataset_id: str, *, body: DatasetAccessPayload):
+        """Replace who may reach a knowledge base, as the console's access settings do."""
+        requested = DatasetMemberAccess(
+            PermissionEnum(body.permission), tuple(member.user_id for member in body.partial_member_list)
+        )
+        with _dataset_errors():
+            access = application_services().knowledge.datasets.replace_member_access(
+                ctx.request_context, dataset_id=dataset_id, access=requested
+            )
+        return DatasetAccessResponse(
+            permission=DatasetPermission(access.permission), partial_member_list=list(access.member_ids)
+        )
 
 
 @openapi_ns.route(_DOCUMENT_CREATE)

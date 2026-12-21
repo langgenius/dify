@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from unittest.mock import create_autospec, patch
 
 import pytest
@@ -31,6 +30,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeModelRecommendationsResponse,
     KnowledgeFSUpgradeModelsPayload,
 )
+from tests.helpers.unit.services.dataset_records import make_dataset_record
 from tests.helpers.unit.services.knowledge_fs_services_a_fakes import upgrade_job
 
 CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
@@ -73,12 +73,12 @@ class FakeDatasets:
         del context
         self.list_calls.append((query, accessible_ids, include_own))
         requested = set(query.ids)
-        data = [_dataset_record(dataset_id) for dataset_id in self.visible_ids if dataset_id in requested]
+        data = [make_dataset_record(dataset_id) for dataset_id in self.visible_ids if dataset_id in requested]
         return {"data": data, "has_more": False, "total": len(data), "page": 1, "limit": query.limit}
 
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord:
         del context
-        return _dataset_record(ref.dataset_id, provider=self.provider)
+        return make_dataset_record(ref.dataset_id, provider=self.provider)
 
     def get_upgrade_model_preferences(self, ref: DatasetRef) -> tuple[str, KnowledgeFSUpgradeModelPreferences]:
         assert ref.tenant_id == "tenant-1"
@@ -137,49 +137,6 @@ class FakeSnapshots:
     ) -> list[KnowledgeFSUpgradeJob]:
         self.list_calls.append({"tenant_id": tenant_id, "statuses": statuses})
         return self.jobs
-
-
-def _dataset_record(dataset_id: str, *, provider: str = "vendor") -> DatasetDetailRecord:
-    return DatasetDetailRecord(
-        id=dataset_id,
-        name=dataset_id,
-        description=None,
-        provider=provider,
-        permission="only_me",
-        data_source_type=None,
-        indexing_technique="high_quality",
-        keyword_number=None,
-        app_count=0,
-        document_count=0,
-        word_count=0,
-        created_by="account-1",
-        author_name=None,
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
-        updated_by=None,
-        updated_at=datetime(2026, 1, 1, tzinfo=UTC),
-        embedding_model=None,
-        embedding_model_provider=None,
-        embedding_available=True,
-        retrieval_model_dict={},
-        summary_index_setting=None,
-        tags=[],
-        doc_form=None,
-        external_knowledge_info=None,
-        external_retrieval_model=None,
-        doc_metadata=[],
-        built_in_field_enabled=False,
-        pipeline_id=None,
-        runtime_mode="general",
-        chunk_structure=None,
-        icon_info=None,
-        is_published=False,
-        total_documents=0,
-        total_available_documents=0,
-        enable_api=False,
-        is_multimodal=False,
-        permission_keys=[],
-        maintainer=None,
-    )
 
 
 def _service(
