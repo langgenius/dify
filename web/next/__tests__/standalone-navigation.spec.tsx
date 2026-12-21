@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
+import { Suspense, use, useEffect, useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { standaloneMarketplaceClient } from '@/app/components/plugins/marketplace/standalone/client'
@@ -225,6 +226,79 @@ describe('standalone navigation outside React Router', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Refresh Route' }))
       })
       expect(screen.getByTestId('async-count')).toHaveTextContent('count:2')
+    } finally {
+      window.history.replaceState(null, '', originalHref)
+    }
+  })
+
+  it('does not clobber post-login redirect_url with "/" when the destination route suspends during transition', async () => {
+    const originalHref = window.location.href
+    window.history.replaceState(null, '', '/signin?redirect_url=%2Fapp%2Fwf-1%2Fworkflow')
+
+    let resolveWorkflowQuery!: (label: string) => void
+    const workflowQueryPromise = new Promise<string>((resolve) => {
+      resolveWorkflowQuery = resolve
+    })
+
+    function SimulatedNormalForm() {
+      const router = useRouter()
+      const searchParams = useSearchParams()
+      const [isLoggedIn, setIsLoggedIn] = useState(false)
+
+      useEffect(() => {
+        if (!isLoggedIn) return
+        router.replace(searchParams.get('redirect_url') || '/')
+      }, [isLoggedIn, router, searchParams])
+
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            router.replace(searchParams.get('redirect_url') || '/')
+            setIsLoggedIn(true)
+          }}
+        >
+          Submit Login
+        </button>
+      )
+    }
+
+    function SuspendingWorkflowEditor() {
+      const label = use(workflowQueryPromise)
+      return <button type="button">{label}</button>
+    }
+
+    const router = createBrowserRouter([
+      {
+        path: '/',
+        element: <div data-testid="home-screen">Welcome Home</div>,
+      },
+      {
+        path: '/signin',
+        element: <SimulatedNormalForm />,
+      },
+      {
+        path: '/app/:appId/workflow',
+        element: (
+          <Suspense fallback={<div>Loading workflow...</div>}>
+            <SuspendingWorkflowEditor />
+          </Suspense>
+        ),
+      },
+    ])
+
+    try {
+      render(<RouterProvider router={router} />)
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Submit Login' }))
+      })
+
+      await act(async () => {
+        resolveWorkflowQuery('Test Run')
+      })
+
+      expect(screen.queryByTestId('home-screen')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Test Run' })).toBeInTheDocument()
     } finally {
       window.history.replaceState(null, '', originalHref)
     }

@@ -4,7 +4,6 @@
   "description": "Typed OpenAPI imports with TypeScript 7.1 Content Mappers, tree-shakable API calls and query helpers.",
   "keywords": [
     "content-mapper",
-    "nextjs",
     "openapi",
     "sdk",
     "tanstack-query",
@@ -40,14 +39,6 @@
     "./vite": {
       "types": "./dist/tooling/vite.d.ts",
       "default": "./dist/tooling/vite.js"
-    },
-    "./loader": {
-      "types": "./dist/tooling/loader.d.ts",
-      "default": "./dist/tooling/loader.js"
-    },
-    "./namespace": {
-      "types": "./dist/tooling/openapi-namespace.d.ts",
-      "default": "./dist/tooling/openapi-namespace.js"
     },
     "./register": {
       "types": "./dist/tooling/register.d.ts",
@@ -99,14 +90,6 @@
         "types": "./dist/tooling/vite.d.ts",
         "default": "./dist/tooling/vite.js"
       },
-      "./loader": {
-        "types": "./dist/tooling/loader.d.ts",
-        "default": "./dist/tooling/loader.js"
-      },
-      "./namespace": {
-        "types": "./dist/tooling/openapi-namespace.d.ts",
-        "default": "./dist/tooling/openapi-namespace.js"
-      },
       "./register": {
         "types": "./dist/tooling/register.d.ts",
         "default": "./dist/tooling/register.js"
@@ -140,7 +123,6 @@
     "type-check:contracts": "tsc --runExternalCode --noEmit -p examples/repository/tsconfig.json",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "demo": "node --import ./dist/tooling/register.js examples/petstore/demo.ts",
-    "test:next": "node --test integration/next.mjs",
     "test:repository": "node --test integration/*.test.mjs",
     "test:contracts": "node --test integration/contracts-types.test.mjs",
     "compare:orpc": "node integration/compare-orpc.mjs",

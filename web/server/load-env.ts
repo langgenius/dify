@@ -26,14 +26,54 @@ function resolveDefaultEnvDirs(): string[] {
   return [...new Set([process.cwd(), packageRoot])]
 }
 
-function expandEnvValue(
-  rawValue: string,
+const ENV_EXPANSION_RE = /(?<!\\)\$(?:\{([a-z_]\w*)(?:(:-|-)(.*?))?\}|([a-z_]\w*))/gi
+
+function expandMergedEnv(
   targetEnv: NodeJS.ProcessEnv,
   fileEnv: Readonly<Record<string, string>>,
-): string {
-  return rawValue.replace(/\$\{([a-z_]\w*)\}/gi, (_match, name: string) => {
-    return targetEnv[name] ?? fileEnv[name] ?? ''
-  })
+): Record<string, string> {
+  const expandedCache = new Map<string, string>()
+  const resolving = new Set<string>()
+
+  function resolveKey(key: string): string | undefined {
+    if (targetEnv[key] !== undefined) return targetEnv[key]
+    if (expandedCache.has(key)) return expandedCache.get(key)
+    const raw = fileEnv[key]
+    if (raw === undefined) return undefined
+    if (resolving.has(key)) return raw
+
+    resolving.add(key)
+    const value = expandString(raw)
+    resolving.delete(key)
+    expandedCache.set(key, value)
+    return value
+  }
+
+  function expandString(input: string): string {
+    const replaced = input.replace(
+      ENV_EXPANSION_RE,
+      (_match, bracedName?: string, operator?: string, fallback?: string, bareName?: string) => {
+        const varName = bracedName ?? bareName
+        if (!varName) return ''
+        const resolved = resolveKey(varName)
+        if (operator === ':-') {
+          return resolved !== undefined && resolved !== '' ? resolved : expandString(fallback ?? '')
+        }
+        if (operator === '-') {
+          return resolved !== undefined ? resolved : expandString(fallback ?? '')
+        }
+        return resolved ?? ''
+      },
+    )
+    return replaced.replaceAll('\\$', '$')
+  }
+
+  const result: Record<string, string> = {}
+  for (const key of Object.keys(fileEnv)) {
+    const val = resolveKey(key)
+    if (val !== undefined) result[key] = val
+  }
+  return result
 }
 
 /**
@@ -62,9 +102,10 @@ export function loadServerEnvFiles(options: LoadServerEnvOptions = {}): void {
       Object.assign(merged, parseEnv(fs.readFileSync(filePath, 'utf8')))
     }
 
-    for (const [key, rawValue] of Object.entries(merged)) {
+    const expanded = expandMergedEnv(targetEnv, merged)
+    for (const [key, value] of Object.entries(expanded)) {
       if (targetEnv[key] === undefined) {
-        targetEnv[key] = expandEnvValue(rawValue, targetEnv, merged)
+        targetEnv[key] = value
       }
     }
   }

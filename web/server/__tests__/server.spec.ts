@@ -39,7 +39,7 @@ describe('loadServerEnvFiles', () => {
     )
     fs.writeFileSync(
       path.join(tempDir, '.env.production'),
-      `NEXT_PUBLIC_API_PREFIX=http://from-production/console/api\nEXPANDED_URL=\${BASE_ORIGIN}/api\n`,
+      `NEXT_PUBLIC_API_PREFIX=http://from-production/console/api\nEXPANDED_URL=\${BASE_ORIGIN}/api\nNESTED_API=$EXPANDED_URL/v1\nFALLBACK_PORT=\${UNSET_PORT:-3100}\nESCAPED_DOLLAR=\\$LITERAL\n`,
     )
     fs.writeFileSync(
       path.join(tempDir, '.env.local'),
@@ -64,6 +64,9 @@ describe('loadServerEnvFiles', () => {
     expect(targetEnv.NEXT_PUBLIC_API_PREFIX).toBe('http://from-prod-local/console/api')
     expect(targetEnv.LOCAL_ONLY).toBe('from-local')
     expect(targetEnv.EXPANDED_URL).toBe('https://cloud.example/api')
+    expect(targetEnv.NESTED_API).toBe('https://cloud.example/api/v1')
+    expect(targetEnv.FALLBACK_PORT).toBe('3100')
+    expect(targetEnv.ESCAPED_DOLLAR).toBe('$LITERAL')
     expect(targetEnv.SHELL_OVERRIDE).toBe('from-shell')
   })
 })

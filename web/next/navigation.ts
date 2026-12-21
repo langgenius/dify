@@ -54,6 +54,20 @@ const patchedHistories = new WeakSet<History>()
 const historyListeners = new Set<() => void>()
 const refreshListeners = new Set<() => void>()
 
+function getReactRouterStateKey(state: unknown): string | null {
+  if (
+    typeof state === 'object' &&
+    state !== null &&
+    'key' in state &&
+    typeof state.key === 'string' &&
+    'idx' in state &&
+    typeof state.idx === 'number'
+  ) {
+    return state.key
+  }
+  return null
+}
+
 function notifyHistoryListeners() {
   historyRevision += 1
   for (const listener of historyListeners) listener()
@@ -87,12 +101,20 @@ function ensureHistoryPatched() {
   const originalReplaceState = window.history.replaceState
 
   window.history.pushState = function (...args) {
+    const previousKey = getReactRouterStateKey(window.history.state)
+    const nextKey = getReactRouterStateKey(args[0])
     originalPushState.apply(this, args)
+    // Skip React Router's own route transitions (which assign a fresh router state `key`
+    // before a suspended destination route commits) so outgoing routes keep their own location.
+    if (nextKey !== null && nextKey !== previousKey) return
     notifyHistoryListeners()
   }
 
   window.history.replaceState = function (...args) {
+    const previousKey = getReactRouterStateKey(window.history.state)
+    const nextKey = getReactRouterStateKey(args[0])
     originalReplaceState.apply(this, args)
+    if (nextKey !== null && nextKey !== previousKey) return
     notifyHistoryListeners()
   }
 
