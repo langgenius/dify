@@ -82,8 +82,9 @@ export function PipelineDslDialogs({
 
   const handleBackup = async () => {
     const result = await onBackup()
-    if (result.status === 'confirmation-required')
-      backupDialog.openWithPayload(result.secretEnvList)
+    if (result.status !== 'confirmation-required') return
+    const dialog = handles.import.isOpen ? backupDialog : handles.export
+    dialog.openWithPayload(result.secretEnvList)
   }
 
   return (

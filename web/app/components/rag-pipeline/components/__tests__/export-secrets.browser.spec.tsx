@@ -176,6 +176,22 @@ it('confirms the backup of a draft with secrets inside the import dialog and kee
   await expect.element(importDialog().getByText('updated.pipeline')).toBeVisible()
 })
 
+it('confirms the backup on its own when the import dialog closes during the secret check', async () => {
+  const { downloads } = await renderPipeline({ importing: true })
+  await expect.element(importDialog()).toBeVisible()
+  const pending = hold(fake.console.rag.pipelines.byPipelineId.workflows.draft.get)
+  await backupButton().click()
+  await pending.arrived
+  await userEvent.keyboard('{Escape}')
+  await expect.element(importDialog()).not.toBeInTheDocument()
+
+  pending.release()
+  await expect.element(confirmation()).toBeVisible()
+  await confirmation().getByRole('button', { name: 'workflow.env.export.ignore' }).click()
+  await expect.element(confirmation()).not.toBeInTheDocument()
+  expect(downloads).toHaveLength(1)
+})
+
 it('downloads a backup without confirmation when the draft has no secrets', async () => {
   environmentVariables = []
   const { downloads } = await renderPipeline({ importing: true })
