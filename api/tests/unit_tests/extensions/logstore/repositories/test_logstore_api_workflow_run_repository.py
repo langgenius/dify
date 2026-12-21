@@ -14,8 +14,6 @@ from extensions.logstore.repositories.logstore_api_workflow_run_repository impor
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.api_workflow_run_repository import AppWorkflowRunStats
-from repositories.workflow.factory import WorkflowRepositoryFactory
-from tests.helpers.unit.config_override import config_overrides_context
 
 _START = datetime.datetime(2026, 8, 18, 2, 0, 0, tzinfo=datetime.UTC)
 _FINISH = _START + datetime.timedelta(seconds=30)
@@ -66,27 +64,25 @@ def test_dict_to_workflow_run_defaults_missing_started_at_to_naive_utc_now() -> 
 
 
 class _FakeLogStore:
+    """In-memory LogStore client that records the SQL the repository sends."""
+
+    supports_pg_protocol = False
+
     def __init__(self, rows: list[dict[str, object]]) -> None:
         self.rows = rows
         self.sql: list[str] = []
 
-    def execute_sql(self, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
+    def execute_sql(self, *, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
         assert logstore == AliyunLogStore.workflow_execution_logstore
         self.sql.append(sql)
         return self.rows
 
+    def get_logs(self, **_options: object) -> list[dict[str, object]]:
+        raise AssertionError("these tests only read through SQL")
 
-def _repository(monkeypatch: pytest.MonkeyPatch, client: _FakeLogStore) -> LogstoreAPIWorkflowRunRepository:
-    """Construct through the configured production owner, with the fake as the LogStore singleton."""
-    monkeypatch.setattr(AliyunLogStore, "_instance", client)
-    with config_overrides_context(
-        API_WORKFLOW_RUN_REPOSITORY=(
-            "extensions.logstore.repositories.logstore_api_workflow_run_repository.LogstoreAPIWorkflowRunRepository"
-        )
-    ):
-        repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(sessionmaker())
-    assert isinstance(repository, LogstoreAPIWorkflowRunRepository)
-    return repository
+
+def _repository(client: _FakeLogStore) -> LogstoreAPIWorkflowRunRepository:
+    return LogstoreAPIWorkflowRunRepository(sessionmaker(), logstore_client=client)  # pyrefly: ignore[bad-instantiation]
 
 
 _APPS = {"app-1": "tenant-1", "app-'2": "tenant-1"}
@@ -102,12 +98,12 @@ class _RoutingLogStore(_FakeLogStore):
         self.last = last
 
     @override
-    def execute_sql(self, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
-        super().execute_sql(sql, logstore)
+    def execute_sql(self, *, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
+        super().execute_sql(sql=sql, logstore=logstore)
         return self.last if "MAX(started_at)" in sql else self.counts
 
 
-def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant() -> None:
     client = _RoutingLogStore(
         counts=[
             {"tenant_id": "tenant-1", "app_id": "app-1", "status": "succeeded", "count": "3"},
@@ -121,7 +117,7 @@ def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant(monkeypatc
             {"tenant_id": "tenant-2", "app_id": "app-'2", "last_started_at": "2026-10-14T13:00:00"},
         ],
     )
-    repository = _repository(monkeypatch, client)
+    repository = _repository(client)
     since = datetime.datetime(2026, 10, 14, 12)
 
     stats = repository.get_stats_by_app_ids(_APPS, _SOURCES, since)
@@ -142,9 +138,9 @@ def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant(monkeypatc
     assert "app_id IN ('app-1', 'app-''2')" in last_sql
 
 
-def test_stats_by_app_ids_skips_the_queries_without_apps(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stats_by_app_ids_skips_the_queries_without_apps() -> None:
     client = _FakeLogStore([])
-    repository = _repository(monkeypatch, client)
+    repository = _repository(client)
 
     assert repository.get_stats_by_app_ids({}, _SOURCES, datetime.datetime(2026, 10, 14)) == {}
     assert client.sql == []

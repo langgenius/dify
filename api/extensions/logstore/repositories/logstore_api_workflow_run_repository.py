@@ -18,7 +18,7 @@ import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, cast, override
+from typing import Any, Protocol, cast, override
 
 from sqlalchemy.orm import sessionmaker
 
@@ -147,6 +147,34 @@ def _dict_to_workflow_run(data: dict[str, Any]) -> WorkflowRun:
     return model
 
 
+class LogStoreQueryClient(Protocol):
+    """The LogStore reads this repository makes; AliyunLogStore is the production client."""
+
+    @property
+    def supports_pg_protocol(self) -> bool: ...
+
+    def execute_sql(
+        self,
+        *,
+        sql: str,
+        logstore: str | None = None,
+        query: str = "*",
+        from_time: int | None = None,
+        to_time: int | None = None,
+    ) -> list[dict]: ...
+
+    def get_logs(
+        self,
+        *,
+        logstore: str,
+        from_time: int,
+        to_time: int,
+        query: str = "",
+        line: int = 100,
+        reverse: bool = True,
+    ) -> list[dict]: ...
+
+
 class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
     """
     LogStore implementation of APIWorkflowRunRepository.
@@ -158,15 +186,16 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
     - Proper time range filtering for LogStore queries
     """
 
-    def __init__(self, session_maker: sessionmaker):
+    def __init__(self, session_maker: sessionmaker, logstore_client: LogStoreQueryClient | None = None):
         """
         Initialize the repository with LogStore client.
 
         Args:
             session_maker: SQLAlchemy sessionmaker for transactional pause and task-control data
+            logstore_client: LogStore client to query; defaults to the shared AliyunLogStore
         """
         logger.debug("LogstoreAPIWorkflowRunRepository.__init__: initializing")
-        self.logstore_client = AliyunLogStore()
+        self.logstore_client: LogStoreQueryClient = logstore_client if logstore_client is not None else AliyunLogStore()
         self._control_repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker)
 
         # Control flag for dual-read (fallback to PostgreSQL when LogStore returns no results)
