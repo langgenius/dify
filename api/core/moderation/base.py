@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from runtime_contracts.code_based_extension import Extensible, ExtensionModule
+from core.extension.extensible import Extensible, ExtensionModule
 
 if TYPE_CHECKING:
     from core.app.app_config.entities import AppConfig

@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
+from core.extension.extensible import ExtensionModule
 from core.external_data_tool.factory import ExternalDataToolFactory
-from runtime_contracts.code_based_extension import ExtensionModule
 
 
 def test_external_data_tool_factory_init() -> None:

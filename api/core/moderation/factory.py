@@ -2,6 +2,7 @@ from typing import Any
 
 from flask import current_app, has_app_context
 
+from core.extension.extensible import ExtensionModule
 from core.moderation.base import (
     AppModeration,
     Moderation,
@@ -9,7 +10,6 @@ from core.moderation.base import (
     ModerationOutputsResult,
 )
 from extensions.ext_code_based_extension import code_based_extension
-from runtime_contracts.code_based_extension import ExtensionModule
 
 
 def get_app_moderation() -> AppModeration | None:

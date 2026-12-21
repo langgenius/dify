@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from typing import Any
 
-from runtime_contracts.code_based_extension import Extensible, ExtensionModule
+from core.extension.extensible import Extensible, ExtensionModule
 
 
 class ExternalDataTool(Extensible, ABC):

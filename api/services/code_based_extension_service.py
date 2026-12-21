@@ -2,8 +2,17 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
-from runtime_contracts.code_based_extension import ExtensionMetadata
+
+@dataclass(frozen=True, slots=True)
+class ExtensionMetadata:
+    """Registry metadata with absent labels and form schemas represented by None."""
+
+    name: str
+    builtin: bool
+    label: dict[str, Any] | None = None
+    form_schema: list[dict[str, Any]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,11 +22,8 @@ class CodeBasedExtensionService:
     lookup: Callable[[str], tuple[ExtensionMetadata, ...]]
 
     def list_extensions(self, module: str) -> tuple[ExtensionMetadata, ...]:
-        """Return custom extensions in registry order or reject a missing module.
+        """Return custom extensions in registry order and propagate lookup errors for missing modules.
 
         An installed module containing only builtins is valid and yields no items.
         """
-        entries = self.lookup(module)
-        if not entries:
-            raise ValueError(f"Extension Module {module} not found")
-        return tuple(entry for entry in entries if not entry.builtin)
+        return tuple(entry for entry in self.lookup(module) if not entry.builtin)

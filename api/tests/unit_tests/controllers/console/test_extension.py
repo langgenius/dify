@@ -25,7 +25,6 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant
-from runtime_contracts.code_based_extension import ExtensionMetadata
 from services.api_based_extension_application_service import (
     APIBasedExtensionInput,
     APIBasedExtensionNameConflictError,
@@ -33,7 +32,7 @@ from services.api_based_extension_application_service import (
     APIBasedExtensionRecord,
     APIBasedExtensionUpdate,
 )
-from services.code_based_extension_service import CodeBasedExtensionService
+from services.code_based_extension_service import CodeBasedExtensionService, ExtensionMetadata
 from tests.helpers.unit.config_override import apply_config_overrides
 
 _NEEDS_METHOD_VIEW_CLEANUP = False

@@ -1274,7 +1274,6 @@ type = forbidden
 source_modules =
     services.version_service
     services.code_based_extension_service
-    runtime_contracts.code_based_extension
 forbidden_modules =
     adapters
     celery

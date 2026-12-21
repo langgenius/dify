@@ -1,8 +1,8 @@
 from collections.abc import Mapping
 from typing import Any, cast
 
+from core.extension.extensible import ExtensionModule
 from extensions.ext_code_based_extension import code_based_extension
-from runtime_contracts.code_based_extension import ExtensionModule
 
 
 class ExternalDataToolFactory:
