@@ -70,7 +70,7 @@ from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMe
 from services.feature_service import FeatureService
 from services.knowledge_agent.errors import AgentAccessDisabledError, KnowledgeBasesBlockedError
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
-from services.plugin.plugin_permission_service import PluginPermissionService
+from services.plugin.plugin_permission_service import PluginPermissionService, may_install_plugins
 from services.system_feature_service import SystemFeatureService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
@@ -345,6 +345,12 @@ class CheckWorkspaceRole(Requirement):
             raise Forbidden("insufficient workspace role")
 
 
+_PLUGIN_INSTALL_REFUSALS: Final = {
+    TenantPluginInstallPermission.ADMINS: "Plugin install is limited to admins in this workspace.",
+    TenantPluginInstallPermission.NOBODY: "Plugin install is turned off in this workspace.",
+}
+
+
 class CheckPluginInstallSetting(Requirement):
     """The console's `plugin_permission_required(install_required=True)`: the workspace's
     "who can install plugins" setting. Inert wherever RBAC is on, as in the console.
@@ -358,17 +364,13 @@ class CheckPluginInstallSetting(Requirement):
         if dify_config.RBAC_ENABLED:
             return
         permissions = PluginPermissionService.get_effective_permissions(load_workspace(ctx).id, session=session)
-        match permissions.install:
-            case TenantPluginInstallPermission.EVERYONE:
-                return
-            case TenantPluginInstallPermission.ADMINS:
-                if load_workspace_role(ctx) in ADMIN_ROLES:
-                    return
-                raise PluginInstallForbidden("Plugin install is limited to admins in this workspace.")
-            case TenantPluginInstallPermission.NOBODY:
-                raise PluginInstallForbidden("Plugin install is turned off in this workspace.")
-            case unknown:
-                raise PluginInstallForbidden(f"Plugin install setting {unknown!r} is not known to this server.")
+        if may_install_plugins(permissions.install, is_admin_or_owner=load_workspace_role(ctx) in ADMIN_ROLES):
+            return
+        raise PluginInstallForbidden(
+            _PLUGIN_INSTALL_REFUSALS.get(
+                permissions.install, f"Plugin install setting {permissions.install!r} is not known to this server."
+            )
+        )
 
 
 class CheckKnowledgeBaseOpenToAgents(Requirement):
