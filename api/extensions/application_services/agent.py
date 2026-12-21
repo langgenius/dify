@@ -78,6 +78,7 @@ from services.app.console_gateway import (
     inherit_agent_webapp_access,
     notify_agent_app_updated,
     notify_app_created,
+    require_undeployed_app,
     notify_app_deleted,
 )
 from services.app_generate_service import AppGenerateService
@@ -239,7 +240,9 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
-    deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
+    deletion_service = AgentAppDeletionService(
+        store=apps, require_undeployed=require_undeployed_app, notify_deleted=notify_app_deleted
+    )
     detail = AgentAppDetailService(
         store=apps,
         presentation=AgentAppDetailPresentationGateway(members=rbac_members),

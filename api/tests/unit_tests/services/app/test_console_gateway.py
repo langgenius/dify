@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Generator, Iterator
+from contextlib import nullcontext
 from typing import cast
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -43,7 +44,12 @@ from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway
-from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
+from services.app.console_gateway import (
+    AppLifecycleGateway,
+    AppTransferGateway,
+    EnterpriseConsoleAppAccess,
+    require_undeployed_app,
+)
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
 from services.app_dsl_service import AppDslService
@@ -62,7 +68,7 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
 )
-from services.errors.app import AppDeploymentCheckError
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.errors.enterprise import EnterpriseServiceError
 from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -474,11 +480,11 @@ def test_only_cloud_version_export_consults_workspace_plan(
 
 
 @pytest.mark.parametrize(
-    ("answer", "deployed"),
+    ("answer", "refusal"),
     [
-        ({"deletable": True}, False),
-        ({"deletable": False, "reason": "deployed"}, True),
-        ({}, True),
+        ({"deletable": True}, None),
+        ({"deletable": False, "reason": "deployed"}, AppStillDeployedError),
+        ({}, AppStillDeployedError),
         (None, AppDeploymentCheckError),
         ({"deletable": "yes"}, AppDeploymentCheckError),
         (EnterpriseServiceError("down", status_code=500), AppDeploymentCheckError),
@@ -488,9 +494,8 @@ def test_only_cloud_version_export_consults_workspace_plan(
 def test_enterprise_decides_whether_an_app_is_deployed(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    rbac_domain: RBACDomain,
     answer: object,
-    deployed: bool | type[Exception],
+    refusal: type[Exception] | None,
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     asked: list[tuple[str, str, object]] = []
@@ -503,13 +508,9 @@ def test_enterprise_decides_whether_an_app_is_deployed(
         return answer
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", send)
-    gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
 
-    if isinstance(deployed, bool):
-        assert gateway.is_deployed("app-1") is deployed
-    else:
-        with pytest.raises(deployed):
-            gateway.is_deployed("app-1")
+    with pytest.raises(refusal) if refusal else nullcontext():
+        require_undeployed_app("app-1")
     assert asked == [("POST", "/app-deploy/lifecycle/app-deletable", {"appId": "app-1"})]
 
 
@@ -526,7 +527,7 @@ def test_only_enterprise_deploys_apps(
         pytest.fail("Only Enterprise is asked about deployments")
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", unexpected)
-    assert EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members).is_deployed("app-1") is False
+    require_undeployed_app("app-1")
 
 
 def test_access_mode_batch_validates_completeness(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:

@@ -74,7 +74,7 @@ from services.entities.dsl_entities import (
     ImportStatus,
     PackagedWorkflowTool,
 )
-from services.errors.app import AppDeploymentCheckError, WorkflowHashNotEqualError
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError, WorkflowHashNotEqualError
 from services.errors.base import NoPermissionError
 from services.errors.enterprise import EnterpriseServiceError
 from services.feature_service import FeatureService
@@ -173,6 +173,23 @@ class ConsoleAppPermissions(AppPermissions):
 
 
 class EnterpriseConsoleAppAccess(ConsoleAppAccess):
+def require_undeployed_app(app_id: str) -> None:
+    """Return when no environment runs the app, so deleting it takes no deployment's source away.
+
+    Raises:
+        AppStillDeployedError: The app is deployed, or being deployed, to an environment.
+        AppDeploymentCheckError: Whether it is deployed could not be determined.
+    """
+    if not SystemFeatureService.can_deploy_apps():
+        return
+    try:
+        deletable = EnterpriseService.is_app_deletable(app_id)
+    except (EnterpriseServiceError, httpx.HTTPError, ValueError) as error:
+        raise AppDeploymentCheckError from error
+    if not deletable:
+        raise AppStillDeployedError
+
+
     @override
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
         if not dify_config.RBAC_ENABLED:
@@ -253,13 +270,8 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
         return EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=app_id).access_mode
 
     @override
-    def is_deployed(self, app_id: str) -> bool:
-        if not SystemFeatureService.can_deploy_apps():
-            return False
-        try:
-            return not EnterpriseService.is_app_deletable(app_id)
-        except (EnterpriseServiceError, httpx.HTTPError, ValueError) as error:
-            raise AppDeploymentCheckError from error
+    def require_undeployed(self, app_id: str) -> None:
+        require_undeployed_app(app_id)
 
     @override
     def can_export_version(self, workspace_id: str) -> bool:

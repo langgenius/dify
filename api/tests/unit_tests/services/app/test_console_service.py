@@ -150,7 +150,7 @@ class Permissions:
 @dataclass
 class Access:
     paid: bool = True
-    deployed: bool | Exception = False
+    deployment_refusal: Exception | None = None
     calls: list[tuple[object, ...]] = field(default_factory=list)
 
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -183,11 +183,10 @@ class Access:
         del app_id
         return "private"
 
-    def is_deployed(self, app_id: str) -> bool:
+    def require_undeployed(self, app_id: str) -> None:
         self.calls.append(("deployed", app_id))
-        if isinstance(self.deployed, Exception):
-            raise self.deployed
-        return self.deployed
+        if self.deployment_refusal is not None:
+            raise self.deployment_refusal
 
     def can_export_version(self, workspace_id: str) -> bool:
         self.calls.append(("paid", workspace_id))
@@ -331,19 +330,13 @@ def ports() -> Ports:
     return service, apps, access, transfers, creators
 
 
-@pytest.mark.parametrize(
-    ("deployed", "refusal"),
-    [(True, AppStillDeployedError), (AppDeploymentCheckError(), AppDeploymentCheckError)],
-    ids=["still deployed", "cannot tell"],
-)
-def test_an_app_that_may_still_be_deployed_is_not_deleted(
-    ports: Ports, deployed: bool | AppDeploymentCheckError, refusal: type[Exception]
-) -> None:
+@pytest.mark.parametrize("refusal", [AppStillDeployedError(), AppDeploymentCheckError()])
+def test_an_app_that_may_still_be_deployed_is_not_deleted(ports: Ports, refusal: Exception) -> None:
     service, _, access, _, _ = ports
-    access.deployed = deployed
+    access.deployment_refusal = refusal
 
     # ``Lifecycle.delete`` fails the test when it is reached.
-    with pytest.raises(refusal):
+    with pytest.raises(type(refusal)):
         service.delete(CONTEXT, "app")
     assert access.calls == [("deployed", "app")]
 

@@ -44,7 +44,7 @@ from services.entities.dsl_entities import (
     dsl_app_mode,
     ensure_import_listed,
 )
-from services.errors.app import AppStillDeployedError, ConsoleAppNotFoundError
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
 logger = logging.getLogger(__name__)
@@ -93,9 +93,7 @@ class ConsoleAppAccess(Protocol):
 
     def access_mode(self, app_id: str) -> str | None: ...
 
-    def is_deployed(self, app_id: str) -> bool:
-        """Whether an environment runs the app; AppDeploymentCheckError when that cannot be told."""
-        ...
+    def require_undeployed(self, app_id: str) -> None: ...
 
     def can_export_version(self, workspace_id: str) -> bool: ...
 
@@ -499,8 +497,7 @@ class ConsoleAppService:
             AppDeploymentCheckError: Whether it is deployed could not be determined; nothing is deleted.
         """
         self._apps.get_reference(context, app_id)
-        if self._access.is_deployed(app_id):
-            raise AppStillDeployedError
+        self._access.require_undeployed(app_id)
         deleted = self._lifecycle.delete(context, app_id)
         self._lifecycle.deleted(context, deleted)
 
