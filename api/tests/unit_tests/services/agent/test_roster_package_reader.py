@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
+from extensions.application_services.agent import build_workspace_skill_reader
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -33,6 +34,7 @@ from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
+from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata, make_agent_app_dsl
 from services.agent.errors import (
@@ -61,9 +63,11 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_dsl_service import AppDslService
 from services.entities.dsl_entities import make_app_dsl
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
+from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -650,6 +654,7 @@ def test_preflight_rejects_aggregate_nested_skill_expansion(
         RosterAgentPackageReader().read(io.BytesIO(package))
 
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
@@ -753,6 +758,7 @@ def test_export_rejects_unusable_or_oversized_skill_payload(
     app = _package_app()
     app.package.soul.config_files = []
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
@@ -954,6 +960,7 @@ def test_export_accepts_legacy_agent_and_preserves_caller_transaction(
     assert caller_owned_file not in sqlite_session.new
 
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=create_read_session),
         store=SQLAlchemyAgentRosterRepository(session_factory=create_read_session),
         storage_backend=storage,
         dependency_provider=lambda _tenant_id, _dependencies: [],
@@ -1078,16 +1085,11 @@ def test_export_uses_current_workspace_skill_bindings(
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
 
-    def load_legacy_skill(*, tenant_id: str, file_id: str) -> bytes:
-        assert tenant_id == "tenant-1"
-        assert file_id
+    def load_legacy_skill(key: str) -> bytes:
+        assert key == "tools/workspace.zip"
         assert pool.checkedout() == 0
         return workspace_payload
 
-    monkeypatch.setattr(
-        "services.skill_management_service.SkillManagementService._load_tool_file_bytes",
-        staticmethod(load_legacy_skill),
-    )
     archive_file = ToolFile(
         user_id="account-1",
         tenant_id="tenant-1",
@@ -1174,6 +1176,11 @@ def test_export_uses_current_workspace_skill_bindings(
     sqlite_session.commit()
 
     exporter = RosterAgentPackageExporter(
+        workspace_skills=WorkspaceSkillReader(
+            store=AgentConfigRepository(session_factory=sqlite_session_factory),
+            load_archive=load_legacy_skill,
+            codec=SkillManagementService,
+        ),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         storage_backend=storage,
         dependency_provider=lambda _tenant_id, _dependencies: [],
@@ -1338,6 +1345,7 @@ def test_roster_export_rejects_unavailable_sources_and_versions(
     )
     request_tenant_id = "other-tenant" if source == "foreign_workspace" else agent.tenant_id
     exporter = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
@@ -1365,6 +1373,7 @@ def test_roster_export_without_draft_or_active_snapshot_rejects_default_version(
 
     with pytest.raises(AgentVersionNotFoundError):
         RosterAgentPackageExporter(
+            workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
             storage_backend=_MemoryStorage({}),
             store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
         ).export(tenant_id=agent.tenant_id, agent_id=agent.id, version_id=None)
@@ -1451,6 +1460,7 @@ def test_export_download_closes_owned_archive(app: Flask, sqlite_session_factory
     resources = AgentPackageResourceExporter(storage_backend=_MemoryStorage({}))
     resources.sources["agent_1"] = (list[_SkillSource](), list[_FileSource]())
     exported = RosterAgentPackageExporter(
+        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         storage_backend=_MemoryStorage({}),
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )._build_archive(app=_package_app(AgentSoulConfig()), resources=resources)

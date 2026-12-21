@@ -38,7 +38,7 @@ const runs: Run[] = [
 function RunStatus({ status }: { status: Run['status'] }) {
   return (
     <span className="flex shrink-0 items-center gap-1.5 system-xs-medium text-text-secondary">
-      <StatusDot status={status === 'Succeeded' ? 'success' : 'error'} size="small" />
+      <StatusDot status={status === 'Succeeded' ? 'success' : 'error'} size="sm" />
       {status}
     </span>
   )
@@ -62,7 +62,7 @@ export function DrawerPayloadDemo() {
                 <DrawerTrigger<Run>
                   payload={run}
                   aria-label={`View run ${run.id}`}
-                  render={<Button size="small" className="shrink-0" />}
+                  render={<Button size="sm" className="shrink-0" />}
                 >
                   View
                 </DrawerTrigger>

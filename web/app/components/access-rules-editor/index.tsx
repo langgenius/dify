@@ -221,7 +221,7 @@ function AccessRulesEditor({
             onAddAccessSubject={onAddAccessSubject}
           />
         ) : (
-          <Button variant="primary" size="medium" disabled>
+          <Button variant="primary" size="md" disabled>
             <span className="i-ri-add-line size-3.5" aria-hidden />
             <span>{t(($) => $['operation.add'], { ns: 'common' })}</span>
           </Button>

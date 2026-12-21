@@ -276,7 +276,7 @@ export const CreateSubscriptionButton = ({
   const fullCreateButton = (
     <Button
       variant="primary"
-      size="medium"
+      size="md"
       className={cn(
         'h-full min-w-0 flex-1 rounded-lg px-0 shadow-none inset-ring-0',
         methodType === SupportedCreationMethods.OAUTH && 'rounded-e-none',
@@ -332,7 +332,7 @@ export const CreateSubscriptionButton = ({
                     render={
                       <Button
                         variant="primary"
-                        size="medium"
+                        size="md"
                         aria-label={t(
                           ($) => $['subscription.addType.options.oauth.clientSettings'],
                           {
@@ -388,7 +388,7 @@ export const CreateSubscriptionButton = ({
                 >
                   <Button
                     variant="ghost"
-                    size="medium"
+                    size="md"
                     className="min-w-0 flex-1 justify-start px-2 font-normal text-text-secondary"
                     onClick={() => handleCreateTypeSelect(option.value)}
                   >

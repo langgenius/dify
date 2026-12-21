@@ -7,13 +7,13 @@ from flask import request
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
+from constants.oauth_bearer import TokenType
 from controllers.common.resource_access_token_errors import resource_access_token_errors
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from libs.oauth_bearer import AuthContext, TokenType, sha256_hex
-from libs.rate_limit import enforce_bearer_rate_limit
 from models.account import TenantStatus
 from models.enums import AppStatus
 from services.app_service import AppService
@@ -21,7 +21,6 @@ from services.auth.resource_access_token_contracts import ResourceAccessTokenInv
 
 
 def authenticate_resource_token(token: str) -> AuthContext:
-    enforce_bearer_rate_limit(sha256_hex(token))
     try:
         access = application_services().resource_access_tokens.authenticate(token)
     except ResourceAccessTokenInvalidError as error:

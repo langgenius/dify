@@ -192,7 +192,7 @@ function DatasourceParameterField({
           <SelectLabel>
             <ParameterLabel label={label} required={parameter.required} />
           </SelectLabel>
-          <SelectTrigger size="large">
+          <SelectTrigger size="lg">
             <SelectValue>
               {parameter.options.find((option) => option.value === selectedValue)
                 ? localizedDatasourceText(
@@ -406,7 +406,7 @@ export function WebsiteDatasourceParameterForm({
               <Button
                 className="me-2"
                 disabled={disabled}
-                size="small"
+                size="sm"
                 variant="tertiary"
                 onClick={resetOptions}
               >

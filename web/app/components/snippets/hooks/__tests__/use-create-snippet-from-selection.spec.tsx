@@ -107,6 +107,47 @@ describe('useCreateSnippetFromSelection', () => {
     api.save.mockResolvedValue({ result: 'success', hash: 'saved', updated_at: 1 })
   })
 
+  // spec: credential-management/transfer-tools-through-a-snippet
+  it('resets App user authorization in the saved snippet while keeping reuse and the original selection intact', async () => {
+    const source = createNode('source', {
+      type: BlockEnum.Tool,
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Connect {{#env.NAME#}}' },
+      test_credential_id: 'test-key',
+    })
+    const reuse = createNode('reuse', {
+      type: BlockEnum.Tool,
+      credential_source: 'reuse_node',
+      reuse_node_id: source.id,
+    })
+    const user = renderSelection({
+      edges: [],
+      environmentVariables: [],
+      selectedNodes: [source, reuse],
+      onClose: vi.fn(),
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Create from selection' }))
+    const { graph, input_fields } = await submitDialog(user)
+
+    const [copiedSource, copiedReuse] = graph.nodes
+    expect(copiedSource!.data).toMatchObject({
+      credential_source: 'workspace',
+      credential_id: undefined,
+      end_user_auth: undefined,
+      test_credential_id: undefined,
+    })
+    expect(input_fields).toEqual([])
+    expect(copiedReuse!.data).toMatchObject({
+      credential_source: 'reuse_node',
+      reuse_node_id: copiedSource!.id,
+    })
+    expect(source.data).toMatchObject({
+      credential_source: 'end_user',
+      test_credential_id: 'test-key',
+    })
+  })
+
   it('should convert environment, conversation, and system variables into snippet input fields', async () => {
     const selectedNodes = [
       createNode('llm', {

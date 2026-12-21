@@ -196,7 +196,7 @@
   "planLimit.knowledgeRateLimit": "Đã đạt giới hạn tốc độ yêu cầu cơ sở tri thức của gói. Hãy thử lại sau hoặc nâng cấp gói.",
   "planLimit.members": "Đã đạt giới hạn thành viên của gói. Hãy nâng cấp gói để thêm.",
   "planLimit.paidPlan": "Tính năng này yêu cầu gói trả phí. Hãy nâng cấp gói để sử dụng.",
-  "planLimit.vectorSpace": "Không gian lưu trữ tri thức của gói đã đầy. Hãy nâng cấp gói hoặc giải phóng dung lượng.",
+  "planLimit.vectorSpace": "Dung lượng lưu trữ vector của cơ sở kiến thức trong gói của bạn đã đầy. Hãy nâng cấp gói hoặc giải phóng dung lượng.",
   "planLimit.workspaceCustom": "Gói hiện tại không bao gồm tùy chỉnh không gian làm việc. Hãy nâng cấp gói để sử dụng.",
   "template.dataset_name_duplicate": "Đã có cơ sở kiến thức tên “{{name}}”. Hãy chọn tên khác.",
   "template.email_change_rate_limit_exceeded": "Đã gửi quá nhiều email đổi email. Hãy thử lại sau {{minutes}} phút.",

@@ -12,7 +12,7 @@ from pathlib import Path
 def load_durations(path: Path) -> dict[str, float]:
     """History is optional and never controls which files are discovered."""
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     if not isinstance(data, dict):
@@ -96,13 +96,13 @@ def main() -> None:
         files = select_test_files(args.roots, shard_index=1, shard_total=1, ignored=args.ignore)
         durations = load_durations(args.durations) if args.durations else {}
         plan = build_plan(files, durations, args.shard_total, args.split_threshold)
-        args.write_plan.write_text(json.dumps(plan, sort_keys=True) + "\n")
+        args.write_plan.write_text(json.dumps(plan, sort_keys=True) + "\n", encoding="utf-8")
         sys.stderr.write(
             f"Planned {len(files)} files; {sum(name in durations for name in plan)} have historical durations.\n"
         )
         return
     if args.plan:
-        plan = json.loads(args.plan.read_text())
+        plan = json.loads(args.plan.read_text(encoding="utf-8"))
         files = [Path(name) for name, targets in sorted(plan.items()) if args.shard_index in targets]
     else:
         files = select_test_files(
