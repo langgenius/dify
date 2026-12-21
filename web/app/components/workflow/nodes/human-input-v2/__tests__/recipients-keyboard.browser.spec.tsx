@@ -207,7 +207,7 @@ it('replaces a contact that has the same email with the keyboard', async () => {
   await expect.element(conflict).toHaveAttribute('data-highlighted')
   await userEvent.keyboard('{Enter}')
   expect(observe.mock.calls).toEqual([[[{ type: 'contact', contact_id: organizationContact.id }]]])
-  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(page.getByRole('listbox')).toBeVisible()
   await expect.element(combobox).toHaveFocus()
   client.clear()
 })

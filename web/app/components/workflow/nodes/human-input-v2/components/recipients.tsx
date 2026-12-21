@@ -320,13 +320,6 @@ const RecipientsContent = ({
     : t(($) => $['nodes.humanInputV2.recipients.allWorkspaceContactsDescription'], {
         ns: 'workflow',
       })
-  const commit = (next: HumanInputV2Recipient[]) => {
-    if (readonly) return
-    onChange(next)
-    setQuery('')
-    setEmailError(false)
-    setOpen(false)
-  }
   const addEmail = () => {
     const additions: HumanInputV2Recipient[] = query
       .split(',')
@@ -337,9 +330,10 @@ const RecipientsContent = ({
     ) {
       setEmailError(true)
       inputRef.current?.focus()
-      return
+      return false
     }
-    commit([...value, ...additions])
+    onChange([...value, ...additions])
+    return true
   }
   const sourceLabel = (source: ContactOption['type']) =>
     source === 'platform'
@@ -357,27 +351,24 @@ const RecipientsContent = ({
       : isAdded(item.recipient) || isUnavailableInitiator(item.recipient)
   const choose = (item: PickerItem) => {
     if ('action' in item) {
-      if (item.action === 'add-email') addEmail()
-      else if (item.action === 'load-more' || search.isFetchNextPageError)
-        void search.fetchNextPage()
+      if (item.action === 'add-email') return addEmail()
+      if (item.action === 'load-more' || search.isFetchNextPageError) void search.fetchNextPage()
       else void search.refetch()
-      return
+      return false
     }
     const conflict = item.contact && findConflict(item.contact)
-    commit(
+    onChange(
       item.contact && conflict
         ? replaceContactRecipient(value, conflict.id, item.contact.id)
         : addRecipient(value, item.recipient),
     )
+    return true
   }
   const submitQuery = () => {
-    if (isDebouncing || search.isPending) {
-      if (query.includes('@')) addEmail()
-      return
-    }
+    if (isDebouncing || search.isPending) return query.includes('@') && addEmail()
     const item = options[0]
-    if (!item) addEmail()
-    else if (!isDisabled(item)) choose(item)
+    if (!item) return addEmail()
+    return !isDisabled(item) && choose(item)
   }
   const inputHint = t(($) => $['nodes.humanInputV2.recipients.selectionHint'], {
     ns: 'workflow',
@@ -435,13 +426,11 @@ const RecipientsContent = ({
           if (added) {
             const item = itemMap.get(added)
             if (!item) return
-            if ('action' in item) details.cancel()
-            choose(item)
+            if (!choose(item)) details.cancel()
           } else {
             onChange(
               selectedItems.filter((item) => next.includes(item.key)).map((item) => item.recipient),
             )
-            if (details.reason !== 'item-press') setOpen(false)
           }
         }}
       >
@@ -623,8 +612,7 @@ const RecipientsContent = ({
                       }
                       if (event.key === 'Enter' && query.trim() && (!open || !highlighted)) {
                         event.preventDefault()
-                        event.preventBaseUIHandler()
-                        submitQuery()
+                        if (!submitQuery()) event.preventBaseUIHandler()
                       }
                     }}
                   />
@@ -697,8 +685,11 @@ const RecipientsContent = ({
                   </Button>
                 }
                 onChange={(selector) => {
-                  if (Array.isArray(selector))
-                    commit(addRecipient(value, { type: 'dynamic_email', selector }))
+                  if (!Array.isArray(selector)) return
+                  onChange(addRecipient(value, { type: 'dynamic_email', selector }))
+                  setQuery('')
+                  setEmailError(false)
+                  setOpen(false)
                 }}
               />
               <Infotip>

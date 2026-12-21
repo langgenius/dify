@@ -363,6 +363,7 @@ describe('recipient selection through generated queries', () => {
       { type: 'initiator' },
       { type: 'dynamic_email', selector: ['start', 'owner_email'] },
     ])
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
   })
 
   it('remembers the source filter when the picker reopens', async () => {
