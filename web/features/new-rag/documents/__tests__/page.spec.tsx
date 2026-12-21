@@ -130,6 +130,7 @@ const systemFeaturesStateMock = vi.hoisted(() => ({
 }))
 const uploadPlanMock = vi.hoisted(() => ({ plan: 'professional' as string | undefined }))
 const toastMock = vi.hoisted(() => ({
+  dismiss: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
   success: vi.fn(),
@@ -5508,19 +5509,90 @@ describe('DocumentsPage', () => {
     expect(within(panel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
     expect(within(panel).getByText(/completed\.pdf/)).toBeInTheDocument()
     expect(screen.getByText('knowledgeDocuments.taskAttentionClear')).toBeInTheDocument()
-    expect(toastMock.info).toHaveBeenCalledWith('knowledgeTasks.taskDismissed', {
+    const expectedToastId = 'knowledge-task-dismissed:space-1:failed-task'
+    expect(toastMock.success).toHaveBeenCalledWith('knowledgeTasks.taskDismissed', {
+      id: expectedToastId,
+      description: 'knowledgeSpace.addDocument · failed.pdf',
+      timeout: 10000,
       actionProps: expect.objectContaining({
         children: 'knowledgeTasks.undoTaskDismissal',
+        variant: 'secondary-accent',
+        onClick: expect.any(Function),
       }),
     })
 
-    const toastOptions = toastMock.info.mock.calls.at(-1)?.[1]
-    act(() => toastOptions?.actionProps.onClick())
+    const toastOptions = toastMock.success.mock.calls.at(-1)?.[1]
+    act(() => {
+      toastOptions?.actionProps.onClick()
+    })
 
+    expect(toastMock.dismiss).toHaveBeenCalledWith(expectedToastId)
     expect(within(panel).getByText(/failed\.pdf/)).toBeInTheDocument()
     expect(
       screen.getByText('knowledgeDocuments.taskAttentionErrorCount:{"count":1}'),
     ).toBeInTheDocument()
+  })
+
+  it('restores a dismissed task into its original space even after switching spaces', async () => {
+    const user = userEvent.setup()
+    documentsQuery.data = { pages: [{ items: [document({})] }] }
+    tasksQuery.data = {
+      pages: [
+        {
+          items: [
+            task({ documentTitle: 'failed.pdf', id: 'failed-task', state: 'failed' }),
+            task({ documentTitle: 'completed.pdf', id: 'completed-task', state: 'succeeded' }),
+          ],
+        },
+      ],
+    }
+
+    const rendered = await render(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+
+    const panel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    await user.click(
+      within(panel).getByRole('button', {
+        name: /knowledgeTasks\.dismissTask.*failed-task/,
+      }),
+    )
+    expect(within(panel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+    const spaceOneToastOptions = toastMock.success.mock.calls.at(-1)?.[1]
+
+    await rendered.rerender(<DocumentsPage knowledgeSpaceId="space-2" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+    const spaceTwoPanel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    await user.click(
+      within(spaceTwoPanel).getByRole('button', {
+        name: /knowledgeTasks\.dismissTask.*failed-task/,
+      }),
+    )
+    expect(within(spaceTwoPanel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+
+    act(() => {
+      spaceOneToastOptions?.actionProps.onClick()
+    })
+
+    expect(toastMock.dismiss).toHaveBeenCalledWith('knowledge-task-dismissed:space-1:failed-task')
+    expect(within(spaceTwoPanel).queryByText(/failed\.pdf/)).not.toBeInTheDocument()
+
+    await rendered.rerender(<DocumentsPage knowledgeSpaceId="space-1" />)
+    await user.click(
+      screen.getByRole('button', {
+        name: 'knowledgeDocuments.tasksWithAttention:{"count":1}',
+      }),
+    )
+
+    const restoredPanel = screen.getByRole('dialog', { name: 'knowledgeSpace.backgroundTasks' })
+    expect(within(restoredPanel).getByText(/failed\.pdf/)).toBeInTheDocument()
   })
 
   // spec: knowledge-documents/dismiss-and-undo

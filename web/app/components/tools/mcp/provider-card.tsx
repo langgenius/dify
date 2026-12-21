@@ -109,7 +109,6 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
           )}
         >
           <OperationMenu
-            inCard
             onOpenChange={setIsOperationShow}
             onEdit={() => onEdit(data.id)}
             onRemove={() => onDelete(data.id)}
