@@ -302,11 +302,62 @@ def _handle_prompt_based_schema(
     return updated_prompt
 
 
+def _strip_leading_reasoning_blocks(text: str) -> str:
+    """Return the answer that follows the reasoning blocks a response opens with.
+
+    Reasoning models emit their chain of thought in a ``<think>`` block that the provider
+    concatenates ahead of the answer. Only blocks at the start of the response count as
+    reasoning: a ``<think>`` tag later in the text is part of the answer and is kept.
+
+    Preconditions:
+        ``text`` is the raw model output; it may be empty and may contain no reasoning.
+
+    Postconditions:
+        Pure function, no side effects, never raises.
+        Leading whitespace and every leading complete ``<think ...>...</think>`` block
+        (tag name matched case-insensitively, whitespace between blocks tolerated) are
+        removed, and the remainder is returned with leading whitespace stripped.
+        Text without a leading block is returned with only leading whitespace stripped.
+        Returns ``""`` when a leading block is never closed (truncated output) or when
+        nothing follows the blocks, so callers can tell "no answer" from an answer.
+    """
+    answer_text = text.lstrip()
+    unclosed = False
+    while not unclosed and answer_text.lower().startswith("<think"):
+        close_index = answer_text.lower().find("</think>")
+        if close_index < 0:
+            unclosed = True
+            answer_text = ""
+        else:
+            answer_text = answer_text[close_index + len("</think>") :].lstrip()
+    return answer_text
+
+
 def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
+    """Parse the model's text output into the structured output object.
+
+    Preconditions:
+        ``result_text`` is the complete text the model returned; it may open with
+        reasoning blocks (see ``_strip_leading_reasoning_blocks``).
+
+    Postconditions:
+        Returns a dict. When the answer after any leading complete reasoning blocks is a
+        valid JSON object, it is returned as parsed, without ``json_repair``, so a reasoning
+        prefix alone never sends a valid answer through the lossy repair path.
+        Otherwise the output is repaired with ``json_repair``: for a response opening with
+        a reasoning block that repairs into several candidates, the answer after the blocks
+        is preferred if it still repairs into candidates; of a list of candidates the first
+        dict wins, or ``{}`` if there is none.
+        Raises ``OutputParserError`` when strict parsing yields a non-dict or the repaired
+        value is neither a dict nor a list. No side effects.
+    """
     structured_output: Mapping[str, Any] = {}
     parsed: Mapping[str, Any] = {}
+    # A truncated or reasoning-only response has no answer to parse strictly, so fall back
+    # to the whole text and keep the repair behaviour it had before.
+    strict_text = _strip_leading_reasoning_blocks(result_text) or result_text
     try:
-        parsed = TypeAdapter(Mapping).validate_json(result_text)
+        parsed = TypeAdapter(Mapping).validate_json(strict_text)
         if not isinstance(parsed, dict):
             raise OutputParserError(f"Failed to parse structured output: {result_text}")
         structured_output = parsed
@@ -315,19 +366,12 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
         temp_parsed = json_repair.loads(result_text)
         if isinstance(temp_parsed, list) and result_text.lstrip().lower().startswith("<think"):
             # The response opens with a reasoning block and repaired into several objects.
-            # Reasoning models emit their chain of thought in a <think> block that the provider
-            # concatenates ahead of the answer, so a JSON object inside the reasoning becomes one
-            # of those candidates and the first one wins. Repair what follows the leading blocks
-            # instead, and keep that result only if it still yields candidates, so a truncated
-            # response behaves as it did before. This drops a prefix rather than substituting
-            # every <think> block, which would also empty literal tags inside the answer.
-            answer_text = result_text.lstrip()
-            while answer_text.lower().startswith("<think"):
-                close_index = answer_text.lower().find("</think>")
-                if close_index < 0:
-                    answer_text = ""
-                    break
-                answer_text = answer_text[close_index + len("</think>") :].lstrip()
+            # A JSON object inside the reasoning becomes one of those candidates and the first
+            # one wins. Repair what follows the leading blocks instead, and keep that result
+            # only if it still yields candidates, so a truncated response behaves as it did
+            # before. This drops a prefix rather than substituting every <think> block, which
+            # would also empty literal tags inside the answer.
+            answer_text = _strip_leading_reasoning_blocks(result_text)
             if answer_text:
                 reparsed = json_repair.loads(answer_text)
                 if isinstance(reparsed, dict | list):

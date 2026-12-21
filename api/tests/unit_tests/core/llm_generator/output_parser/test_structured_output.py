@@ -371,6 +371,27 @@ class TestStructuredOutput:
         text = ' \n<Think>{"draft": 1}</THINK>\n<think>{"draft": 2}</think>\n{"answer": "final"}'
         assert _parse_structured_output(text) == {"answer": "final"}
 
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            "<think>\n\n</think>",
+            "<think>\n\n</think>\n",
+            ' \n<Think duration="2s">reasoning with {"draft": "json"}</THINK>\n<think>more</think>\n',
+        ],
+    )
+    def test_parse_structured_output_valid_answer_after_reasoning_skips_repair(self, prefix: str) -> None:
+        # A reasoning prefix alone must not send a valid answer through the lossy repair path.
+        answer = {"content": 'a "quoted" <think>literal</think> value', "flag": False, "items": ["x"]}
+        with patch(
+            "core.llm_generator.output_parser.structured_output.json_repair.loads",
+            side_effect=AssertionError("json_repair must not be used for a valid answer"),
+        ):
+            assert _parse_structured_output(prefix + json.dumps(answer)) == answer
+
+    def test_parse_structured_output_invalid_answer_after_reasoning_is_still_repaired(self) -> None:
+        text = '<think>\n\n</think>\n```json\n{"key": "value",}\n```'
+        assert _parse_structured_output(text) == {"key": "value"}
+
     def test_set_response_format(self) -> None:
         # Test JSON
         params: ModelParameters = {}
