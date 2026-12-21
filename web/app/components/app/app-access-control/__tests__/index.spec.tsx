@@ -31,8 +31,8 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'enterprise.webAppAuth.updateWebAppWhitelistSubjects': (input) => mockMutateAsync(input),
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': (input) => mockGetSubjects(input),
+      'apps.byAppId.webappAccess.put': (input) => mockMutateAsync(input),
+      'apps.byAppId.webappAccess.subjects.get': (input) => mockGetSubjects(input),
       'enterprise.webAppAuth.searchForWhilteListCandidates': () => ({ subjects: [] }),
     }),
   }
@@ -66,10 +66,8 @@ describe('AccessControl', () => {
 
     await waitFor(() => {
       expect(mockMutateAsync.mock.calls[0]?.[0]).toEqual({
-        body: {
-          appId: app.id,
-          accessMode: AccessMode.PUBLIC,
-        },
+        params: { app_id: app.id },
+        body: { access_mode: AccessMode.PUBLIC },
       })
       expect(toastSpy).toHaveBeenCalledWith('app.accessControlDialog.updateSuccess')
       expect(onConfirm).toHaveBeenCalledTimes(1)
@@ -80,12 +78,12 @@ describe('AccessControl', () => {
     const user = userEvent.setup()
     mockGetSubjects.mockResolvedValue({
       groups: [
-        { id: 'group-1', name: 'Group', groupSize: 2 },
-        { id: 'group-without-name', groupSize: 1 },
+        { id: 'group-1', name: 'Group', size: 2 },
+        { id: 'empty-group', name: 'Empty', size: 0 },
       ],
       members: [
-        { id: 'member-1', name: 'Member', email: 'member@example.com' },
-        { id: 'member-without-email', name: 'No Email' },
+        { id: 'member-1', name: 'Member', email: 'member@example.com', avatar: '' },
+        { id: 'member-2', name: 'No Email', email: '', avatar: '' },
       ],
     })
 
@@ -95,18 +93,16 @@ describe('AccessControl', () => {
         onClose={vi.fn()}
       />,
     )
-    expect(mockGetSubjects).toHaveBeenCalledWith({ query: { appId: 'app-id-2' } })
+    expect(mockGetSubjects).toHaveBeenCalledWith({ params: { app_id: 'app-id-2' } })
     await user.click(await screen.findByRole('button', { name: 'common.operation.confirm' }))
 
     await waitFor(() => {
       expect(mockMutateAsync.mock.calls[0]?.[0]).toEqual({
+        params: { app_id: 'app-id-2' },
         body: {
-          appId: 'app-id-2',
-          accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
-          subjects: [
-            { subjectId: 'group-1', subjectType: 'group' },
-            { subjectId: 'member-1', subjectType: 'account' },
-          ],
+          access_mode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+          group_ids: ['group-1', 'empty-group'],
+          member_ids: ['member-1', 'member-2'],
         },
       })
     })

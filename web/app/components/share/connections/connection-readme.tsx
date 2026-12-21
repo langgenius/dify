@@ -103,10 +103,7 @@ export default function ConnectionReadme({ service }: { service: RequiredConnect
         <span aria-hidden="true" className="i-ri-book-open-line size-4 shrink-0" />
         {t(($) => $['readmeInfo.needHelpCheckReadme'], { ns: 'plugin' })}
       </DialogTrigger>
-      <DialogContent
-        className="h-dvh max-h-[calc(100dvh-1rem)] w-200 overflow-hidden"
-        backdropProps={{ forceRender: true }}
-      >
+      <DialogContent className="h-dvh max-h-[calc(100dvh-1rem)] w-200 overflow-hidden">
         <ConnectionReadmeContent
           service={service}
           pluginUniqueIdentifier={service.pluginUniqueIdentifier}

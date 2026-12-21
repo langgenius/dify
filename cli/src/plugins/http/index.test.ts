@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FORBIDDEN_HINT, SLOW_STREAM_GAP_MS, startMock } from '@test/fixtures/dify-mock/server'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
+import { LOGIN_REJECTED_HINT } from '@/errors/base'
 import { Context } from '@/kernel/context'
 import { catalog, CATALOG_PATH } from '@/plugins/catalog'
 import { CONFIG_FILE_NAME } from '@/plugins/config'
@@ -123,10 +124,10 @@ describe('http plugin', () => {
     await expect(h.request(account)).rejects.toMatchObject({ code: 'rate_limited' })
   })
 
-  it('a 401 says to log in again', async () => {
+  it('a 401 names why a login stops working', async () => {
     const h = await new Context().get(http)
     mock.setScenario('auth-expired')
-    await expect(h.request(account)).rejects.toMatchObject({ hint: 'run difyctl help login' })
+    await expect(h.request(account)).rejects.toMatchObject({ hint: LOGIN_REJECTED_HINT })
   })
 
   it("a 403 keeps the server's hint and never says to log in", async () => {

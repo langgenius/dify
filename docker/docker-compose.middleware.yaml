@@ -271,6 +271,8 @@ services:
   # The Weaviate vector store.
   weaviate:
     image: cr.weaviate.io/semitechnologies/weaviate:1.39.13
+    # The bundled GSE tokenizer resolves its Chinese dictionaries relative to this directory.
+    working_dir: /go/pkg/mod
     profiles:
       - ""
       - weaviate
@@ -294,6 +296,7 @@ services:
       AUTHORIZATION_ADMINLIST_ENABLED: ${WEAVIATE_AUTHORIZATION_ADMINLIST_ENABLED:-true}
       AUTHORIZATION_ADMINLIST_USERS: ${WEAVIATE_AUTHORIZATION_ADMINLIST_USERS:-hello@dify.ai}
       DISABLE_TELEMETRY: ${WEAVIATE_DISABLE_TELEMETRY:-false}
+      ENABLE_TOKENIZER_GSE_CH: ${WEAVIATE_ENABLE_TOKENIZER_GSE_CH:-true}
     ports:
       - "${EXPOSE_WEAVIATE_PORT:-8080}:8080"
       - "${EXPOSE_WEAVIATE_GRPC_PORT:-50051}:50051"

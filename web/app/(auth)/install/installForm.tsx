@@ -12,6 +12,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -148,13 +149,15 @@ const InstallForm = () => {
             >
               <FieldLabel>{t(($) => $.password, { ns: 'login' })}</FieldLabel>
               <PasswordField>
-                <PasswordFieldInput
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-                />
-                <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                <PasswordFieldGroup>
+                  <PasswordFieldInput
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+                  />
+                  <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+                </PasswordFieldGroup>
               </PasswordField>
               <FieldValidity>
                 {({ validity }) =>

@@ -9,7 +9,6 @@
 
 Web owns application-specific requirements and consumes shared architecture guidance from skills and primitive contracts from Dify UI. Link to those owners instead of redefining their rules here.
 
-- For truncated text disclosure and native `title` decisions, follow [Truncated Text Disclosure].
 - Before adding or keeping a toast, follow [Toasts]. A toast is only for a result the user cannot see where they acted.
 - When adding or changing page layouts, navigation, or landmark elements, follow [Page landmarks] and inspect the composed page, including parent layouts.
 - User-facing strings must use `web/i18n/locales/en-US/` keys. When adding or renaming a key, update every supported locale with the correct localized value.
@@ -23,6 +22,7 @@ Web owns application-specific requirements and consumes shared architecture guid
 - Follow [Accessible names] when choosing or changing visible labels, ARIA naming, descriptions, or visually hidden text. Web owns localization and feature-specific status announcements; do not redefine the Dify UI naming contract locally.
 - Before switching UI by viewport width, read [Responsive layout]: one component tree, CSS for appearance, width in JavaScript only for behaviour.
 - Follow the [Dify UI overlay contract] for primitive selection, portals, focus, and layering. Use `@langgenius/dify-ui/infotip` for an info glyph that opens explanatory content. Do not introduce a generic Web wrapper that recreates Dify UI overlay behavior.
+- Before building a control that picks values from a list, such as a filter, a member or tag picker, or any popup with a search input above a list, follow [Selection] to choose between `Select`, `Combobox`, `Autocomplete` and a filterable `Menu`.
 - For component-scoped timers, use [useTimeout] (`@langgenius/dify-ui/use-timeout`) instead of manual `setTimeout` refs and cleanup effects.
 - For custom SVG icons, follow `../packages/iconify-collections/README.md`; do not add generated React icons under `app/components/base/icons/src/`.
 - `docs/test.md` is the single source of truth for Web automated-test policy. Skills may route and execute that policy but must not redefine it.
@@ -48,7 +48,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 [Keyboard commands]: docs/hotkeys.md
 [Page landmarks]: docs/landmarks.md
 [Responsive layout]: docs/responsive-layout.md
+[Selection]: ../packages/dify-ui-docs/content/guides/selection/index.mdx
 [Toasts]: docs/toasts.md
-[Truncated Text Disclosure]: docs/truncated-text-disclosure.md
 [form contract]: ../packages/dify-ui-docs/content/guides/forms/index.mdx
 [useTimeout]: ../packages/dify-ui-docs/content/utilities/use-timeout/index.mdx

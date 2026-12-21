@@ -37,7 +37,7 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
     return (
       <Textarea
         aria-label={label ?? field.output_variable_name}
-        className="h-26 sm:text-xs"
+        className="h-26"
         value={typeof value === 'string' ? value : ''}
         onValueChange={(nextValue) => onChange(nextValue)}
         data-testid="content-item-textarea"
@@ -59,7 +59,7 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
           onChange(nextValue)
         }}
       >
-        <SelectTrigger size="large" aria-label={label ?? field.output_variable_name}>
+        <SelectTrigger size="lg" aria-label={label ?? field.output_variable_name}>
           <SelectValue />
           <SelectIcon />
         </SelectTrigger>
