@@ -762,7 +762,7 @@ def test_create_retry_after_membership_loss_returns_the_existing_pat_and_issue_s
 
 
 @pytest.mark.parametrize("mode", ["chat", "agent-chat", "completion"])
-def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_access(
+def test_pat_stops_only_its_own_replies_and_only_in_its_apps(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
@@ -774,7 +774,12 @@ def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_acces
     workspace = make_tenant(tenant_id=str(uuid4()))
     app = make_app(app_id=str(uuid4()), tenant_id=workspace.id, mode=AppMode.value_of(mode))
     other_app = make_app(app_id=str(uuid4()), tenant_id=workspace.id, mode=AppMode.value_of(mode))
-    redis_transport[1].side_effect = lambda *_args, **_kwargs: None
+    own_task, others_task = str(uuid4()), str(uuid4())
+    owners = {
+        f"generate_task_belong:{own_task}": f"end-user-{account.id}".encode(),
+        f"generate_task_belong:{others_task}": f"end-user-{uuid4()}".encode(),
+    }
+    redis_transport[1].side_effect = lambda command, *args, **_: owners.get(args[0]) if command == "GET" else None
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
@@ -802,10 +807,10 @@ def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_acces
         "Authorization": f"Bearer {secret}",
         CATALOG_HEADER: client.get("/openapi/v1/_catalog").headers[CATALOG_HEADER],
     }
-    stopped = client.post(f"/openapi/v1/apps/{app.id}/tasks/{uuid4()}:stop", headers=headers)
+    stopped = client.post(f"/openapi/v1/apps/{app.id}/tasks/{own_task}:stop", headers=headers)
     assert stopped.status_code == 200, stopped.get_json()
-    assert client.post(f"/openapi/v1/apps/{app.id}/tasks/{uuid4()}:stop", headers=headers).status_code == 200
-    assert client.post(f"/openapi/v1/apps/{other_app.id}/tasks/{uuid4()}:stop", headers=headers).status_code == 403
+    assert client.post(f"/openapi/v1/apps/{app.id}/tasks/{others_task}:stop", headers=headers).status_code == 404
+    assert client.post(f"/openapi/v1/apps/{other_app.id}/tasks/{own_task}:stop", headers=headers).status_code == 403
     edited = client.patch(
         f"{BASE}/{token['id']}",
         json={

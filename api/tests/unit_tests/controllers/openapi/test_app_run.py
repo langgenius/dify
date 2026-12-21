@@ -239,14 +239,13 @@ def test_stop_task_enforces_resolved_caller_ownership(
         app=App(id="app-1", tenant_id="tenant-1", mode=mode),
     )
     api = AppTaskStopApi()
-    allowed = owns_task or subject.caller_role == CreatorUserRole.ACCOUNT
     with app.test_request_context(f"/openapi/v1/apps/app-1/tasks/{task_id}:stop", method="POST"):
-        if allowed:
+        if owns_task:
             assert unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id) == TaskStopResponse(result="success")
         else:
             with pytest.raises(NotFound, match="Task not found"):
                 unwrap(api.post)(api, ctx, app_id="app-1", task_id=task_id)
-    if allowed:
+    if owns_task:
         assert redis.values[f"generate_task_stopped:{task_id}"] == b"1"
     else:
         assert redis.operations == []
