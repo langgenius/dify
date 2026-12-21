@@ -7,6 +7,7 @@ import re
 import time
 from collections.abc import Callable, Generator
 from contextlib import closing
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict
@@ -106,21 +107,34 @@ class ReplaceVariableReference(VariableReplacement):
     id: str = Field(min_length=1, max_length=128)
 
 
+class VariableScope(StrEnum):
+    LOOP = "loop"
+    CONVERSATION = "conversation"
+    ENVIRONMENT = "environment"
+
+
+class VariableValueType(StrEnum):
+    STRING = "string"
+    NUMBER = "number"
+    BOOLEAN = "boolean"
+    OBJECT = "object"
+    ARRAY_STRING = "array[string]"
+    ARRAY_NUMBER = "array[number]"
+    ARRAY_BOOLEAN = "array[boolean]"
+    ARRAY_OBJECT = "array[object]"
+
+
+class VariableValueSource(StrEnum):
+    CONSTANT = "constant"
+    VARIABLE = "variable"
+
+
 class VariableConfig(BaseModel, extra="forbid"):
-    scope: Literal["loop", "conversation", "environment"]
+    scope: VariableScope
     name: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
-    value_type: Literal[
-        "string",
-        "number",
-        "boolean",
-        "object",
-        "array[string]",
-        "array[number]",
-        "array[boolean]",
-        "array[object]",
-    ]
+    value_type: VariableValueType
     value: object = None
-    value_source: Literal["constant", "variable"] = "constant"
+    value_source: VariableValueSource = VariableValueSource.CONSTANT
     description: str = Field(default="", max_length=255)
 
 

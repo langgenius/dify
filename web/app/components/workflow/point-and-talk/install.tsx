@@ -69,7 +69,7 @@ export default function Install({
           </ul>
           {!canInstallPlugin && (
             <div role="alert" className="mt-2 system-sm-regular text-text-destructive">
-              {t(($) => $['privilege.noInstallPermissionTooltip'], { ns: 'plugin' })}
+              {t(($) => $['installModal.installWarning'], { ns: 'plugin' })}
             </div>
           )}
         </DialogBody>

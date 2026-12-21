@@ -73,8 +73,11 @@ export default function Activity({ activity }: { activity: ReturnType<typeof cre
           className={`${styles.activity} flex max-w-60 flex-col items-center gap-1 border border-divider-subtle bg-components-panel-bg px-2.5 py-1 system-xs-regular text-text-secondary tabular-nums shadow-xs hover:text-text-primary active:text-text-accent data-popup-open:text-text-accent ${summary ? 'rounded-xl' : 'rounded-full'}`}
         >
           <span className="sr-only">{label} </span>
-          {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- The popover shows the full outline on hover, tap and keyboard activation. */}
-          {summary && <span className="max-w-full truncate system-xs-medium">{summary}</span>}
+          {summary && (
+            <span title={summary} className="max-w-full truncate system-xs-medium">
+              {summary}
+            </span>
+          )}
           <span className="flex items-center gap-2">
             {last && showTool ? (
               <>

@@ -134,7 +134,7 @@ export default function Composer({
         ) : (
           <Textarea
             ref={inputRef}
-            className="min-h-16 rounded-lg bg-components-input-bg-normal p-2 system-sm-regular"
+            className="min-h-16"
             placeholder={followingUp ? replyLabel : undefined}
             onKeyDown={(event) => {
               if (

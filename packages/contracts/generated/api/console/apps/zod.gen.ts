@@ -2698,6 +2698,14 @@ export const zTraceRunStatusResponse = z.object({
 })
 
 /**
+ * CanvasVariableSummary
+ */
+export const zCanvasVariableSummary = z.object({
+  name: z.string().min(1).max(128),
+  value_type: z.string().min(1).max(32),
+})
+
+/**
  * CanvasLink
  */
 export const zCanvasLink = z.object({
@@ -4443,6 +4451,17 @@ export const zWorkflowRunForLogResponse = z.object({
 })
 
 /**
+ * DraftVariable
+ */
+export const zDraftVariable = z.object({
+  description: z.string().max(255).optional().default(''),
+  id: z.string().max(128).optional().default(''),
+  name: z.string().min(1).max(128),
+  value: z.unknown().optional(),
+  value_type: z.string().min(1).max(32),
+})
+
+/**
  * DraftLink
  */
 export const zDraftLink = z.object({
@@ -4466,19 +4485,6 @@ export const zDraftNode = z.object({
 /**
  * DraftGraph
  */
-export const zDraftVariable = z.object({
-  description: z.string().max(255).optional().default(''),
-  id: z.string().max(128).optional().default(''),
-  name: z.string().min(1).max(128),
-  value: z.unknown().optional(),
-  value_type: z.string().min(1).max(32),
-})
-
-export const zCanvasVariableSummary = z.object({
-  name: z.string().min(1).max(128),
-  value_type: z.string().min(1).max(32),
-})
-
 export const zDraftGraph = z.object({
   conversation_variables: z.array(zDraftVariable).max(256).optional(),
   environment_variables: z.array(zDraftVariable).max(256).optional(),

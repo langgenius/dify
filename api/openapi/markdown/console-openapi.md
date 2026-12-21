@@ -26947,6 +26947,13 @@ You cannot transfer ownership to yourself.
 | x | number |  | Yes |
 | y | number |  | Yes |
 
+#### CanvasVariableSummary
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| name | string |  | Yes |
+| value_type | string |  | Yes |
+
 #### CardOption
 
 | Name | Type | Description | Required |
@@ -30404,6 +30411,8 @@ The uploaded file for file documents; Notion and website documents repeat their 
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| conversation_variables | [ [DraftVariable](#draftvariable) ] |  | No |
+| environment_variables | [ [DraftVariable](#draftvariable) ] |  | No |
 | links | [ [DraftLink](#draftlink) ] |  | Yes |
 | nodes | [ [DraftNode](#draftnode) ] |  | Yes |
 
@@ -30425,6 +30434,16 @@ The uploaded file for file documents; Notion and website documents repeat their 
 | outputs | [ string ] |  | No |
 | parent | string |  | No |
 | protected | boolean |  | No |
+
+#### DraftVariable
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string |  | No |
+| id | string |  | No |
+| name | string |  | Yes |
+| value |  |  | No |
+| value_type | string |  | Yes |
 
 #### DraftWorkflowNodeRunPayload
 
@@ -32651,7 +32670,9 @@ A public outline contains only recognized workflow block types, never free text.
 | ---- | ---- | ----------- | -------- |
 | apply_error | string |  | No |
 | available_types | [ string ] |  | No |
+| conversation_variables | [ [CanvasVariableSummary](#canvasvariablesummary) ] |  | No |
 | draft | [DraftGraph](#draftgraph) |  | No |
+| environment_variables | [ [CanvasVariableSummary](#canvasvariablesummary) ] |  | No |
 | focused_id | string |  | No |
 | focused_settings | object |  | No |
 | instruction | string |  | Yes |
@@ -32765,6 +32786,8 @@ How a connection was made: an OAuth sign-in, or a personal token minted in the C
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| conversation_variables | [ [DraftVariable](#draftvariable) ] |  | No |
+| environment_variables | [ [DraftVariable](#draftvariable) ] |  | No |
 | links | [ [DraftLink](#draftlink) ] |  | Yes |
 | nodes | [ [DraftNode](#draftnode) ] |  | Yes |
 | placements | [ [Placement](#placement) ] |  | Yes |

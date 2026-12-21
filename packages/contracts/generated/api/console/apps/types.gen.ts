@@ -2765,14 +2765,6 @@ export type WorkflowLogExportIdentityResponse = {
   source: ConsoleLogIdentitySource
 }
 
-export type DraftVariable = {
-  description?: string
-  id?: string
-  name: string
-  value?: unknown
-  value_type: string
-}
-
 export type CanvasVariableSummary = {
   name: string
   value_type: string
@@ -3965,6 +3957,14 @@ export type WorkflowRunForLogResponse = {
   total_tokens?: number | null
   triggered_from?: string | null
   version?: string | null
+}
+
+export type DraftVariable = {
+  description?: string
+  id?: string
+  name: string
+  value?: unknown
+  value_type: string
 }
 
 export type DraftLink = {
