@@ -10,16 +10,24 @@ from typing import Final
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from graphon.enums import BuiltinNodeTypes
 from services.dify_builder.native_agent_output_contract import declares_native_agent_output
-from services.workflow.step_outputs import STRUCTURED_OUTPUT, OutputStatus, StepData, outputs_of
+from services.workflow.node_defaults import current_shape
+from services.workflow.step_outputs import (
+    STRUCTURED_OUTPUT,
+    OutputStatus,
+    StepData,
+    outputs_of,
+    tool_outputs_are_open,
+)
 
 _NEVER_READ: Final = frozenset({TRIGGER_WEBHOOK_NODE_TYPE})
 
 
 def llm_has_no_schema(data: StepData) -> bool:
     """Whether an LLM step has no usable structured output: its switch is off, or its schema has no fields."""
-    if not data.get("structured_output_enabled"):
-        return True
-    return not ((data.get(STRUCTURED_OUTPUT) or {}).get("schema") or {}).get("properties")
+    structured = data.get(STRUCTURED_OUTPUT)
+    schema = structured.get("schema") if isinstance(structured, Mapping) else None
+    switched_on = current_shape(data).get("structured_output_enabled")
+    return not (switched_on and isinstance(schema, Mapping) and schema.get("properties"))
 
 
 def _llm(data: StepData, name: str) -> bool:
@@ -31,13 +39,19 @@ def _llm(data: StepData, name: str) -> bool:
 
 
 def _tool(data: StepData, name: str) -> bool:
-    # A tool that declares no outputs may give any.
-    return outputs_of(data) is None or _step_gives(data, name)
+    return tool_outputs_are_open(data) or _step_gives(data, name)
+
+
+def _by_first_part(data: StepData, name: str) -> bool:
+    outputs = outputs_of(data)
+    return outputs is not None and name.partition(".")[0] in outputs.names
 
 
 def _loop(data: StepData, name: str) -> bool:
     root = name.partition(".")[0]
-    return root == "output" or root in (data.get("outputs") or {}) or _step_gives(data, name)
+    outputs = data.get("outputs")
+    declared = isinstance(outputs, Mapping) and root in outputs
+    return root == "output" or declared or _step_gives(data, name)
 
 
 def _only_output(_data: StepData, name: str) -> bool:
@@ -48,6 +62,8 @@ _DIFFERS: Final[Mapping[str, Callable[[StepData, str], bool]]] = {
     BuiltinNodeTypes.LLM: _llm,
     BuiltinNodeTypes.AGENT: declares_native_agent_output,
     BuiltinNodeTypes.TOOL: _tool,
+    BuiltinNodeTypes.CODE: _by_first_part,
+    BuiltinNodeTypes.PARAMETER_EXTRACTOR: _by_first_part,
     BuiltinNodeTypes.LOOP: _loop,
     BuiltinNodeTypes.VARIABLE_AGGREGATOR: _only_output,
     BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR: _only_output,

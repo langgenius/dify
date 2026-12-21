@@ -51,7 +51,7 @@ from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
 from services.workflow.graph_check import well_formed_parts
-from services.workflow.graph_completion import ToolDefaultsOf, complete_graph, no_tool_defaults
+from services.workflow.graph_completion import CANVAS_VIEW_KEY, ToolDefaultsOf, complete_graph, no_tool_defaults
 from services.workflow.http_keys import TypedKey, without_saved_key
 from services.workflow.kept_values import canonical
 
@@ -815,7 +815,8 @@ def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
         label = f"connection {titles.get(source, source)} -> {titles.get(target, target)}{branch}"
         _put(found, ("connection", source, str(handle), target, str(target_handle)), _Subject(label, edge))
     for key, value in graph.items():
-        if key not in {"nodes", "edges"}:
+        # The saved view is always kept, so sending another one changes nothing.
+        if key not in {"nodes", "edges", CANVAS_VIEW_KEY}:
             _put(found, (_GRAPH_KEY, key), _Subject(f"graph {key}", value))
     for key, label in _NAMED_LISTS:
         for variable in _items(workflow.get(key)):

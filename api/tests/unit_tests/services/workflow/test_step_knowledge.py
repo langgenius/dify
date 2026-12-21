@@ -16,7 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 from core.tools.entities.tool_entities import ToolParameter, ToolProviderType
-from core.workflow.node_factory import get_node_type_classes_mapping
+from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping, resolve_workflow_node_class
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType
 from graphon.nodes.http_request.entities import HttpRequestNodeAuthorization, HttpRequestNodeAuthorizationConfig
@@ -36,11 +36,28 @@ class _StepType:
     kind: NodeExecutionType
 
 
+# Agents share one place in the registry, so the one registered last hides the other.
+_AGENT_KINDS: Final = ("dify_agent", "external_a2a")
+
+
 def _registered() -> list[_StepType]:
-    return [
-        _StepType(node_type, version, node_data_type(node_type, node_class), node_class.execution_type)
+    classes = [
+        (node_type, version, node_class)
         for node_type, versions in get_node_type_classes_mapping().items()
         for version, node_class in versions.items()
+    ]
+    agent = BuiltinNodeTypes.AGENT
+    agents = [
+        (
+            agent,
+            "2",
+            resolve_workflow_node_class(node_type=agent, node_version="2", node_data={"agent_node_kind": kind}),
+        )
+        for kind in _AGENT_KINDS
+    ]
+    return [
+        _StepType(node_type, version, node_data_type(node_type, node_class), node_class.execution_type)
+        for node_type, version, node_class in [*classes, *agents]
     ]
 
 
@@ -52,6 +69,9 @@ _REVIEWED: Final[Mapping[tuple[str, str], str]] = {
     ),
     ("agent", "DifyAgentNodeData"): (
         "agent_node_kind agent_output_routes agent_session_generation agent_task continue_agent_session"
+    ),
+    ("agent", "ExternalAgentNodeData"): (
+        "agent_binding agent_declared_outputs agent_node_kind agent_task external_wait"
     ),
     ("answer", "AnswerNodeData"): "answer",
     ("assigner", "VariableAssignerData"): "assigned_variable_selector input_variable_selector write_mode",
@@ -116,6 +136,8 @@ _REVIEWED: Final[Mapping[tuple[str, str], str]] = {
     ),
     ("variable-aggregator", "VariableAggregatorNodeData"): "advanced_settings output_type variables",
 }
+# The versions looked at of each step type that has more than the first.
+_REVIEWED_VERSIONS: Final = {"agent": "1 2", "assigner": "1 2", "human-input": "1 2"}
 _REVIEWED_SHARED: Final = "default_value desc error_strategy retry_config title type version"
 # The models that hold a key or an account; what an app folder hides or keeps back is decided for each name.
 _REVIEWED_CREDENTIALS: Final[Mapping[type[BaseModel], str]] = {
@@ -143,6 +165,17 @@ def _new_settings(step_types: Iterable[_StepType]) -> list[str]:
         "services/workflow/step_outputs.py. Last, add the name to _REVIEWED"
         for step in step_types
         for name in sorted(set(step.settings.model_fields) - _reviewed_names(step))
+    ]
+
+
+def _new_versions(step_types: Iterable[_StepType]) -> list[str]:
+    known = {name: _REVIEWED_VERSIONS.get(name, "1").split() for name, _ in _REVIEWED}
+    return [
+        f"{step.name}@{step.version} is new. Does it give or read something else? See "
+        "services/workflow/step_outputs.py and services/workflow/step_reads.py. Last, "
+        "add it to _REVIEWED or _REVIEWED_VERSIONS"
+        for step in step_types
+        if step.version != LATEST_VERSION and step.version not in known.get(step.name, ())
     ]
 
 
@@ -181,6 +214,10 @@ def _new_kinds(step_types: Sequence[_StepType]) -> list[str]:
 
 def test_every_setting_of_every_step_type_was_looked_at() -> None:
     assert _new_settings(_registered()) == []
+
+
+def test_every_version_of_every_step_type_was_looked_at() -> None:
+    assert _new_versions(_registered()) == []
 
 
 def test_the_reviewed_list_names_nothing_that_is_gone() -> None:
@@ -228,6 +265,12 @@ def test_a_new_step_type_fails_these_guards_and_says_where_to_look() -> None:
         "llm@9 gained 'api_token'",
     ]
     assert "services/app_dsl_service.py" in settings[0]
+    assert [problem.split(".")[0] for problem in _new_versions(future)] == [
+        "future-container@1 is new",
+        "future-start@1 is new",
+        "future-branch@1 is new",
+        "llm@9 is new",
+    ]
     assert kinds == [
         "'future-container': add its row to services/workflow/containers.py",
         "'future-start': does a run start here? Then add it to TRIGGER_NODE_TYPES in constants/trigger.py",

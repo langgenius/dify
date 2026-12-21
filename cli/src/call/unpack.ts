@@ -63,7 +63,7 @@ async function publish(staging: string, folder: string): Promise<void> {
       moved.push(name)
     }
   } catch (cause) {
-    for (const name of moved) await rename(join(folder, name), join(staging, name))
+    await Promise.allSettled(moved.map((name) => rename(join(folder, name), join(staging, name))))
     throw cause
   }
 }

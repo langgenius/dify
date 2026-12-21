@@ -38,7 +38,7 @@ _CANVAS_TYPE: Final = "custom"
 _HANDLE_KEYS: Final = frozenset({"sourceHandle", "targetHandle"})
 _EDGE_ID_PARTS: Final = ("source", "sourceHandle", "target", "targetHandle")
 # Where the canvas was left; only the canvas moves it.
-_CANVAS_VIEW_KEY: Final = "viewport"
+CANVAS_VIEW_KEY: Final = "viewport"
 _AUTHORED_GRAPH_KEYS: Final = frozenset({"nodes", "edges"})
 
 # What makes a saved step the same configuration, with what a step that does not say it has.
@@ -125,7 +125,7 @@ def complete_graph(
     # The canvas lays out an app saved without positions itself, so such a step is not Dify's to move here.
     _place(drawing, skip={node_id for node_id, node in saved.nodes.items() if not _has_position(node)})
     kept = {key: copy.deepcopy(value) for key, value in shown.items() if key not in _AUTHORED_GRAPH_KEYS}
-    written = {key: value for key, value in graph.items() if key != _CANVAS_VIEW_KEY}
+    written = {key: value for key, value in graph.items() if key != CANVAS_VIEW_KEY}
     return {**kept, **written, "nodes": list(drawing.nodes.values()), "edges": _completed_edges(drawing, saved.edges)}
 
 
@@ -346,7 +346,11 @@ def _entry_links(start_id: str, container_id: str, sent: _Drawing, saved: _Drawi
         for edge in sent.edges
     ):
         return []
-    before = [copy.deepcopy(edge) for edge in saved.edges if edge.get("source") == start_id]
+    before = [
+        copy.deepcopy(edge)
+        for edge in saved.edges
+        if edge.get("source") == start_id and saved.owners.get(str(edge.get("target"))) == container_id
+    ]
     if container_id in saved.nodes and sent.inside(container_id) == saved.inside(container_id):
         return before
     first = sent.first_steps(container_id)

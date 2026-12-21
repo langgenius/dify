@@ -579,6 +579,18 @@ def test_a_connection_out_of_the_container_does_not_stand_in_for_the_entrys_own(
     assert edges == {("X", "end"), ("X", "a")}
 
 
+def test_a_saved_connection_out_of_the_container_is_neither_doubled_nor_brought_back() -> None:
+    inner = [{**_step("X", "loop-start"), "parentId": "L"}, {**_step("a"), "parentId": "L"}]
+    steps = [_step("end", "end"), _step("L", "loop", data={"start_node_id": "X"}), *inner]
+    saved = _graph(steps, _link("X", "end"))
+
+    def ends(sent: dict[str, object]) -> list[tuple[str, str]]:
+        return [(edge["source"], edge["target"]) for edge in complete_graph(sent, shown=saved)["edges"]]
+
+    assert ends(saved) == [("X", "end")]
+    assert ends(_graph(steps)) == []
+
+
 def test_the_canvas_view_is_the_canvass_own() -> None:
     view = {"x": 1.0, "y": 2.0, "zoom": 0.5}
     step = _saved("start", 80.0, "start")

@@ -8,20 +8,41 @@ from typing import Any, Final
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
 from graphon.enums import BuiltinNodeTypes
 from services.workflow.graph_check import GraphNode
-from services.workflow_node_variables import unlisted_selectors
+from services.workflow_node_variables import template_selectors, unlisted_selectors
 
 type StepData = Mapping[str, Any]
 
 
+# These compare with nothing, so a value left beside one is not read.
+_WITHOUT_VALUE: Final = frozenset({"empty", "not empty", "null", "not null", "exists", "not exists"})
+
+
+def _compared_with(conditions: Iterable[StepData]) -> Iterable[object]:
+    values = (item.get("value") for item in conditions if item.get("comparison_operator") not in _WITHOUT_VALUE)
+    return (selector for value in values if isinstance(value, str) for selector in template_selectors(value))
+
+
 def _loop(data: StepData) -> Iterable[object]:
     conditions = data.get("break_conditions") or []
-    return (condition.get("variable_selector") for condition in conditions)
+    return (*(item.get("variable_selector") for item in conditions), *_compared_with(conditions))
 
 
-# What a container reads from its own inner steps; the debugger runs those with it, so it does not load them.
-_FROM_INSIDE: Final[Mapping[str, Callable[[StepData], Iterable[object]]]] = {
+def _if_else(data: StepData) -> Iterable[object]:
+    return _compared_with(condition for case in data.get("cases") or [] for condition in case["conditions"])
+
+
+def _http_sign_in(data: StepData) -> Iterable[object]:
+    authorization = data.get("authorization") or {}
+    config = authorization.get("config") or {}
+    return template_selectors(config["api_key"]) if authorization.get("type") == "api-key" and config else ()
+
+
+# Reads the debugger does not load: a container's own inner steps run with it, and the others it has always left out.
+_NOT_LOADED: Final[Mapping[str, Callable[[StepData], Iterable[object]]]] = {
     BuiltinNodeTypes.ITERATION: lambda data: [data.get("output_selector")],
     BuiltinNodeTypes.LOOP: _loop,
+    BuiltinNodeTypes.IF_ELSE: _if_else,
+    BuiltinNodeTypes.HTTP_REQUEST: _http_sign_in,
 }
 
 
@@ -33,11 +54,11 @@ def step_reads(node: GraphNode) -> list[tuple[str, str]]:
     """
     if not node.readable:
         return []
-    from_inside = _FROM_INSIDE.get(node.type)
+    not_loaded = _NOT_LOADED.get(node.type)
     selectors: list[object] = [
         *node.references.values(),
         *unlisted_selectors(node.data),
-        *(from_inside(node.data) if from_inside else ()),
+        *(not_loaded(node.data) if not_loaded else ()),
     ]
     return sorted(
         {

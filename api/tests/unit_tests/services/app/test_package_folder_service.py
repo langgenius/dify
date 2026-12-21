@@ -683,6 +683,16 @@ def test_a_connection_handle_must_be_text() -> None:
     assert "The edge sourceHandle must be a string" in {issue.message for issue in check.issues}
 
 
+def test_the_canvas_view_is_never_a_change_also_in_a_refused_folder() -> None:
+    app = yaml.safe_load(_app_yaml())
+    app["workflow"]["graph"] |= {"edges": 1, "viewport": {"x": 9, "y": 9, "zoom": 1}}
+
+    check = _check({**_folder(), APP_FILE: dump_yaml(app)})
+
+    assert not check.savable
+    assert "graph viewport" not in {change.subject for change in check.changes}
+
+
 def test_writing_the_saved_key_back_is_no_change_and_another_key_is_one() -> None:
     def folder(key: str) -> dict[str, bytes]:
         app = yaml.safe_load(_app_yaml())

@@ -12,7 +12,7 @@ from services.workflow.http_keys import (
 from services.workflow.kept_values import keep_hidden
 
 
-def _call(key: str | None = "typed", **changes: object) -> dict[str, object]:
+def _call(key: object = "typed", **changes: object) -> dict[str, object]:
     config = {"type": "bearer", **({} if key is None else {"api_key": key})}
     authorization = {"type": "api-key", "config": config}
     return {"type": "http-request", "url": "https://api.example.com/v1", "authorization": authorization, **changes}
@@ -59,10 +59,31 @@ def test_a_key_that_names_a_variable_is_shown() -> None:
     assert without_typed_key(named) == named
 
 
+@pytest.mark.parametrize("key", ["{{#demo#}}", "{{#env.KEY#}}-tail", 12345678, ["typed"]])
+def test_whatever_else_is_saved_as_a_key_is_hidden_and_put_back(key: object) -> None:
+    saved, shown = _call(key), without_typed_key(_call(key))
+
+    assert shown == _call("")
+    assert keep_hidden({"data": saved}, {"data": shown}, {"data": shown}) == {"data": saved}
+
+
+@pytest.mark.parametrize("key", ["", "   ", None])
+def test_a_blank_key_says_the_same_however_it_is_written(key: object) -> None:
+    config = {"type": "bearer", "api_key": key}
+    data = _call(authorization={"type": "api-key", "config": config})
+
+    assert with_blank_key(data) == _call("")
+    assert needs_key(data)
+
+
 def test_a_key_left_out_is_blank() -> None:
     assert with_blank_key(_call(None)) == _call("")
     assert needs_key(_call(None))
     assert not needs_key(_call())
+
+
+def test_a_sign_in_without_its_settings_needs_a_key() -> None:
+    assert needs_key(_call(authorization={"type": "api-key"}))
 
 
 @pytest.mark.parametrize("authorization", [None, [], "x", {}, {"type": "no-auth", "config": None}, {"config": 1}])

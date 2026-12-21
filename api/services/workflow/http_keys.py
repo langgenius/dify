@@ -7,12 +7,14 @@ a variable is no secret and is shown.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
 from graphon.enums import BuiltinNodeTypes
+from graphon.variables.template_resolution import VARIABLE_PATTERN
 from libs.helper import generate_text_hash
 
 _AUTHORIZATION: Final = "authorization"
@@ -21,7 +23,6 @@ _KEY: Final = "api_key"
 _SIGNS_IN: Final = "api-key"
 # The engine's header for a sign-in that names none.
 _DEFAULT_HEADER: Final = "Authorization"
-_VARIABLE: Final = re.compile(r"\{\{#[^{}]+#\}\}")
 # Only an address every reader splits the same way has a known origin; anything else is compared whole.
 _ORIGIN: Final = re.compile(r"(https?)://([a-z0-9.-]+)(?::(\d+))?(?=[/?#]|$)", re.IGNORECASE)
 _DEFAULT_PORTS: Final = {"http": "80", "https": "443"}
@@ -49,13 +50,20 @@ def _with_key(data: Mapping[str, Any], key: str) -> dict[str, Any]:
 
 
 def _literal(text: str) -> str:
-    return _VARIABLE.sub("", text).strip()
+    """``text`` without the variables a run fills in; anything else that looks like one is sent as it is."""
+    return VARIABLE_PATTERN.sub("", text).strip()
 
 
-def _typed(data: Mapping[str, Any]) -> str | None:
+def _is_blank(key: object) -> bool:
+    return key is None or (isinstance(key, str) and not key.strip())
+
+
+def _typed(data: Mapping[str, Any]) -> object | None:
+    """The key as it is saved: an unfinished step may hold it as a number, and it is a secret all the same."""
     config = _config(data)
     key = config.get(_KEY) if config is not None else None
-    return key if isinstance(key, str) and _literal(key) else None
+    only_variables = isinstance(key, str) and not _literal(key)
+    return None if _is_blank(key) or only_variables else key
 
 
 def _origin(url: object) -> str:
@@ -77,7 +85,7 @@ def key_place(data: Mapping[str, Any]) -> tuple[str, ...]:
 
 def typed_key(data: Mapping[str, Any]) -> TypedKey | None:
     key = _typed(data)
-    return None if key is None else TypedKey(key_place(data), generate_text_hash(key))
+    return None if key is None else TypedKey(key_place(data), generate_text_hash(json.dumps(key, sort_keys=True)))
 
 
 def without_typed_key(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -86,9 +94,9 @@ def without_typed_key(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def with_blank_key(data: Mapping[str, Any]) -> dict[str, Any]:
-    """The step's data with a blank key where its sign-in leaves the key out, which says the same."""
+    """The step's data with a key left out, empty or only spaces written as "", since all of them say the same."""
     config = _config(data)
-    return dict(data) if config is None or _KEY in config else _with_key(data, "")
+    return _with_key(data, "") if config is not None and _is_blank(config.get(_KEY)) else dict(data)
 
 
 def without_saved_key(data: Mapping[str, Any], saved: TypedKey | None, *, shown: Mapping[str, Any]) -> dict[str, Any]:
@@ -104,9 +112,9 @@ def without_saved_key(data: Mapping[str, Any], saved: TypedKey | None, *, shown:
 
 def needs_key(data: Mapping[str, Any]) -> bool:
     """Whether the step signs in with a key and holds none."""
-    config = _config(data)
-    signs_in = config is not None and data[_AUTHORIZATION].get("type") == _SIGNS_IN
-    return signs_in and not str(config.get(_KEY) or "").strip()
+    authorization = data.get(_AUTHORIZATION) if data.get("type") == BuiltinNodeTypes.HTTP_REQUEST else None
+    signs_in = isinstance(authorization, Mapping) and authorization.get("type") == _SIGNS_IN
+    return signs_in and _is_blank((_config(data) or {}).get(_KEY))
 
 
 def secret_headers(data: Mapping[str, Any]) -> list[str]:

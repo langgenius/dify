@@ -61,9 +61,50 @@ def _reads(data: dict[str, object]) -> list[tuple[str, str]]:
                 "start_node_id": "first",
                 "loop_count": 2,
                 "logical_operator": "and",
-                "break_conditions": [{"variable_selector": ["in", "done"], "comparison_operator": "=", "value": "1"}],
+                "break_conditions": [
+                    {"variable_selector": ["in", "done"], "comparison_operator": "=", "value": "{{#goal.count#}}"},
+                    {"variable_selector": ["in", "text"], "comparison_operator": "empty", "value": "{{#old.x#}}"},
+                ],
             },
-            [("in", "done")],
+            [("goal", "count"), ("in", "done"), ("in", "text")],
+        ),
+        (
+            {
+                "type": "if-else",
+                "cases": [
+                    {
+                        "case_id": "true",
+                        "logical_operator": "and",
+                        "conditions": [
+                            {"variable_selector": ["a", "x"], "comparison_operator": "is", "value": "{{#b.y#}}"}
+                        ],
+                    }
+                ],
+            },
+            [("a", "x"), ("b", "y")],
+        ),
+        (
+            {
+                "type": "http-request",
+                "method": "get",
+                "url": "https://example.com",
+                "params": "",
+                "headers": "",
+                "authorization": {"type": "api-key", "config": {"type": "bearer", "api_key": "{{#login.token#}}"}},
+            },
+            [("login", "token")],
+        ),
+        (
+            {
+                "type": "human-input",
+                "version": "2",
+                "recipients_spec": [{"type": "initiator"}],
+                "message_template": {"subject": "Review", "body": "{{#ask.text#}} {{#url#}}"},
+                "debug_mode": {"enabled": False, "channels": []},
+                # Left behind by version 1, which this version does not read.
+                "delivery_methods": [None],
+            },
+            [("ask", "text")],
         ),
     ],
 )

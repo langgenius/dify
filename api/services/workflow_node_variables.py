@@ -10,6 +10,7 @@ from core.workflow.human_input_adapter import (
     parse_human_input_delivery_methods,
 )
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
+from core.workflow.nodes.human_input_v2.entities import HUMAN_INPUT_V2_VERSION
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
@@ -20,6 +21,7 @@ from graphon.nodes.list_operator.entities import FilterOperator, ListOperatorNod
 from graphon.nodes.variable_aggregator.entities import VariableAggregatorNodeData
 from graphon.runtime import VariablePool
 from graphon.variable_loader import VariableLoader, load_into_variable_pool
+from services.workflow.containers import CONTAINERS
 
 
 def get_human_input_form_variable_mapping(node_id: str, node_data: HumanInputNodeData) -> Mapping[str, Sequence[str]]:
@@ -58,20 +60,23 @@ def _list_operator_selectors(data: Mapping[str, Any]) -> Iterable[Sequence[str]]
         )
     if operator.extract_by.enabled:
         templates.append(operator.extract_by.serial)
-    return (operator.variable, *(selector for template in templates for selector in _template_selectors(template)))
+    return (operator.variable, *(selector for template in templates for selector in template_selectors(template)))
 
 
 def _human_input_selectors(data: Mapping[str, Any]) -> Iterable[Sequence[str]]:
     form = get_human_input_form_variable_mapping("", HumanInputNodeData.model_validate(data)).values()
+    if str(data.get("version")) == HUMAN_INPUT_V2_VERSION:
+        # It ignores the delivery methods an older version left behind, and lists its message itself.
+        return form
     bodies = (
         method.config.body
         for method in parse_human_input_delivery_methods(data)
         if method.enabled and isinstance(method, EmailDeliveryMethod)
     )
-    return (*form, *(selector for body in bodies for selector in _template_selectors(body) if len(selector) >= 2))
+    return (*form, *(selector for body in bodies for selector in template_selectors(body) if len(selector) >= 2))
 
 
-def _template_selectors(template: str) -> Iterable[Sequence[str]]:
+def template_selectors(template: str) -> Iterable[Sequence[str]]:
     return (item.value_selector for item in VariableTemplateParser(template=template).extract_variable_selectors())
 
 
@@ -115,7 +120,7 @@ def load_additional_node_variables(
     Container callers supply their already scoped debug subtree. References to
     nodes within it are produced at runtime instead of loaded as external inputs.
     """
-    is_container = node_config["data"].type in (BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP)
+    is_container = node_config["data"].type in CONTAINERS
     configs = (
         [NodeConfigDictAdapter.validate_python(adapt_node_config_for_graph(node)) for node in graph_config["nodes"]]
         if is_container

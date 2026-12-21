@@ -32,7 +32,9 @@ _SCHEMA = {"schema": {"properties": {"title": {"type": "string"}}}}
         ({"type": "code", "outputs": {}, "error_strategy": "default-value", "default_value": [{"key": "x"}]}, "x"),
         ({"type": "trigger-webhook", "headers": [{"name": "X-Order-Id"}]}, "X_Order_Id"),
         ({"type": "trigger-webhook", "body": [{"name": "amount"}]}, "amount"),
-        ({"type": "tool", "tool_name": "search"}, "anything"),
+        ({"type": "tool", "tool_name": "search"}, "json.0.title"),
+        ({"type": "code", "outputs": {"found": {"type": "object"}}}, "found.title"),
+        ({"type": "variable-aggregator", "advanced_settings": {"group_enabled": "false"}}, "output"),
         ({**_AGENT, "agent_job": {"declared_outputs": [{"name": "summary", "type": "string"}]}}, "summary"),
         (_AGENT, "anything"),
         ({"type": "agent"}, "anything"),
@@ -57,6 +59,10 @@ def test_a_real_output_is_given_and_an_unjudged_step_is_left_alone(data: dict[st
         ({"type": "start", "variables": [{"variable": "docs", "type": "file-list"}]}, "docs.url"),
         ({"type": "code", "outputs": {"total": {"type": "number"}}}, "sum"),
         ({"type": "code", "outputs": {}}, "error_message"),
+        ({"type": "code", "outputs": {"answer": {"type": "string"}}}, "answer.title"),
+        ({"type": "parameter-extractor", "parameters": [{"name": "city", "type": "string"}]}, "city.name"),
+        ({"type": "llm", "structured_output_enabled": True}, "structured_output.title"),
+        ({"type": "start", "variables": [{"variable": "x", "type": []}]}, "x.y"),
         (
             {
                 "type": "variable-aggregator",
@@ -77,6 +83,7 @@ def test_an_output_the_steps_own_settings_rule_out_is_missing(data: dict[str, ob
     [
         ({"type": "llm"}, "output"),
         ({"type": "http-request"}, "response"),
+        ({"type": "tool", "tool_name": "search"}, "results"),
         ({"type": "question-classifier"}, "category"),
         ({"type": "tool", "output_schema": {"properties": {"rows": {}}}}, "columns"),
         ({"type": "parameter-extractor", "parameters": [{"name": "city"}]}, "__from_a_later_engine"),

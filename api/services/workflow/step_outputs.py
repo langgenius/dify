@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Any, Final
 from uuid import UUID
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.workflow.nodes.human_input.constants import (
@@ -43,6 +43,7 @@ HTTP_OUTPUT_TYPES: Final[Mapping[str, str]] = {
 }
 # Start inputs whose value has parts a name can reach into. A ``file-list`` is an array, so ``docs.url`` finds nothing.
 _START_TYPES_WITH_PARTS: Final = frozenset({"file", "json_object"})
+_CODE_TYPE_WITH_PARTS: Final = "object"
 _ERROR_OUTPUTS: Final = frozenset({"error_message", "error_type"})
 # How the engine's own names start, such as ``__is_success``; a step's author never declares one.
 _ENGINE_PREFIX: Final = "__"
@@ -94,6 +95,14 @@ def _keys(value: object) -> frozenset[str]:
     return frozenset(str(key) for key in value) if isinstance(value, Mapping) else frozenset()
 
 
+def _is_on(value: object) -> bool:
+    """A switch as the step's own model reads it, so ``"false"`` is off."""
+    try:
+        return TypeAdapter(bool).validate_python(value)
+    except ValidationError:
+        return False
+
+
 def _fixed(*names: str, added: frozenset[str] = frozenset()) -> Callable[[StepData], Outputs]:
     outputs = Outputs(frozenset(names), added=added)
     return lambda _data: outputs
@@ -102,7 +111,7 @@ def _fixed(*names: str, added: frozenset[str] = frozenset()) -> Callable[[StepDa
 def _start(data: StepData) -> Outputs:
     variables = data.get("variables")
     declared = [item for item in variables if isinstance(item, Mapping)] if isinstance(variables, list) else []
-    without_parts = [item for item in declared if item.get("type") not in _START_TYPES_WITH_PARTS]
+    without_parts = [item for item in declared if str(item.get("type")) not in _START_TYPES_WITH_PARTS]
     return Outputs(
         _names(declared, "variable"),
         added=frozenset({SYSTEM_VARIABLE_NODE_ID}),
@@ -114,7 +123,7 @@ def _start(data: StepData) -> Outputs:
 def _llm(data: StepData) -> Outputs:
     names = frozenset({"text", "reasoning_content", "usage", "finish_reason", "files"})
     structured = frozenset({STRUCTURED_OUTPUT})
-    if current_shape(data).get("structured_output_enabled"):
+    if _is_on(current_shape(data).get("structured_output_enabled")) and data.get(STRUCTURED_OUTPUT) is not None:
         return Outputs(names | structured)
     return Outputs(names, off=structured)
 
@@ -158,21 +167,46 @@ def is_builtin_simple_code(data: StepData) -> bool:
     )
 
 
-def _tool(data: StepData) -> Outputs | None:
+def _declared_by_tool(data: StepData) -> frozenset[str]:
+    schema = data.get("output_schema")
+    return _keys(schema.get("properties")) if isinstance(schema, Mapping) else frozenset()
+
+
+def tool_outputs_are_open(data: StepData) -> bool:
+    """Whether a tool step says nothing about the outputs its tool adds to the standard ones."""
+    return not (is_native_api_tool(data) or is_builtin_simple_code(data) or _declared_by_tool(data))
+
+
+def _tool(data: StepData) -> Outputs:
     # An API tool answers with whole messages, never with the fields its response schema names.
     if is_native_api_tool(data):
         return Outputs(STANDARD_TOOL_OUTPUTS, whole=STANDARD_TOOL_OUTPUTS)
     if is_builtin_simple_code(data):
         return Outputs(STANDARD_TOOL_OUTPUTS, whole=frozenset({"text"}))
-    schema = data.get("output_schema")
-    declared = _keys(schema.get("properties")) if isinstance(schema, Mapping) else frozenset()
-    # A tool may give outputs its step says nothing about, so without a schema any name may be real.
-    return Outputs(STANDARD_TOOL_OUTPUTS | declared) if declared else None
+    return Outputs(STANDARD_TOOL_OUTPUTS | _declared_by_tool(data))
+
+
+def _code(data: StepData) -> Outputs:
+    names = _keys(data.get("outputs"))
+    without_parts = {
+        name
+        for name in names
+        if isinstance(spec := data["outputs"].get(name), Mapping) and spec.get("type") != _CODE_TYPE_WITH_PARTS
+    }
+    return Outputs(names, whole=frozenset(without_parts), settled=True)
+
+
+def _parameters(data: StepData) -> Outputs:
+    names = _names(data.get("parameters"), "name")
+    # A parameter is a text, a number, a switch or a list; none of them has parts.
+    return Outputs(
+        names, added=frozenset({"__is_success", "__reason", "__usage", "__error"}), whole=names, settled=True
+    )
 
 
 def _aggregator(data: StepData) -> Outputs:
     settings = data.get("advanced_settings")
-    if isinstance(settings, Mapping) and settings.get("group_enabled"):
+    if isinstance(settings, Mapping) and _is_on(settings.get("group_enabled")):
         return Outputs(_names(settings.get("groups"), "group_name"), settled=True)
     return Outputs(frozenset({"output"}), settled=True)
 
@@ -190,13 +224,9 @@ _GIVES: Final[Mapping[str, Callable[[StepData], Outputs | None]]] = {
     BuiltinNodeTypes.START: _start,
     BuiltinNodeTypes.LLM: _llm,
     BuiltinNodeTypes.AGENT: _agent,
-    BuiltinNodeTypes.CODE: lambda data: Outputs(_keys(data.get("outputs")), settled=True),
+    BuiltinNodeTypes.CODE: _code,
     BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL: _fixed("result"),
-    BuiltinNodeTypes.PARAMETER_EXTRACTOR: lambda data: Outputs(
-        _names(data.get("parameters"), "name"),
-        added=frozenset({"__is_success", "__reason", "__usage", "__error"}),
-        settled=True,
-    ),
+    BuiltinNodeTypes.PARAMETER_EXTRACTOR: _parameters,
     BuiltinNodeTypes.HTTP_REQUEST: _fixed(*HTTP_OUTPUT_TYPES),
     BuiltinNodeTypes.TEMPLATE_TRANSFORM: _fixed("output"),
     BuiltinNodeTypes.TOOL: _tool,
