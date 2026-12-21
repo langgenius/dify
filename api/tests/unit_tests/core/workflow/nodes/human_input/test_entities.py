@@ -12,7 +12,7 @@ from datetime import UTC, timedelta
 from datetime import datetime as _dify_owned_contracts_datetime
 from datetime import datetime as _entities_datetime
 from decimal import Decimal
-from typing import Any, override
+from typing import Any, cast, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -99,6 +99,7 @@ from graphon.engine_events import (
     GraphEdgeSkippedEvent,
     GraphEdgeTakenEvent,
     NodeRunHumanInputFormFilledEvent,
+    NodeRunSucceededEvent,
 )
 from graphon.entities import WorkflowStartReason
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
@@ -630,8 +631,10 @@ class TestRecipients:
 
         assert recipients.include_bound_group is False
         assert len(recipients.items) == 2
-        assert recipients.items[0].reference_id == "user-123"  # pyrefly: ignore[missing-attribute]
-        assert recipients.items[1].email == "external@example.com"  # pyrefly: ignore[missing-attribute]
+        assert isinstance(recipients.items[0], MemberRecipient)
+        assert recipients.items[0].reference_id == "user-123"
+        assert isinstance(recipients.items[1], ExternalRecipient)
+        assert recipients.items[1].email == "external@example.com"
 
     def test_legacy_recipient_keys_are_rejected(self) -> None:
         with pytest.raises(ValidationError):
@@ -640,7 +643,7 @@ class TestRecipients:
                 user_id="user-123",  # pyrefly: ignore[unexpected-keyword]
             )
 
-        recipients = EmailRecipients(whole_workspace=True, items=[])  # pyrefly: ignore[unexpected-keyword]
+        recipients = EmailRecipients.model_validate({"whole_workspace": True, "items": []})
         assert recipients.include_bound_group is True
         assert recipients.items == []
 
@@ -1376,8 +1379,9 @@ def _build_timeout_node(
 
 
 def _publish_node_events(node: HumanInputNode) -> list[AppQueueEvent]:
+    events = cast(Iterable[EngineEvent], node.run())
     return _publish_graph_events(
-        _filter_human_input_events(node.run(), node=node),  # pyrefly: ignore[bad-argument-type]
+        _filter_human_input_events(events, node=node),
         graph=Graph(root_node=node),
         runtime_state=node.runtime_state,
     )
@@ -1419,14 +1423,17 @@ def test_human_input_filter_forwards_traversals_without_waiting_for_completion(
 
 def test_form_events_keep_titles_for_interleaved_executions_of_one_node() -> None:
     node = _build_node()
-    started, succeeded = list(node.run())
+    node_events = list(node.run())
+    assert isinstance(node_events[1], NodeRunSucceededEvent)
+    started = node_events[0]
+    succeeded = node_events[1]
     first_start = started.model_copy(update={"id": "first", "node_title": "First approval"})
     second_start = started.model_copy(update={"id": "second", "node_title": "Second approval"})
     first_result = succeeded.model_copy(
         update={
             "id": "first",
             "container_id": "loop-1",
-            "node_run_result": succeeded.node_run_result.model_copy(  # pyrefly: ignore[missing-attribute]
+            "node_run_result": succeeded.node_run_result.model_copy(
                 update={"metadata": {WorkflowNodeExecutionMetadataKey.LOOP_ID: "loop-1"}}
             ),
         }
@@ -1435,7 +1442,7 @@ def test_form_events_keep_titles_for_interleaved_executions_of_one_node() -> Non
         update={
             "id": "second",
             "container_id": "iteration-2",
-            "node_run_result": succeeded.node_run_result.model_copy(  # pyrefly: ignore[missing-attribute]
+            "node_run_result": succeeded.node_run_result.model_copy(
                 update={"metadata": {WorkflowNodeExecutionMetadataKey.ITERATION_ID: "iteration-2"}}
             ),
         }
@@ -1443,14 +1450,14 @@ def test_form_events_keep_titles_for_interleaved_executions_of_one_node() -> Non
 
     filtered = list(
         _filter_human_input_events(
-            [first_start, second_start, second_result, first_result],  # pyrefly: ignore[bad-argument-type]
+            cast(Iterable[EngineEvent], [first_start, second_start, second_result, first_result]),
             node=node,
         )
     )
     form_events = [event for event in filtered if isinstance(event, NodeRunHumanInputFormFilledEvent)]
     assert [(event.id, event.container_id, event.node_run_result.metadata) for event in form_events] == [
-        ("second", "iteration-2", second_result.node_run_result.metadata),  # pyrefly: ignore[missing-attribute]
-        ("first", "loop-1", first_result.node_run_result.metadata),  # pyrefly: ignore[missing-attribute]
+        ("second", "iteration-2", second_result.node_run_result.metadata),
+        ("first", "loop-1", first_result.node_run_result.metadata),
     ]
     events = _publish_graph_events(filtered, graph=Graph(root_node=node), runtime_state=node.runtime_state)
 
