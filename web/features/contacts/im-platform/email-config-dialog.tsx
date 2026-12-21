@@ -4,6 +4,7 @@ import type { ContactImIntegrationView, ContactImProviderDefinition } from './ty
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -35,13 +36,13 @@ type EmailConfigValues = {
 export type ContactEmailConfigDialogProps = {
   integration: ContactImIntegrationView | null
   provider: ContactImProviderDefinition
-  onOpenChange: (open: boolean) => void
+  onClose: () => void
 }
 
 export function ContactEmailConfigContent({
   integration,
   provider,
-  onOpenChange,
+  onClose,
 }: ContactEmailConfigDialogProps) {
   const { t } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
@@ -92,11 +93,6 @@ export function ContactEmailConfigContent({
 
   const validateForm = () => formRef.current?.reportValidity() ?? false
 
-  const closeDialog = () => {
-    if (isPending) return
-    onOpenChange(false)
-  }
-
   const handleTestConnection = async () => {
     if (credentialsDisabled || !validateForm()) return
 
@@ -120,7 +116,7 @@ export function ContactEmailConfigContent({
         expectedConfigVersion: integration?.config_version,
       })
       setApiKey('')
-      onOpenChange(false)
+      onClose()
     } catch (error) {
       if (
         error instanceof ContactImRepositoryError &&
@@ -156,7 +152,9 @@ export function ContactEmailConfigContent({
       <Form<EmailConfigValues>
         ref={formRef}
         className="flex min-h-0 flex-1 flex-col"
-        onFormSubmit={handleSave}
+        onFormSubmit={() => {
+          void handleSave()
+        }}
       >
         <DialogBody className="space-y-6">
           <div className="space-y-2">
@@ -340,7 +338,9 @@ export function ContactEmailConfigContent({
               aria-labelledby={testLabelId}
               disabled={saveCredentials.isPending || savedDetailsUnavailable}
               loading={testConnection.isPending}
-              onClick={handleTestConnection}
+              onClick={() => {
+                void handleTestConnection()
+              }}
             >
               <span aria-hidden="true" className="i-ri-send-plane-2-line size-4" />
               <span id={testLabelId}>
@@ -350,9 +350,9 @@ export function ContactEmailConfigContent({
               </span>
             </Button>
             <div className="flex gap-2">
-              <Button className="min-w-18" disabled={isPending} onClick={closeDialog}>
+              <DialogClose render={<Button className="min-w-18" disabled={isPending} />}>
                 {tCommon(($) => $['operation.cancel'])}
-              </Button>
+              </DialogClose>
               <Button
                 aria-labelledby={saveLabelId}
                 type="submit"

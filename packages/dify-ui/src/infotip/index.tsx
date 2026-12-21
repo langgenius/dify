@@ -66,7 +66,7 @@ type InfotipTriggerProps<Payload = unknown> = Omit<
     openOnHover?: BasePopover.Trigger.Props<Payload>['openOnHover']
     /**
      * How long to wait before closing an infotip that was opened on hover, in milliseconds.
-     * @default 200
+     * @default 300
      */
     closeDelay?: BasePopover.Trigger.Props<Payload>['closeDelay']
   }
@@ -81,8 +81,7 @@ function InfotipTrigger<Payload = unknown>({
   iconVariant = 'question',
   size = 'md',
   openOnHover = true,
-  delay = 300,
-  closeDelay = 200,
+  closeDelay = 300,
   onClick,
   ...props
 }: InfotipTriggerProps<Payload>) {
@@ -90,7 +89,6 @@ function InfotipTrigger<Payload = unknown>({
     <BasePopover.Trigger
       {...props}
       openOnHover={openOnHover}
-      delay={delay}
       closeDelay={closeDelay}
       onClick={(event) => {
         event.stopPropagation()

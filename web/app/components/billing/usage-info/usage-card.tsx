@@ -27,7 +27,7 @@ export function UsageCard({ className, children }: UsageCardProps) {
       <div
         role="group"
         aria-labelledby={labelId}
-        className={cn('flex flex-col gap-2 rounded-xl bg-components-panel-bg p-4', className)}
+        className={cn('flex flex-col gap-2 rounded-lg bg-components-panel-bg p-4', className)}
       >
         {children}
       </div>

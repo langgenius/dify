@@ -157,14 +157,14 @@ register_schema_models(
 )
 
 
-class _WorkflowLogValidationError(BaseHTTPException):
+class WorkflowLogValidationError(BaseHTTPException):
     error_code = "unprocessable_entity"
     code = HTTPStatus.UNPROCESSABLE_ENTITY
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-app-logs")
 class WorkflowAppLogApi(Resource):
-    @error_responses(_WorkflowLogValidationError)
+    @error_responses(WorkflowLogValidationError)
     @console_ns.doc("get_workflow_app_logs")
     @console_ns.doc(description="Get workflow application execution logs")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -189,7 +189,7 @@ class WorkflowAppLogApi(Resource):
         try:
             req_data = query_params_from_request(WorkflowAppLogQuery, list_fields=("end_user_ids", "account_ids"))
         except ValidationError as exc:
-            raise _WorkflowLogValidationError(
+            raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         result = application_services().workflow_app_logs.list_logs(
@@ -228,7 +228,7 @@ class WorkflowLogExportIdentitySearchResponse(ResponseModel):
     data: list[WorkflowLogExportIdentityResponse]
 
 
-def _get_workflow_log_scope(request_context: RequestContext, app_id: UUID) -> WorkflowLogScope:
+def get_workflow_log_scope(request_context: RequestContext, app_id: UUID) -> WorkflowLogScope:
     """Resolve the Workflow app in the admitted caller's current workspace."""
     try:
         return application_services().workflow_app_logs.get_log_scope(request_context, str(app_id))
@@ -245,7 +245,7 @@ register_response_schema_models(
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-app-logs/identity-options")
 class WorkflowAppLogIdentityOptionsApi(Resource):
-    @error_responses(AppNotFoundError, _WorkflowLogValidationError)
+    @error_responses(AppNotFoundError, WorkflowLogValidationError)
     @console_ns.doc("search_workflow_app_log_identities")
     @console_ns.doc(description="Search identities in the visible logs of a Workflow app")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(WorkflowAppLogIdentityQuery)})
@@ -255,11 +255,11 @@ class WorkflowAppLogIdentityOptionsApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
     def get(self, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Search app identities under the Logs permission granted by the route."""
-        scope = _get_workflow_log_scope(request_context, app_id)
+        scope = get_workflow_log_scope(request_context, app_id)
         try:
             query = query_params_from_request(WorkflowAppLogIdentityQuery)
         except ValidationError as exc:
-            raise _WorkflowLogValidationError(
+            raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         matches = application_services().workflow_app_logs.search_log_identities(scope=scope, keyword=query.keyword)

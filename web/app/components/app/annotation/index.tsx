@@ -27,12 +27,12 @@ import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { ANNOTATION_DEFAULT, APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
+import { LogPageTitle } from '@/features/logs/log-page-title'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { sleep } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
-import PageTitle from '../log-annotation/page-title'
 import Filter from './filter'
 import HeaderOpts from './header-opts'
 import { List } from './list'
@@ -149,7 +149,7 @@ function Annotation({ appDetail }: AnnotationProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <PageTitle
+      <LogPageTitle
         title={t(($) => $.title, { ns: 'appAnnotation' })}
         description={t(($) => $['noData.description'], { ns: 'appAnnotation' })}
         learnMoreHref={docLink('/use-dify/monitor/annotation-reply')}

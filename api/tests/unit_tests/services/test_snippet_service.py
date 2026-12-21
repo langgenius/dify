@@ -148,11 +148,14 @@ def test_validate_snippet_graph_forbidden_nodes_raises_with_node_details() -> No
 
 
 def test_get_snippets_returns_empty_when_tag_filter_has_no_targets(
-    application_tags: TagApplicationService, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    application_tags: TagApplicationService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
 ) -> None:
     get_target_ids = Mock(return_value=[])
     monkeypatch.setattr(application_tags, "find_target_ids", get_target_ids)
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(sqlite_session_factory)
 
     result = service.get_snippets(
         tenant_id="tenant-1", session=sqlite_session, tag_ids=["tag-1"], tags=application_tags
@@ -163,7 +166,10 @@ def test_get_snippets_returns_empty_when_tag_filter_has_no_targets(
 
 
 def test_get_snippets_applies_filters_and_paginates(
-    application_tags: TagApplicationService, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    application_tags: TagApplicationService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
 ) -> None:
     snippets = []
     for index in range(3):
@@ -179,7 +185,7 @@ def test_get_snippets_applies_filters_and_paginates(
         sqlite_session.add(snippet)
         snippets.append(snippet)
     sqlite_session.flush()
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(sqlite_session_factory)
     get_target_ids = Mock(return_value=["snippet-1", "snippet-2", "snippet-3"])
     monkeypatch.setattr(
         application_tags,
@@ -217,6 +223,7 @@ def test_get_snippets_applies_filters_and_paginates(
 )
 def test_get_snippets_keyword_treats_like_wildcards_literally(
     application_tags: TagApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
     keyword: str,
     expected_id: str,
@@ -242,7 +249,7 @@ def test_get_snippets_keyword_treats_like_wildcards_literally(
             )
         )
     sqlite_session.flush()
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(sqlite_session_factory)
 
     result, total, has_more = service.get_snippets(
         tenant_id="tenant-1", session=sqlite_session, keyword=keyword, tags=application_tags
@@ -406,8 +413,10 @@ def test_sync_draft_workflow_updates_existing_draft_and_clears_variables(
     assert sqlite_session.get(CustomizedSnippet, snippet.id) is not None
 
 
-def test_update_workflow_updates_marked_fields(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_update_workflow_updates_marked_fields(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
     workflow = _create_workflow(
         workflow_id="workflow-1",
         version="2026-01-01 00:00:00",
@@ -437,8 +446,10 @@ def test_update_workflow_updates_marked_fields(sqlite_session: Session) -> None:
     assert stored.marked_name == "v1"
 
 
-def test_update_workflow_returns_none_when_missing(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_update_workflow_returns_none_when_missing(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
 
     result = service.update_workflow(
         session=sqlite_session,
@@ -451,8 +462,10 @@ def test_update_workflow_returns_none_when_missing(sqlite_session: Session) -> N
     assert result is None
 
 
-def test_delete_workflow_removes_published_version(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_delete_workflow_removes_published_version(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
     workflow = _create_workflow(
         workflow_id="workflow-1",
         version="2026-01-01 00:00:00",
@@ -470,15 +483,19 @@ def test_delete_workflow_removes_published_version(sqlite_session: Session) -> N
     assert sqlite_session.get(Workflow, "workflow-1") is None
 
 
-def test_delete_workflow_raises_when_missing(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_delete_workflow_raises_when_missing(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
 
     with pytest.raises(ValueError, match="not found"):
         service.delete_workflow(session=sqlite_session, snippet=_snippet(), workflow_id="missing-workflow")
 
 
-def test_delete_workflow_raises_for_draft_version(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_delete_workflow_raises_for_draft_version(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
     workflow = _create_workflow(
         workflow_id="workflow-1",
         version=Workflow.VERSION_DRAFT,
@@ -493,8 +510,10 @@ def test_delete_workflow_raises_for_draft_version(sqlite_session: Session) -> No
         service.delete_workflow(session=sqlite_session, snippet=snippet, workflow_id="workflow-1")
 
 
-def test_delete_workflow_raises_when_currently_active(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_delete_workflow_raises_when_currently_active(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
     workflow = _create_workflow(
         workflow_id="workflow-1",
         version="2026-01-01 00:00:00",
@@ -509,7 +528,9 @@ def test_delete_workflow_raises_when_currently_active(sqlite_session: Session) -
         service.delete_workflow(session=sqlite_session, snippet=snippet, workflow_id="workflow-1")
 
 
-def test_get_default_block_configs_skips_empty_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_default_block_configs_skips_empty_defaults(
+    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
+) -> None:
     node_with_default = SimpleNamespace(get_default_config=Mock(return_value={"type": "llm"}))
     node_without_default = SimpleNamespace(get_default_config=Mock(return_value=None))
     monkeypatch.setattr(
@@ -520,33 +541,39 @@ def test_get_default_block_configs_skips_empty_defaults(monkeypatch: pytest.Monk
         },
     )
     monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(unbound_session_factory)
 
     assert service.get_default_block_configs() == [{"type": "llm"}]
 
 
-def test_get_default_block_config_returns_none_for_unknown_node(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_default_block_config_returns_none_for_unknown_node(
+    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
+) -> None:
     monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {})
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(unbound_session_factory)
 
     assert service.get_default_block_config("missing") is None
 
 
-def test_get_default_block_config_returns_node_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_default_block_config_returns_node_default(
+    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
+) -> None:
     node_class = SimpleNamespace(get_default_config=Mock(return_value={"type": "llm"}))
     monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
     monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(unbound_session_factory)
 
     assert service.get_default_block_config("llm", filters={"k": "v"}) == {"type": "llm"}
     node_class.get_default_config.assert_called_once_with(filters={"k": "v"})
 
 
-def test_get_default_block_config_returns_none_for_empty_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_default_block_config_returns_none_for_empty_default(
+    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
+) -> None:
     node_class = SimpleNamespace(get_default_config=Mock(return_value=None))
     monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
     monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(unbound_session_factory)
 
     assert service.get_default_block_config("llm") is None
 
@@ -703,8 +730,10 @@ def test_restore_published_snippet_workflow_to_draft_adds_new_draft(
     assert sqlite_session.get(Workflow, new_draft_workflow.id) is not None
 
 
-def test_get_published_workflow_returns_none_without_workflow_id() -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_get_published_workflow_returns_none_without_workflow_id(
+    unbound_session_factory: sessionmaker[Session],
+) -> None:
+    service = _snippet_service(unbound_session_factory)
 
     result = service.get_published_workflow(_snippet())
 
@@ -728,8 +757,10 @@ def test_get_published_workflow_by_id_raises_for_draft(
         )
 
 
-def test_publish_workflow_raises_when_draft_missing(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_publish_workflow_raises_when_draft_missing(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
 
     with pytest.raises(ValueError, match="No valid workflow found"):
         service.publish_workflow(
@@ -740,9 +771,11 @@ def test_publish_workflow_raises_when_draft_missing(sqlite_session: Session) -> 
 
 
 def test_publish_workflow_creates_snapshot_and_updates_snippet(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_session: Session,
 ) -> None:
-    service = SnippetService.__new__(SnippetService)
+    service = _snippet_service(sqlite_session_factory)
     draft_workflow = _create_workflow(
         workflow_id="draft-workflow",
         version=Workflow.VERSION_DRAFT,
@@ -787,8 +820,10 @@ def test_publish_workflow_creates_snapshot_and_updates_snippet(
     assert stored_snippet.workflow_id == result.id
 
 
-def test_get_all_published_workflows_returns_empty_without_current_workflow(unbound_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_get_all_published_workflows_returns_empty_without_current_workflow(
+    unbound_session_factory: sessionmaker[Session], unbound_session: Session
+) -> None:
+    service = _snippet_service(unbound_session_factory)
 
     result = service.get_all_published_workflows(
         session=unbound_session,
@@ -800,8 +835,10 @@ def test_get_all_published_workflows_returns_empty_without_current_workflow(unbo
     assert result == ([], False)
 
 
-def test_get_all_published_workflows_paginates(sqlite_session: Session) -> None:
-    service = SnippetService.__new__(SnippetService)
+def test_get_all_published_workflows_paginates(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
     workflows = [
         _create_workflow(
             workflow_id=f"workflow-{index}",

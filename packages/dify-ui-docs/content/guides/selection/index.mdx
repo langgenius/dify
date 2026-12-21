@@ -12,9 +12,11 @@ Choose a selection primitive from the value and interaction contract, then prese
 - [`Tabs`](/components/tabs) selects which related panel is shown and provides `tablist` and `tabpanel` semantics. Choose it whenever the choice swaps the content it controls, whatever the control looks like. `TabsIndicator` inside `TabsList` owns the active underline and its motion; tabs do not draw one.
 - [`CheckboxGroup`](/components/checkbox-group) holds the multiple-selection value of the checkboxes it renders; each checkbox only states which value it stands for. Selection beyond what the group renders, such as other pages or filtered-out rows, stays in the owner's domain state, which hands the group only the part it can show.
 - [`Autocomplete`](/components/autocomplete) accepts free-form text with optional suggestions.
-- [`Combobox`](/components/combobox) selects and remembers one or more values from a searchable collection.
-- [`Select`](/components/select) chooses from a closed, scannable list without text entry.
+- [`Combobox`](/components/combobox) selects and remembers one or more values when the text input itself is the control, such as an input with chips or a list that stays in place under its input.
+- [`Select`](/components/select) chooses one or more values from a list that a button opens. It filters a long list from an input inside the popup when wrapped in `SelectFilterProvider`.
 - [Date and time pickers](/components/date-picker) select civil dates, wall times or instants. Their fixed value models do not use collection generics; the family guide owns anatomy and commit semantics.
+
+A control is a selection when its trigger shows and keeps the chosen value. A list that runs an action when an item is chosen, such as adding a member, is a `Menu`, filterable when it is long. Appearance does not decide the primitive: a trigger styled as a chip or a card that keeps a value is still a `Select`.
 
 Multiple-selection comboboxes follow the Base UI chips composition: chips and the input share the input group, chips wrap, and the group grows vertically.
 
@@ -22,7 +24,7 @@ For chip-based multiple comboboxes, render `ComboboxValue` around `ComboboxChips
 
 Autocomplete, Combobox, and Select popups use Base UI's `--anchor-width` and `--available-width` variables to follow their trigger while clamping to the viewport. Do not replace that sizing with a fixed width or an unclamped minimum width.
 
-When a Combobox renders its input inside the popup, do not add a control that clears the typed query. The query is per-open state that Base UI resets: choosing an item clears it in `multiple` mode and closes the popup in single mode, and closing the popup (Escape, outside press) clears it. A clear control there adds a second tab stop to the popup's focus loop and a second x that means something other than `ComboboxClear`, which clears the selected value. Outside the popup, use `ComboboxClear` or `AutocompleteClear`.
+`SelectClear` and `MenuClear` clear only the typed query and leave the value alone, so they belong in a filterable popup's input group.
 
 Use `Radio` for the default radio appearance. Use `RadioItem` when custom content itself is a radio item, and put `RadioControl` inside it for Dify UI's visual indicator. `RadioControl` is a visual part, not a standalone radio.
 

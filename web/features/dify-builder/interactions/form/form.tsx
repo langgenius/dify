@@ -11,6 +11,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -333,10 +334,8 @@ export const InteractionForm = memo(
                 >
                   <SelectLabel>{labelContent}</SelectLabel>
                   <SelectTrigger className="min-w-0">
-                    <SelectValue
-                      className="block truncate"
-                      placeholder={renderText(field.placeholder) || ''}
-                    />
+                    <SelectValue placeholder={renderText(field.placeholder) || ''} />
+                    <SelectIcon />
                   </SelectTrigger>
                   <SelectContent>
                     {!(field.options ?? []).includes('') && (

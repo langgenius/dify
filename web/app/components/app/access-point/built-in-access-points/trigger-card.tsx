@@ -125,7 +125,7 @@ function TriggerAccessPointItem({
           enabled ? 'text-text-secondary' : 'text-text-tertiary'
         }`}
       >
-        <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+        <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
         {statusLabel}
       </span>
       <Switch

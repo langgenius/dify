@@ -163,4 +163,49 @@ describe('match the schema type', () => {
     }
     expect(matchTheSchemaType(fileSchema, file)).toBe(true)
   })
+
+  it('should not vacuously match a bare object or array schema against a typed target schema', () => {
+    const fileSchema = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        size: { type: 'number' },
+        extension: { type: 'string' },
+        type: { type: 'string' },
+        mime_type: { type: 'string' },
+        transfer_method: { type: 'string' },
+        url: { type: 'string' },
+        related_id: { type: 'string' },
+      },
+      required: ['name'],
+    }
+    const qaStructureSchema = {
+      type: 'object',
+      properties: {
+        qa_chunks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string' },
+              answer: { type: 'string' },
+            },
+          },
+        },
+      },
+    }
+    const generalStructureSchema = {
+      type: 'array',
+      items: { type: 'string' },
+    }
+
+    expect(matchTheSchemaType({ type: 'object', description: '' }, fileSchema)).toBe(false)
+    expect(matchTheSchemaType({ type: 'object' }, fileSchema)).toBe(false)
+    expect(matchTheSchemaType({ type: 'object', properties: {} }, qaStructureSchema)).toBe(false)
+    expect(
+      matchTheSchemaType({ type: 'object', properties: { name: { type: 'string' } } }, fileSchema),
+    ).toBe(false)
+    expect(matchTheSchemaType({ type: 'array' }, generalStructureSchema)).toBe(false)
+    expect(matchTheSchemaType(null, fileSchema)).toBe(false)
+  })
 })

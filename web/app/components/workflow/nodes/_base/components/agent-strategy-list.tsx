@@ -75,7 +75,7 @@ function StrategyAction({
         render={
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             aria-describedby={description ? descriptionId : undefined}
             className="w-full justify-between ps-5.25 pe-1 text-start focus-visible:-outline-offset-2"
             onClick={() => {

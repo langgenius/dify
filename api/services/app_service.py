@@ -3,10 +3,9 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime
 from functools import cached_property
 from types import EllipsisType
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, cast
 
 from pydantic import JsonValue
 from sqlalchemy import delete, select
@@ -16,7 +15,6 @@ from sqlalchemy.orm import Session
 from configs import dify_config
 from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.tool_configuration import mask_agent_tool_parameters
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
@@ -31,7 +29,6 @@ from libs.datetime_utils import naive_utc_now
 from libs.login import current_user
 from models import Account
 from models.agent import (
-    APP_BACKED_AGENT_SOURCES,
     Agent,
     AgentIconType,
     AgentScope,
@@ -46,10 +43,11 @@ from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
-from repositories.agent.agent_runtime_app import create_backing_agent_for_app
+from repositories.agent.agent_app_queries import find_app_roster_agent, is_agent_app_access_ready
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app, sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
-from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -57,6 +55,7 @@ from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
     AppEvent,
+    AppUpdateArguments,
     CreateAppParams,
 )
 from services.model_provider.service import ModelProviderService
@@ -381,7 +380,7 @@ class AppService:
                 )
             except IntegrityError as exc:
                 session.rollback()
-                raise AgentNameConflictError() from exc
+                raise AgentAppNameConflictError() from exc
 
         session.flush()
 
@@ -431,96 +430,23 @@ class AppService:
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(app.tenant_id)
 
-    class ArgsDict(TypedDict):
-        name: str
-        description: str
-        icon_type: IconType | str | None
-        icon: str
-        icon_background: str
-        use_icon_as_answer_icon: bool
-        max_active_requests: int
-        role: NotRequired[str | None]
-
-    @staticmethod
-    def _get_backing_agent(app: App, *, session: Session) -> Agent | None:
-        if app.mode != AppMode.AGENT:
-            return None
-        return session.scalar(
-            select(Agent).where(
-                Agent.tenant_id == app.tenant_id,
-                Agent.app_id == app.id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-            )
-        )
-
-    @staticmethod
-    def _to_agent_icon_type(icon_type: IconType | str | None) -> AgentIconType | None:
-        if icon_type is None:
-            return None
-        value = icon_type.value if isinstance(icon_type, IconType) else icon_type
-        return AgentIconType(value)
-
-    def _sync_backing_agent_identity(
-        self,
-        app: App,
-        *,
-        name: str | None = None,
-        description: str | None = None,
-        role: str | None = None,
-        icon_type: IconType | str | None = None,
-        icon: str | None = None,
-        icon_background: str | None = None,
-        account_id: str | None = None,
-        updated_at: datetime | None = None,
-        session: Session,
-    ) -> None:
-        """Keep the Roster identity aligned with its Agent App shell.
-
-        Agent Soul remains versioned through Composer. This helper only mirrors
-        user-facing identity fields, including the roster role/persona label,
-        so Roster and Agent Console do not drift.
-
-        Role omission is intentional: ``role=None`` preserves the backing
-        Agent's current role, while ``role=""`` explicitly clears it.
-        """
-        agent = self._get_backing_agent(app, session=session)
-        if agent is None:
-            return
-
-        if name is not None:
-            agent.name = name
-        if description is not None:
-            agent.description = description
-        if role is not None:
-            agent.role = role
-        if icon_type is not None:
-            agent.icon_type = self._to_agent_icon_type(icon_type)
-        if icon is not None:
-            agent.icon = icon
-        if icon_background is not None:
-            agent.icon_background = icon_background
-        agent.updated_by = account_id
-        if updated_at is not None:
-            agent.updated_at = updated_at
-
     @staticmethod
     def _commit_app_identity_update(app: App, *, session: Session) -> None:
+        """Commit identity changes or surface an Agent name conflict after rollback."""
+        agent_app = app.mode == AppMode.AGENT
         try:
             session.commit()
         except IntegrityError as exc:
             session.rollback()
-            if app.mode == AppMode.AGENT:
-                raise AgentNameConflictError() from exc
+            if agent_app:
+                raise AgentAppNameConflictError from exc
             raise
 
-    def update_app(self, app: App, args: ArgsDict, *, session: Session) -> App:
-        """
-        Update app
-        :param app: App instance
-        :param args: request args
-        :return: App instance
+    def update_app(self, app: App, args: AppUpdateArguments, *, session: Session) -> App:
+        """Update the locked App and any active roster identity in the same transaction.
+
+        The caller supplies the current account and session. Notify listeners
+        only after committing both records, and roll back on name conflicts.
         """
         assert current_user is not None
         locked_app = session.scalar(
@@ -552,8 +478,8 @@ class AppService:
         app.max_active_requests = args.get("max_active_requests")
         app.updated_by = current_user.id
         app.updated_at = naive_utc_now()
-        self._sync_backing_agent_identity(
-            app,
+        sync_backing_agent_identity(
+            find_app_roster_agent(session, app),
             name=app.name,
             description=app.description,
             # Omitted role must stay omitted here: None means "preserve current
@@ -564,7 +490,6 @@ class AppService:
             icon_background=app.icon_background,
             account_id=current_user.id,
             updated_at=app.updated_at,
-            session=session,
         )
         self._commit_app_identity_update(app, session=session)
 
@@ -572,39 +497,10 @@ class AppService:
 
         return app
 
-    @staticmethod
-    def is_agent_app_access_ready(app: App, *, session: Session) -> bool:
-        """Return whether an Agent App has a publish-visible active snapshot."""
-
-        if app.mode != AppMode.AGENT:
-            return True
-        agent = session.scalar(
-            select(Agent)
-            .where(
-                Agent.tenant_id == app.tenant_id,
-                Agent.app_id == app.id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-            )
-            .limit(1)
-        )
-        return bool(agent and agent_has_workflow_callable_active_snapshot(session=session, agent=agent))
-
-    @classmethod
-    def ensure_agent_app_access_ready(cls, app: App, *, session: Session) -> None:
-        if not cls.is_agent_app_access_ready(app, session=session):
-            raise AgentAccessNotReadyError()
-
     def update_app_api_status(self, app: App, enable_api: bool, *, session: Session) -> App:
-        """
-        Update app api status
-        :param app: App instance
-        :param enable_api: enable api status
-        :return: App instance
-        """
-        if enable_api:
-            self.ensure_agent_app_access_ready(app, session=session)
+        """Reject unpublished Agents before enabling API access and notify only on committed changes."""
+        if enable_api and not is_agent_app_access_ready(session, app):
+            raise AgentAppAccessNotReadyError
         if enable_api == app.enable_api:
             return app
         assert current_user is not None
@@ -634,7 +530,7 @@ class AppService:
         """
         app_was_deleted.send(app)
 
-        backing_agent = self._get_backing_agent(app, session=session)
+        backing_agent = find_app_roster_agent(session, app)
         if backing_agent is not None:
             from models.evaluation import EvaluationTargetType
             from services.evaluation_service import EvaluationService

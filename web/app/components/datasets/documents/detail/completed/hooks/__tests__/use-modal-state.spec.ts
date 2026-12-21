@@ -57,7 +57,9 @@ describe('useModalState', () => {
   })
 
   const renderModalState = () =>
-    renderHook(() => renderDatasetModalState({ onNewSegmentModalChange }))
+    renderHook(() =>
+      renderDatasetModalState({ showNewSegmentModal: false, onNewSegmentModalChange }),
+    )
 
   it('should close child detail when opening segment detail', () => {
     const { result } = renderModalState()
@@ -76,7 +78,35 @@ describe('useModalState', () => {
     expect(result.current.currChildChunk.showModal).toBe(false)
   })
 
-  it('should close segment detail and reset fullscreen', () => {
+  it('keeps the segment session until its exit completes, then clears it and fullscreen', () => {
+    const { result } = renderModalState()
+
+    act(() => {
+      result.current.onClickCard(segment, true)
+    })
+    act(() => {
+      result.current.setFullScreen(true)
+    })
+    act(() => {
+      result.current.onCloseSegmentDetail()
+    })
+
+    expect(result.current.currSegment).toEqual({
+      segInfo: segment,
+      showModal: false,
+      isEditMode: true,
+    })
+    expect(result.current.fullScreen).toBe(true)
+
+    act(() => {
+      result.current.onSegmentDetailOpenChangeComplete(false)
+    })
+
+    expect(result.current.currSegment).toEqual({ showModal: false })
+    expect(result.current.fullScreen).toBe(false)
+  })
+
+  it('keeps fullscreen when the segment drawer finishes closing into a child chunk', () => {
     const { result } = renderModalState()
 
     act(() => {
@@ -86,11 +116,72 @@ describe('useModalState', () => {
       result.current.setFullScreen(true)
     })
     act(() => {
-      result.current.onCloseSegmentDetail()
+      result.current.onClickSlice(childChunk)
+    })
+    act(() => {
+      result.current.onSegmentDetailOpenChangeComplete(false)
     })
 
-    expect(result.current.currSegment.showModal).toBe(false)
+    expect(result.current.currSegment).toEqual({ showModal: false })
+    expect(result.current.currChildChunk.showModal).toBe(true)
+    expect(result.current.fullScreen).toBe(true)
+  })
+
+  it('clears the child chunk session and fullscreen once its drawer finishes closing', () => {
+    const { result } = renderModalState()
+
+    act(() => {
+      result.current.onClickSlice(childChunk)
+    })
+    act(() => {
+      result.current.setFullScreen(true)
+    })
+    act(() => {
+      result.current.onCloseChildSegmentDetail()
+    })
+
+    expect(result.current.currChildChunk).toEqual({ childChunkInfo: childChunk, showModal: false })
+    expect(result.current.fullScreen).toBe(true)
+
+    act(() => {
+      result.current.onChildSegmentDetailOpenChangeComplete(false)
+    })
+
+    expect(result.current.currChildChunk).toEqual({ showModal: false })
     expect(result.current.fullScreen).toBe(false)
+  })
+
+  it.each([
+    'onSegmentDetailOpenChangeComplete',
+    'onChildSegmentDetailOpenChangeComplete',
+    'onNewChunkOpenChangeComplete',
+  ] as const)('ignores an open completion from %s', (handler) => {
+    const { result } = renderModalState()
+
+    act(() => {
+      result.current.setFullScreen(true)
+    })
+    act(() => {
+      result.current[handler](true)
+    })
+
+    expect(result.current.fullScreen).toBe(true)
+  })
+
+  it('keeps fullscreen when a new chunk drawer finishes closing while segment detail is open', () => {
+    const { result } = renderModalState()
+
+    act(() => {
+      result.current.onClickCard(segment)
+    })
+    act(() => {
+      result.current.setFullScreen(true)
+    })
+    act(() => {
+      result.current.onNewChunkOpenChangeComplete(false)
+    })
+
+    expect(result.current.fullScreen).toBe(true)
   })
 
   it('should close segment detail when opening child detail', () => {
@@ -128,6 +219,12 @@ describe('useModalState', () => {
     })
 
     expect(result.current.showNewChildSegmentModal).toBe(false)
+    expect(result.current.fullScreen).toBe(true)
+
+    act(() => {
+      result.current.onNewChunkOpenChangeComplete(false)
+    })
+
     expect(result.current.fullScreen).toBe(false)
   })
 

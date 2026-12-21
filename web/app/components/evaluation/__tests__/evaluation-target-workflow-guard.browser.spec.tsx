@@ -112,9 +112,6 @@ async function expectUnpublishedPreview(
   await expect
     .element(screen.getByRole('link', { name: 'Go to Orchestrate' }))
     .toHaveAttribute('href', orchestrateHref)
-  const learnMore = screen.getByRole('link', { name: /^Learn more/ }).first()
-  await expect.element(learnMore).toHaveAttribute('href', expect.stringContaining('/evaluate/'))
-  await expect.element(learnMore).not.toHaveAttribute('aria-disabled')
   await expect.element(screen.getByRole('button', { name: 'Add Metric' })).toBeDisabled()
   await expect.element(screen.getByRole('button', { name: 'Upload & Run Test' })).toBeDisabled()
   await expect

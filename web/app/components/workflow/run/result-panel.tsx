@@ -11,6 +11,7 @@ import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/type
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
+import { AgentInputTruncationWarnings } from './agent-input-truncation-warnings'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalAgentCaptureRow } from './external-agent-capture-row'
 import { ExternalTraceRow } from './external-trace-row'
@@ -20,6 +21,7 @@ import MetaData from './meta'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusPanel from './status'
 import { getRunStatusPresentation } from './status-presentation'
+import { useAgentInputTruncationWarnings } from './use-agent-input-truncation-warnings'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -94,6 +96,7 @@ const ResultPanel = ({
   handleShowAgentOrToolLog,
 }: ResultPanelProps) => {
   const { t } = useTranslation(['workflow'])
+  const inputTruncationWarnings = useAgentInputTruncationWarnings(nodeInfo, externalInvocationId)
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
@@ -128,7 +131,7 @@ const ResultPanel = ({
       {status === WorkflowRunningStatus.Failed && workflowRunId && renderFailureActions && (
         <div className="flex items-start px-4 pb-3">{renderFailureActions(workflowRunId)}</div>
       )}
-      <div className="px-4">
+      <div className="flex flex-col gap-1 px-4">
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
             nodeInfo={nodeInfo}
@@ -158,6 +161,9 @@ const ResultPanel = ({
           language={CodeLanguage.json}
           value={inputs}
           isJSONStringifyBeauty
+          tip={
+            inputTruncationWarnings && <AgentInputTruncationWarnings {...inputTruncationWarnings} />
+          }
           footer={inputs_truncated && <LargeDataAlert textHasNoExport className="mx-1 mt-2 mb-1" />}
         />
         {process_data && (

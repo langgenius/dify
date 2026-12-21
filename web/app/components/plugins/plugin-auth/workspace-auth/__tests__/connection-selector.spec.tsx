@@ -141,7 +141,7 @@ const renderSelector = (
   )
 
   return renderWithConsoleQuery(
-    <TooltipProvider delay={0} closeDelay={0}>
+    <TooltipProvider delay={0}>
       {ui ?? (
         <WorkspaceConnectionSelector
           pluginPayload={pluginPayload}
@@ -446,7 +446,7 @@ describe('WorkspaceConnectionSelector', () => {
         is_default: credential.id === 'raw-api',
       }))
       rerender(
-        <TooltipProvider delay={0} closeDelay={0}>
+        <TooltipProvider delay={0}>
           <ControlledSelector serverCredentials={updatedCredentials} />
         </TooltipProvider>,
       )

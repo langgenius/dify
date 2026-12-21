@@ -16,7 +16,7 @@ import { FileTreeHeroDemo } from './demos/hero'
 
 - **Use it to browse and preview files**: Folders are disclosure buttons and files are buttons. The feature owns data loading, routing, renaming, drag and drop and per-item actions.
 - **It is not an ARIA tree**: `FileTree` renders a labelled `<section>` of nested lists, not `role="tree"`. Every row is a separate tab stop, and arrow keys, `Home`, `End` and typeahead do not move between rows. Keep trees short enough to tab through, or add a search or filter next to large ones.
-- **Name the tree**: Give `FileTree` an `aria-label` or `aria-labelledby` that says what the files belong to, such as "Weather plugin files".
+- **Name the tree**: Give `FileTree` an `aria-label` or `aria-labelledby` that says what the files belong to, such as "World clock project files".
 - **Mark the open file with `selected`**: `selected` sets `aria-current="true"` and the highlighted row style. Keep one selected file, driven by the feature's state or route.
 - **A file click previews, it does not navigate**: `FileTreeFile` renders a `<button>`. Handle `onClick` to open the preview; do not render a link through it.
 - **Use `disabled` for entries that cannot be opened**: A disabled folder keeps its open state but cannot be toggled, and a disabled file leaves the tab order.

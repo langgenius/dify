@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
 import { VarInInspectType } from '@/types/workflow'
-import { isConversationVar, isENV, isGlobalVar, isRagVariableVar, isSystemVar } from '../utils'
+import { isConversationVar, isENV, isGlobalVar, isRagVariableVar, isSystemVar } from '../var-prefix'
 
 export const getVarIconClass = (variables: string[], variableCategory?: string) => {
   if (variableCategory === 'loop') return 'i-custom-vender-workflow-loop'

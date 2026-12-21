@@ -154,14 +154,6 @@ const zProviderNotInitializeError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zProviderNotSupportSpeechToTextError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('provider_not_support_speech_to_text'),
-      status: z.literal(400),
-    }),
-  ))()
-
 const zProviderQuotaExceededError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -375,14 +367,6 @@ const zNetworkAccessVersionConflictError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('network_access_version_conflict'),
       status: z.literal(409),
-    }),
-  ))()
-
-const zProviderNotSupportTextToSpeechError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('provider_not_support_text_to_speech'),
-      status: z.literal(400),
     }),
   ))()
 
@@ -674,6 +658,42 @@ const zAgentNotPublishedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAppMode = /* @__PURE__ */ (() =>
+  z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'channel',
+    'chat',
+    'completion',
+    'rag-pipeline',
+    'workflow',
+  ]))()
+
+const zAppImportListModeMismatchDetails = /* @__PURE__ */ (() =>
+  z.object({
+    app_mode: zAppMode,
+    list_mode: z.enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ]),
+  }))()
+
+const zAppImportListModeMismatchError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_import_list_mode_mismatch'),
+      details: zAppImportListModeMismatchDetails.optional(),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zTriggerNodeLimitDetails = /* @__PURE__ */ (() =>
   z.object({
     count: z.int(),
@@ -737,6 +757,7 @@ export const getErrors = { app_not_found: { status: 404, data: zAppNotFoundError
 
 export const post2Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
+  app_import_list_mode_mismatch: { status: 400, data: zAppImportListModeMismatchError },
   invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
   recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
   roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },
@@ -885,7 +906,6 @@ export const post20Errors = {
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-  provider_not_support_speech_to_text: { status: 400, data: zProviderNotSupportSpeechToTextError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
   unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
@@ -1120,7 +1140,6 @@ export const post39Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-  provider_not_support_text_to_speech: { status: 400, data: zProviderNotSupportTextToSpeechError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
 }
 

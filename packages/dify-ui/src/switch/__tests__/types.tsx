@@ -2,7 +2,7 @@ import type { SwitchProps } from '@langgenius/dify-ui/switch'
 import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 import * as React from 'react'
 
-function SwitchTypeExamples(optionalSize?: SwitchProps['size']) {
+export function SwitchTypeExamples(optionalSize?: SwitchProps['size']) {
   const onCheckedChange: NonNullable<SwitchProps['onCheckedChange']> = (checked, details) => {
     if (checked) details.cancel()
   }
@@ -10,8 +10,8 @@ function SwitchTypeExamples(optionalSize?: SwitchProps['size']) {
   return (
     <React.Fragment>
       <Switch defaultChecked onCheckedChange={onCheckedChange} />
-      <Switch checked={false} size={undefined} onCheckedChange={(checked) => void checked} />
-      <Switch checked={false} size={optionalSize} onCheckedChange={(checked) => void checked} />
+      <Switch checked={false} size={undefined} onCheckedChange={(_checked) => {}} />
+      <Switch checked={false} size={optionalSize} onCheckedChange={(_checked) => {}} />
       <SwitchSkeleton size="sm" />
       <SwitchSkeleton size={undefined} />
       <SwitchSkeleton size={optionalSize} />
@@ -24,5 +24,3 @@ function SwitchTypeExamples(optionalSize?: SwitchProps['size']) {
     </React.Fragment>
   )
 }
-
-void SwitchTypeExamples

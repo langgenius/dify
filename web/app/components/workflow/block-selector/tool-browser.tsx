@@ -137,9 +137,6 @@ function ToolBrowser({
     if (!onTagsChange || tags.includes('rag')) return
     onTagsChange([...tags, 'rag'])
   }
-  const isMatchingKeywords = (text: string, keywords: string) => {
-    return text.toLowerCase().includes(keywords.toLowerCase())
-  }
   const allProviders = useMemo(
     () => [...buildInTools, ...customTools, ...workflowTools, ...mcpTools],
     [buildInTools, customTools, workflowTools, mcpTools],
@@ -162,6 +159,7 @@ function ToolBrowser({
     if (activeTab === ToolType.MCP) mergedTools = mcpTools
 
     const normalizedSearch = trimmedSearchText.toLowerCase()
+    const isMatchingKeywords = (text: string) => text.toLowerCase().includes(normalizedSearch)
     const getLocalizedText = (text?: Record<string, string> | null) => {
       if (!text) return ''
 
@@ -179,7 +177,7 @@ function ToolBrowser({
     return mergedTools.reduce<ToolWithProvider[]>((acc, toolWithProvider) => {
       const providerLabel = getLocalizedText(toolWithProvider.label)
       const providerMatches = [toolWithProvider.name, providerLabel].some((text) =>
-        isMatchingKeywords(text || '', normalizedSearch),
+        isMatchingKeywords(text || ''),
       )
 
       if (providerMatches) {
@@ -189,9 +187,7 @@ function ToolBrowser({
 
       const matchedTools = toolWithProvider.tools.filter((tool) => {
         const toolLabel = getLocalizedText(tool.label)
-        return [tool.name, toolLabel].some((text) =>
-          isMatchingKeywords(text || '', normalizedSearch),
-        )
+        return [tool.name, toolLabel].some((text) => isMatchingKeywords(text || ''))
       })
 
       if (matchedTools.length > 0) {
