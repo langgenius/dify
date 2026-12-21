@@ -208,15 +208,18 @@ def test_named_file_fields_keep_their_shape_with_local_files() -> None:
 
 @pytest.mark.usefixtures("in_request")
 @pytest.mark.parametrize(
-    ("op", "folder", "sha256"),
-    [("import.skill", "folder_zip", True), (_CHECK_FOLDER, "folder", False)],
+    ("op", "folders", "sha256"),
+    [
+        ("import.skill", [{"folder"}, {"folder_zip", "sha256"}], True),
+        (_CHECK_FOLDER, [{"folder"}], False),
+    ],
     ids=["a change", "a read"],
 )
-def test_a_folder_field_offers_the_folder_its_effect_takes(op: str, folder: str, sha256: bool) -> None:
+def test_a_folder_field_offers_the_folder_its_effect_takes(op: str, folders: list[set[str]], sha256: bool) -> None:
     described = describe_op(op, token=_ACCOUNT)
 
-    whole, by_name = described["input"]["properties"]["files"]["anyOf"]
-    assert set(whole["properties"]) == _named(folder, sha256=sha256)
+    *whole, by_name = described["input"]["properties"]["files"]["anyOf"]
+    assert [set(folder["properties"]) for folder in whole] == folders
     assert set(by_name) == {"type", "additionalProperties"}
     assert set(by_name["additionalProperties"]["anyOf"][0]["properties"]) == _named("file", sha256=sha256)
     assert {"type", "additionalProperties"}.isdisjoint(described["input"]["properties"]["files"])

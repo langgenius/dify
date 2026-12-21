@@ -16,10 +16,13 @@ import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
+from werkzeug.wrappers import Response as RawResponse
 
 from constants import HEADER_NAME_ONE_SHOT_SECRET
 from controllers.openapi import _catalog, _files, _local_files, app_package, one_shot_calls
+from controllers.openapi._inner_call import ArrivedFile
 from controllers.openapi._local_files import SAVE_AS_KEY
+from controllers.openapi._mcp_call import OpCall
 from controllers.openapi._mcp_tools import CallTool
 from controllers.openapi.auth import pipelines
 from controllers.openapi.auth.requirements import ResolveCaller
@@ -31,7 +34,7 @@ from services.app.package_folder import Folder
 from services.app.package_folder_service import FolderCheck, FolderExport, FolderImport
 from services.errors.app import DraftChangedError
 from services.file_service import FileUploadActor
-from services.one_shot_call import OneShotCallService
+from services.one_shot_call import OneShotCallService, PlannedCall
 from tests.helpers.unit.libs.zip_builder import zip_bytes
 from tests.helpers.unit.one_shot_calls import MemoryOneShotCallStore
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
@@ -41,7 +44,7 @@ from tests.unit_tests.controllers.openapi.test__stream_result import _world as j
 CHECK = "check.console_app.package"
 IMPORT = "import.console_app.package"
 EXPORT = "export.console_app.package"
-FOLDER = {"app.yaml": b"app: {}\n", "agents/helper/prompt.md": b"hi"}
+FOLDER = {"app.yaml": b"app: {}\n", "agents/helper/prompt.md": b"hi", "skills/测试 é.md": b"x"}
 EXPORTED = b"PK the exported zip"
 _ADDRESS = re.compile(r"http://localhost/openapi/v1/one-shot-calls/[\w-]+")
 _SECRET = re.compile(rf"{HEADER_NAME_ONE_SHOT_SECRET}: ([\w-]+)")
@@ -299,6 +302,64 @@ def test_a_command_from_before_the_server_changed_runs_nothing(world: World, mon
     assert world.folders.imported == []
 
 
+def test_an_answer_from_before_the_server_changed_is_not_given_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = world.import_command(ZIP)
+    world.use(command, ZIP)
+    monkeypatch.setattr(one_shot_calls, "current_catalog", lambda: (_catalog.current_catalog()[0], "newer"))
+
+    response = world.use(command, ZIP)
+
+    assert (response.status_code, response.get_json()["code"]) == (412, "one_shot_call_outdated")
+    assert "ran before" in response.get_json()["message"]
+
+
+def test_a_call_that_moved_on_while_its_files_arrived_answers_for_the_state_it_is_in(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arrived_files = one_shot_calls._arrived_files
+    meanwhile: list[Callable[[], object]] = []
+
+    def slow(call: PlannedCall) -> dict[str, ArrivedFile]:
+        files = arrived_files(call)
+        meanwhile.pop()()
+        return files
+
+    monkeypatch.setattr(one_shot_calls, "_arrived_files", slow)
+    expired = world.import_command(ZIP)
+
+    meanwhile.append(world.store.records.clear)
+    gone = world.use(expired, ZIP)
+    taken = world.import_command(ZIP)
+    taken_id = taken.url.rsplit("/", 1)[1]
+    meanwhile.append(lambda: world.calls.claim(world.calls.open(taken_id, taken.secret)))
+    unfinished = world.use(taken, ZIP)
+
+    assert gone.get_json()["code"] == "one_shot_call_gone"
+    assert unfinished.get_json()["code"] == "one_shot_call_unfinished"
+    assert world.folders.imported == []
+    assert world.calls.take_slot()
+
+
+def test_the_slot_comes_back_when_the_answer_cannot_be_closed(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    open_op = one_shot_calls.open_op
+
+    def opened(call: OpCall) -> RawResponse:
+        answer = open_op(call)
+        answer.call_on_close(_cannot_close)
+        return answer
+
+    monkeypatch.setattr(one_shot_calls, "open_op", opened)
+
+    assert world.use(world.command(CallTool.READ, EXPORT, save_as="./app.zip")).data == EXPORTED
+    assert world.calls.take_slot()
+
+
+def _cannot_close() -> None:
+    raise OSError("the stream is gone")
+
+
 def test_the_answer_reaches_the_agent_when_it_cannot_be_kept(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     command = world.import_command(ZIP)
 
@@ -348,6 +409,8 @@ def test_asking_for_a_command_resolves_no_caller_and_checks_access(
         ({"folder": "a\nb"}, "line breaks"),
         ({"folder": "~/my-app"}, "whole path"),
         ({"folder_zip": "a.zip", "sha256": "abc"}, "64 hexadecimal"),
+        ({"folder_zip": "a.zip", "sha256": "a" * 64 + "\n"}, "64 hexadecimal"),
+        ({"folder": "x", "sha256": "a" * 64}, "a folder has no sha256"),
         ({"docs": {"folder": "x"}}, "one file, not a folder"),
     ],
 )
@@ -369,6 +432,19 @@ def test_nothing_a_command_holds_reaches_the_debug_log(world: World, caplog: pyt
     assert "/openapi/v1/one-shot-calls/" in logged
     for text in (command.secret, "app.zip", '"saved"'):
         assert text not in logged
+
+
+def test_a_token_in_the_path_of_an_operation_reaches_no_log(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    app = world.caller.client.application
+    ext_request_logging.request_finished.connect(ext_request_logging._log_request_finished, app)
+    form = {"form_token": "secret-form-token", "action": "submit", "inputs": {"a": "b"}}
+
+    with caplog.at_level(logging.DEBUG):
+        world.command(CallTool.WRITE, "submit.run.form", **form, files={"doc": {"file": "a.pdf", "sha256": "a" * 64}})
+
+    logged = [record.getMessage() for record in caplog.records]
+    assert any("<string:form_token>" in line for line in logged)
+    assert not any("secret-form-token" in line for line in logged)
 
 
 def test_with_mcp_off_no_command_works(world: World, config_overrides: Callable[..., None]) -> None:

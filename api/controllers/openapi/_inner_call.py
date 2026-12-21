@@ -22,7 +22,7 @@ class CallStep(StrEnum):
     """What a request does with its operation, as the audit line says it. Only ``RAN`` runs it; the others stop after
     the checks that decide access."""
 
-    ISSUED = "issued"
+    CHECKED = "checked"
     RAN = "ran"
     ANSWERED_AGAIN = "answered_again"
 
@@ -40,10 +40,12 @@ class HeldFiles:
         if self._freed:
             return
         self._freed = True
-        for arrived in self.files.values():
-            for part in arrived.values() if isinstance(arrived, dict) else (arrived,):
-                part.close()
-        self.free_slot()
+        try:
+            for arrived in self.files.values():
+                for part in arrived.values() if isinstance(arrived, dict) else (arrived,):
+                    part.close()
+        finally:
+            self.free_slot()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

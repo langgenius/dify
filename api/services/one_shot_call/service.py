@@ -121,15 +121,16 @@ class OneShotCallService:
 
 
 def _short(answer: KeptAnswer) -> KeptAnswer:
-    """Postcondition: ``answer``, or over ``MAX_KEPT_ANSWER_BYTES`` only its plain top-level values that fit, marked
-    truncated, so a second try still learns whether the draft was saved."""
+    """Postcondition: ``answer``, or over ``MAX_KEPT_ANSWER_BYTES`` only the plain top-level values that fit, the
+    shortest first, marked truncated, so a second try still learns whether the draft was saved."""
     if _size(answer.body) <= MAX_KEPT_ANSWER_BYTES:
         return answer
     kept: dict[str, Any] = {_TRUNCATED_KEY: True}
     if isinstance(answer.body, Mapping):
         plain = {key: value for key, value in answer.body.items() if not isinstance(value, (Mapping, list))}
-        if _size(plain) <= MAX_KEPT_ANSWER_BYTES:
-            kept = {**plain, **kept}
+        for key in sorted(plain, key=lambda name: _size(plain[name])):
+            if _size({**kept, key: plain[key]}) <= MAX_KEPT_ANSWER_BYTES:
+                kept[key] = plain[key]
     return KeptAnswer(status=answer.status, body=kept)
 
 

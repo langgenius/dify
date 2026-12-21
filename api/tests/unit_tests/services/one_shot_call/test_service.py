@@ -139,7 +139,7 @@ def test_an_expired_call_cannot_be_claimed_or_brought_back(
     ("body", "kept"),
     [
         ({"saved": True, "job": None, "big": ["x" * MAX_KEPT_ANSWER_BYTES]}, {"saved": True, "job": None}),
-        ({"saved": True, "big": "x" * MAX_KEPT_ANSWER_BYTES}, {}),
+        ({"answer": "x" * MAX_KEPT_ANSWER_BYTES, "saved": True, "id": "j"}, {"saved": True, "id": "j"}),
         (["x" * MAX_KEPT_ANSWER_BYTES], {}),
     ],
     ids=["long list", "long text", "not an object"],

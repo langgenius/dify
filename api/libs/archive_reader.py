@@ -22,6 +22,7 @@ _READ_CHUNK_SIZE: Final = 64 * 1024
 _SEPARATOR: Final = "/"
 _WINDOWS_SEPARATOR: Final = "\\"
 _ENCRYPTED_FLAG: Final = 0x1
+_UTF8_FLAG: Final = 1 << 11
 _UNIX_MODE_SHIFT: Final = 16
 _READ_ERRORS: Final = (zipfile.BadZipFile, NotImplementedError, zlib.error, EOFError)
 
@@ -60,8 +61,19 @@ class ArchiveMember:
     content: bytes
 
 
+def _name_of(info: zipfile.ZipInfo) -> str:
+    """Postcondition: the member's name. macOS's ``zip`` writes names in UTF-8 and leaves out the flag that says so, and
+    ``zipfile`` then reads them as CP437, which maps every byte to one character and back."""
+    if info.flag_bits & _UTF8_FLAG:
+        return info.filename
+    try:
+        return info.filename.encode("cp437").decode("utf-8")
+    except UnicodeError:
+        return info.filename
+
+
 def _path_of(info: zipfile.ZipInfo) -> str:
-    return info.filename.replace(_WINDOWS_SEPARATOR, _SEPARATOR)
+    return _name_of(info).replace(_WINDOWS_SEPARATOR, _SEPARATOR)
 
 
 def is_zip(content: bytes) -> bool:

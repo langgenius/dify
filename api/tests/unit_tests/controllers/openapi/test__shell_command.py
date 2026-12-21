@@ -64,8 +64,18 @@ class Machine:
     temp: Path
 
     def run(self, line: str) -> subprocess.CompletedProcess[str]:
-        env = {"PATH": os.environ["PATH"], "TMPDIR": str(self.temp), "LC_ALL": "en_US.UTF-8", "no_proxy": "*"}
+        env = {
+            "PATH": f"{self.tools}:{os.environ['PATH']}",
+            "TMPDIR": str(self.temp),
+            "LC_ALL": "en_US.UTF-8",
+            "no_proxy": "*",
+        }
         return subprocess.run([self.shell, "-c", line], cwd=self.home, env=env, capture_output=True, text=True)
+
+    @property
+    def tools(self) -> Path:
+        """Programs put here are found before the real ones."""
+        return self.home.parent / "tools"
 
     def folder(self, name: str) -> str:
         for path, content in FOLDER.items():
@@ -153,6 +163,12 @@ def test_the_sha256_line_of_one_file_prints_its_path_and_hash(machine: Machine) 
     assert done.stdout.splitlines() == ["./a 'b'.pdf", hashlib.sha256(b"%PDF").hexdigest()]
 
 
+def test_the_sha256_line_of_a_file_that_is_not_there_fails_and_prints_nothing(machine: Machine) -> None:
+    done = machine.run(fingerprint_lines("absent.pdf", folder=False).sh)
+
+    assert (done.returncode != 0, done.stdout) == (True, "")
+
+
 @pytest.mark.usefixtures("on_a_port")
 def test_a_folder_that_cannot_be_zipped_whole_is_not_sent(world: World, machine: Machine) -> None:  # noqa: F811
     linked, unreadable = machine.folder("linked"), machine.folder("unreadable")
@@ -189,6 +205,19 @@ def test_a_download_is_saved_whole_and_never_over_an_existing_file(
     assert (machine.home / "mine").read_text() == "mine"
     assert world.folders.exports == exports
     assert list(machine.temp.iterdir()) == []
+
+
+@pytest.mark.usefixtures("on_a_port")
+def test_a_download_the_disk_cannot_take_leaves_nothing_behind(world: World, machine: Machine) -> None:  # noqa: F811
+    machine.tools.mkdir()
+    full_disk = machine.tools / "cat"
+    full_disk.write_text("#!/bin/sh\nprintf PK\nexit 1\n")
+    full_disk.chmod(0o755)
+
+    done = machine.run(_line(world, CallTool.READ, EXPORT, save_as="app.zip"))
+
+    assert (done.returncode != 0, done.stdout) == (True, "")
+    assert list(machine.home.iterdir()) == []
 
 
 @pytest.mark.usefixtures("on_a_port")

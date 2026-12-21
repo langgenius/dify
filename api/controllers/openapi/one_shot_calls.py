@@ -89,31 +89,40 @@ class OneShotCallApi(Resource):
         """
         if not dify_config.OPENAPI_MCP_ENABLED:
             raise NotFound()
-        calls = application_services().one_shot_calls
-        try:
-            opened = calls.open(call_id, request.headers.get(HEADER_NAME_ONE_SHOT_SECRET, ""))
-        except CallGoneError as error:
-            raise OneShotCallGone() from error
-        return _ANSWERS[opened.record.state](opened)
+        return _answered(call_id, request.headers.get(HEADER_NAME_ONE_SHOT_SECRET, ""))
+
+
+def _answered(call_id: str, secret: str) -> Response:
+    """Postcondition: the answer for the state the call is in now."""
+    try:
+        opened = application_services().one_shot_calls.open(call_id, secret)
+    except CallGoneError as error:
+        raise OneShotCallGone() from error
+    return _ANSWERS[opened.record.state](opened)
 
 
 def _run(opened: OpenedCall) -> Response:
     """Precondition: ``opened`` is unused. Postcondition: it ran here, or it was refused and is still unused."""
     call = opened.record.call
-    _, catalog = current_catalog()
-    if call.catalog != catalog:
+    if _is_outdated(call):
         raise OneShotCallOutdated()
     held = _hold_slot()
     held.files = _arrived_files(call)
     calls = application_services().one_shot_calls
     try:
         running = calls.claim(opened)
-    except CallTakenError as error:
-        raise OneShotCallUnfinished() from error
+    except CallTakenError:
+        # It expired, or another request moved it on, while the files arrived. A call never becomes unused again.
+        return _answered(opened.id, opened.secret)
     answer = open_op(_op_call(call, InnerCall(step=CallStep.RAN, held=held)))
     if not call.changes:
         return _passed_on(answer, call)
     return _kept(running, answer)
+
+
+def _is_outdated(call: PlannedCall) -> bool:
+    _, catalog = current_catalog()
+    return call.catalog != catalog
 
 
 def _unfinished(opened: OpenedCall) -> Response:
@@ -123,6 +132,11 @@ def _unfinished(opened: OpenedCall) -> Response:
 def _answer_again(opened: OpenedCall) -> Response:
     """Postcondition: the kept answer, once the login and its access have been checked again."""
     call = opened.record.call
+    if _is_outdated(call):
+        raise OneShotCallOutdated(
+            "This command ran before, and the server changed since, so its answer cannot be given again. "
+            "Look at the current state."
+        )
     answer = opened.record.answer
     assert answer is not None, "a finished call always keeps its answer"
     admitted = open_op(_op_call(call, InnerCall(step=CallStep.ANSWERED_AGAIN)))
@@ -167,8 +181,17 @@ def _passed_on(answer: RawResponse, call: PlannedCall) -> Response:
     if op_registry()[call.op].entry["kind"] == Kind.FILE and answer.status_code == HTTPStatus.OK:
         headers["Content-Type"] = FILE_CONTENT_TYPE
     response = Response(answer.iter_encoded(), status=answer.status_code, headers=headers)
-    response.call_on_close(answer.close)
+    response.call_on_close(partial(_close, answer))
     return response
+
+
+def _close(answer: RawResponse) -> None:
+    """Postcondition: ``answer`` is closed. A failure is logged, not raised: it would keep the callbacks after this one,
+    which free the slot, from running."""
+    try:
+        answer.close()
+    except Exception:
+        logger.exception("The answer behind a one-shot call could not be closed")
 
 
 def _hold_slot() -> HeldFiles:

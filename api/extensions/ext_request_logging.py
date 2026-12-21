@@ -59,6 +59,13 @@ def _log_request_started(_sender, **_extra):
     )
 
 
+def _logged_path(request: flask.Request) -> str:
+    """Postcondition: the request's path, or for a private one only its route: a value in the path may be a token."""
+    if _is_private(request) and request.url_rule is not None:
+        return request.url_rule.rule
+    return request.path
+
+
 def _log_request_finished(_sender, response, **_extra):
     """Log the end of a request.
 
@@ -77,7 +84,7 @@ def _log_request_finished(_sender, response, **_extra):
     # Request attributes are available only when a request context exists
     if has_ctx:
         req_method = flask.request.method
-        req_path = flask.request.path
+        req_path = _logged_path(flask.request)
     else:
         req_method = "-"
         req_path = "-"

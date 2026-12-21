@@ -62,16 +62,34 @@ class LocalKind(StrEnum):
 
     folder: bool
     description: str
+    # How an operation that changes something gets the sha256.
+    first_step: str
 
-    FILE = ("file", False, "One file on your machine, by path")
-    FOLDER = ("folder", True, "A folder on your machine, by path. Its files take the whole field")
-    FOLDER_ZIP = ("folder_zip", True, "A zip of a folder's contents, by path. The server unpacks it")
+    FILE = (
+        "file",
+        False,
+        "One file on your machine, by path",
+        "Call without sha256 first: the answer is the line that prints it",
+    )
+    FOLDER = (
+        "folder",
+        True,
+        "A folder on your machine, by path. Its files take the whole field",
+        "Start with this one: the answer is the line that zips it and prints what to write as folder_zip",
+    )
+    FOLDER_ZIP = (
+        "folder_zip",
+        True,
+        "A zip of a folder's contents, by path. The server unpacks it",
+        "Write the path and the sha256 that the line for the folder printed",
+    )
 
-    def __new__(cls, value: str, folder: bool, description: str) -> LocalKind:
+    def __new__(cls, value: str, folder: bool, description: str, first_step: str) -> LocalKind:
         member = str.__new__(cls, value)
         member._value_ = value
         member.folder = folder
         member.description = description
+        member.first_step = first_step
         return member
 
     @property
@@ -155,6 +173,11 @@ class _InputReader:
             return {key: self._replaced(item, place=f"{place}.{key}", folder=False) for key, item in value.items()}
         if kind.folder and not folder:
             raise LocalFileError(f"{place}: this place takes one file, not a folder; {_FILE_SHAPE_NOTE}.")
+        if kind is LocalKind.FOLDER and value.get(SHA256_KEY) is not None:
+            raise LocalFileError(
+                f"{place}: a folder has no {SHA256_KEY}. Call with the folder alone: the answer is the line that zips "
+                "it and prints what to write."
+            )
         file = LocalFile(
             part=f"p{len(self.files)}",
             place=place,
@@ -189,7 +212,7 @@ def _checked_path(place: str, path: Any) -> str:
 def _checked_sha256(place: str, value: Any) -> str | None:
     if value is None:
         return None
-    if isinstance(value, str) and _SHA256.match(value.lower()):
+    if isinstance(value, str) and _SHA256.fullmatch(value.lower()):
         return value.lower()
     raise LocalFileError(f"{place}: {SHA256_KEY} must be 64 hexadecimal digits.")
 
@@ -231,7 +254,7 @@ def check_access(op: str, call: LocalCall, *, authorization: str | None, trace_i
             input=call.input,
             authorization=authorization,
             trace_id=trace_id,
-            inner=InnerCall(step=CallStep.ISSUED),
+            inner=InnerCall(step=CallStep.CHECKED),
         )
     )
 
@@ -304,17 +327,17 @@ def _with_local_files(node: Any, registered: RegisteredOp) -> Any:
     if not _takes_folder(registered):
         return rewritten
     shape = {key: rewritten.pop(key) for key in ("type", "additionalProperties")}
-    folder = LocalKind.FOLDER_ZIP if _changes(registered) else LocalKind.FOLDER
-    return {**rewritten, "anyOf": [_file_schema(folder, registered), shape]}
+    kinds = [LocalKind.FOLDER, LocalKind.FOLDER_ZIP] if _changes(registered) else [LocalKind.FOLDER]
+    return {**rewritten, "anyOf": [*(_file_schema(kind, registered) for kind in kinds), shape]}
 
 
 def _file_schema(kind: LocalKind, registered: RegisteredOp) -> dict[str, Any]:
     properties: dict[str, Any] = {kind.value: {"type": "string", "description": "The path"}}
     description = kind.description
     if _changes(registered):
+        description = f"{description}. {kind.first_step}"
+    if _changes(registered) and kind is not LocalKind.FOLDER:
         properties[SHA256_KEY] = {"type": "string", "description": "The sha256 of the file"}
-        first = f'{{"{LocalKind.FOLDER.value}": "<path>"}}' if kind.folder else f"no {SHA256_KEY}"
-        description = f"{description}. Call with {first} first to get the line that prints the {SHA256_KEY}"
     return {
         "type": "object",
         "description": description,

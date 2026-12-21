@@ -91,7 +91,7 @@ def fingerprint_lines(path: str, *, folder: bool) -> ShellLines:
     quoted = _sh_path(path)
     source = _powershell_quote(path)
     return ShellLines(
-        sh=f"printf '%s\\n' {quoted} && {_sh_hash(quoted)}",
+        sh=f"({_sh_hash(quoted)})",
         powershell=f"{source}; (Get-FileHash -LiteralPath {source} -Algorithm SHA256).Hash.ToLower()",
     )
 
@@ -118,15 +118,16 @@ def _sh_zip(folder: str, target: str) -> str:
 
 
 def _sh_hash(quoted_path: str) -> str:
-    return f"{{ sha256sum 2>/dev/null || shasum -a 256; }} < {quoted_path} | cut -d ' ' -f 1"
+    """Postcondition: a step that prints the path and its sha256, or fails and prints neither."""
+    return (
+        f"h=$(sha256sum < {quoted_path} 2>/dev/null || shasum -a 256 < {quoted_path}) && "
+        f"""printf '%s\\n%s\\n' {quoted_path} "${{h%% *}}\""""
+    )
 
 
 def _sh_zip_and_hash(folder: str) -> str:
     target = f'"$d/{_ZIP_NAME}"'
-    return (
-        f"(d=$(mktemp -d) && {{ {_sh_zip(folder, target)} && printf '%s\\n' {target} && {_sh_hash(target)}; }} "
-        '|| { rm -rf "$d"; false; })'
-    )
+    return f'(d=$(mktemp -d) && {{ {_sh_zip(folder, target)} && {_sh_hash(target)}; }} || {{ rm -rf "$d"; false; }})'
 
 
 def _sh_run(address: CallAddress, files: Sequence[SentFile], save_as: str | None) -> str:
@@ -145,7 +146,9 @@ def _sh_run(address: CallAddress, files: Sequence[SentFile], save_as: str | None
             *steps,
             f"""got=$({curl} -o "$d/out" -w '%{{http_code}} %{{content_type}}')""",
             f"""{{ [ "$got" = '200 {FILE_CONTENT_TYPE}' ] || {{ cat "$d/out" >&2; false; }}; }}""",
-            f"""(set -C; cat "$d/out" > {target}) && printf 'Saved %s\\n' {target}""",
+            f"(set -C; : > {target})",
+            f"""{{ cat "$d/out" > {target} || {{ rm -f {target}; false; }}; }}""",
+            f"printf 'Saved %s\\n' {target}",
         ]
     )
 
@@ -173,6 +176,12 @@ _POWERSHELL_START: Final = (
     "& { $ErrorActionPreference = 'Stop'; "
     "$d = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString()); "
     "$null = New-Item -ItemType Directory -Path $d; "
+)
+
+
+# PowerShell does not stop when a program fails.
+_POWERSHELL_CURL_CHECK: Final = (
+    'if ($LASTEXITCODE -ne 0) { throw "curl.exe failed with exit code $LASTEXITCODE. Look before you try again." }'
 )
 
 
@@ -224,6 +233,6 @@ def _powershell_run(address: CallAddress, files: Sequence[SentFile], save_as: st
         )
     return (
         f"{_POWERSHELL_START}try {{ {check}{gather}Push-Location -LiteralPath $d; "
-        f"try {{ {curl} }} finally {{ Pop-Location }}; {finish}}} "
+        f"try {{ {curl}; {_POWERSHELL_CURL_CHECK} }} finally {{ Pop-Location }}; {finish}}} "
         "finally { Remove-Item -LiteralPath $d -Recurse -Force } }"
     )
