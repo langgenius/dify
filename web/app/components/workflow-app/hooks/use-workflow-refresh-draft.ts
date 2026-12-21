@@ -41,7 +41,7 @@ export const useWorkflowRefreshDraft = () => {
         debouncedSyncWorkflowDraft,
       } = workflowStore.getState()
 
-      if (!options?.onlyAfterImport) debouncedSyncWorkflowDraft?.cancel?.()
+      if (!notUpdateCanvas) debouncedSyncWorkflowDraft?.cancel?.()
 
       const wasLoaded = isWorkflowDataLoaded
       if (wasLoaded && !options?.shouldApply) setIsWorkflowDataLoaded(false)

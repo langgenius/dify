@@ -35,7 +35,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import CustomizeTokenStrategy
 from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
-from models.workflow import Workflow
+from models.workflow import Workflow, WorkflowType
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
@@ -1054,7 +1054,16 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     _without_draft_writes(monkeypatch, session)
     service = AppDslService(session=session)
     app = _app(app_id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-    workflow = SimpleNamespace(id="workflow-1", graph_dict={"replacement_id": "import-1"})
+    workflow = Workflow(
+        id="workflow-1",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        type=WorkflowType.WORKFLOW,
+        version=Workflow.VERSION_DRAFT,
+        graph='{"replacement_id": "import-1"}',
+        _features="{}",
+        created_by="account-1",
+    )
     workflow_service = SimpleNamespace(
         get_draft_workflow=Mock(return_value=None),
         sync_draft_workflow=Mock(return_value=workflow),

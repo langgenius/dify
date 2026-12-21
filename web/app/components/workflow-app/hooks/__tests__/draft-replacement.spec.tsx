@@ -170,7 +170,7 @@ function openEditor() {
       },
     },
   )
-  const current = () => editor.current!
+  const current = () => ({ ...editor.current!, workflowStore: store })
   const shownIds = () => stepIds(current().flow.getNodes())
   const draw = (id: string) =>
     act(async () => {
@@ -265,6 +265,23 @@ it('keeps the drawing when the page only fell behind its own save', async () => 
   await save()
 
   expect(savedNodeIds()).toEqual(['first', 'mine'])
+})
+
+it('still saves a drawing that waits while the page refreshes only its stamp', async () => {
+  const { current, draw } = openEditor()
+  await draw('mine')
+  current()
+    .workflowStore.getState()
+    .debouncedSyncWorkflowDraft(() => {
+      void current().sync.doSyncWorkflowDraft()
+    })
+
+  await act(async () => {
+    await current().refresh.handleRefreshWorkflowDraft(true)
+  })
+  await act(async () => current().workflowStore.getState().debouncedSyncWorkflowDraft.flush?.())
+
+  await waitFor(() => expect(savedNodeIds()).toEqual(['first', 'mine']))
 })
 
 it('shows an import when the page is told to refresh only its stamp', async () => {
