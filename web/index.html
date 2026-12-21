@@ -5,6 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dify</title>
     <link rel="icon" href="/favicon.ico" />
+    <script>
+      ;(function () {
+        var d = document.documentElement
+        var t = 'light'
+        try {
+          var s = localStorage.getItem('theme')
+          if (
+            s === 'dark' ||
+            (s !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          ) {
+            t = 'dark'
+          }
+        } catch {
+          if (window.matchMedia('(prefers-color-scheme: dark)').matches) t = 'dark'
+        }
+        d.setAttribute('data-theme', t)
+        d.style.colorScheme = t
+      })()
+    </script>
   </head>
   <body class="bg-background-body">
     <div id="root"></div>

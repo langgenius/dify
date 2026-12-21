@@ -333,4 +333,47 @@ describe('spaDevPlugin preview server', () => {
       fs.rmSync(previewRoot, { recursive: true, force: true })
     }
   })
+
+  it('adds CSP nonces to the pre-paint theme bootstrap script in index.html and initializes data-theme before paint', async () => {
+    const typeSafeUrl = await import('node:url')
+    const vm = await import('node:vm')
+    const { injectSpaHtmlRuntime } = await import('../html')
+
+    const webRoot = path.resolve(path.dirname(typeSafeUrl.fileURLToPath(import.meta.url)), '../..')
+    const rawIndexHtml = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf-8')
+    const injected = injectSpaHtmlRuntime(rawIndexHtml, { nonce: 'csp-nonce-xyz' })
+
+    const headScriptMatch = injected.match(
+      /<head>[\s\S]*?<script nonce="csp-nonce-xyz">([\s\S]*?)<\/script>[\s\S]*?<\/head>/,
+    )
+    const bootstrapSource = headScriptMatch?.[1] ?? ''
+    expect(bootstrapSource).toContain('data-theme')
+    expect(injected).toContain('<script nonce="csp-nonce-xyz" type="module"')
+
+    const runBootstrap = (storedTheme: string | null, prefersDark: boolean) => {
+      const attrs = new Map<string, string>()
+      const style: { colorScheme?: string } = {}
+      const sandbox = {
+        document: {
+          documentElement: {
+            setAttribute: (k: string, v: string) => attrs.set(k, v),
+            style,
+          },
+        },
+        localStorage: {
+          getItem: (key: string) => (key === 'theme' ? storedTheme : null),
+        },
+        window: {
+          matchMedia: () => ({ matches: prefersDark }),
+        },
+      }
+      vm.runInNewContext(bootstrapSource, sandbox)
+      return { dataTheme: attrs.get('data-theme'), colorScheme: style.colorScheme }
+    }
+
+    expect(runBootstrap('dark', false)).toEqual({ dataTheme: 'dark', colorScheme: 'dark' })
+    expect(runBootstrap('light', true)).toEqual({ dataTheme: 'light', colorScheme: 'light' })
+    expect(runBootstrap(null, true)).toEqual({ dataTheme: 'dark', colorScheme: 'dark' })
+    expect(runBootstrap('system', false)).toEqual({ dataTheme: 'light', colorScheme: 'light' })
+  })
 })
