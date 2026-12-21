@@ -41,9 +41,9 @@ from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.workflow.nodes.human_input import FormInputConfig, ParagraphInputConfig, UserActionConfig
 from enums.creator import CreatorUserRole
+from enums.human_input import RecipientType
 from models.account import Account, Tenant
 from models.enums import EndUserType
-from models.human_input import RecipientType
 from models.model import App, AppMode, EndUser
 from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec, openapi_handler
 

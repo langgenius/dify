@@ -8,15 +8,9 @@ from typing import NotRequired
 import pytest
 from typing_extensions import TypedDict
 
-from core.workflow.nodes.human_input.entities import (
-    FormInputConfig,
-    ParagraphInputConfig,
-    UserActionConfig,
-)
-from core.workflow.nodes.human_input.enums import (
-    TimeoutUnit,
-)
+from enums.human_input import TimeoutUnit
 from libs.datetime_utils import naive_utc_now
+from models.human_input_entities import FormInputConfig, ParagraphInputConfig, UserActionConfig
 from tests.helpers.unit.libs._human_input.support import (
     FormAlreadySubmittedError,
     FormExpiredError,

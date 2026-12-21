@@ -15,14 +15,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
-from core.workflow.nodes.human_input.entities import FormDefinition
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
+from enums.human_input import HumanInputFormKind, HumanInputFormStatus
 from graphon.entities.pause_reason import PauseReasonType
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm
+from models.human_input_entities import FormDefinition
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun, WorkflowType
 from tasks import human_input_timeout_tasks as task_module
 from tests.helpers.unit.config_override import apply_config_overrides

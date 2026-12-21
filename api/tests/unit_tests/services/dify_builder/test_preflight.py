@@ -15,7 +15,7 @@ import pytest
 
 from core.dify_builder.models import Graph, MutationIntent
 from core.workflow.human_input_adapter import parse_human_input_delivery_methods
-from core.workflow.nodes.human_input.entities import HumanInputNodeData
+from models.human_input_entities import HumanInputNodeData
 from services.dify_builder import graph_ops
 from services.dify_builder.preflight import new_preflight_problems, preflight_errors, validate_node_config, vet_intents
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight

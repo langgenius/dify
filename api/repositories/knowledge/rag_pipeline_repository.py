@@ -20,7 +20,7 @@ from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkf
 from enums.knowledge import ProcessRuleMode
 from factories import variable_factory
 from graphon.variables.exc import VariableError
-from graphon.variables.variables import VariableBase
+from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, DatasetProcessRule, Document, DocumentPipelineExecutionLog, Pipeline
 from models.enums import DatasetRuntimeMode, DataSourceType
@@ -680,7 +680,7 @@ def _stage_draft_workflow(
     return locked_files
 
 
-def _build_variables(workflow: PipelineWorkflowDsl) -> tuple[list[VariableBase], list[VariableBase]]:
+def _build_variables(workflow: PipelineWorkflowDsl) -> tuple[list[Variable], list[Variable]]:
     try:
         environment_variables = [
             variable_factory.build_environment_variable_from_mapping(item) for item in workflow.environment_variables

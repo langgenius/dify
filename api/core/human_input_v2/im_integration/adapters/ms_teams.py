@@ -53,7 +53,6 @@ from requests import Response as RequestsResponse
 from requests.exceptions import RequestException as RequestsRequestError
 from requests.exceptions import Timeout as RequestsTimeout
 
-from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
 from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
@@ -106,6 +105,7 @@ from core.human_input_v2.resolved_form import (
     ResolvedForm,
     SelectInput,
 )
+from enums.human_input import ButtonStyle
 
 logger = logging.getLogger(__name__)
 

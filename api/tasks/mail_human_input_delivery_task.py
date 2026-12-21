@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.db.session_factory import session_factory as db_session_factory
 from core.db.session_factory import sessionmaker_for
-from core.workflow.human_input_adapter import DeliveryMethodType
+from enums.human_input import DeliveryMethodType
 from extensions.ext_mail import Mail, mail
 from graphon.runtime import RuntimeState, VariablePool
 from models.human_input import HumanInputForm
