@@ -218,6 +218,8 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # ------------------------------
 # Expose file malware scanning. Each knowledge base still turns it on in its own settings.
 # FILE_SCAN_ENABLED=false
+# Comma-separated workspace (tenant) IDs allowed to use file malware scanning when FILE_SCAN_ENABLED=false
+# FILE_SCAN_ALLOWED_TENANT_IDS=
 # Seconds one request to a scanner may take, for every scanner type
 # FILE_SCAN_REQUEST_TIMEOUT_SECONDS=300
 # FILE_SCAN_MAX_ATTEMPTS=3

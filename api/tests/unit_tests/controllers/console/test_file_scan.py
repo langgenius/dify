@@ -97,7 +97,7 @@ class _Runtime:
 
 @pytest.fixture(autouse=True)
 def _enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, FILE_SCAN_ENABLED=True)
+    apply_config_overrides(monkeypatch, FILE_SCAN_ENABLED=True, FILE_SCAN_ALLOWED_TENANT_IDS="")
 
 
 @pytest.fixture
@@ -134,6 +134,26 @@ def test_every_route_is_hidden_while_the_deployment_switch_is_off(
         with pytest.raises(NotFound):
             call()
     providers.assert_not_called()
+
+
+def test_allowlist_exposes_routes_only_to_listed_workspaces_when_global_switch_is_off(
+    monkeypatch: pytest.MonkeyPatch, request_context: RequestContext, providers: MagicMock
+) -> None:
+    empty_views: list[FileScanProviderView] = []
+    providers.return_value.list.return_value = empty_views
+    other_context = RequestContext(
+        request_id="request-2", trace_id=None, account_id=ACCOUNT_ID, active_workspace_id="other-tenant"
+    )
+    apply_config_overrides(
+        monkeypatch,
+        FILE_SCAN_ENABLED=False,
+        FILE_SCAN_ALLOWED_TENANT_IDS=f" {TENANT_ID.upper()} , ",
+    )
+
+    assert unwrap(FileScanProvidersApi().get)(FileScanProvidersApi(), request_context) == {"data": []}
+    with pytest.raises(NotFound):
+        unwrap(FileScanProvidersApi().get)(FileScanProvidersApi(), other_context)
+    providers.return_value.list.assert_called_once_with(tenant_id=TENANT_ID)
 
 
 def _declared_rbac_checks(view: object) -> list[RBACCheck]:

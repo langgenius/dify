@@ -127,8 +127,8 @@ register_response_schema_models(
 )
 
 
-def _require_enabled() -> None:
-    if not dify_config.FILE_SCAN_ENABLED:
+def _require_enabled(tenant_id: str) -> None:
+    if not dify_config.is_file_scan_enabled_for_tenant(tenant_id):
         raise NotFound()
 
 
@@ -169,7 +169,7 @@ class FileScanProviderTypesApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[FileScanProviderTypeListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         return FileScanProviderTypeListResponse(
             data=[
                 FileScanProviderTypeResponse(
@@ -188,7 +188,7 @@ class FileScanProvidersApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[FileScanProviderListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         views = FileScanProviderService().list(tenant_id=request_context.active_workspace_id)
         return {"data": [_provider_response(view) for view in views]}
 
@@ -198,7 +198,7 @@ class FileScanProvidersApi(Resource):
     @console_account_admission(allowed_roles=_PROVIDER_ADMIN_ROLES, rbac_checks=_PROVIDER_MANAGE_CHECKS)
     @model_validate(FileScanProviderCreatePayload)
     def post(self, payload: FileScanProviderCreatePayload, request_context: RequestContext):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         try:
             view = FileScanProviderService().create(
                 tenant_id=request_context.active_workspace_id,
@@ -221,7 +221,7 @@ class FileScanProviderApi(Resource):
     @console_account_admission(allowed_roles=_PROVIDER_ADMIN_ROLES, rbac_checks=_PROVIDER_MANAGE_CHECKS)
     @model_validate(FileScanProviderUpdatePayload)
     def patch(self, payload: FileScanProviderUpdatePayload, request_context: RequestContext, provider_id: UUID):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         try:
             view = FileScanProviderService().update(
                 tenant_id=request_context.active_workspace_id,
@@ -240,7 +240,7 @@ class FileScanProviderApi(Resource):
     @console_ns.response(204, "Scanner deleted")
     @console_account_admission(allowed_roles=_PROVIDER_ADMIN_ROLES, rbac_checks=_PROVIDER_MANAGE_CHECKS)
     def delete(self, request_context: RequestContext, provider_id: UUID):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         try:
             FileScanProviderService().delete(
                 tenant_id=request_context.active_workspace_id, provider_id=str(provider_id)
@@ -258,7 +258,7 @@ class FileScanProviderTestApi(Resource):
     @console_ns.response(200, "Check finished", console_ns.models[FileScanProviderResponse.__name__])
     @console_account_admission(allowed_roles=_PROVIDER_ADMIN_ROLES, rbac_checks=_PROVIDER_MANAGE_CHECKS)
     def post(self, request_context: RequestContext, provider_id: UUID):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         try:
             view = FileScanProviderService().test(
                 tenant_id=request_context.active_workspace_id, provider_id=str(provider_id)
@@ -283,7 +283,7 @@ class DatasetFileScanPolicyApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[FileScanPolicyResponse.__name__])
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.DATASET_READONLY, DatasetId()),))
     def get(self, request_context: RequestContext, dataset_id: UUID):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         scope = _dataset_scope(request_context, dataset_id)
         return _policy_response(FileScanPolicyService().get(tenant_id=request_context.active_workspace_id, scope=scope))
 
@@ -295,7 +295,7 @@ class DatasetFileScanPolicyApi(Resource):
     )
     @model_validate(FileScanPolicyPayload)
     def put(self, payload: FileScanPolicyPayload, request_context: RequestContext, dataset_id: UUID):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         return _set_policy(request_context, _dataset_scope(request_context, dataset_id), payload)
 
 
@@ -325,7 +325,7 @@ class KnowledgeFSFileScanPolicyApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[FileScanPolicyResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext, control_space_id: str):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         scope = _knowledge_fs_scope(request_context, control_space_id, KnowledgeFSProductPermission.READ)
         return _policy_response(FileScanPolicyService().get(tenant_id=request_context.active_workspace_id, scope=scope))
 
@@ -335,6 +335,6 @@ class KnowledgeFSFileScanPolicyApi(Resource):
     @console_account_admission()
     @model_validate(FileScanPolicyPayload)
     def put(self, payload: FileScanPolicyPayload, request_context: RequestContext, control_space_id: str):
-        _require_enabled()
+        _require_enabled(request_context.active_workspace_id)
         scope = _knowledge_fs_scope(request_context, control_space_id, KnowledgeFSProductPermission.EDIT)
         return _set_policy(request_context, scope, payload)

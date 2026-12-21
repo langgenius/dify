@@ -858,3 +858,32 @@ def test_full_features_keep_treating_unknown_vector_usage_as_zero() -> None:
 
     assert vector_space.size == 0
     assert vector_space.limit == 50
+
+
+@pytest.mark.parametrize(
+    ("global_enabled", "allowlist", "tenant_id", "expected"),
+    [
+        (True, "", "tenant-a", True),
+        (False, "", "tenant-a", False),
+        (False, "tenant-a,tenant-b", "tenant-a", True),
+        (False, " TENANT-A , , tenant-b ", "tenant-a", True),
+        (False, "tenant-a,tenant-b", "tenant-c", False),
+        (False, "tenant-a", "", False),
+    ],
+)
+def test_get_features_resolves_enable_file_scan_by_global_switch_and_tenant_allowlist(
+    config_overrides: Callable[..., None],
+    global_enabled: bool,
+    allowlist: str,
+    tenant_id: str,
+    expected: bool,
+) -> None:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+        FILE_SCAN_ENABLED=global_enabled,
+        FILE_SCAN_ALLOWED_TENANT_IDS=allowlist,
+    )
+
+    features = FeatureService.get_features(tenant_id)
+
+    assert features.enable_file_scan is expected

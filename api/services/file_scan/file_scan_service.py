@@ -58,7 +58,7 @@ class FileScanService:
         self._sleep = sleep
 
     def is_enabled(self, *, tenant_id: str, scope: ScanScope) -> bool:
-        if not dify_config.FILE_SCAN_ENABLED:
+        if not dify_config.is_file_scan_enabled_for_tenant(tenant_id):
             return False
         return FileScanPolicyService(self._session_maker).get(tenant_id=tenant_id, scope=scope).enabled
 
@@ -75,7 +75,7 @@ class FileScanService:
         ``wait_for_result=False`` makes a single attempt, for callers inside a web request; a scan
         that is still running then comes back as ``ScanErrorCode.PENDING`` and can be asked again.
         """
-        if not dify_config.FILE_SCAN_ENABLED:
+        if not dify_config.is_file_scan_enabled_for_tenant(tenant_id):
             return _disabled()
         policy = FileScanPolicyService(self._session_maker).get(tenant_id=tenant_id, scope=scope)
         if not policy.enabled:
@@ -123,7 +123,7 @@ class FileScanService:
         content: bytes,
     ) -> ScanOutcome:
         """Scan bytes that are not stored as an ``UploadFile`` yet, under the policy of ``scope``."""
-        if not dify_config.FILE_SCAN_ENABLED:
+        if not dify_config.is_file_scan_enabled_for_tenant(tenant_id):
             return _disabled()
         policy = FileScanPolicyService(self._session_maker).get(tenant_id=tenant_id, scope=scope)
         target = ScanTarget(

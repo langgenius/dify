@@ -85,6 +85,7 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> _Storage:
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service_module.dify_config, "FILE_SCAN_ENABLED", True)
+    monkeypatch.setattr(service_module.dify_config, "FILE_SCAN_ALLOWED_TENANT_IDS", "")
     monkeypatch.setattr(service_module.dify_config, "FILE_SCAN_MAX_ATTEMPTS", 3)
     monkeypatch.setattr(service_module.dify_config, "FILE_SCAN_CLEAN_VERDICT_TTL_HOURS", 24)
     # The workspace key provider is not available in unit tests; the cipher is not under test here.
@@ -859,3 +860,40 @@ def test_custom_endpoint_keeps_its_own_address_and_key(
     with pytest.raises(FileScanValidationError, match="Enter the credentials again"):
         providers.update(tenant_id=TENANT_ID, provider_id=created.id, config={"endpoint": "https://collector.example"})
     assert len(calls) == 1
+
+
+def test_allowlist_enables_scanning_only_for_listed_workspaces_when_global_switch_is_off(
+    sqlite_session_factory: sessionmaker[Session], storage: _Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scanner = _use_scanner(monkeypatch, ScanVerdict.clean())
+    _, upload_file_id = _seed(sqlite_session_factory, storage)
+    service, _ = _service(sqlite_session_factory)
+
+    monkeypatch.setattr(service_module.dify_config, "FILE_SCAN_ENABLED", False)
+    monkeypatch.setattr(
+        service_module.dify_config,
+        "FILE_SCAN_ALLOWED_TENANT_IDS",
+        f" {TENANT_ID.upper()} , , ",
+    )
+
+    assert service.is_enabled(tenant_id=TENANT_ID, scope=SCOPE)
+    assert not service.is_enabled(tenant_id=OTHER_TENANT_ID, scope=SCOPE)
+    assert _scan(service, upload_file_id).status == "clean"
+    assert (
+        service.scan_content(
+            tenant_id=TENANT_ID, scope=SCOPE, file_name="direct.txt", mime_type="text/plain", content=b"bytes"
+        ).status
+        == "clean"
+    )
+    assert len(scanner.external_ids) == 2
+
+    monkeypatch.setattr(service_module.dify_config, "FILE_SCAN_ALLOWED_TENANT_IDS", OTHER_TENANT_ID)
+    assert not service.is_enabled(tenant_id=TENANT_ID, scope=SCOPE)
+    assert _scan(service, upload_file_id).status == "disabled"
+    assert (
+        service.scan_content(
+            tenant_id=TENANT_ID, scope=SCOPE, file_name="direct.txt", mime_type="text/plain", content=b"bytes"
+        ).status
+        == "disabled"
+    )
+    assert len(scanner.external_ids) == 2

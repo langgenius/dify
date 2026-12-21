@@ -241,6 +241,7 @@ class FeatureService:
             features.vector_space = None
 
         cls._fulfill_params_from_env(features)
+        features.enable_file_scan = dify_config.is_file_scan_enabled_for_tenant(tenant_id)
 
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             cls._lift_plan_quotas(features)
@@ -366,7 +367,6 @@ class FeatureService:
         features.enable_skill = dify_config.ENABLE_SKILL
         features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled
-        features.enable_file_scan = dify_config.FILE_SCAN_ENABLED
 
     @classmethod
     def _lift_plan_quotas(cls, features: feature_entities.FeatureModel) -> None:
