@@ -54,7 +54,7 @@
   "connections.setup.required_other": "Alle {{count}} Verbindungen sind erforderlich.",
   "connections.setup.selectConnection": "Verbindung auswählen",
   "connections.setup.startUsingApp": "App verwenden",
-  "connections.setup.title": "Dienste verbinden, um einen Chat zu starten",
+  "connections.setup.title": "Dienste verbinden, um diese App zu nutzen",
   "generation.batchFailed.info": "{{num}} fehlgeschlagene Ausführungen",
   "generation.batchFailed.outputPlaceholder": "Kein Ausgabeanhalt",
   "generation.batchFailed.retry": "Wiederholen",

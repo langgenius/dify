@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -99,7 +100,11 @@ function setup(overrides: Partial<ComponentProps<typeof SegmentDetail>> = {}) {
   const rendered = render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <SegmentDetail {...props} {...overrides} />
+      <Sheet open>
+        <SheetContent>
+          <SegmentDetail {...props} {...overrides} />
+        </SheetContent>
+      </Sheet>
     </EventEmitterContextProvider>,
     { queryClient },
   )
@@ -113,6 +118,14 @@ beforeEach(() => {
   mockDocForm = ChunkingMode.text
   mockCanEdit = true
   upload.mockReset()
+})
+
+it.each([
+  { isEditMode: true, title: 'datasetDocuments.segment.editChunk' },
+  { isEditMode: false, title: 'datasetDocuments.segment.chunkDetail' },
+])('names the drawer $title', ({ isEditMode, title }) => {
+  setup({ isEditMode })
+  expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument()
 })
 
 it('saves edited content with its segment identity and blocks duplicate saves during updates', async () => {
@@ -179,7 +192,7 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
       created_by: 'test-user',
     })
   })
-  const { container } = setup({
+  const { baseElement } = setup({
     segInfo: {
       ...segment,
       attachments: [
@@ -198,7 +211,7 @@ it('preserves loaded attachments and forwards uploaded attachment changes on sav
   expect(loadedImage).toHaveAttribute('src', '/photo.jpg')
 
   const file = new File(['new image'], 'new.png', { type: 'image/png' })
-  await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, file)
+  await user.upload(baseElement.querySelector('input[type="file"]') as HTMLInputElement, file)
   await waitFor(() => expect(upload).toHaveBeenCalledOnce())
   await waitFor(() => expect(screen.getAllByRole('img', { name: 'Preview' })).toHaveLength(2))
   await waitFor(() =>
@@ -224,9 +237,9 @@ it.each([
   ['readonly access', true, false],
 ])('withholds editing for %s', (_label, isEditMode, canEdit) => {
   mockCanEdit = canEdit
-  const { container } = setup({ isEditMode })
+  const { baseElement } = setup({ isEditMode })
   expect(screen.queryByRole('button', { name: /common.operation.save/ })).not.toBeInTheDocument()
-  expect(container.querySelector('input[type="file"]')).not.toBeInTheDocument()
+  expect(baseElement.querySelector('input[type="file"]')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.remove' })).not.toBeInTheDocument()
 })
 

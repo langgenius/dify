@@ -15,7 +15,7 @@ import { MenuSubmenuDemo } from './demos/submenu'
 
 ## Usage guidelines
 
-- Use `Menu` for a list of commands that a button opens. Use `ContextMenu` for the same actions on right-click, and `Select` or `Combobox` when the user picks a value for a form or a filter.
+- Use `Menu` for a list of commands that a button opens, where choosing an item runs an action. Use `ContextMenu` for the same actions on right-click, `Select` when the trigger keeps showing the chosen value (filterable when the list is long), and `Combobox` when the text input itself is the control.
 - Open the menu with a `MenuTrigger` under its `Menu`. An icon-only trigger needs its own `aria-label`; a tooltip on it is not its name. Add the target to the name, such as "More actions for Customer support bot", when a list repeats the same trigger.
 - Keep a dialog that a menu item opens as a sibling of the `Menu`, not inside `MenuContent`. The item opens it through the dialog's handle: `open(null)` when the dialog already knows its target, `openWithPayload` when the item supplies it. Do not keep an open flag in state for this.
 - Use `variant="destructive"` for an item that deletes or removes, and set it apart with a `MenuSeparator`.
@@ -102,7 +102,7 @@ Radio items choose one option of a group and checkbox items toggle a setting. Bo
 
 ### Filtering a long list
 
-The input takes focus when the menu opens. Typing filters the items and hides groups without a match, and the arrow keys move the highlight while focus stays in the input.
+Filtering follows Base UI's preview API, which may change before it becomes stable. The input takes focus when the menu opens. Typing filters the items and hides groups without a match, and the arrow keys move the highlight while focus stays in the input.
 
 <Demo preview={<MenuFilterDemo />}>
   <include meta='title="filter.tsx"'>./demos/filter.tsx</include>
@@ -123,7 +123,7 @@ The input takes focus when the menu opens. Typing filters the items and hides gr
 | `Escape`                      | Closes the innermost open menu. Closing the top menu returns focus to the trigger.                                    |
 | `Tab`                         | Closes the menu and moves focus to the control after the trigger.                                                     |
 
-In a right-to-left layout, `ArrowLeft` opens a submenu and `ArrowRight` closes it. In a filterable menu, focus stays in the input while `ArrowDown` and `ArrowUp` move the highlight, and `Enter` activates the highlighted item.
+In a right-to-left layout, `ArrowLeft` opens a submenu and `ArrowRight` closes it. In a filterable menu, focus stays in the input while `ArrowDown` and `ArrowUp` move the highlight, and `Enter` activates the highlighted item. `Space` activates the highlighted item only while the input is empty. `Shift+Tab` closes the menu and returns focus to the trigger; in a submenu, focus returns to the parent menu.
 
 ## API reference
 

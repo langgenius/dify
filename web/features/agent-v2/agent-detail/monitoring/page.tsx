@@ -138,7 +138,7 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
                     <span role="alert">{t(($) => $['agentDetail.monitoring.loadFailed'])}</span>
                     <Button
                       variant="secondary"
-                      size="small"
+                      size="sm"
                       onClick={() => {
                         void statisticsQuery.refetch()
                       }}

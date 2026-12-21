@@ -2,6 +2,7 @@ import type {
   ExternalAgentAssetResponse,
   ExternalAgentListResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Mock } from 'vite-plus/test'
 import type { Locale } from '@/i18n/locale'
@@ -39,6 +40,7 @@ export const vendorId = '44444444-4444-4444-8444-444444444444'
 export const server: { assets: ExternalAgentAssetResponse[] } = { assets: [] }
 
 export async function createRosterFixture({
+  deploymentEdition = 'COMMUNITY',
   locale = 'en-US',
   role = 'owner',
   searchParams = '',
@@ -46,6 +48,7 @@ export async function createRosterFixture({
   workspacePermissionKeys = [],
   plan,
 }: {
+  deploymentEdition?: DeploymentEdition
   locale?: Locale
   role?: 'owner' | 'editor' | 'normal' | 'dataset_operator'
   searchParams?: string
@@ -62,6 +65,7 @@ export async function createRosterFixture({
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: deploymentEdition },
     currentWorkspace: { role, id: '99999999-9999-4999-8999-999999999999', plan },
     accountProfile: { id: '11111111-1111-4111-8111-111111111111' },
     workspacePermissionKeys,

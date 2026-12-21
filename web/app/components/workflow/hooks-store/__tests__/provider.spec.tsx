@@ -38,12 +38,11 @@ const AvailableNodes = () => {
   )
 }
 
-const ExportButton = () => {
-  const isExporting = useHooksStore((state) => state.isExporting)
-  const handleExportDSL = useHooksStore((state) => state.handleExportDSL)
+const SyncButton = () => {
+  const doSyncWorkflowDraft = useHooksStore((state) => state.doSyncWorkflowDraft)
   return (
-    <button disabled={isExporting} onClick={() => handleExportDSL?.()}>
-      Export
+    <button type="button" onClick={() => void doSyncWorkflowDraft()}>
+      Sync draft
     </button>
   )
 }
@@ -92,32 +91,29 @@ describe('hooks-store provider', () => {
     },
   )
 
-  it('propagates export pending state and the latest handler independently of canvas initialization', async () => {
+  it('propagates updated draft sync handlers after canvas initialization', async () => {
     const user = userEvent.setup()
-    const firstExport = vi.fn().mockResolvedValue(true)
-    const retryExport = vi.fn().mockResolvedValue(true)
+    canvas.d3Selection = {}
+    canvas.d3Zoom = {}
+    const initialSync = vi.fn().mockResolvedValue(null)
+    const updatedSync = vi.fn().mockResolvedValue(null)
     const { rerender } = render(
-      <HooksStoreContextProvider handleExportDSL={firstExport} isExporting={false}>
-        <ExportButton />
+      <HooksStoreContextProvider doSyncWorkflowDraft={initialSync}>
+        <SyncButton />
       </HooksStoreContextProvider>,
     )
-    await user.click(screen.getByRole('button', { name: 'Export' }))
-    expect(firstExport).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Sync draft' }))
+    expect(initialSync).toHaveBeenCalledTimes(1)
 
     rerender(
-      <HooksStoreContextProvider handleExportDSL={firstExport} isExporting>
-        <ExportButton />
+      <HooksStoreContextProvider doSyncWorkflowDraft={updatedSync}>
+        <SyncButton />
       </HooksStoreContextProvider>,
     )
-    expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled()
 
-    rerender(
-      <HooksStoreContextProvider handleExportDSL={retryExport} isExporting={false}>
-        <ExportButton />
-      </HooksStoreContextProvider>,
-    )
-    await user.click(screen.getByRole('button', { name: 'Export' }))
-    expect(retryExport).toHaveBeenCalledTimes(1)
-    expect(firstExport).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'Sync draft' }))
+    expect(updatedSync).toHaveBeenCalledTimes(1)
+    expect(initialSync).toHaveBeenCalledTimes(1)
   })
 })

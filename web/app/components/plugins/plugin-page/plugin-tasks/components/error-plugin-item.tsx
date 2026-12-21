@@ -88,7 +88,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
         <div className="pt-1">
           <Button
             variant="secondary"
-            size="small"
+            size="sm"
             loading={isFetching}
             onClick={handleInstallFromMarketplace}
           >
@@ -100,7 +100,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
     if (source === PluginSource.github && canInstallPlugin) {
       return (
         <div className="pt-1">
-          <Button variant="secondary" size="small">
+          <Button variant="secondary" size="sm">
             {t(($) => $['task.installFromGithub'], { ns: 'plugin' })}
           </Button>
         </div>

@@ -14,6 +14,7 @@ from services.knowledge_fs import data_facade as data_facade_module
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.product_dto import (
+    KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSCatQuery,
     KnowledgeFSDiffQuery,
     KnowledgeFSFindQuery,
@@ -606,6 +607,27 @@ class QueryImageRemote(RecordingRemote):
                 "updatedAt": 1,
             }
         return super().execute_json(request)
+
+
+# spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
+def test_service_query_stream_passes_validated_filters_as_wire_values() -> None:
+    remote = RecordingRemote()
+    facade = KnowledgeFSDataFacade(broker=FailingBroker(), remote=remote)
+    admitted = KnowledgeFSAdmittedQueryRequest.model_validate(
+        {"knowledgeSpaceId": "space-1", "query": "policy", "filters": {"source_ids": [" support "], "tags": ["faq"]}}
+    )
+
+    stream = facade.stream_query(capability_token="token", trace_id="trace-1", payload=admitted)
+    stream.close()
+    assert [request.payload for request in remote.sse_requests] == [
+        {
+            "activeDocumentIds": [],
+            "activeEntityIds": [],
+            "knowledgeSpaceId": "space-1",
+            "query": "policy",
+            "filters": {"sourceIds": ["support"], "tags": ["faq"]},
+        }
+    ]
 
 
 def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_contracts() -> None:

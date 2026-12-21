@@ -52,7 +52,7 @@ export function AccessControlChipAffix({
       <span className="flex items-center gap-1">
         <span className="flex size-3 items-center justify-center">
           <StatusDot
-            size="medium"
+            size="md"
             status={kind === 'off' ? 'disabled' : kind === 'paused' ? 'warning' : 'success'}
           />
         </span>

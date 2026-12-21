@@ -40,13 +40,13 @@ describe('StatusDot', () => {
         <div className="flex flex-wrap items-center gap-4">
           {(['success', 'warning', 'error', 'normal', 'disabled'] as const).map((status) => (
             <div key={status} className="flex items-center gap-1.5">
-              <StatusDot status={status} size="small" />
-              <StatusDot status={status} size="medium" />
+              <StatusDot status={status} size="sm" />
+              <StatusDot status={status} size="md" />
               <span className="system-xs-medium text-text-secondary">{status}</span>
             </div>
           ))}
-          <StatusDotSkeleton size="small" />
-          <StatusDotSkeleton size="medium" />
+          <StatusDotSkeleton size="sm" />
+          <StatusDotSkeleton size="md" />
         </div>
       ))
     })

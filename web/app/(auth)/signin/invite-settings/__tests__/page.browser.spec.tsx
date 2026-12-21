@@ -124,7 +124,7 @@ it('selects highlighted options with Enter and submits the confirmed preferences
     await timezone.click()
     const timezoneSearch = screen
       .getByRole('dialog', { name: login.timezone })
-      .getByRole('combobox', { name: accountSettings['account.timezoneSearchPlaceholder'] })
+      .getByRole('searchbox', { name: accountSettings['account.timezoneSearchPlaceholder'] })
     await expect.element(timezoneSearch).toHaveFocus()
     await timezoneSearch.fill('Pacific/Niue')
     const niue = screen.getByRole('option', { name: /Niue/ })
@@ -169,7 +169,7 @@ it('keeps Enter in the timezone search until focus returns to the form', async (
     await userEvent.keyboard('{Enter}')
     const search = screen
       .getByRole('dialog', { name: login.timezone })
-      .getByRole('combobox', { name: accountSettings['account.timezoneSearchPlaceholder'] })
+      .getByRole('searchbox', { name: accountSettings['account.timezoneSearchPlaceholder'] })
     await expect.element(search).toHaveFocus()
     await search.fill('no-such-timezone')
     await expect

@@ -48,7 +48,7 @@ const CanvasSyncRetryButton = () => {
 
   return (
     <Button
-      size="small"
+      size="sm"
       variant="secondary"
       loading={canvasRefreshing}
       disabled={interactionBusy && !canvasRefreshing}
@@ -174,7 +174,7 @@ export const DifyBuilderPanelFooter = ({
       {lifecycleControl?.phase === 'unknown' && (
         <div className="mx-4 mb-2 flex justify-end">
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             loading={commandBusy}
             onClick={() => void checkLifecycleControl()}
@@ -186,7 +186,7 @@ export const DifyBuilderPanelFooter = ({
       {materialControl?.phase === 'unknown' && (
         <div className="mx-4 mb-2 flex justify-end">
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             loading={commandBusy}
             onClick={() => void checkMaterial()}
