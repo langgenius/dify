@@ -4466,7 +4466,22 @@ export const zDraftNode = z.object({
 /**
  * DraftGraph
  */
+export const zDraftVariable = z.object({
+  description: z.string().max(255).optional().default(''),
+  id: z.string().max(128).optional().default(''),
+  name: z.string().min(1).max(128),
+  value: z.unknown().optional(),
+  value_type: z.string().min(1).max(32),
+})
+
+export const zCanvasVariableSummary = z.object({
+  name: z.string().min(1).max(128),
+  value_type: z.string().min(1).max(32),
+})
+
 export const zDraftGraph = z.object({
+  conversation_variables: z.array(zDraftVariable).max(256).optional(),
+  environment_variables: z.array(zDraftVariable).max(256).optional(),
   links: z.array(zDraftLink).max(4000),
   nodes: z.array(zDraftNode).max(1000),
 })
@@ -4477,7 +4492,9 @@ export const zDraftGraph = z.object({
 export const zFragmentPayload = z.object({
   apply_error: z.string().max(1000).optional().default(''),
   available_types: z.array(z.string()).max(100).optional(),
+  conversation_variables: z.array(zCanvasVariableSummary).max(256).optional(),
   draft: zDraftGraph.nullish(),
+  environment_variables: z.array(zCanvasVariableSummary).max(256).optional(),
   focused_id: z.string().max(128).optional().default(''),
   focused_settings: z.record(z.string(), z.unknown()).optional(),
   instruction: z.string().min(1).max(3000),
@@ -6707,6 +6724,8 @@ export const zPlacement = z.object({
  * GraphChanges
  */
 export const zGraphChanges = z.object({
+  conversation_variables: z.array(zDraftVariable).optional(),
+  environment_variables: z.array(zDraftVariable).optional(),
   links: z.array(zDraftLink),
   nodes: z.array(zDraftNode),
   placements: z.array(zPlacement),
@@ -6749,7 +6768,7 @@ export const zFragmentOperation = z.object({
   kind: z
     .string()
     .regex(
-      /^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|move_to_container|replace_variable_reference|bind_alias)$/,
+      /^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|move_to_container|replace_variable_reference|bind_alias|add_variable)$/,
     ),
   node_type: z.string().max(64).optional().default(''),
   parent: z.string().max(128).optional().default(''),

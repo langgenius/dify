@@ -1254,7 +1254,9 @@ export type WorkflowLogExportIdentitySearchResponse = {
 export type FragmentPayload = {
   apply_error?: string
   available_types?: Array<string>
+  conversation_variables?: Array<CanvasVariableSummary>
   draft?: DraftGraph | null
+  environment_variables?: Array<CanvasVariableSummary>
   focused_id?: string
   focused_settings?: {
     [key: string]: unknown
@@ -2763,7 +2765,22 @@ export type WorkflowLogExportIdentityResponse = {
   source: ConsoleLogIdentitySource
 }
 
+export type DraftVariable = {
+  description?: string
+  id?: string
+  name: string
+  value?: unknown
+  value_type: string
+}
+
+export type CanvasVariableSummary = {
+  name: string
+  value_type: string
+}
+
 export type DraftGraph = {
+  conversation_variables?: Array<DraftVariable>
+  environment_variables?: Array<DraftVariable>
   links: Array<DraftLink>
   nodes: Array<DraftNode>
 }
@@ -4685,6 +4702,8 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
 }
 
 export type GraphChanges = {
+  conversation_variables?: Array<DraftVariable>
+  environment_variables?: Array<DraftVariable>
   links: Array<DraftLink>
   nodes: Array<DraftNode>
   placements: Array<Placement>

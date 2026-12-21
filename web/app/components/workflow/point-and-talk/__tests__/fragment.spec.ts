@@ -8,7 +8,15 @@ import webhook from '../../nodes/trigger-webhook/default'
 import { BlockEnum } from '../../types'
 import { getNodeCatalogType } from '../../utils/node'
 import { getIterationStartNode, getLoopStartNode } from '../../utils/node-start'
-import { describeNodes, renderChanges, snapshotCanvas, stageFragment } from '../fragment'
+import {
+  ApplyError,
+  describeNodes,
+  prepareAddedVariables,
+  privateDraft,
+  renderChanges,
+  snapshotCanvas,
+  stageFragment,
+} from '../fragment'
 
 const response = (...operations: FragmentOperation[]): FragmentResult => ({
   model: 'chat',
@@ -1251,4 +1259,91 @@ it('validates against staged edges and rejects the entire plan on failure', () =
     expect(() => stageFragment(graph, response(move, invalid), context)).toThrow()
   expect(graph.edges).toEqual([])
   expect(graph.nodes[0]?.position).toEqual({ x: 0, y: 0 })
+})
+
+// spec: workflow-point-and-talk/add-loop-conversation-and-environment-variables
+it('omits secret values from draft/snapshot metadata and validates added variables', () => {
+  const graph = { nodes: [createNode({ id: 'a' })], edges: [] }
+  const environmentVariables = [
+    {
+      id: 'env-1',
+      name: 'API_KEY',
+      value_type: 'secret' as const,
+      value: 'super-secret-value',
+      description: '',
+    },
+    {
+      id: 'env-2',
+      name: 'HOST',
+      value_type: 'string' as const,
+      value: 'https://example.com',
+      description: '',
+    },
+  ]
+  const conversationVariables = [
+    {
+      id: 'conv-1',
+      name: 'summary',
+      value_type: 'string' as const,
+      value: 'initial',
+      description: '',
+    },
+  ]
+
+  const draft = privateDraft(graph, context.defaults, {
+    environmentVariables,
+    conversationVariables,
+  })
+  const snapshot = snapshotCanvas(graph, { x: 0, y: 0 }, {
+    environmentVariables,
+    conversationVariables,
+  })
+  expect(JSON.stringify(draft)).not.toContain('super-secret-value')
+  expect(JSON.stringify(snapshot)).not.toContain('super-secret-value')
+  expect(draft.environment_variables).toEqual([
+    { id: 'env-1', name: 'API_KEY', value_type: 'secret' },
+    { id: 'env-2', name: 'HOST', value_type: 'string' },
+  ])
+  expect(snapshot.environment_variables).toEqual([
+    { name: 'API_KEY', value_type: 'secret' },
+    { name: 'HOST', value_type: 'string' },
+  ])
+  expect(snapshot.conversation_variables).toEqual([{ name: 'summary', value_type: 'string' }])
+
+  const prepared = prepareAddedVariables(
+    {
+      environment_variables: [
+        { id: 'env-3', name: 'RETRIES', value_type: 'number', value: 3, description: 'Retry count' },
+      ],
+      conversation_variables: [
+        { id: 'conv-2', name: 'tags', value_type: 'array[string]', value: [], description: '' },
+      ],
+    },
+    { environmentVariables, conversationVariables, isChatflow: true },
+  )
+  expect(prepared.addedEnvironmentVariables).toEqual([
+    { id: 'env-3', name: 'RETRIES', value_type: 'number', value: 3, description: 'Retry count' },
+  ])
+  expect(prepared.addedConversationVariables).toEqual([
+    { id: 'conv-2', name: 'tags', value_type: 'array[string]', value: [], description: '' },
+  ])
+
+  expect(() =>
+    prepareAddedVariables(
+      { environment_variables: [{ name: 'NEW_SECRET', value_type: 'secret', value: 'x' }] },
+      { environmentVariables, conversationVariables, isChatflow: true },
+    ),
+  ).toThrow(ApplyError)
+  expect(() =>
+    prepareAddedVariables(
+      { environment_variables: [{ name: 'API_KEY', value_type: 'string', value: 'x' }] },
+      { environmentVariables, conversationVariables, isChatflow: true },
+    ),
+  ).toThrow(ApplyError)
+  expect(() =>
+    prepareAddedVariables(
+      { conversation_variables: [{ name: 'topic', value_type: 'string', value: '' }] },
+      { environmentVariables, conversationVariables, isChatflow: false },
+    ),
+  ).toThrow(ApplyError)
 })

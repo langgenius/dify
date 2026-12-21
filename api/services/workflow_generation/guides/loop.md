@@ -1,8 +1,10 @@
 # Loops and collected results
 
 Use a loop for repeated work with state. Define initial loop variables, a bounded count and
-the stopping condition. Children read the loop variable by its label. Place `loop-end` only
-inside the loop. Inspect the existing entry path before adding a step.
+the stopping condition. To append a variable to an existing or newly created loop without
+overwriting existing loop variables, use `add_variable` with `scope="loop"` and `id=<loop ID or alias>`.
+Children read the loop variable by its label. Place `loop-end` only inside the loop. Inspect
+the existing entry path before adding a step.
 
 Use `node_type="assigner"` inside the loop. To update a counter, put
 `{"variable_selector":["loop","count"],"input_type":"constant","operation":"+=","value":1}`

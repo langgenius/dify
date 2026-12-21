@@ -69,7 +69,7 @@ class FragmentOperation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: str = Field(
         pattern="^(tool|llm|link|unlink|delete|move|input|code|end|answer|install|node|update|fail|"
-        "move_to_container|replace_variable_reference|bind_alias)$"
+        "move_to_container|replace_variable_reference|bind_alias|add_variable)$"
     )
     node_type: str = Field(default="", max_length=64)
     config: dict[str, object] = Field(default_factory=dict, max_length=64)
@@ -104,6 +104,28 @@ class VariableReplacement(BaseModel, extra="forbid"):
 
 class ReplaceVariableReference(VariableReplacement):
     id: str = Field(min_length=1, max_length=128)
+
+
+class VariableConfig(BaseModel, extra="forbid"):
+    scope: Literal["loop", "conversation", "environment"]
+    name: str = Field(pattern=r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
+    value_type: Literal[
+        "string",
+        "number",
+        "boolean",
+        "object",
+        "array[string]",
+        "array[number]",
+        "array[boolean]",
+        "array[object]",
+    ]
+    value: object = None
+    value_source: Literal["constant", "variable"] = "constant"
+    description: str = Field(default="", max_length=255)
+
+
+class AddVariable(VariableConfig):
+    id: str = Field(default="", max_length=128)
 
 
 _MAX_OPERATIONS = 64
@@ -338,6 +360,21 @@ def _resolve_plan(
                 0 < len(part) <= 128 for part in replacement.old + replacement.new
             ):
                 raise FragmentError(f"Operation {index}: expected distinct, nonempty selectors.")
+        elif op.kind == "add_variable":
+            try:
+                var = VariableConfig.model_validate(op.config)
+            except ValidationError as exc:
+                raise FragmentError(
+                    f"Operation {index}: add_variable requires scope, name and value_type (secret is disallowed)."
+                ) from exc
+            if var.scope == "environment" and var.value_type not in {"string", "number"}:
+                raise FragmentError(
+                    f"Operation {index}: environment variables only support string and number; secret is disallowed."
+                )
+            if var.scope != "loop" and var.value_source != "constant":
+                raise FragmentError(f"Operation {index}: only loop variables support variable value_source.")
+            if var.scope == "loop" and (not op.id or op.id in {"sys", "env", "conversation", "rag"}):
+                raise FragmentError(f"Operation {index}: loop variables require the loop node id or alias.")
         elif op.kind in {"node", "update"}:
             _validate_config(op, index)
         elif op.kind == "link" and op.parent and op.config.keys() == {"collect_via"}:
@@ -474,7 +511,7 @@ class StreamingModel(Protocol):
     ) -> Generator[LLMResultChunk]: ...
 
 
-_EDIT_TOOLS = {"emit_operation", "move_to_container", "replace_variable_reference", "apply_edits"}
+_EDIT_TOOLS = {"emit_operation", "move_to_container", "replace_variable_reference", "add_variable", "apply_edits"}
 _MAX_LOOKUPS = 32
 _MAX_LOOKUP_ROUNDS = 16
 _FINISH_ROUNDS = 4
@@ -583,6 +620,12 @@ def _edit_operations(name: str, args: str) -> list[FragmentOperation]:
     if name == "replace_variable_reference":
         change = ReplaceVariableReference.model_validate_json(args)
         return [FragmentOperation(kind=name, id=change.id, config=change.model_dump(exclude={"id"}))]
+    if name == "add_variable":
+        variable = AddVariable.model_validate_json(args)
+        target_id = (
+            variable.id if variable.scope == "loop" else ("env" if variable.scope == "environment" else "conversation")
+        )
+        return [FragmentOperation(kind=name, id=target_id, config=variable.model_dump(exclude={"id"}))]
     return [FragmentOperation.model_validate_json(args)]
 
 
@@ -974,9 +1017,18 @@ def generate_fragment(
                     parameters=ReplaceVariableReference.model_json_schema(),
                 ),
                 PromptMessageTool(
+                    name="add_variable",
+                    description="Add a loop, conversation (Chatflow only), or non-secret environment variable "
+                    "(string or number only). For scope=loop set id to the loop node ID or alias. "
+                    "Never create secret variables.",
+                    parameters=AddVariable.model_json_schema(),
+                ),
+                PromptMessageTool(
                     name="apply_edits",
                     description="Submit interdependent edits together using emit_operation fields. For "
-                    "replace_variable_reference use config={old:[node,output],new:[node,output]}.",
+                    "replace_variable_reference use config={old:[node,output],new:[node,output]}; for "
+                    "add_variable use config={scope,name,value_type,value?,value_source?,description?} "
+                    "with id=loop ID/alias for scope=loop or env/conversation otherwise.",
                     parameters=EditGroup.model_json_schema(),
                 ),
                 PromptMessageTool(

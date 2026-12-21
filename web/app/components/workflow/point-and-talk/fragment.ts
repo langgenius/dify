@@ -1,5 +1,6 @@
 import type {
   DraftGraph,
+  DraftVariable,
   FragmentOperation,
   FragmentResult,
   GraphChanges,
@@ -12,7 +13,15 @@ import type { IterationNodeType } from '../nodes/iteration/types'
 import type { LLMNodeType } from '../nodes/llm/types'
 import type { LoopNodeType } from '../nodes/loop/types'
 import type { StartNodeType } from '../nodes/start/types'
-import type { Edge, Node, ToolWithProvider, ValueSelector } from '../types'
+import type { ChatVarType } from '../panel/chat-variable-panel/type'
+import type {
+  ConversationVariable,
+  Edge,
+  EnvironmentVariable,
+  Node,
+  ToolWithProvider,
+  ValueSelector,
+} from '../types'
 import { isEqual, isPlainObject } from 'es-toolkit/predicate'
 import { v4 as uuid } from 'uuid'
 import {
@@ -273,8 +282,30 @@ function draftSettings(data: Record<string, unknown>) {
   )
 }
 
+export type DraftVariableContext = {
+  environmentVariables?: EnvironmentVariable[]
+  conversationVariables?: ConversationVariable[]
+}
+
+const ALLOWED_ENV_VARIABLE_TYPES = new Set(['string', 'number'])
+const ALLOWED_CONVERSATION_VARIABLE_TYPES = new Set<string>([
+  'string',
+  'number',
+  'boolean',
+  'object',
+  'array[string]',
+  'array[number]',
+  'array[boolean]',
+  'array[object]',
+])
+
 // The editor receives native data separately from the bounded model context.
-export function privateDraft(graph: Graph, defaults: Context['defaults']): DraftGraph {
+// Variable metadata excludes values so secret environment variables never enter request payloads.
+export function privateDraft(
+  graph: Graph,
+  defaults: Context['defaults'],
+  variables?: DraftVariableContext,
+): DraftGraph {
   const nodes = graph.nodes.filter(isCanvasNode).map((node) => ({
     id: node.id,
     parent: node.parentId || '',
@@ -284,6 +315,12 @@ export function privateDraft(graph: Graph, defaults: Context['defaults']): Draft
     handles: branches(node),
   }))
   const ids = new Set(nodes.map((n) => n.id))
+  const environment_variables = (variables?.environmentVariables ?? []).map(
+    ({ id, name, value_type }) => ({ id, name, value_type }),
+  )
+  const conversation_variables = (variables?.conversationVariables ?? []).map(
+    ({ id, name, value_type }) => ({ id, name, value_type }),
+  )
   return {
     nodes,
     links: graph.edges
@@ -293,10 +330,16 @@ export function privateDraft(graph: Graph, defaults: Context['defaults']): Draft
         target: e.target,
         handle: e.sourceHandle || 'source',
       })),
+    ...(environment_variables.length && { environment_variables }),
+    ...(conversation_variables.length && { conversation_variables }),
   }
 }
 
-export function snapshotCanvas(graph: Graph, origin: XYPosition) {
+export function snapshotCanvas(
+  graph: Graph,
+  origin: XYPosition,
+  variables?: DraftVariableContext,
+) {
   const { focus, ranked } = rankByTouch(graph.nodes, origin)
   const distances = new Map(ranked.map(({ node, distance }) => [node.id, distance]))
   const ordered = [
@@ -325,12 +368,72 @@ export function snapshotCanvas(graph: Graph, origin: XYPosition) {
     target,
     handle: sourceHandle || 'source',
   }))
+  const environment_variables = (variables?.environmentVariables ?? []).map(
+    ({ name, value_type }) => ({ name, value_type }),
+  )
+  const conversation_variables = (variables?.conversationVariables ?? []).map(
+    ({ name, value_type }) => ({ name, value_type }),
+  )
   return {
     nodes,
     links,
     origin,
+    ...(environment_variables.length && { environment_variables }),
+    ...(conversation_variables.length && { conversation_variables }),
     ...(focus && { focused_id: focus.id, focused_settings: focusedSettings(focus) }),
   }
+}
+
+export function prepareAddedVariables(
+  changes: Pick<GraphChanges, 'environment_variables' | 'conversation_variables'>,
+  existing: {
+    environmentVariables: EnvironmentVariable[]
+    conversationVariables: ConversationVariable[]
+    isChatflow: boolean
+  },
+): {
+  addedEnvironmentVariables: EnvironmentVariable[]
+  addedConversationVariables: ConversationVariable[]
+} {
+  const incomingEnv: DraftVariable[] = changes.environment_variables ?? []
+  const incomingConv: DraftVariable[] = changes.conversation_variables ?? []
+  if (incomingConv.length && !existing.isChatflow)
+    throw new ApplyError('Conversation variables require Chatflow.')
+  const envNames = new Set(existing.environmentVariables.map((v) => v.name))
+  const addedEnvironmentVariables: EnvironmentVariable[] = []
+  for (const item of incomingEnv) {
+    check(
+      ALLOWED_ENV_VARIABLE_TYPES.has(item.value_type),
+      `Unsupported environment variable type: ${item.value_type}`,
+    )
+    check(!envNames.has(item.name), `Environment variable already exists: ${item.name}`)
+    envNames.add(item.name)
+    addedEnvironmentVariables.push({
+      id: item.id || uuid(),
+      name: item.name,
+      value_type: item.value_type as 'string' | 'number',
+      value: (item.value ?? (item.value_type === 'number' ? 0 : '')) as string | number,
+      description: item.description ?? '',
+    })
+  }
+  const convNames = new Set(existing.conversationVariables.map((v) => v.name))
+  const addedConversationVariables: ConversationVariable[] = []
+  for (const item of incomingConv) {
+    check(
+      ALLOWED_CONVERSATION_VARIABLE_TYPES.has(item.value_type),
+      `Unsupported conversation variable type: ${item.value_type}`,
+    )
+    check(!convNames.has(item.name), `Conversation variable already exists: ${item.name}`)
+    convNames.add(item.name)
+    addedConversationVariables.push({
+      id: item.id || uuid(),
+      name: item.name,
+      value_type: item.value_type as ChatVarType,
+      value: item.value ?? '',
+      description: item.description ?? '',
+    })
+  }
+  return { addedEnvironmentVariables, addedConversationVariables }
 }
 
 function mergeSettings(current: unknown, patch: unknown): unknown {

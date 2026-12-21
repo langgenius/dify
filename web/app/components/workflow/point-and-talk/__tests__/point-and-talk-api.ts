@@ -46,6 +46,16 @@ export const fake = setupFakeApi(() => ({
             }
           },
         },
+        workflows: {
+          draft: {
+            environmentVariables: {
+              post: () => ({ result: 'success' }),
+            },
+            conversationVariables: {
+              post: () => ({ result: 'success' }),
+            },
+          },
+        },
       },
     },
   },

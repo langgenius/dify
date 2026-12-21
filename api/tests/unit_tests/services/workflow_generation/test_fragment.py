@@ -1566,3 +1566,79 @@ def test_cancelled_run_releases_its_canvas_and_notes(monkeypatch: pytest.MonkeyP
     stream.close()
     assert closed
     assert files.list_files() == []
+
+
+# spec: workflow-point-and-talk/add-loop-conversation-and-environment-variables
+def test_add_variable_tool_streams_variables_and_rejects_secrets() -> None:
+    """The add_variable tool adds non-secret env, conversation and loop variables and rejects secret types."""
+    draft = fragment.DraftGraph.model_validate(
+        {
+            "nodes": [
+                {"id": "s", "data": {"type": "start", "variables": []}},
+                {"id": "ans", "data": {"type": "answer", "answer": "{{#sys.query#}}"}},
+            ],
+            "links": [{"source": "s", "target": "ans"}],
+            "environment_variables": [{"id": "e0", "name": "EXISTING_SECRET", "value_type": "secret"}],
+        }
+    )
+    turns = 0
+
+    def invoke(messages: list[PromptMessage], *_args: object, **_kwargs: object) -> Iterator[LLMResultChunk]:
+        nonlocal turns
+        turns += 1
+        assert "add_variable" in str(_args[1]) if len(_args) > 1 else True
+        feedback = [
+            json.loads(m.content) for m in messages if isinstance(m, ToolPromptMessage) and isinstance(m.content, str)
+        ]
+        if turns == 1:
+            yield tool_chunk(
+                (
+                    "add_variable",
+                    json.dumps({"scope": "environment", "name": "BAD_SECRET", "value_type": "secret", "value": "x"}),
+                )
+            )
+        elif turns == 2:
+            assert "error" in feedback[-1]
+            yield tool_chunk(
+                (
+                    "add_variable",
+                    json.dumps(
+                        {"scope": "environment", "name": "BASE_URL", "value_type": "string", "value": "https://a"}
+                    ),
+                ),
+                (
+                    "add_variable",
+                    json.dumps({"scope": "conversation", "name": "locale", "value_type": "string", "value": "zh"}),
+                ),
+                (
+                    "emit_operation",
+                    json.dumps(
+                        {
+                            "kind": "update",
+                            "node_type": "answer",
+                            "id": "ans",
+                            "config": {"answer": "{{#env.BASE_URL#}} {{#conversation.locale#}}"},
+                        }
+                    ),
+                ),
+                ("final_result", "{}"),
+            )
+
+    frames = [
+        event
+        for event in fragment.generate_fragment(
+            ScriptedModel(invoke),
+            "tenant",
+            "Add BASE_URL env var and locale conversation var",
+            json.dumps({"environment_variables": [{"name": "EXISTING_SECRET", "value_type": "secret"}]}),
+            draft=draft,
+            is_chatflow=True,
+        )
+        if isinstance(event, tuple)
+    ]
+    assert turns == 2
+    assert frames[-1][1]
+    added_envs = [v for plan, _ in frames if plan.changes for v in plan.changes.environment_variables]
+    added_convs = [v for plan, _ in frames if plan.changes for v in plan.changes.conversation_variables]
+    assert [(v.name, v.value_type, v.value) for v in added_envs] == [("BASE_URL", "string", "https://a")]
+    assert [(v.name, v.value_type, v.value) for v in added_convs] == [("locale", "string", "zh")]

@@ -23,3 +23,13 @@ Check that the producer runs on the consumer's path and the selected output exis
 use `replace_variable_reference` with consumer `id`, `old` and `new` pairs of `[node, output]`.
 Inside `apply_edits`, put these pairs in `config`. The new producer must be available along
 the resulting path. Assignment destinations and nested selectors require a native node update.
+
+To declare a new variable without overwriting existing ones, call `add_variable` (or include
+`kind="add_variable"` inside `apply_edits`):
+- Loop variable (`scope="loop"`, `id=<loop ID or alias>`): supports scalar, object, and array
+  types with `value_source="constant"` or `value_source="variable"` (`value=[node, output]`).
+  Read it as `["<loop>", "<name>"]`.
+- Conversation variable (`scope="conversation"`, Chatflow only): supports scalar, object, and
+  array types with a constant default. Read/assign it as `["conversation", "<name>"]`.
+- Environment variable (`scope="environment"`): supports `string` and `number` only with a
+  constant value. Secret environment variables cannot be created. Read it as `["env", "<name>"]`.

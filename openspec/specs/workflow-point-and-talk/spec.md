@@ -180,6 +180,14 @@ An author SHALL be able to click a canvas location to type an instruction. With 
 - **AND** initial values may depend on previously initialized variables, but cannot use later declarations or body outputs
 - **AND** missing variables, invalid destinations and unavailable input sources remain errors
 
+#### Scenario: Add loop, conversation and environment variables
+
+- **WHEN** the author asks to add a loop variable, a conversation variable in Chatflow or a non-secret environment variable
+- **THEN** the assistant can declare the variable with its name, type and initial value without overwriting existing variables in that scope, and bind downstream nodes or assignments to it in the same edit
+- **AND** secret and LLM environment variables cannot be created; existing secret values remain outside model context and unchanged
+- **AND** conversation variables are rejected in Workflow mode, duplicate variable names in the same scope are rejected, and loop variables require an existing or newly created loop container
+- **AND** added conversation and environment variables are applied to the editor state and persisted alongside the workflow without losing unrelated variables
+
 #### Scenario: Repair a branch inside a loop
 
 - **WHEN** a child branch targets an isolated root step with the loop explicitly selected as its parent

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable, Iterator
 from copy import copy, deepcopy
@@ -40,9 +41,19 @@ class DraftLink(BaseModel, frozen=True):
     handle: str = Field(default="source", max_length=128)
 
 
+class DraftVariable(BaseModel):
+    id: str = Field(default="", max_length=128)
+    name: str = Field(min_length=1, max_length=128)
+    value_type: str = Field(min_length=1, max_length=32)
+    value: Any = None
+    description: str = Field(default="", max_length=255)
+
+
 class DraftGraph(BaseModel):
     nodes: list[DraftNode] = Field(max_length=1000)
     links: list[DraftLink] = Field(max_length=4000)
+    environment_variables: list[DraftVariable] = Field(default_factory=list, max_length=256)
+    conversation_variables: list[DraftVariable] = Field(default_factory=list, max_length=256)
 
 
 class Placement(BaseModel):
@@ -58,13 +69,62 @@ class GraphChanges(BaseModel):
     links: list[DraftLink]
     unlinked: list[DraftLink]
     placements: list[Placement]
+    environment_variables: list[DraftVariable] = Field(default_factory=list)
+    conversation_variables: list[DraftVariable] = Field(default_factory=list)
 
 
 _TOKEN = re.compile(r"\{\{#([\w-]+(?:\.[\w-]+){1,7})#\}\}")
+_VAR_NAME = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]{0,63}$")
 _SPECIAL = {"sys", "env", "conversation", "rag"}
 _CONTAINERS = {"loop", "iteration"}
 _ENTRIES = {"loop-start", "iteration-start"}
 _CREATE = {"llm", "tool", "node", "answer", "end", "fail", "code"}
+_ENV_VAR_TYPES = {"string", "number"}
+_STATE_VAR_TYPES = {
+    "string",
+    "number",
+    "boolean",
+    "object",
+    "array[string]",
+    "array[number]",
+    "array[boolean]",
+    "array[object]",
+}
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _coerce_variable_value(value_type: str, value: Any) -> Any:
+    """Validate or default a constant initial value for a declared variable type."""
+    if value is None:
+        if value_type == "string":
+            return ""
+        if value_type == "number":
+            return 0
+        if value_type == "boolean":
+            return False
+        if value_type == "object":
+            return {}
+        return []
+    if value_type == "string" and isinstance(value, str):
+        return value
+    if value_type == "number" and _is_number(value):
+        return value
+    if value_type == "boolean" and isinstance(value, bool):
+        return value
+    if value_type == "object" and isinstance(value, dict):
+        return deepcopy(value)
+    if value_type == "array[string]" and isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return list(value)
+    if value_type == "array[number]" and isinstance(value, list) and all(_is_number(v) for v in value):
+        return list(value)
+    if value_type == "array[boolean]" and isinstance(value, list) and all(isinstance(v, bool) for v in value):
+        return list(value)
+    if value_type == "array[object]" and isinstance(value, list) and all(isinstance(v, dict) for v in value):
+        return deepcopy(value)
+    raise EditError(f"Initial value does not match {value_type}.")
 
 
 def _merge(data: dict[str, Any], patch: dict[str, Any]) -> None:
@@ -211,6 +271,14 @@ class DraftEditor:
         self.created: set[str] = set()
         self.edited: set[str] = set()
         self.failures: set[str] = set()
+        self.environment_variables: dict[str, DraftVariable] = {
+            v.name: v.model_copy(deep=True) for v in graph.environment_variables
+        }
+        self.conversation_variables: dict[str, DraftVariable] = {
+            v.name: v.model_copy(deep=True) for v in graph.conversation_variables
+        }
+        self.published_env_names: set[str] = set(self.environment_variables)
+        self.published_conv_names: set[str] = set(self.conversation_variables)
         self.published = graph
         try:
             self.original = set(self._issues())
@@ -269,6 +337,8 @@ class DraftEditor:
         candidate.created = self.created.copy()
         candidate.edited = self.edited.copy()
         candidate.failures = self.failures.copy()
+        candidate.environment_variables = deepcopy(self.environment_variables)
+        candidate.conversation_variables = deepcopy(self.conversation_variables)
         try:
             deleting = {self.resolve(op.id) for op in operations if op.kind == "delete"}
             for op in operations:
@@ -455,6 +525,9 @@ class DraftEditor:
                 if link not in self.links:
                     self.links.append(link)
             return
+        if op.kind == "add_variable":
+            self._add_variable(op)
+            return
         if op.kind == "delete" and key in self.deleted:
             return
         node = self._node(key)
@@ -504,6 +577,84 @@ class DraftEditor:
             self._replace(node, old.copy(), new.copy())
         else:
             raise EditError("Unsupported edit.")
+
+    def _add_variable(self, op: FragmentOperation) -> None:
+        """Append a loop, conversation or non-secret environment variable without overwriting existing ones."""
+        cfg = op.config
+        _check_keys(cfg)
+        scope = cfg.get("scope")
+        name = cfg.get("name")
+        value_type = cfg.get("value_type")
+        value = cfg.get("value")
+        value_source = cfg.get("value_source", "constant")
+        description = cfg.get("description", "")
+        if not isinstance(name, str) or not _VAR_NAME.fullmatch(name):
+            raise EditError("Variable name must start with a letter or underscore and use letters, digits or _.")
+        if not isinstance(description, str) or len(description) > 255:
+            raise EditError("Variable description must be a string up to 255 characters.")
+        if scope == "environment":
+            if value_type not in _ENV_VAR_TYPES:
+                raise EditError(
+                    "Environment variables only support string and number; secret variables are disallowed."
+                )
+            if value_source != "constant":
+                raise EditError("Environment variables require a constant initial value.")
+            if name in self.environment_variables:
+                raise EditError(f"Environment variable already exists: {name}")
+            coerced = _coerce_variable_value(value_type, value)
+            self.environment_variables[name] = DraftVariable(
+                id=str(uuid4()), name=name, value_type=value_type, value=coerced, description=description
+            )
+            return
+        if scope == "conversation":
+            if not self.chat:
+                raise EditError("Conversation variables require Chatflow.")
+            if not isinstance(value_type, str) or value_type not in _STATE_VAR_TYPES:
+                raise EditError("Unsupported conversation variable type.")
+            if value_source != "constant":
+                raise EditError("Conversation variables require a constant initial value.")
+            if name in self.conversation_variables:
+                raise EditError(f"Conversation variable already exists: {name}")
+            coerced = _coerce_variable_value(value_type, value)
+            self.conversation_variables[name] = DraftVariable(
+                id=str(uuid4()), name=name, value_type=value_type, value=coerced, description=description
+            )
+            return
+        if scope == "loop":
+            node = self._node(op.id)
+            if node.kind != "loop":
+                raise EditError("Loop variables require a loop container.")
+            if not isinstance(value_type, str) or value_type not in _STATE_VAR_TYPES:
+                raise EditError("Unsupported loop variable type.")
+            existing = node.data.setdefault("loop_variables", [])
+            if not isinstance(existing, list):
+                raise EditError("Malformed loop variables list.")
+            if any(isinstance(v, dict) and v.get("label") == name for v in existing):
+                raise EditError(f"Loop variable already exists: {name}")
+            if value_source == "variable":
+                if (
+                    not isinstance(value, list)
+                    or not 2 <= len(value) <= 8
+                    or not all(isinstance(part, str) and part for part in value)
+                ):
+                    raise EditError("Variable-initialized loop variables require a [node, output] selector.")
+                coerced = [self.resolve(value[0]), *value[1:]]
+            elif value_source == "constant":
+                coerced = _coerce_variable_value(value_type, value)
+            else:
+                raise EditError("Loop variable value_source must be constant or variable.")
+            existing.append(
+                {
+                    "id": str(uuid4()),
+                    "label": name,
+                    "var_type": value_type,
+                    "value_type": value_source,
+                    "value": coerced,
+                }
+            )
+            self.edited.add(node.id)
+            return
+        raise EditError("Variable scope must be loop, conversation or environment.")
 
     def _replace(self, node: DraftNode, old: list[str], new: list[str]) -> None:
         """Replace exact reads only. Assignment write destinations are immutable here."""
@@ -702,9 +853,10 @@ class DraftEditor:
                     parent = self.nodes.get(node.parent)
                     if len(dest) != 2 or not dest[1]:
                         yield f"{key}: expected a writable [node, variable] destination."
-                    elif not (dest[0] == "conversation" and self.chat) and (
-                        not parent or parent.kind != "loop" or dest[0] != parent.id or dest[1] not in outputs(parent)
-                    ):
+                    elif dest[0] == "conversation" and self.chat:
+                        if dest[1] not in self.conversation_variables:
+                            yield f"{key}: assignment target {'.'.join(dest)} is not a declared conversation variable."
+                    elif not parent or parent.kind != "loop" or dest[0] != parent.id or dest[1] not in outputs(parent):
                         yield f"{key}: assignment target {'.'.join(dest)} is not a declared variable of this loop."
             for path, local_read in _reads(node, self.nodes):
                 owner, field = path[:2]
@@ -712,6 +864,12 @@ class DraftEditor:
                 if owner in _SPECIAL:
                     if owner == "sys" and field == "query" and not self.chat:
                         yield f"{key}: sys.query requires Chatflow."
+                    elif owner == "conversation" and not self.chat:
+                        yield f"{key}: conversation variables require Chatflow."
+                    elif owner == "conversation" and field not in self.conversation_variables:
+                        yield f"{key}: unknown conversation variable conversation.{field}."
+                    elif owner == "env" and field not in self.environment_variables:
+                        yield f"{key}: unknown environment variable env.{field}."
                 elif not producer:
                     yield f"{key} reads missing {'.'.join(path)}. Replace the reference or clarify."
                 else:
@@ -729,9 +887,15 @@ class DraftEditor:
                                 and item.get("input_type") == "variable"
                                 and item.get("value") == path
                                 and len(dest) == 2
-                                and dest[0] in self.nodes
+                                and (dest[0] in self.nodes or dest[0] == "conversation")
                             ):
-                                expected = outputs(self.nodes[dest[0]]).get(dest[1], "")
+                                expected = (
+                                    outputs(self.nodes[dest[0]]).get(dest[1], "")
+                                    if dest[0] in self.nodes
+                                    else self.conversation_variables[dest[1]].value_type
+                                    if dest[1] in self.conversation_variables
+                                    else ""
+                                )
                                 actual = names.get(field)
                                 if expected and actual and len(path) == 2 and expected != f"array[{actual}]":
                                     yield f"{key}: cannot append {actual} to {expected}."
@@ -787,7 +951,20 @@ class DraftEditor:
             links=[e for e in self.links if e not in old],
             unlinked=[e for e in self.published.links if e not in links],
             placements=[p for p in self.placements if p.id in self.nodes],
+            environment_variables=[
+                v for name, v in self.environment_variables.items() if name not in self.published_env_names
+            ],
+            conversation_variables=[
+                v for name, v in self.conversation_variables.items() if name not in self.published_conv_names
+            ],
         )
-        self.published = DraftGraph(nodes=list(self.nodes.values()), links=self.links)
+        self.published = DraftGraph(
+            nodes=list(self.nodes.values()),
+            links=self.links,
+            environment_variables=list(self.environment_variables.values()),
+            conversation_variables=list(self.conversation_variables.values()),
+        )
+        self.published_env_names = set(self.environment_variables)
+        self.published_conv_names = set(self.conversation_variables)
         self.placements = []
         return changes

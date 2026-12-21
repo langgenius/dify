@@ -3,7 +3,14 @@
 import pytest
 
 from services.workflow_generation import fragment
-from services.workflow_generation.editor import DraftEditor, DraftGraph, DraftNode, EditError
+from services.workflow_generation.editor import (
+    DraftEditor,
+    DraftGraph,
+    DraftLink,
+    DraftNode,
+    DraftVariable,
+    EditError,
+)
 from services.workflow_generation.fragment import FragmentField, FragmentInput
 from services.workflow_generation.fragment import FragmentOperation as Op
 
@@ -334,3 +341,189 @@ def test_reply_update_must_remove_deleted_selector() -> None:
     assert "Unresolved reference" in fragment._completion_issue(nodes, [], [deletion, update])
     update.config["answer"] = "Result: {{#sys.query#}}"
     assert not fragment._completion_issue(nodes, [], [deletion, update])
+
+
+# spec: workflow-point-and-talk/add-loop-conversation-and-environment-variables
+def test_add_variable_appends_loop_conversation_and_env_variables() -> None:
+    """Append loop, conversation and non-secret env variables without overwriting existing ones."""
+    initial = DraftGraph(
+        nodes=[
+            DraftNode(id="s", data={"type": "start", "variables": [{"variable": "q", "type": "string"}]}),
+            DraftNode(
+                id="loop",
+                data={
+                    "type": "loop",
+                    "start_node_id": "loopstart",
+                    "loop_count": 3,
+                    "break_conditions": [],
+                    "logical_operator": "and",
+                    "loop_variables": [
+                        {"id": "v0", "label": "existing", "var_type": "number", "value_type": "constant", "value": 1}
+                    ],
+                },
+            ),
+            DraftNode(id="loopstart", parent="loop", data={"type": "loop-start"}),
+            DraftNode(id="ans", data={"type": "answer", "answer": "{{#sys.query#}}"}),
+        ],
+        links=[
+            DraftLink(source="s", target="loop"),
+            DraftLink(source="loop", target="ans"),
+        ],
+        environment_variables=[DraftVariable(id="e0", name="API_SECRET", value_type="secret")],
+        conversation_variables=[DraftVariable(id="c0", name="history", value_type="array[string]")],
+    )
+    chat_editor = DraftEditor(
+        initial,
+        model={"name": "demo"},
+        chat=True,
+        available=[],
+        tool=lambda _op: {"tool_parameters": {}, "paramSchemas": []},
+        defaults=lambda _kind: {},
+        schema=lambda _kind: None,
+    )
+    chat_editor.apply(
+        [
+            Op(
+                kind="add_variable",
+                id="loop",
+                config={
+                    "scope": "loop",
+                    "name": "summary",
+                    "value_type": "string",
+                    "value_source": "variable",
+                    "value": ["s", "q"],
+                },
+            ),
+            Op(
+                kind="add_variable",
+                id="conversation",
+                config={
+                    "scope": "conversation",
+                    "name": "turn_count",
+                    "value_type": "number",
+                    "value": 0,
+                    "description": "Turns in conversation",
+                },
+            ),
+            Op(
+                kind="add_variable",
+                id="env",
+                config={
+                    "scope": "environment",
+                    "name": "MAX_RETRIES",
+                    "value_type": "number",
+                    "value": 3,
+                    "description": "Retry budget",
+                },
+            ),
+            Op(
+                kind="node",
+                id="inc",
+                parent="loop",
+                node_type="assigner",
+                config={
+                    "items": [
+                        {
+                            "variable_selector": ["conversation", "turn_count"],
+                            "input_type": "constant",
+                            "operation": "+=",
+                            "value": 1,
+                        }
+                    ]
+                },
+            ),
+            Op(kind="link", id="loop.start", target="inc"),
+            Op(
+                kind="update",
+                id="ans",
+                node_type="answer",
+                config={"answer": "{{#loop.summary#}} / {{#env.MAX_RETRIES#}} / {{#conversation.turn_count#}}"},
+            ),
+        ]
+    )
+    assert not chat_editor.issues()
+    loop_vars = chat_editor.nodes["loop"].data["loop_variables"]
+    assert [v["label"] for v in loop_vars] == ["existing", "summary"]
+    assert loop_vars[1]["value_type"] == "variable"
+    assert loop_vars[1]["value"] == ["s", "q"]
+    changes = chat_editor.changes(final=True)
+    assert [(v.name, v.value_type, v.value) for v in changes.environment_variables] == [("MAX_RETRIES", "number", 3)]
+    assert [(v.name, v.value_type, v.value) for v in changes.conversation_variables] == [("turn_count", "number", 0)]
+    # A subsequent diff emits no duplicate variables.
+    again = chat_editor.changes(final=True)
+    assert again.environment_variables == []
+    assert again.conversation_variables == []
+
+
+@pytest.mark.parametrize(
+    ("chat", "operation", "message"),
+    [
+        (
+            False,
+            Op(kind="add_variable", id="env", config={"scope": "environment", "name": "TOKEN", "value_type": "secret"}),
+            "secret",
+        ),
+        (
+            False,
+            Op(kind="add_variable", id="env", config={"scope": "environment", "name": "MODEL", "value_type": "llm"}),
+            "string and number",
+        ),
+        (
+            False,
+            Op(
+                kind="add_variable",
+                id="env",
+                config={"scope": "environment", "name": "API_SECRET", "value_type": "string", "value": "x"},
+            ),
+            "already exists",
+        ),
+        (
+            False,
+            Op(
+                kind="add_variable",
+                id="env",
+                config={"scope": "environment", "name": "COUNT", "value_type": "number", "value": True},
+            ),
+            "Initial value",
+        ),
+        (
+            False,
+            Op(
+                kind="add_variable",
+                id="conversation",
+                config={"scope": "conversation", "name": "topic", "value_type": "string", "value": ""},
+            ),
+            "Chatflow",
+        ),
+        (
+            True,
+            Op(
+                kind="add_variable",
+                id="s",
+                config={"scope": "loop", "name": "count", "value_type": "number", "value": 0},
+            ),
+            "loop container",
+        ),
+    ],
+)
+# spec: workflow-point-and-talk/add-loop-conversation-and-environment-variables
+def test_add_variable_rejects_disallowed_scopes_types_and_duplicates(chat: bool, operation: Op, message: str) -> None:
+    """Reject secret/LLM env vars, workflow conversation vars, duplicates and wrong targets."""
+    graph = DraftGraph(
+        nodes=[DraftNode(id="s", data={"type": "start", "variables": []})],
+        links=[],
+        environment_variables=[DraftVariable(id="e0", name="API_SECRET", value_type="secret")],
+    )
+    draft_editor = DraftEditor(
+        graph,
+        model={"name": "demo"},
+        chat=chat,
+        available=[],
+        tool=lambda _op: {"tool_parameters": {}, "paramSchemas": []},
+        defaults=lambda _kind: {},
+        schema=lambda _kind: None,
+    )
+    with pytest.raises(EditError, match=message):
+        draft_editor.apply([operation])
+    assert list(draft_editor.environment_variables) == ["API_SECRET"]
+    assert not draft_editor.conversation_variables

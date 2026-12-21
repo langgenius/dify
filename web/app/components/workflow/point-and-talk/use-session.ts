@@ -45,7 +45,8 @@ export function useSession({
   const flowStore = useStoreApi()
   const workflowStore = useWorkflowStore()
   const direction = useDirection()
-  const { graph, nodesMap, available, apply, commit, checkEditable } = useGraphEdit(tools)
+  const { graph, nodesMap, available, apply, commit, commitVariables, checkEditable } =
+    useGraphEdit(tools)
   const effort = useEffortValue() ?? 'low'
   const [phase, setPhase] = useState<Phase>('ready')
   const [activity, setActivity] = useState<ReturnType<typeof createActivity>>()
@@ -116,6 +117,8 @@ export function useSession({
     }
     try {
       const original = graph.getState()
+      const { environmentVariables, conversationVariables } = workflowStore.getState()
+      const variableContext = { environmentVariables, conversationVariables }
       const aliases = new Map<string, string>()
       const removedByContainer = new Set<string>()
       const autoPlaced = new Set<string>()
@@ -134,8 +137,8 @@ export function useSession({
               ),
             }),
             available_types: available,
-            draft: privateDraft(original, nodesMap),
-            ...snapshotCanvas(original, point),
+            draft: privateDraft(original, nodesMap, variableContext),
+            ...snapshotCanvas(original, point, variableContext),
           },
         },
         { signal: request.signal, context: { stream: true } },
@@ -159,45 +162,54 @@ export function useSession({
         }
         if ((frame.event === 'plan' || frame.event === 'result') && frame.plan.changes) {
           const delta = frame.plan.changes
-          if (
+          const hasGraphDelta = Boolean(
             delta.nodes.length ||
-            delta.removed.length ||
-            delta.links.length ||
-            delta.unlinked.length ||
-            delta.placements.length
-          ) {
+              delta.removed.length ||
+              delta.links.length ||
+              delta.unlinked.length ||
+              delta.placements.length,
+          )
+          const hasVarDelta = Boolean(
+            delta.environment_variables?.length || delta.conversation_variables?.length,
+          )
+          if (hasGraphDelta || hasVarDelta) {
             try {
               checkEditable()
               const current = graph.getState()
-              const next = renderChanges(current, baseline, delta, point, nodesMap)
-              commit(next)
+              const next = hasGraphDelta
+                ? renderChanges(current, baseline, delta, point, nodesMap)
+                : undefined
+              if (hasVarDelta) await commitVariables(appId, delta)
+              if (next) {
+                commit(next)
+                // Keep the request baseline for unrelated concurrent changes. Adopting them
+                // here could let a later server frame overwrite an author's newer settings.
+                const changed = new Set([
+                  ...delta.nodes.map((n) => n.id),
+                  ...delta.removed,
+                  ...delta.placements.map((p) => p.id),
+                ])
+                for (const link of [...delta.links, ...delta.unlinked]) {
+                  changed.add(link.source)
+                  changed.add(link.target)
+                }
+                for (const n of [...baseline.nodes, ...next.nodes])
+                  if (changed.has(n.id) && n.parentId) changed.add(n.parentId)
+                const incident = (e: Edge) => changed.has(e.source) || changed.has(e.target)
+                baseline = {
+                  nodes: [
+                    ...baseline.nodes.filter((n) => !changed.has(n.id)),
+                    ...next.nodes.filter((n) => changed.has(n.id)),
+                  ],
+                  edges: [
+                    ...baseline.edges.filter((e) => !incident(e)),
+                    ...next.edges.filter(incident),
+                  ],
+                }
+                const focus = delta.placements.at(-1)?.id ?? delta.nodes.at(-1)?.id
+                if (focus) follow(editFocus(next.nodes, [{ kind: 'move', id: focus }], aliases))
+              }
               applied += 1
-              // Keep the request baseline for unrelated concurrent changes. Adopting them
-              // here could let a later server frame overwrite an author's newer settings.
-              const changed = new Set([
-                ...delta.nodes.map((n) => n.id),
-                ...delta.removed,
-                ...delta.placements.map((p) => p.id),
-              ])
-              for (const link of [...delta.links, ...delta.unlinked]) {
-                changed.add(link.source)
-                changed.add(link.target)
-              }
-              for (const n of [...baseline.nodes, ...next.nodes])
-                if (changed.has(n.id) && n.parentId) changed.add(n.parentId)
-              const incident = (e: Edge) => changed.has(e.source) || changed.has(e.target)
-              baseline = {
-                nodes: [
-                  ...baseline.nodes.filter((n) => !changed.has(n.id)),
-                  ...next.nodes.filter((n) => changed.has(n.id)),
-                ],
-                edges: [
-                  ...baseline.edges.filter((e) => !incident(e)),
-                  ...next.edges.filter(incident),
-                ],
-              }
-              const focus = delta.placements.at(-1)?.id ?? delta.nodes.at(-1)?.id
-              if (focus) follow(editFocus(next.nodes, [{ kind: 'move', id: focus }], aliases))
             } catch (cause) {
               setApplyError(
                 cause instanceof ApplyError

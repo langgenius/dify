@@ -75,6 +75,11 @@ class CanvasLink(BaseModel):
     handle: str = Field(max_length=128)
 
 
+class CanvasVariableSummary(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    value_type: str = Field(min_length=1, max_length=32)
+
+
 class CanvasNodeSummary(BaseModel):
     references: list[Annotated[list[Annotated[str, Field(max_length=128)]], Field(min_length=2, max_length=8)]] = Field(
         default_factory=list, max_length=32
@@ -106,6 +111,8 @@ class FragmentPayload(BaseModel):
     nodes: list[CanvasNodeSummary] = Field(max_length=150)
     origin: CanvasPoint
     links: list[CanvasLink] = Field(max_length=500)
+    environment_variables: list[CanvasVariableSummary] = Field(default_factory=list, max_length=256)
+    conversation_variables: list[CanvasVariableSummary] = Field(default_factory=list, max_length=256)
 
 
 class FragmentResponse(ResponseModel):
