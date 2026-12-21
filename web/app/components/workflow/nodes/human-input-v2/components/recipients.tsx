@@ -11,6 +11,7 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxItem,
@@ -21,7 +22,6 @@ import {
   ComboboxPositioner,
   ComboboxRow,
   ComboboxStatus,
-  ComboboxTrigger,
   ComboboxValue,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
@@ -68,6 +68,13 @@ type RecipientItem = {
   label: string
   recipient: HumanInputV2Recipient
   contact?: ContactOption
+}
+const recipientTintClassName: Partial<Record<HumanInputV2Recipient['type'], string>> = {
+  initiator:
+    'border-transparent bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+  all_workspace_contacts:
+    'border-transparent bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+  dynamic_email: 'border-transparent bg-util-colors-blue-blue-50 text-text-accent',
 }
 const sourceFilters: SourceFilter[] = ['all', 'workspace', 'organization', 'external']
 const getContactLabel = (contact: ContactOption) =>
@@ -368,7 +375,7 @@ const RecipientsContent = ({
           }
         }}
       >
-        <ComboboxInputGroup className="min-h-20 flex-col items-stretch py-2 data-readonly:opacity-70">
+        <ComboboxInputGroup className="min-h-20 flex-col items-stretch pb-2 data-readonly:opacity-70">
           <ComboboxValue<string, true>>
             {() => (
               <ComboboxChips
@@ -443,11 +450,9 @@ const RecipientsContent = ({
                           .join(' ') || undefined
                       }
                       className={cn(
-                        'rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700',
-                        recipient.type === 'all_workspace_contacts' &&
-                          'bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+                        'gap-1 rounded-full ps-1',
+                        recipientTintClassName[recipient.type],
                       )}
-                      data-recipient-type={recipient.type}
                     >
                       {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
                       {recipient.type === 'onetime_email' && !invalid && (
@@ -490,9 +495,7 @@ const RecipientsContent = ({
                           }
                         />
                       ) : (
-                        <span className="max-w-65 truncate">
-                          {item.contact?.name ?? item.label}
-                        </span>
+                        <ComboboxChipText>{item.contact?.name ?? item.label}</ComboboxChipText>
                       )}
                       {recipient.type === 'all_workspace_contacts' &&
                         workspaceContactCount !== undefined && <span>{workspaceContactCount}</span>}
@@ -548,14 +551,9 @@ const RecipientsContent = ({
                     })}
                     aria-describedby={`${nodeId}-selection-hint${emailError ? ` ${nodeId}-recipient-email-error` : ''}`}
                     aria-invalid={emailError}
-                    placeholder={
-                      value.length
-                        ? ''
-                        : t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
-                            ns: 'workflow',
-                          })
-                    }
-                    className="min-w-4 py-0.5"
+                    placeholder={t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
+                      ns: 'workflow',
+                    })}
                     onKeyDown={(event) => {
                       if (isImeComposing(event)) return
                       if (
@@ -643,21 +641,18 @@ const RecipientsContent = ({
           )}
           {!readonly && (
             <div className="flex items-center gap-1 pt-1">
-              <ComboboxTrigger
-                aria-haspopup="grid"
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      inputRef.current?.focus()
-                    }}
-                  >
-                    <span className="i-ri-account-circle-line size-3.5" aria-hidden />
-                    {t(($) => $['nodes.humanInputV2.recipients.addContact'], { ns: 'workflow' })}
-                  </Button>
-                }
-              />
+              <Button
+                variant="ghost"
+                size="sm"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setOpen(true)
+                  inputRef.current?.focus()
+                }}
+              >
+                <span className="i-ri-account-circle-line size-3.5" aria-hidden />
+                {t(($) => $['nodes.humanInputV2.recipients.addContact'], { ns: 'workflow' })}
+              </Button>
               <VarReferencePicker
                 nodeId={nodeId}
                 readonly={readonly}
