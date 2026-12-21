@@ -5850,11 +5850,6 @@
       "count": 1
     }
   },
-  "web/features/skills/detail/tags-editor.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/features/skills/detail/versions/action-bar.tsx": {
     "react/refs": {
       "count": 1
@@ -5881,17 +5876,11 @@
     }
   },
   "web/features/tag-management/tag-filter.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
   "web/features/tag-management/tag-selector.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }

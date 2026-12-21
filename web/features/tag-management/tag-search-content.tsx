@@ -3,15 +3,16 @@ import type { TagComboboxItem } from './tag-option'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxInputGroup,
-  ComboboxItem,
-  ComboboxItemIndicator,
-  ComboboxItemText,
-  ComboboxList,
-  ComboboxSeparator,
-} from '@langgenius/dify-ui/combobox'
+  SelectClear,
+  SelectEmpty,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectSeparator,
+} from '@langgenius/dify-ui/select'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -21,6 +22,8 @@ import { isCreateTagOption } from './tag-option'
 
 type TagSearchContentProps = {
   type: TagType
+  items: readonly TagComboboxItem[]
+  listLabel?: string
   nameTooLong?: boolean
   isTagCatalogEmpty?: boolean
   onOpenTagManagement?: () => void
@@ -37,6 +40,8 @@ type TagSearchContentViewProps = TagSearchContentProps & {
 
 export const TagSearchContentView = ({
   type,
+  items,
+  listLabel,
   nameTooLong = false,
   isTagCatalogEmpty = false,
   onOpenTagManagement,
@@ -56,6 +61,7 @@ export const TagSearchContentView = ({
   const placeholder = canCreate
     ? t(($) => $['tag.selectorPlaceholder'], { ns: 'common' })
     : t(($) => $['tag.searchTags'], { ns: 'common' })
+  const accessibleListLabel = listLabel ?? t(($) => $['tag.tags'], { ns: 'common' })
   const showEmptyCatalog = isCardTagSelector && isTagCatalogEmpty
   const emptyMessage = showEmptyCatalog
     ? canCreate
@@ -65,45 +71,24 @@ export const TagSearchContentView = ({
 
   return (
     <>
-      <ComboboxInputGroup className="mb-1 in-data-dify-combobox-popup:mx-2 in-data-dify-combobox-popup:mt-2">
-        <span aria-hidden="true" className="i-ri-search-line size-4 shrink-0 text-text-tertiary" />
-        <ComboboxInput
+      <SelectInputGroup>
+        <span
+          aria-hidden="true"
+          className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
+        />
+        <SelectInput
           aria-label={placeholder}
           aria-invalid={nameTooLong || undefined}
-          name={`tag-search-${type}`}
           placeholder={placeholder}
+          enterKeyHint="search"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
         />
-      </ComboboxInputGroup>
-      <ComboboxList<TagComboboxItem> className="max-h-58">
-        {(tag) => {
-          if (isCreateTagOption(tag)) {
-            if (!canCreate) return null
-            return (
-              <ComboboxItem<string> key={tag.id} value={tag.id}>
-                <ComboboxItemText className="flex items-center gap-x-1">
-                  <span
-                    aria-hidden="true"
-                    className="i-ri-add-line size-4 shrink-0 text-text-tertiary"
-                  />
-                  <span className="min-w-0 grow truncate px-1 system-md-regular text-text-secondary">
-                    {`${t(($) => $['tag.create'], { ns: 'common' })} `}
-                    <span className="system-md-medium">{`'${tag.name}'`}</span>
-                  </span>
-                </ComboboxItemText>
-              </ComboboxItem>
-            )
-          }
-
-          return (
-            <ComboboxItem<string> key={tag.id} value={tag.id} disabled={!canChangeBindings}>
-              <ComboboxItemText title={tag.name}>{tag.name}</ComboboxItemText>
-              <ComboboxItemIndicator />
-            </ComboboxItem>
-          )
-        }}
-      </ComboboxList>
-      {!nameTooLong && (
-        <ComboboxEmpty className="p-1">
+        <SelectClear />
+      </SelectInputGroup>
+      {!nameTooLong ? (
+        <SelectEmpty className="p-1">
           <div className="flex flex-col items-center gap-y-1 p-3">
             <span
               className={cn(
@@ -118,11 +103,44 @@ export const TagSearchContentView = ({
               {emptyMessage}
             </p>
           </div>
-        </ComboboxEmpty>
-      )}
-      {canManageTags && showTagManagement && (
+        </SelectEmpty>
+      ) : null}
+      <SelectList aria-label={accessibleListLabel} className="max-h-58">
+        {items.map((tag) => {
+          if (isCreateTagOption(tag)) {
+            if (!canCreate) return null
+            return (
+              <SelectItem<string> key={tag.id} value={tag.id} label={tag.name}>
+                <SelectItemText className="flex items-center gap-x-1">
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-add-line size-4 shrink-0 text-text-tertiary"
+                  />
+                  <span className="min-w-0 grow truncate px-1">
+                    {`${t(($) => $['tag.create'], { ns: 'common' })} `}
+                    <span className="font-medium">{`'${tag.name}'`}</span>
+                  </span>
+                </SelectItemText>
+              </SelectItem>
+            )
+          }
+
+          return (
+            <SelectItem<string>
+              key={tag.id}
+              value={tag.id}
+              label={tag.name}
+              disabled={!canChangeBindings}
+            >
+              <SelectItemText title={tag.name}>{tag.name}</SelectItemText>
+              <SelectItemIndicator />
+            </SelectItem>
+          )
+        })}
+      </SelectList>
+      {canManageTags && showTagManagement ? (
         <>
-          <ComboboxSeparator />
+          <SelectSeparator />
           <div className="p-1">
             <Button
               variant="ghost"
@@ -143,7 +161,7 @@ export const TagSearchContentView = ({
             </Button>
           </div>
         </>
-      )}
+      ) : null}
     </>
   )
 }
