@@ -10,10 +10,11 @@ import hashlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
+from functools import partial
 from http import HTTPStatus
 from io import BytesIO
 from posixpath import basename
-from typing import BinaryIO, Final, cast
+from typing import Final
 
 from flask import Response, after_this_request, request, url_for
 from flask_restx import Resource
@@ -217,7 +218,7 @@ def _sent_parts(parts: Sequence[CallPart], limits: FileLimits) -> Mapping[str, F
 
 def _digest(file: FileStorage) -> str:
     digest = hashlib.sha256()
-    for chunk in chunks_of(cast(BinaryIO, file.stream))():
+    for chunk in iter(partial(file.stream.read, BYTES_PER_MIB), b""):
         digest.update(chunk)
     file.stream.seek(0)
     return digest.hexdigest()
