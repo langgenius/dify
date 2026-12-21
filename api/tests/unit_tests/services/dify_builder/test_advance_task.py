@@ -1189,3 +1189,57 @@ def test_replaced_owner_cannot_persist_early_setup_failure(
     assert stored.current_state == PcState.FIX_DIAGNOSE
     assert stored.version == session.version
     assert repo.is_task_active(session.id, 0, "replacement-token")
+
+
+@pytest.mark.usefixtures("admitted_stub_cognition")
+@pytest.mark.parametrize(
+    ("reason", "expected_code", "expected_message"),
+    [
+        ("model_invocation_failed", "model_invocation_failed", "Builder model call failed"),
+        ("model_not_allowed", "model_not_allowed", "Selected model is not allowed by workspace policy"),
+        ("model_unavailable", "model_unavailable", "Builder model is unavailable"),
+        ("model_availability_unknown", "model_availability_unknown", "Unable to verify Builder model availability"),
+        ("builder_disabled", "feature_unavailable", "App Builder is disabled for this workspace"),
+    ],
+)
+def test_advance_session_cognition_policy_error_publishes_distinct_code_in_stream(
+    monkeypatch: pytest.MonkeyPatch,
+    repo: SqlDifyBuilderRepository,
+    reason: str,
+    expected_code: str,
+    expected_message: str,
+) -> None:
+    from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
+    from services.dify_builder.wiring import _error_event
+
+    session = _seed_fix_session(repo)
+    published: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(mod, "_build_repo", lambda: repo)
+    monkeypatch.setattr(mod, "WorkflowServiceDifyPort", FakeDifyPort)
+    monkeypatch.setattr(mod.progress_bus, "publish", lambda sid, event: published.append((sid, dict(event))))
+    monkeypatch.setattr(mod.session_lock, "release", lambda *_args: None)
+    monkeypatch.setattr(
+        mod,
+        "build_dify_builder_agent",
+        lambda **_kwargs: (_ for _ in ()).throw(CognitionPolicyDeniedError(reason)),
+    )
+
+    action_payload = {**_act("request_fix", 1), "command_id": "cmd-1"}
+    mod.advance_session(session.id, action_payload, _ACTOR_DICT, "tok-policy-err")
+
+    error_frames = [event for _sid, event in published if event.get("kind") == "error"]
+    assert len(error_frames) == 1
+    assert error_frames[0]["code"] == expected_code
+    assert error_frames[0]["reason_code"] == reason
+    assert error_frames[0]["error"] == expected_message
+    assert error_frames[0]["recoverable"] is True
+
+    sse_payload = _error_event(error_frames[0], "Builder command failed")
+    assert sse_payload == {
+        "code": expected_code,
+        "message": expected_message,
+        "reason_code": reason,
+        "recoverable": True,
+        "session_id": session.id,
+        "command_id": "cmd-1",
+    }

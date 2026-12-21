@@ -1,4 +1,9 @@
-import { requestErrorCode, requestErrorMessage } from '../errors'
+import {
+  isModelStatusErrorCode,
+  parseBuilderErrorCode,
+  requestErrorCode,
+  requestErrorMessage,
+} from '../errors'
 
 describe('Builder request errors', () => {
   it('reads the native response without consuming its body', async () => {
@@ -49,4 +54,22 @@ describe('Builder request errors', () => {
   ])('does not infer a recovery code from an unstructured error: %s', async (error) =>
     expect(await requestErrorCode(error)).toBeNull(),
   )
+
+  it.each([
+    'model_invocation_failed',
+    'model_not_allowed',
+    'model_unavailable',
+    'model_availability_unknown',
+    'feature_unavailable',
+  ] as const)('distinguishes HTTP and status classification for %s', async (code) => {
+    expect(await requestErrorCode({ status: 400, data: { body: { code } } })).toBe(code)
+    expect(parseBuilderErrorCode(code)).toBe(code)
+    expect(isModelStatusErrorCode(code)).toBe(true)
+  })
+
+  it('ignores non-model codes when classifying model status errors', () => {
+    expect(parseBuilderErrorCode('command_finished_unavailable')).toBeNull()
+    expect(isModelStatusErrorCode('conflict')).toBe(false)
+    expect(isModelStatusErrorCode(null)).toBe(false)
+  })
 })

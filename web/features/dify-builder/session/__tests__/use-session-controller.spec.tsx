@@ -11,6 +11,8 @@ import {
   difyBuilderActiveSessionIdAtom,
   difyBuilderConversationAtom,
   difyBuilderConversationHasMoreAtom,
+  difyBuilderLocalUserMessageAtom,
+  difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
   difyBuilderSessionErrorCodeAtom,
   difyBuilderSessionLastErrorAtom,
@@ -395,4 +397,39 @@ describe('useDifyBuilderSessionController lifecycle', () => {
     expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('')
     expect(store.get(difyBuilderSessionViewAtom)).toBeNull()
   })
+
+  it.each(['model_not_allowed', 'model_availability_unknown'] as const)(
+    'clears unsaved local and retryable state when sendMessage receives HTTP 400 %s',
+    async (code) => {
+      const waiting = createSessionView({
+        version: 2,
+        run_status: 'waiting_input',
+        conversation_last_seq: -1,
+      })
+      clientMocks.get.mockResolvedValue(waiting)
+      clientMocks.conversation.mockResolvedValue(conversationPage([]))
+      clientMocks.message.mockRejectedValueOnce({
+        data: {
+          status: 400,
+          body: { code, message: 'Policy rejected model', recoverable: true },
+        },
+      })
+      const queryClient = createBuilderQueryClient()
+      const { result, store } = renderSessionHook(undefined, undefined, { queryClient })
+      act(() => {
+        store.set(difyBuilderSessionViewAtom, waiting)
+        store.set(difyBuilderActiveSessionIdAtom, waiting.session_id)
+      })
+
+      await act(async () => {
+        expect(
+          await result.current.sendMessage('Build a workflow that summarizes support tickets.'),
+        ).toBe(false)
+      })
+
+      expect(store.get(difyBuilderSessionErrorCodeAtom)).toBe(code)
+      expect(store.get(difyBuilderLocalUserMessageAtom)).toBeNull()
+      expect(store.get(difyBuilderRetryableMessageAtom)).toBeNull()
+    },
+  )
 })

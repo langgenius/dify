@@ -8,19 +8,27 @@ import {
   difyBuilderConversationAtom,
   difyBuilderLocalUserMessageAtom,
   difyBuilderMaterialControlAtom,
+  difyBuilderRetryableMessageAtom,
   difyBuilderSessionBusyAtom,
+  difyBuilderSessionErrorCodeAtom,
+  difyBuilderSessionLastErrorAtom,
   difyBuilderSessionViewAtom,
 } from '../session/state'
 import {
   difyBuilderActiveInteractionAtom,
   difyBuilderCanComposeAtom,
+  difyBuilderCanRetryFailedMessageAtom,
   difyBuilderCanStartFixAtom,
   difyBuilderCanvasAppliedViewAtom,
   difyBuilderCanvasRefreshFailedAtom,
   difyBuilderCanvasRefreshingAtom,
   difyBuilderCheckMaterialAtom,
   difyBuilderDraftAtom,
+  difyBuilderErrorAtom,
+  difyBuilderRetryFailedMessageAtom,
   difyBuilderRuntimeAtom,
+  difyBuilderSelectedModelAtom,
+  difyBuilderSelectModelAtom,
   difyBuilderSendDraftAtom,
   difyBuilderStartChecklistFixAtom,
   difyBuilderStartRunFixAtom,
@@ -72,7 +80,7 @@ const createRuntime = (runAction: DifyBuilderRuntime['session']['runAction']) =>
       clearConversation: vi.fn(async () => true),
       abandonTask: vi.fn(async () => true),
       runAction,
-      sendMessage: vi.fn(async () => true),
+      sendMessage: vi.fn<DifyBuilderRuntime['session']['sendMessage']>(async () => true),
       startBuild: vi.fn(async () => true),
       startChecklistFix: vi.fn(async () => true),
       startEdit: vi.fn(async () => true),
@@ -232,7 +240,37 @@ describe('Dify Builder store', () => {
     expect(runtime.session.startChecklistFix).not.toHaveBeenCalled()
   })
 
-  it('keeps the submitted draft cleared when sending fails', async () => {
+  it('keeps the submitted draft cleared when a failed message remains retryable on the server', async () => {
+    const store = createStore()
+    const runtime = createRuntime(vi.fn(async () => true))
+    runtime.session.sendMessage = vi.fn<DifyBuilderRuntime['session']['sendMessage']>(
+      async (_text: string, requestedTurnId?: string) => {
+        if (requestedTurnId) {
+          store.set(difyBuilderRetryableMessageAtom, null)
+          return true
+        }
+        store.set(difyBuilderRetryableMessageAtom, {
+          sessionId: 'session-1',
+          text: 'Retry this message',
+          turnId: 'turn-1',
+        })
+        return false
+      },
+    )
+    store.set(difyBuilderRuntimeAtom, runtime)
+    store.set(difyBuilderSessionViewAtom, createSessionView({ run_status: 'waiting_input' }))
+    store.set(difyBuilderDraftAtom, 'Retry this message')
+
+    expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+    expect(store.get(difyBuilderDraftAtom)).toBe('')
+    expect(store.get(difyBuilderCanRetryFailedMessageAtom)).toBe(true)
+
+    expect(await store.set(difyBuilderRetryFailedMessageAtom)).toBe(true)
+    expect(runtime.session.sendMessage).toHaveBeenNthCalledWith(2, 'Retry this message', 'turn-1')
+    expect(store.get(difyBuilderRetryableMessageAtom)).toBeNull()
+  })
+
+  it('restores an unsaved follow-up prompt when sending fails without saving on the server', async () => {
     const store = createStore()
     const runtime = createRuntime(vi.fn(async () => true))
     runtime.session.sendMessage = vi.fn(async () => false)
@@ -241,8 +279,50 @@ describe('Dify Builder store', () => {
     store.set(difyBuilderDraftAtom, 'Retry this message')
 
     expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
+    expect(store.get(difyBuilderDraftAtom)).toBe('Retry this message')
+    expect(store.get(difyBuilderCanRetryFailedMessageAtom)).toBe(false)
+  })
+
+  it('keeps the opening prompt cleared when session creation already persisted it before failing', async () => {
+    const store = createStore()
+    const runtime = createRuntime(vi.fn(async () => true))
+    runtime.session.startBuild = vi.fn(async () => {
+      store.set(
+        difyBuilderSessionViewAtom,
+        createSessionView({ run_status: 'processing', interrupted: true }),
+      )
+      return false
+    })
+    store.set(difyBuilderRuntimeAtom, runtime)
+    store.set(difyBuilderDraftAtom, 'Build a support triage workflow')
+
+    expect(await store.set(difyBuilderSendDraftAtom, builderModel)).toBe(false)
     expect(store.get(difyBuilderDraftAtom)).toBe('')
   })
+
+  it.each([
+    'model_invocation_failed',
+    'model_not_allowed',
+    'model_unavailable',
+    'model_availability_unknown',
+    'feature_unavailable',
+  ] as const)(
+    'clears %s model status error state when selecting a replacement model',
+    async (code) => {
+      const store = createStore()
+      const runtime = createRuntime(vi.fn(async () => true))
+      store.set(difyBuilderRuntimeAtom, runtime)
+      store.set(difyBuilderSessionErrorCodeAtom, code)
+      store.set(difyBuilderSessionLastErrorAtom, 'Raw backend message')
+
+      expect(store.get(difyBuilderErrorAtom)).toBe('')
+
+      expect(await store.set(difyBuilderSelectModelAtom, builderModel)).toBe(true)
+      expect(store.get(difyBuilderSelectedModelAtom)).toEqual(builderModel)
+      expect(store.get(difyBuilderSessionErrorCodeAtom)).toBeNull()
+      expect(store.get(difyBuilderSessionLastErrorAtom)).toBe('')
+    },
+  )
 
   it('rejects a draft without a model and preserves it for later', async () => {
     const store = createStore()
