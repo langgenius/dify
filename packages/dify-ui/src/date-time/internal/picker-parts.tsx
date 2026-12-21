@@ -31,7 +31,11 @@ import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { ownerDocument, ownerWindow } from '@base-ui/utils/owner'
 import { activeElement, contains, getTarget } from '@base-ui/utils/shadowDom'
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden'
+import {
+  visuallyHidden,
+  visuallyHiddenInput,
+  visuallyHiddenInputPinned,
+} from '@base-ui/utils/visuallyHidden'
 import * as React from 'react'
 import { cn } from '../../cn'
 import { formLabelClassName } from '../../internal/form-control'
@@ -160,6 +164,7 @@ function PickerRoot({
   onReset: (details: PickerChangeEventDetails) => boolean
 }) {
   const field = useFieldRootContext()
+  const { focusOwnerRef } = field
   const { clearErrors, elementRef: formElementRef, formRef } = useFormContext()
   const { labelId: fieldLabelId } = useLabelableContext()
   const triggerId = useLabelableId()
@@ -251,26 +256,24 @@ function PickerRoot({
     blurTimeout.clear()
     if (disabled || element.matches(':disabled')) return
     focusedPartRef.current = element
-    field.focusOwnerRef.current = triggerRef
+    focusOwnerRef.current = triggerRef
     field.setFocused(true)
   })
   const releaseFocus = useStableCallback((element?: HTMLElement) => {
     if (element && focusedPartRef.current !== element) return
-    if (field.focusOwnerRef.current !== triggerRef) return
+    if (focusOwnerRef.current !== triggerRef) return
     focusedPartRef.current = null
-    field.focusOwnerRef.current = undefined
+    focusOwnerRef.current = undefined
     field.setFocused(false)
   })
   const blur = useStableCallback((nextTarget: Element | null) => {
     if (
       contains(triggerRef.current, nextTarget) ||
       contains(clearRef.current, nextTarget) ||
-      contains(popupRef.current, nextTarget) ||
-      (nextTarget?.hasAttribute('data-base-ui-focus-guard') &&
-        nextTarget.parentElement === popupRef.current?.parentElement)
+      contains(popupRef.current, nextTarget)
     )
       return
-    if (field.focusOwnerRef.current !== triggerRef) return
+    if (focusOwnerRef.current !== triggerRef) return
     // Closing popovers can briefly restore trigger focus before the outside target receives it.
     blurTimeout.start(0, () => {
       const target = activeElement(ownerDocument(inputRef.current))
@@ -375,7 +378,7 @@ function PickerRoot({
       <input
         {...field.validation.getValidationProps(disabled)}
         ref={mergedInputRef}
-        style={name ? visuallyHiddenInput : visuallyHidden}
+        style={name ? visuallyHiddenInput : visuallyHiddenInputPinned}
         aria-hidden="true"
         tabIndex={-1}
         type="text"
@@ -690,7 +693,6 @@ function PickerClear({
   disabled,
   ref,
   className,
-  type = 'button',
   ...props
 }: PickerClearProps) {
   const field = usePickerContext()
@@ -700,7 +702,6 @@ function PickerClear({
   return (
     <BaseButton
       {...props}
-      type={type}
       data-dify-picker-clear=""
       onFocus={
         mergeProps<'button'>({ onFocus: (event) => field.focus(event.currentTarget) }, { onFocus })

@@ -55,7 +55,7 @@ describeVisual('badge', {
           </Badge>
           <span className="relative inline-flex">
             <Badge>0.4.2</Badge>
-            <StatusDot status="error" size="small" className="absolute -inset-e-0.5 -top-0.5" />
+            <StatusDot status="error" size="sm" className="absolute -inset-e-0.5 -top-0.5" />
           </span>
         </div>
       </div>

@@ -110,7 +110,7 @@ const WaterCrawl = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string): Promise<any> => {
+    async function pollCrawlStatus(jobId: string): Promise<any> {
       try {
         const res = (await consoleClient.website.crawl.status.byJobId.get({
           params: { job_id: jobId },
@@ -142,7 +142,7 @@ const WaterCrawl = ({
         })
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : ''
         return {

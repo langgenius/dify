@@ -1,9 +1,14 @@
 import type { ComponentProps } from 'react'
-import { QueryTestingAdapter as RegisteredQueryTestingAdapter } from 'nuqs-jotai/testing'
-import { newRagQueryGroups } from '@/features/new-rag/query-groups'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { QueryStateProvider } from '@/app/query-state-provider'
 
-export function QueryTestingAdapter(
-  props: Omit<ComponentProps<typeof RegisteredQueryTestingAdapter>, 'groups'>,
-) {
-  return <RegisteredQueryTestingAdapter groups={newRagQueryGroups} hasMemory {...props} />
+export function QueryTestingAdapter({
+  children,
+  ...props
+}: ComponentProps<typeof NuqsTestingAdapter>) {
+  return (
+    <NuqsTestingAdapter hasMemory {...props}>
+      <QueryStateProvider>{children}</QueryStateProvider>
+    </NuqsTestingAdapter>
+  )
 }

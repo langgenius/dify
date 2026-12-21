@@ -6,8 +6,8 @@ import { useState } from 'react'
  * confirm is dropped, so the dialog neither stays open over an action that would do nothing nor
  * comes back by itself when the action is possible again.
  */
-export function useReindexConfirmation(available: boolean, initiallyOpen = false) {
-  const [requested, setRequested] = useState(initiallyOpen)
+export function useReindexConfirmation(available: boolean) {
+  const [requested, setRequested] = useState(false)
   if (requested && !available) setRequested(false)
   return { open: requested && available, setOpen: setRequested }
 }

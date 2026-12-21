@@ -33,7 +33,8 @@ from tests.helpers.unit.knowledge_fs_console_engines import (
     StreamingRemote,
 )
 from tests.helpers.unit.knowledge_fs_console_routes import RouteWorld, build_route_client, run_route_case
-from tests.unit_tests.controllers.console.knowledge_fs.retrieval_cases import CASES, RESOURCES
+from tests.unit_tests.controllers.console.knowledge_fs.retrieval_cases import CASES, QUERY_STREAM, RESOURCES
+from tests.unit_tests.controllers.console.knowledge_fs.route_samples import SPACE_PATH
 
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "retrieval_console_baseline.json").read_text()
@@ -122,3 +123,83 @@ def test_route_behaves_as_recorded(console: RetrievalConsole, name: str) -> None
     result = run_route_case(console.client, console.world, CASES[name])
 
     assert result == BASELINE[name]
+
+
+# spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
+@pytest.mark.parametrize("mode", ["auto", "fast", "deep", "research"])
+def test_query_filters_survive_admission_and_stream_only_on_the_requested_turn(
+    console: RetrievalConsole, mode: str
+) -> None:
+    session_id = "22222222-2222-2222-2222-222222222222"
+    request = {"sessionId": session_id, "mode": mode, "queryImages": [{"uploadFileId": session_id}]}
+    filters = {
+        "createdAfter": "2025-01-01",
+        "sourceIds": ["support"],
+        "nodeKinds": ["image"],
+        "tags": ["policy"],
+        "customMetadata": {
+            "logicalOperator": "or",
+            "conditions": [
+                {"fieldType": "number", "comparisonOperator": "≥", "name": "priority", "value": 0},
+                {"fieldType": "string", "comparisonOperator": "empty", "name": "department"},
+            ],
+        },
+    }
+    turns: tuple[dict[str, object], ...] = ({"filters": {**filters, "tags": [" policy ", "policy"]}}, {})
+    for turn in turns:
+        admission = console.client.post(f"{SPACE_PATH}/queries/admission", json={**request, **turn})
+        assert admission.status_code == 200
+        admitted = admission.get_json()
+        if turn:
+            assert admitted["request"]["filters"] == filters
+        else:
+            assert "filters" not in admitted["request"]
+        response = console.client.post(
+            QUERY_STREAM,
+            headers={"Authorization": f"Bearer {admitted['token']}", "X-Trace-ID": admitted["trace_id"]},
+            json=admitted["request"],
+            buffered=True,
+        )
+        assert response.status_code == 200
+        assert console.world.remote.requests[-1]["payload"] == {
+            **request,
+            "activeDocumentIds": [],
+            "activeEntityIds": [],
+            "knowledgeSpaceId": "ks-1",
+            **({"filters": filters} if turn else {}),
+        }
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"nodeIds": ["internal"]},
+        {"permission": {"role": "owner"}},
+        {"documentTypes": ["x"] * 101},
+        {"createdBefore": "invalid"},
+        {"tags": ["  "]},
+        {
+            "customMetadata": {
+                "conditions": [{"fieldType": "number", "comparisonOperator": "=", "name": "n", "value": True}]
+            }
+        },
+        {
+            "customMetadata": {
+                "conditions": [{"fieldType": "number", "comparisonOperator": "contains", "name": "n", "value": 3}]
+            }
+        },
+    ],
+)
+# spec: knowledge-retrieval/reject-an-invalid-query-filter
+def test_invalid_filters_do_not_issue_or_forward_a_query(console: RetrievalConsole, filters: dict[str, object]) -> None:
+    request = {"query": "policy", "filters": filters}
+    admission = console.client.post(f"{SPACE_PATH}/queries/admission", json=request)
+    assert admission.status_code == 400
+    assert not console.world.issuer.calls
+    response = console.client.post(
+        QUERY_STREAM,
+        headers={"Authorization": "Bearer cap-token", "X-Trace-ID": "trace-9"},
+        json={**request, "knowledgeSpaceId": "ks-1"},
+    )
+    assert response.status_code == 400
+    assert not console.world.remote.requests

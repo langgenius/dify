@@ -138,7 +138,7 @@ const PermissionsPage = ({ containerRef }: PermissionsPageProps) => {
               <Button
                 ref={addRoleRef}
                 variant="primary"
-                size="small"
+                size="sm"
                 onClick={openCreate}
                 disabled={isLoading}
               >

@@ -30,7 +30,7 @@ export default function ConsoleError({ error, retry }: Props) {
         {t(($) => $['errorBoundary.message'])}
       </div>
       <Button
-        size="small"
+        size="sm"
         variant="secondary"
         onClick={() => {
           resetQueries()

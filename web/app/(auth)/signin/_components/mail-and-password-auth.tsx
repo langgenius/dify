@@ -5,6 +5,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -116,14 +117,16 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
       <Field name="password" className="relative mb-3">
         <FieldLabel>{t(($) => $.password, { ns: 'login' })}</FieldLabel>
         <PasswordField>
-          <PasswordFieldInput
-            value={password}
-            onValueChange={setPassword}
-            required
-            autoComplete="current-password"
-            placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-          />
-          <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+          <PasswordFieldGroup>
+            <PasswordFieldInput
+              value={password}
+              onValueChange={setPassword}
+              required
+              autoComplete="current-password"
+              placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+            />
+            <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+          </PasswordFieldGroup>
         </PasswordField>
         {isEmailSetup ? (
           <TextLink

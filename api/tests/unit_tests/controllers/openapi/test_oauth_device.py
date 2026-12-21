@@ -31,6 +31,7 @@ from services.oauth_device_contracts import (
     ApprovalInProgressError,
     ApprovalOutcomeUnknownError,
     ApprovalSessionConsumedError,
+    ApprovalSupersededError,
     AuthorizationPendingError,
     DeviceApprovalContext,
     DeviceAuthorization,
@@ -258,6 +259,7 @@ class TestOauthDeviceHttpCases:
         monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
         monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: account_with_tenant)
         monkeypatch.setattr(flask_admission, "current_account_with_tenant", lambda: account_with_tenant)
+        monkeypatch.setattr(flask_admission, "extract_console_cookie_token", lambda _request: "browser-session")
         monkeypatch.setattr(RateLimiter, "is_rate_limited", lambda *_args: False)
         monkeypatch.setattr(RateLimiter, "increment_rate_limit", lambda *_args: None)
         return service
@@ -333,6 +335,7 @@ class TestOauthDeviceHttpCases:
             ("token", "poll", ExpiredTokenError(), 400, "expired_token"),
             ("token", "poll", AuthorizationPendingError(), 400, "authorization_pending"),
             ("token", "poll", AccessDeniedError(), 400, "access_denied"),
+            ("token", "poll", ApprovalSupersededError(), 400, "approval_superseded"),
             ("approve", "approve", ExpiredOrUnknownError(), 404, "expired_or_unknown"),
             ("approve", "approve", AlreadyResolvedError(), 409, "already_resolved"),
             ("approve", "approve", ApprovalInProgressError(), 409, "approve_in_progress"),

@@ -1,0 +1,154 @@
+[
+  {
+    "input": "user@example.com",
+    "expected": "user@example.com"
+  },
+  {
+    "input": "User@Example.COM",
+    "expected": "user@example.com"
+  },
+  {
+    "input": "L231532@Corp.Example",
+    "expected": "l231532@corp.example"
+  },
+  {
+    "input": "John.Doe+tag@Gmail.com",
+    "expected": "johndoe@gmail.com"
+  },
+  {
+    "input": "john.doe@googlemail.com",
+    "expected": "johndoe@gmail.com"
+  },
+  {
+    "input": "j.o.h.n@GMAIL.COM",
+    "expected": "john@gmail.com"
+  },
+  {
+    "input": "a.b+c+d@gmail.com",
+    "expected": "ab@gmail.com"
+  },
+  {
+    "input": "+only@gmail.com",
+    "expected": "@gmail.com"
+  },
+  {
+    "input": "First.Last+tag@Outlook.com",
+    "expected": "first.last@outlook.com"
+  },
+  {
+    "input": "a.b_c-d+z@Hotmail.com",
+    "expected": "a.b_c-d@hotmail.com"
+  },
+  {
+    "input": "x+y@live.com",
+    "expected": "x@live.com"
+  },
+  {
+    "input": "x.y+z@msn.com",
+    "expected": "x.y@msn.com"
+  },
+  {
+    "input": "First.Last+tag@Me.com",
+    "expected": "first.last@icloud.com"
+  },
+  {
+    "input": "x+y@Mac.com",
+    "expected": "x@icloud.com"
+  },
+  {
+    "input": "x.y+z@icloud.com",
+    "expected": "x.y@icloud.com"
+  },
+  {
+    "input": "First.Last_Name-Test+tag@Proton.me",
+    "expected": "firstlastnametest@proton.me"
+  },
+  {
+    "input": "a.b@pm.me",
+    "expected": "ab@pm.me"
+  },
+  {
+    "input": "a-b_c@protonmail.ch",
+    "expected": "abc@protonmail.ch"
+  },
+  {
+    "input": "a.b+c@protonmail.com",
+    "expected": "ab@protonmail.com"
+  },
+  {
+    "input": "nickname-keyword@yahoo.com",
+    "expected": "nickname-keyword@yahoo.com"
+  },
+  {
+    "input": "first.last+tag@company.com",
+    "expected": "first.last+tag@company.com"
+  },
+  {
+    "input": "first.last@gmail.co.uk",
+    "expected": "first.last@gmail.co.uk"
+  },
+  {
+    "input": "weird@name@Gmail.com",
+    "expected": "weird@name@gmail.com"
+  },
+  {
+    "input": "noatsign",
+    "expected": "noatsign"
+  },
+  {
+    "input": "@gmail.com",
+    "expected": "@gmail.com"
+  },
+  {
+    "input": "İstanbul@example.com",
+    "expected": "i̇stanbul@example.com"
+  },
+  {
+    "input": "ÀÉÎ@Example.com",
+    "expected": "àéî@example.com"
+  },
+  {
+    "input": "Straße@example.com",
+    "expected": "straße@example.com"
+  },
+  {
+    "input": "ΟΔΟΣ@example.com",
+    "expected": "οδος@example.com"
+  },
+  {
+    "input": "Σ@example.com",
+    "expected": "σ@example.com"
+  },
+  {
+    "input": "ΣΑ@example.com",
+    "expected": "σα@example.com"
+  },
+  {
+    "input": "ΟΣ.Α@example.com",
+    "expected": "οσ.α@example.com"
+  },
+  {
+    "input": "ΟΣ'Α@example.com",
+    "expected": "οσ'α@example.com"
+  },
+  {
+    "input": "ΑΣ́@example.com",
+    "expected": "ας́@example.com"
+  },
+  {
+    "input": "ΑΣ-Β@example.com",
+    "expected": "ας-β@example.com"
+  },
+  {
+    "input": "ΟΔΟΣ+x@gmail.com",
+    "expected": "οδος@gmail.com"
+  },
+  {
+    "input": "ⅠΣ@example.com",
+    "expected": "ⅰς@example.com"
+  },
+  {
+    "input": "ⓐΣ@example.com",
+    "expected": "ⓐς@example.com"
+  }
+]

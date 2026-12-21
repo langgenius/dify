@@ -47,7 +47,8 @@ from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, Us
 from models import Account
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
-from models.model import App, AppMode, MessageAgentThought
+from models.enums import InvokeFrom as MessageInvokeFrom
+from models.model import App, AppMode, Conversation, Message, MessageAgentThought
 from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_conversation, make_message
@@ -327,6 +328,91 @@ def test_agent_chat_history_and_logs_return_persisted_activity_without_tracing(h
             harness.client.get(f"/console/api/agent/{foreign_agent_id}/{path}", headers=harness.headers).status_code
             == HTTPStatus.NOT_FOUND
         )
+
+
+def test_log_detail_records_the_first_read_only_when_the_agent_returns_messages(harness: Harness) -> None:
+    """An admitted detail view clears only its conversation's unread marker without changing its order."""
+    agent_id, app_id, conversation_id, message_id = _persist_native_activity_message(harness)
+    other_agent_id, other_app_id = harness.create_agent(name="Other agent")
+    base = f"/console/api/agent/{agent_id}/logs"
+    detail = f"{base}/{conversation_id}/messages"
+    assert harness.client.get(detail).status_code == HTTPStatus.UNAUTHORIZED
+    invalid = harness.client.get(f"{detail}?sources=invalid", headers=harness.headers)
+    assert invalid.status_code == HTTPStatus.BAD_REQUEST
+    for path in (
+        f"{detail}?page=2",
+        f"{detail}?sources=workflow",
+        f"{detail}?sources=webapp:{other_app_id}",
+        f"/console/api/agent/{other_agent_id}/logs/{conversation_id}/messages",
+    ):
+        result = harness.client.get(path, headers=harness.headers)
+        assert result.status_code == HTTPStatus.OK
+        assert result.get_json()["data"] == []
+
+    assert harness.client.get(base, headers=harness.headers).get_json()["data"][0]["unread"] is True
+    with harness.sessions() as session:
+        updated_at = session.get_one(Conversation, conversation_id).updated_at
+
+    result = harness.client.get(f"{detail}?sources=webapp:{app_id}", headers=harness.headers)
+    assert result.status_code == HTTPStatus.OK
+    assert set(result.get_json()) == {"data", "page", "limit", "total", "has_more"}
+    assert result.get_json()["data"][0]["id"] == message_id
+    assert harness.client.get(base, headers=harness.headers).get_json()["data"][0]["unread"] is False
+    with harness.sessions() as session:
+        first_read = session.get_one(Conversation, conversation_id).read_at
+        assert first_read is not None
+
+    assert harness.client.get(detail, headers=harness.headers).status_code == HTTPStatus.OK
+    with harness.sessions() as session:
+        stored = session.get_one(Conversation, conversation_id)
+        assert stored.read_at == first_read
+        assert stored.read_account_id == harness.account_id
+        assert stored.updated_at == updated_at
+
+
+def test_log_detail_returns_debugger_messages_without_marking_the_conversation_read(harness: Harness) -> None:
+    """Explicitly requesting a debugger message renders it but leaves the original conversation unread."""
+    agent_id, _, conversation_id, message_id = _persist_native_activity_message(harness)
+    with harness.sessions.begin() as session:
+        session.get_one(Message, message_id).invoke_from = MessageInvokeFrom.DEBUGGER
+
+    response = harness.client.get(
+        f"/console/api/agent/{agent_id}/logs/{conversation_id}/messages?sources=debugger", headers=harness.headers
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert [row["id"] for row in response.get_json()["data"]] == [message_id]
+    with harness.sessions() as session:
+        conversation = session.get_one(Conversation, conversation_id)
+        assert conversation.read_at is None
+        assert conversation.read_account_id is None
+
+
+def test_log_detail_preserves_validation_errors_and_leaves_the_conversation_unread(harness: Harness) -> None:
+    """A stored thought with invalid file IDs must fail response validation before any read receipt is written."""
+    agent_id, _, conversation_id, message_id = _persist_native_activity_message(harness)
+    with harness.sessions.begin() as session:
+        session.add(
+            MessageAgentThought(
+                message_id=message_id,
+                position=1,
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_by=harness.account_id,
+                message_files=json.dumps([{"id": "file-1"}]),
+            )
+        )
+
+    response = harness.client.get(
+        f"/console/api/agent/{agent_id}/logs/{conversation_id}/messages", headers=harness.headers
+    )
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_param"
+    assert "agent_thoughts.0.files" in response.get_json()["message"]
+    with harness.sessions() as session:
+        conversation = session.get_one(Conversation, conversation_id)
+        assert conversation.read_at is None
+        assert conversation.read_account_id is None
 
 
 def test_logs_and_messages_respect_agent_scope_and_account_timezone(harness: Harness) -> None:

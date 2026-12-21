@@ -406,7 +406,7 @@ function PublishBarActions({
         className="flex min-w-0 flex-1 items-center gap-1 px-2 system-xs-regular text-text-tertiary group-data-open/publish-bar:hidden max-sm:basis-full"
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
-          <StatusDot size="small" status={dotStatus} />
+          <StatusDot size="sm" status={dotStatus} />
         </span>
         <Tooltip>
           <TooltipTrigger
