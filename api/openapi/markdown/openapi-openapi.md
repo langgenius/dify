@@ -1,5 +1,5 @@
 # OpenAPI
-User-scoped programmatic API (bearer auth). A stream operation called with the header X-Dify-Stream-Result: job runs as a background job and answers JSON with the job's state instead of the stream; X-Dify-Job-Wait-Seconds sets how long it waits for a result and Idempotency-Key makes a repeated call return the first job. Without the header it streams. A file operation called with the header X-Dify-File-Result: transfer parks its file and answers JSON with a transfer id and a short-lived download link instead of the bytes. Without the header it answers the file itself.
+User-scoped programmatic API (bearer auth). A stream operation called with the header X-Dify-Stream-Result: job runs as a background job and answers JSON with the job's state instead of the stream; X-Dify-Job-Wait-Seconds sets how long it waits for a result and Idempotency-Key makes a repeated call return the first job. Without the header it streams.
 
 ## Version: 1.0
 
@@ -1576,69 +1576,6 @@ per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping`
 | ---- | ----------- | ------ |
 | 200 | Permitted external app description | **application/json**: [AppDescribeResponse](#appdescriberesponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
-### [POST] /transfers
-**Precondition: an admitted caller**
-
-Postcondition: 201 with a new incoming transfer the caller owns,
-its upload link and commands. Nothing is stored until a file is sent to the link. 503 while file
-transfers are off, checked before any other guard.
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [UploadPreparePayload](#uploadpreparepayload)<br> |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 201 | Upload prepared | **application/json**: [UploadPrepared](#uploadprepared)<br> |
-| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
-### [GET] /transfers/{transfer_id}
-**Precondition: ``token`` in the query string**
-
-Postcondition: 200 with the parked file as an attachment,
-streamed from storage with its stored size as ``Content-Length``, while its download link works; the token
-is checked before a slot is taken, and the slot is held until the response closes. Refusals: 404 unknown,
-wrong token or an upload, 410 link expired, 429 when every slot is taken, 503 while file transfers are off.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| transfer_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success |  |
-| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
-
-### [POST] /transfers/{transfer_id}
-**Precondition: ``token`` in the query string**
-
-Postcondition: 200 with the received file's facts and
-the next step; the token is checked before the body is read. Refusals: 404 unknown or wrong token,
-410 link expired, 409 different bytes already received, 413 too large, 400 not one file part or a
-folder upload that is not a zip, 429 when every slot is taken, 503 while file transfers are off.
-
-#### Parameters
-
-| Name | Located in | Description | Required | Schema |
-| ---- | ---------- | ----------- | -------- | ------ |
-| transfer_id | path |  | Yes | string |
-
-#### Responses
-
-| Code | Description | Schema |
-| ---- | ----------- | ------ |
-| 200 | Success |  |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /workspaces
@@ -3822,15 +3759,6 @@ Request body for POST /workspaces/<workspace_id>/apps/imports.
 | status | [ImportStatus](#importstatus) |  | Yes |
 | warnings | [ [DslImportWarning](#dslimportwarning) ] |  | No |
 
-#### AppFileMaxBytes
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| audio | integer | The largest audio file an app takes from this upload, in bytes | Yes |
-| image | integer | The largest image file an app takes from this upload, in bytes | Yes |
-| other | integer | The largest file of any other type an app takes from this upload, in bytes | Yes |
-| video | integer | The largest video file an app takes from this upload, in bytes | Yes |
-
 #### AppFolderPayload
 
 | Name | Type | Description | Required |
@@ -4593,12 +4521,6 @@ future server adds a code. Formatter tests pin emitted values to the enum.
 | source_url | string |  | No |
 | tenant_id | string |  | No |
 | user_id | string |  | No |
-
-#### FileResultResponse
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| file | [TransferredFile](#transferredfile) |  | Yes |
 
 #### FileTransferMethod
 
@@ -5409,7 +5331,7 @@ Enum class for model type.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_folder_invalid", "app_folder_not_exportable", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "download_link_expired", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "file_transfers_disabled", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "tool_not_found", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_already_received", "upload_archive_invalid", "upload_field_too_long", "upload_is_a_folder", "upload_is_one_file", "upload_link_expired", "upload_not_a_zip", "upload_not_found", "upload_not_received", "upload_too_large", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
+| OpenApiErrorCode | string, <br>**Available values:** "agent_not_published", "app_folder_invalid", "app_folder_not_exportable", "app_mode_mismatch", "app_not_published", "app_unavailable", "bad_gateway", "bad_request", "catalog_stale", "completion_request_error", "conflict", "conversation_completed", "credential_invalid", "credential_not_found", "credential_oauth_only", "draft_changed", "draft_not_found", "dsl_invalid", "end_user_auth_in_trigger_workflow", "end_user_auth_in_workflow_tool", "env_variable_not_found", "file_extension_blocked", "file_too_large", "filename_not_exists", "forbidden", "form_not_found", "internal_server_error", "invalid_param", "job_not_found", "job_not_supported", "knowledge_fs_access_denied", "knowledge_fs_conflict", "knowledge_fs_invalid_request", "knowledge_fs_request_rejected", "knowledge_fs_request_too_large", "knowledge_fs_resource_not_found", "knowledge_fs_unavailable", "marketplace_disabled", "marketplace_unavailable", "max_keys_exceeded", "member_license_exceeded", "member_limit_exceeded", "method_not_allowed", "model_currently_not_support", "model_not_found", "no_file_uploaded", "node_not_found", "node_type_not_found", "not_acceptable", "not_found", "one_shot_call_files_differ", "one_shot_call_gone", "one_shot_call_outdated", "one_shot_call_unfinished", "plugin_install_forbidden", "plugin_not_installed", "plugin_service_unavailable", "private_app_access_denied", "provider_not_found", "provider_not_initialize", "provider_quota_exceeded", "rate_limit_error", "recipient_surface_mismatch", "request_entity_too_large", "run_not_found", "run_not_stoppable", "secret_mask_not_secret", "secret_mask_unknown_id", "service_api_disabled", "skill_name_conflict", "skill_name_mismatch", "skill_not_found", "skill_package_invalid", "skill_request_rejected", "skill_version_not_found", "skills_disabled", "test_credentials_not_ready", "too_many_files", "too_many_requests", "tool_not_found", "transfers_busy", "trigger_subscription_conflict", "trigger_subscription_limit_exceeded", "trigger_subscription_not_found", "trigger_subscription_provider_error", "trigger_workflow_service_mode_unavailable", "unauthorized", "unknown", "unsupported_file_type", "unsupported_media_type", "upload_archive_invalid", "version_not_found", "version_not_restorable", "webapp_access_mode_console_only", "webapp_access_requires_ee", "webapp_access_unavailable", "webapp_public_access_disabled" |  |  |
 
 #### OpenApiFormSubmitPayload
 
@@ -6237,18 +6159,6 @@ Tool provider types a workflow tool node can call; values match the node's provi
 | tool_parameters | object |  | Yes |
 | type | string, <br>**Default:** tool |  | No |
 
-#### TransferredFile
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| download_before | string |  | Yes |
-| download_url | string | GET the file here, without a login, until download_before | Yes |
-| expires_at | string |  | Yes |
-| id | string | Pass this id to another operation's file field until expires_at | Yes |
-| name | string | The file name the operation gave its file; empty when it gave none | Yes |
-| sha256 | string |  | Yes |
-| size | integer |  | Yes |
-
 #### TriggerApiKeySubscriptionCreatePayload
 
 API-key subscription: Dify registers the remote webhook with the provider using these credentials.
@@ -6350,42 +6260,6 @@ Manual subscription: the caller supplies the provider's subscription properties.
 | name | string | New display name for the subscription. | No |
 | parameters | object | API-key subscriptions only. Replaces the parameters and re-registers the remote webhook. | No |
 | properties | object | Manual subscriptions only. Keys to change; keys left out keep their stored values. A value of [__HIDDEN__] also keeps the stored value. | No |
-
-#### UploadCommands
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| powershell | string | Sends the upload from PowerShell | Yes |
-| sh | string | Sends the upload from a POSIX shell | Yes |
-
-#### UploadPreparePayload
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| folder | boolean | Leave out for one file. true when the upload is a zip of a folder's contents; the server unpacks it. | No |
-
-#### UploadPrepared
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| app_file_max_bytes | [AppFileMaxBytes](#appfilemaxbytes) | The largest file an app takes by type, in bytes; each is at most max_bytes | Yes |
-| expires_at | string | When the id stops working | Yes |
-| id | string | Put this id in the file field of the operation you call next | Yes |
-| max_bytes | integer | The largest file this upload link takes, in bytes. | Yes |
-| upload_before | string | When the upload link stops accepting the file | Yes |
-| upload_commands | [UploadCommands](#uploadcommands) |  | Yes |
-| upload_url | string | Send the file here with one multipart request; it needs no login | Yes |
-
-#### UploadReceived
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| expires_at | string |  | Yes |
-| id | string |  | Yes |
-| name | string |  | Yes |
-| next | string |  | Yes |
-| sha256 | string |  | Yes |
-| size | integer |  | Yes |
 
 #### UsageInfo
 

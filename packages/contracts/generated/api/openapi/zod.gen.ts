@@ -279,16 +279,6 @@ export const zAppDslImportPayload = z.object({
 })
 
 /**
- * AppFileMaxBytes
- */
-export const zAppFileMaxBytes = z.object({
-  audio: z.int(),
-  image: z.int(),
-  other: z.int(),
-  video: z.int(),
-})
-
-/**
  * AppFolderPayload
  */
 export const zAppFolderPayload = z.object({
@@ -2095,7 +2085,6 @@ export const zOpenApiErrorCode = z.enum([
   'credential_invalid',
   'credential_not_found',
   'credential_oauth_only',
-  'download_link_expired',
   'draft_changed',
   'draft_not_found',
   'dsl_invalid',
@@ -2104,7 +2093,6 @@ export const zOpenApiErrorCode = z.enum([
   'env_variable_not_found',
   'file_extension_blocked',
   'file_too_large',
-  'file_transfers_disabled',
   'filename_not_exists',
   'forbidden',
   'form_not_found',
@@ -2132,6 +2120,10 @@ export const zOpenApiErrorCode = z.enum([
   'node_type_not_found',
   'not_acceptable',
   'not_found',
+  'one_shot_call_files_differ',
+  'one_shot_call_gone',
+  'one_shot_call_outdated',
+  'one_shot_call_unfinished',
   'plugin_install_forbidden',
   'plugin_not_installed',
   'plugin_service_unavailable',
@@ -2168,16 +2160,7 @@ export const zOpenApiErrorCode = z.enum([
   'unknown',
   'unsupported_file_type',
   'unsupported_media_type',
-  'upload_already_received',
   'upload_archive_invalid',
-  'upload_field_too_long',
-  'upload_is_a_folder',
-  'upload_is_one_file',
-  'upload_link_expired',
-  'upload_not_a_zip',
-  'upload_not_found',
-  'upload_not_received',
-  'upload_too_large',
   'version_not_found',
   'version_not_restorable',
   'webapp_access_mode_console_only',
@@ -3145,26 +3128,6 @@ export const zToolDetailResponse = z.object({
 })
 
 /**
- * TransferredFile
- */
-export const zTransferredFile = z.object({
-  download_before: z.string(),
-  download_url: z.string(),
-  expires_at: z.string(),
-  id: z.string(),
-  name: z.string(),
-  sha256: z.string(),
-  size: z.int(),
-})
-
-/**
- * FileResultResponse
- */
-export const zFileResultResponse = z.object({
-  file: zTransferredFile,
-})
-
-/**
  * TriggerApiKeySubscriptionCreatePayload
  *
  * API-key subscription: Dify registers the remote webhook with the provider using these credentials.
@@ -3273,46 +3236,6 @@ export const zTriggerSubscriptionUpdatePayload = z.object({
   name: z.string().min(1).nullish(),
   parameters: z.record(z.string(), z.unknown()).nullish(),
   properties: z.record(z.string(), z.unknown()).nullish(),
-})
-
-/**
- * UploadCommands
- */
-export const zUploadCommands = z.object({
-  powershell: z.string(),
-  sh: z.string(),
-})
-
-/**
- * UploadPreparePayload
- */
-export const zUploadPreparePayload = z.object({
-  folder: z.boolean().optional().default(false),
-})
-
-/**
- * UploadPrepared
- */
-export const zUploadPrepared = z.object({
-  app_file_max_bytes: zAppFileMaxBytes,
-  expires_at: z.string(),
-  id: z.string(),
-  max_bytes: z.int(),
-  upload_before: z.string(),
-  upload_commands: zUploadCommands,
-  upload_url: z.string(),
-})
-
-/**
- * UploadReceived
- */
-export const zUploadReceived = z.object({
-  expires_at: z.string(),
-  id: z.string(),
-  name: z.string(),
-  next: z.string(),
-  sha256: z.string(),
-  size: z.int(),
 })
 
 /**
@@ -4716,31 +4639,6 @@ export const zGetPermittedExternalAppsByAppIdQuery = z.object({
  * Permitted external app description
  */
 export const zGetPermittedExternalAppsByAppIdResponse = zAppDescribeResponse
-
-export const zPostTransfersBody = zUploadPreparePayload
-
-/**
- * Upload prepared
- */
-export const zPostTransfersResponse = zUploadPrepared
-
-export const zGetTransfersByTransferIdPath = z.object({
-  transfer_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zGetTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
-
-export const zPostTransfersByTransferIdPath = z.object({
-  transfer_id: z.string(),
-})
-
-/**
- * Success
- */
-export const zPostTransfersByTransferIdResponse = z.record(z.string(), z.unknown())
 
 export const zGetWorkspacesQuery = z.object({
   limit: z.int().gte(1).lte(100).optional().default(20),

@@ -19,7 +19,6 @@ from controllers.openapi._errors import AppModeMismatch, JobNotFound, JobNotSupp
 from controllers.openapi._files import end_read_transaction
 from controllers.openapi._inner_call import let_go_of_call_files
 from controllers.openapi._models import Hint, JobState
-from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.app_run import JOB_GUARDS, reply_hint, takes_reply
 from controllers.openapi.auth.context import Context
 from controllers.openapi.human_input_form import (
@@ -188,8 +187,8 @@ def start_job(
     A repeated idempotency key returns the first job and the handler does not run. 422 job_not_supported for a chat,
     agent-chat or completion app and 422 app_mode_mismatch for any other mode without jobs, each with nothing stored
     or run. The read transaction is ended before the handler runs. Once the handler returned or was skipped, the
-    transaction is ended again and the request lets go of its transfer inputs, so reading and waiting, up to
-    fields.wait_seconds together, hold no database connection and no transfer slot.
+    transaction is ended again and the request lets go of its files, so reading and waiting, up to
+    fields.wait_seconds together, hold no database connection and no file slot.
     """
     owner = job_owner(ctx)
     opening = JobOpening(
@@ -207,7 +206,6 @@ def start_job(
     def after_launch() -> None:
         end_read_transaction(ctx.session)
         let_go_of_call_files()
-        let_go_of_transfer_inputs()
 
     end_read_transaction(ctx.session)
     try:

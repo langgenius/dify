@@ -2,7 +2,6 @@
 
 import json
 import logging
-import secrets
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -235,14 +234,7 @@ from services.file_adapters import build_file_service
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
-from services.file_transfer import (
-    BUSY_RETRY_AFTER,
-    DOWNLOAD_LINK_LIFE,
-    MAX_UNPACKED_FILES,
-    UPLOAD_LINK_LIFE,
-    FileTransferService,
-    TransferLimits,
-)
+from services.file_transfer import FileTransferService
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InitValidationService
 from services.inner_mail_service import InnerMailService
@@ -378,7 +370,6 @@ from tasks.mail_log_export_task import dispatch_log_export_email
 logger = logging.getLogger(__name__)
 
 _EXTENSION_KEY = "application_services"
-_TRANSFER_TOKEN_BYTES = 32
 
 
 # TODO: Normalize EnterpriseService.WebAppAuth result/error contracts in the SDK,
@@ -601,19 +592,7 @@ def _build_file_transfer_service(*, database_client: sessionmaker[Session]) -> F
     return FileTransferService(
         transfers=SQLAlchemyFileTransferRepository(session_factory=database_client),
         blobs=storage,
-        limits=TransferLimits(
-            ttl=timedelta(seconds=dify_config.FILE_TRANSFER_TTL_SECONDS),
-            upload_link_life=UPLOAD_LINK_LIFE,
-            download_link_life=DOWNLOAD_LINK_LIFE,
-            max_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
-            max_unpacked_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
-            max_unpacked_files=MAX_UNPACKED_FILES,
-            max_per_owner=dify_config.FILE_TRANSFER_MAX_PER_OWNER,
-            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
-            busy_retry_after=BUSY_RETRY_AFTER,
-        ),
         now=naive_utc_now,
-        new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
     )
 
 

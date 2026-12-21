@@ -42,7 +42,6 @@ _UNCATALOGUED = {
     "/openapi/v1/_version",
     "/openapi/v1/mcp",
     "/openapi/v1/one-shot-calls/<string:call_id>",
-    "/openapi/v1/transfers/<string:transfer_id>",
     CATALOG_PATH,
 }
 

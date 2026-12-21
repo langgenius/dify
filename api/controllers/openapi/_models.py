@@ -463,63 +463,6 @@ UtcDateTime = Annotated[datetime, PlainSerializer(to_utc_iso, return_type=str)]
 """A naive UTC time, written with ``Z`` on the wire."""
 
 
-class UploadPreparePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    folder: bool = Field(
-        default=False,
-        description="Leave out for one file. true when the upload is a zip of a folder's contents; "
-        "the server unpacks it.",
-    )
-
-
-class UploadCommands(BaseModel):
-    sh: str = Field(description="Sends the upload from a POSIX shell")
-    powershell: str = Field(description="Sends the upload from PowerShell")
-
-
-class AppFileMaxBytes(BaseModel):
-    image: int = Field(description="The largest image file an app takes from this upload, in bytes")
-    audio: int = Field(description="The largest audio file an app takes from this upload, in bytes")
-    video: int = Field(description="The largest video file an app takes from this upload, in bytes")
-    other: int = Field(description="The largest file of any other type an app takes from this upload, in bytes")
-
-
-class UploadPrepared(BaseModel):
-    id: str = Field(description="Put this id in the file field of the operation you call next")
-    upload_url: str = Field(description="Send the file here with one multipart request; it needs no login")
-    upload_commands: UploadCommands
-    upload_before: UtcDateTime = Field(description="When the upload link stops accepting the file")
-    expires_at: UtcDateTime = Field(description="When the id stops working")
-    max_bytes: int = Field(description="The largest file this upload link takes, in bytes.")
-    app_file_max_bytes: AppFileMaxBytes = Field(
-        description="The largest file an app takes by type, in bytes; each is at most max_bytes"
-    )
-
-
-class UploadReceived(BaseModel):
-    id: str
-    name: str
-    size: int
-    sha256: str
-    expires_at: UtcDateTime
-    next: str
-
-
-class TransferredFile(BaseModel):
-    id: str = Field(description="Pass this id to another operation's file field until expires_at")
-    name: str = Field(description="The file name the operation gave its file; empty when it gave none")
-    size: int
-    sha256: str
-    download_url: str = Field(description="GET the file here, without a login, until download_before")
-    download_before: UtcDateTime
-    expires_at: UtcDateTime
-
-
-class FileResultResponse(BaseModel):
-    file: TransferredFile
-
-
 class DeviceCodeRequest(BaseModel):
     client_id: str
     device_label: str

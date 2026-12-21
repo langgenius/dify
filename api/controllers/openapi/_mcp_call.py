@@ -40,7 +40,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Response
 
-from constants import HEADER_NAME_FILE_RESULT, HEADER_NAME_STREAM_RESULT, INNER_CALL_KEY
+from constants import HEADER_NAME_STREAM_RESULT, INNER_CALL_KEY
 from controllers.openapi._catalog import (
     _QUERY_METHODS,
     CATALOG_HEADER,
@@ -52,7 +52,6 @@ from controllers.openapi._catalog import (
 )
 from controllers.openapi._inner_call import InnerCall
 from controllers.openapi._stream_result import JOB_FIELD_HEADERS, StreamResult
-from controllers.openapi._transfer import FileResult
 from controllers.openapi.auth.spec import Kind
 
 AUTHORIZATION_HEADER: Final = "Authorization"
@@ -65,7 +64,7 @@ _URL_ENCODING: Final = "utf-8"
 _PLACEHOLDER_RE: Final = re.compile(r"\{(\w+)\}")
 # Kept unescaped when the proved path is encoded: the separators the template itself holds.
 _PATH_SAFE: Final = "/"
-# A file field travels in the JSON body as a transfer id; the op's parse layer swaps it for the file.
+# A file field travels in the JSON body as the name of its part; the op's parse layer swaps it for the file.
 _SLOT_OF: Final[Mapping[Bind, Bind]] = {Bind.FILE: Bind.BODY}
 # The input fields an op of each kind takes as request headers, and the header each one goes in.
 _HEADER_FIELDS_BY_KIND: Final[Mapping[str, Mapping[str, str]]] = {Kind.SSE.value: JOB_FIELD_HEADERS}
@@ -160,7 +159,7 @@ def _split_input(entry: CatalogOp, method: HTTPMethod, input: Mapping[str, Any])
     Precondition: ``entry`` is a catalog entry. Postcondition: returns the filled
     path, the query, for body-bound methods the JSON body, and the fields the op's
     kind takes as headers (``_HEADER_FIELDS_BY_KIND``; a null one is left out). A
-    file-bound key goes to the body, where it holds a transfer id. Keys the bind
+    file-bound key goes to the body, where it holds part names. Keys the bind
     table does not list go to the body for body-bound methods and to the query
     otherwise, so the op's own validation answers them. Raises ``UnsafePathValue``
     for a bad path value and ``UnsafeHeaderValue`` for a bad header value.
@@ -274,15 +273,11 @@ def _environ(call: OpCall, method: HTTPMethod, built: _Request) -> dict[str, Any
     from ``request.url_root`` point at the server the caller reached.
     Headers: the caller's Authorization and trace id when given, the current
     catalog fingerprint, ``Accept: application/json``, ``X-Dify-Stream-Result: job``
-    so a stream op answers its job's state, the input fields the op takes as headers,
-    and the file-result header, so a file operation answers JSON with a transfer
-    instead of bytes.
+    so a stream op answers its job's state, and the input fields the op takes as headers.
     """
     _, fingerprint = current_catalog()
     headers = Headers({CATALOG_HEADER: fingerprint, ACCEPT_HEADER: JSON_CONTENT_TYPE, **built.headers})
     headers[HEADER_NAME_STREAM_RESULT] = StreamResult.JOB
-    if call.inner is None:
-        headers[HEADER_NAME_FILE_RESULT] = FileResult.TRANSFER
     if call.authorization is not None:
         headers[AUTHORIZATION_HEADER] = call.authorization
     if call.trace_id is not None:
