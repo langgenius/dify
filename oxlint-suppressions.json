@@ -266,14 +266,6 @@
       "count": 1
     }
   },
-  "web/app/components/api-key/dataset-scope-dialog.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/app-info/__tests__/app-info-dialogs.spec.tsx": {
     "react/button-has-type": {
       "count": 1
