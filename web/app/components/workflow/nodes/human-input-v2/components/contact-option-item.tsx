@@ -1,14 +1,14 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
-import { Badge } from '@langgenius/dify-ui/badge'
-import { ComboboxItem, ComboboxItemIndicator } from '@langgenius/dify-ui/combobox'
+import { ComboboxItem } from '@langgenius/dify-ui/combobox'
+import { useTranslation } from 'react-i18next'
 import { RecipientAvatar } from './recipient-avatar'
-import { RecipientChannelIcon } from './recipient-contact-preview'
+import { RecipientContactSummary } from './recipient-contact-preview'
 
 type ContactOptionItemProps = {
   value: string
   contact: ContactOption
   sourceLabel: string
-  disabled: boolean
+  added: boolean
   conflictMessage?: string
 }
 
@@ -16,12 +16,18 @@ export function ContactOptionItem({
   value,
   contact,
   sourceLabel,
-  disabled,
+  added,
   conflictMessage,
 }: ContactOptionItemProps) {
+  const { t } = useTranslation(['workflow'])
+
   return (
-    <ComboboxItem<string> value={value} disabled={disabled} className="py-1">
-      <span className="flex min-w-0 items-center gap-2">
+    <ComboboxItem<string>
+      value={value}
+      disabled={added}
+      className="group/contact py-1 pe-3 data-disabled:opacity-100"
+    >
+      <span className="flex min-w-0 items-center gap-2 group-data-disabled/contact:opacity-50">
         <RecipientAvatar
           identity={contact.id}
           name={contact.name}
@@ -29,10 +35,7 @@ export function ContactOptionItem({
           size="sm"
         />
         <span className="min-w-0">
-          <span className="flex items-center gap-1">
-            <span className="truncate system-sm-medium">{contact.name}</span>
-            <Badge size="xs">{sourceLabel}</Badge>
-          </span>
+          <span className="block truncate system-sm-medium">{contact.name}</span>
           {conflictMessage ? (
             <span className="block system-xs-regular wrap-break-word text-util-colors-warning-warning-700">
               {conflictMessage}
@@ -44,14 +47,14 @@ export function ContactOptionItem({
               </span>
             )
           )}
+          <RecipientContactSummary contact={contact} sourceLabel={sourceLabel} />
         </span>
       </span>
-      <span className="flex items-center gap-1.5">
-        {[...new Set(contact.im_providers)].map((provider) => (
-          <RecipientChannelIcon key={provider} provider={provider} />
-        ))}
-        <ComboboxItemIndicator />
-      </span>
+      {added && (
+        <span className="system-xs-regular text-text-tertiary">
+          {t(($) => $['nodes.humanInputV2.recipients.added'], { ns: 'workflow' })}
+        </span>
+      )}
     </ComboboxItem>
   )
 }

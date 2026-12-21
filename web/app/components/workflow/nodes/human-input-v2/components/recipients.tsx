@@ -15,7 +15,6 @@ import {
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxItem,
-  ComboboxItemIndicator,
   ComboboxItemText,
   ComboboxList,
   ComboboxPopup,
@@ -26,9 +25,10 @@ import {
   ComboboxValue,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
-import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
@@ -75,9 +75,9 @@ type PickerAction = { key: string; action: 'add-email' | 'retry' | 'load-more'; 
 type PickerItem = RecipientItem | PickerAction
 const recipientTintClassName: Partial<Record<HumanInputV2Recipient['type'], string>> = {
   initiator:
-    'border-transparent bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+    'border-util-colors-indigo-indigo-200 bg-util-colors-indigo-indigo-100 system-xs-medium text-util-colors-indigo-indigo-700',
   all_workspace_contacts:
-    'border-transparent bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+    'border-util-colors-indigo-indigo-200 bg-util-colors-indigo-indigo-100 system-xs-medium text-util-colors-indigo-indigo-700',
   dynamic_email: 'border-transparent bg-util-colors-blue-blue-50 text-text-accent',
 }
 const actionIconClassName: Record<PickerAction['action'], string> = {
@@ -110,7 +110,8 @@ const RecipientsContent = ({
   const isDebouncing = keyword !== query.trim()
   const [source, setSource] = useState<SourceFilter>('all')
   const [emailError, setEmailError] = useState(false)
-  const [highlighted, setHighlighted] = useState<string>()
+  const [highlight, setHighlight] = useState<{ key: string; row?: Element }>()
+  const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const activeSourceRef = useRef<HTMLButtonElement>(null)
   const variableTriggerRef = useRef<HTMLButtonElement>(null)
@@ -377,8 +378,7 @@ const RecipientsContent = ({
     if (!item) addEmail()
     else if (!isDisabled(item)) choose(item)
   }
-  const infoName = (name: string) =>
-    t(($) => $['nodes.humanInputV2.recipients.contactInfo'], { ns: 'workflow', name })
+  const previewed = highlight?.row && results.find((item) => item.key === highlight.key)?.contact
   const inputHint = t(($) => $['nodes.humanInputV2.recipients.selectionHint'], {
     ns: 'workflow',
     count: value.length,
@@ -425,7 +425,14 @@ const RecipientsContent = ({
           setQuery(next)
           setEmailError(false)
         }}
-        onItemHighlighted={setHighlighted}
+        onItemHighlighted={(key, details) => {
+          // Typing highlights the first match on its own; only a row the user moved to is previewed.
+          const row =
+            details.reason === 'none'
+              ? undefined
+              : listRef.current?.querySelectorAll('[role="option"]')[details.index]
+          setHighlight(key === undefined ? undefined : { key, row })
+        }}
         onValueChange={(next, details) => {
           if (readonly || details.reason === 'escape-key') {
             details.cancel()
@@ -470,147 +477,121 @@ const RecipientsContent = ({
                       !(resolved.data?.data ?? []).some(
                         (contact) => contact.id === recipient.contact_id,
                       ))
-                  const recipientDetails =
-                    recipient.type === 'onetime_email'
-                      ? {
-                          title: t(($) => $['nodes.humanInputV2.recipients.emailLabel'], {
-                            ns: 'workflow',
-                          }),
-                          description: recipient.email,
-                        }
-                      : recipient.type === 'all_workspace_contacts'
-                        ? {
-                            title: item.label,
-                            description: t(
-                              ($) =>
-                                $['nodes.humanInputV2.recipients.allWorkspaceContactsDescription'],
-                              { ns: 'workflow' },
-                            ),
-                          }
-                        : undefined
                   return (
-                    <ComboboxChip
-                      key={item.key}
-                      onKeyDown={(event) => {
-                        // The chip owns keys only while the chip itself is focused. Its
-                        // information button and portalled content own their own commands.
-                        if (event.target !== event.currentTarget) event.preventBaseUIHandler()
-                      }}
-                      aria-label={item.label}
-                      aria-description={
-                        readonly
-                          ? undefined
-                          : t(($) => $['nodes.humanInputV2.recipients.removeHint'], {
+                    <Tooltip key={item.key} disabled={!item.contact}>
+                      <TooltipTrigger
+                        render={
+                          <ComboboxChip
+                            {...(readonly && item.contact && { role: 'group', tabIndex: 0 })}
+                            aria-label={
+                              item.contact
+                                ? `${item.label} · ${sourceLabel(item.contact.type)}`
+                                : item.label
+                            }
+                            aria-description={
+                              readonly
+                                ? undefined
+                                : t(($) => $['nodes.humanInputV2.recipients.removeHint'], {
+                                    ns: 'workflow',
+                                  })
+                            }
+                            aria-invalid={invalid || undefined}
+                            aria-describedby={
+                              [
+                                initiatorUnavailable
+                                  ? initiatorUnavailableId
+                                  : invalid
+                                    ? `${nodeId}-invalid-${index}`
+                                    : undefined,
+                                recipient.type === 'contact' && !item.contact
+                                  ? `${nodeId}-contact-${index}`
+                                  : undefined,
+                              ]
+                                .filter(Boolean)
+                                .join(' ') || undefined
+                            }
+                            className={cn(
+                              'gap-1 rounded-full ps-1',
+                              recipientTintClassName[recipient.type],
+                            )}
+                          />
+                        }
+                      >
+                        {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
+                        {recipient.type === 'onetime_email' && !invalid && (
+                          <RecipientAvatar
+                            identity={recipient.email.trim().toLocaleLowerCase()}
+                            name={recipient.email}
+                            size="xxs"
+                          />
+                        )}
+                        {invalid && (
+                          <span className="i-ri-error-warning-fill size-3.5 shrink-0" aria-hidden />
+                        )}
+                        {item.contact && (
+                          <RecipientAvatar
+                            identity={item.contact.id}
+                            name={item.contact.name}
+                            avatar={item.contact.avatar_url}
+                            size="xxs"
+                          />
+                        )}
+                        {recipient.type === 'all_workspace_contacts' && workspaceName && (
+                          <span aria-hidden>
+                            <WorkspaceAvatar
+                              name={workspaceName}
+                              size="xs"
+                              className="size-4 rounded-full"
+                            />
+                          </span>
+                        )}
+                        {recipient.type === 'dynamic_email' ? (
+                          <VariableLabelInEditor
+                            variables={recipient.selector}
+                            nodeType={
+                              availableNodes.find((node) => node.id === recipient.selector[0])?.data
+                                .type
+                            }
+                            nodeTitle={
+                              availableNodes.find((node) => node.id === recipient.selector[0])?.data
+                                .title
+                            }
+                          />
+                        ) : (
+                          <ComboboxChipText>{item.contact?.name ?? item.label}</ComboboxChipText>
+                        )}
+                        {recipient.type === 'all_workspace_contacts' &&
+                          workspaceContactCount !== undefined && (
+                            <span className="system-xs-regular text-text-tertiary">
+                              {workspaceContactCount}
+                            </span>
+                          )}
+                        {invalid && !initiatorUnavailable && (
+                          <span id={`${nodeId}-invalid-${index}`} className="sr-only">
+                            {invalidMessage}
+                          </span>
+                        )}
+                        {recipient.type === 'contact' && !item.contact && (
+                          <span id={`${nodeId}-contact-${index}`} className="sr-only">
+                            {recipient.contact_id}
+                          </span>
+                        )}
+                        {!readonly && (
+                          <ComboboxChipRemove
+                            aria-label={t(($) => $['nodes.humanInputV2.recipients.remove'], {
                               ns: 'workflow',
-                            })
-                      }
-                      aria-invalid={invalid || undefined}
-                      aria-describedby={
-                        [
-                          initiatorUnavailable
-                            ? initiatorUnavailableId
-                            : invalid
-                              ? `${nodeId}-invalid-${index}`
-                              : undefined,
-                          recipient.type === 'contact' && !item.contact
-                            ? `${nodeId}-contact-${index}`
-                            : undefined,
-                        ]
-                          .filter(Boolean)
-                          .join(' ') || undefined
-                      }
-                      className={cn(
-                        'gap-1 rounded-full ps-1',
-                        recipientTintClassName[recipient.type],
-                      )}
-                    >
-                      {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
-                      {recipient.type === 'onetime_email' && !invalid && (
-                        <RecipientAvatar
-                          identity={recipient.email.trim().toLocaleLowerCase()}
-                          name={recipient.email}
-                          size="xxs"
-                        />
-                      )}
-                      {invalid && (
-                        <span className="i-ri-error-warning-fill size-3.5 shrink-0" aria-hidden />
-                      )}
-                      {item.contact && (
-                        <RecipientAvatar
-                          identity={item.contact.id}
-                          name={item.contact.name}
-                          avatar={item.contact.avatar_url}
-                          size="xxs"
-                        />
-                      )}
-                      {recipient.type === 'all_workspace_contacts' && workspaceName && (
-                        <span aria-hidden>
-                          <WorkspaceAvatar
-                            name={workspaceName}
-                            size="xs"
-                            className="size-4 rounded-full"
+                              recipient: item.label,
+                            })}
                           />
-                        </span>
-                      )}
-                      {recipient.type === 'dynamic_email' ? (
-                        <VariableLabelInEditor
-                          variables={recipient.selector}
-                          nodeType={
-                            availableNodes.find((node) => node.id === recipient.selector[0])?.data
-                              .type
-                          }
-                          nodeTitle={
-                            availableNodes.find((node) => node.id === recipient.selector[0])?.data
-                              .title
-                          }
-                        />
-                      ) : (
-                        <ComboboxChipText>{item.contact?.name ?? item.label}</ComboboxChipText>
-                      )}
-                      {recipient.type === 'all_workspace_contacts' &&
-                        workspaceContactCount !== undefined && <span>{workspaceContactCount}</span>}
-                      {invalid && !initiatorUnavailable && (
-                        <span id={`${nodeId}-invalid-${index}`} className="sr-only">
-                          {invalidMessage}
-                        </span>
-                      )}
-                      {recipient.type === 'contact' && !item.contact && (
-                        <span id={`${nodeId}-contact-${index}`} className="sr-only">
-                          {recipient.contact_id}
-                        </span>
-                      )}
+                        )}
+                      </TooltipTrigger>
                       {item.contact && (
-                        <RecipientContactPreview
-                          contact={item.contact}
-                          sourceLabel={sourceLabel(item.contact.type)}
-                          triggerLabel={infoName(item.contact.name)}
-                        />
+                        <TooltipContent className="flex items-center gap-1">
+                          <span className="min-w-24 wrap-anywhere">{item.label}</span>
+                          <Badge size="xs">{sourceLabel(item.contact.type)}</Badge>
+                        </TooltipContent>
                       )}
-                      {!invalid && recipientDetails && (
-                        <Infotip>
-                          <InfotipTrigger
-                            aria-label={infoName(item.label)}
-                            iconVariant="information"
-                            size="sm"
-                            className="m-0.5"
-                          />
-                          <InfotipContent side="left" align="start">
-                            <InfotipTitle className="wrap-anywhere">
-                              {recipientDetails.title}
-                            </InfotipTitle>
-                            <p className="wrap-anywhere">{recipientDetails.description}</p>
-                          </InfotipContent>
-                        </Infotip>
-                      )}
-                      {!readonly && (
-                        <ComboboxChipRemove
-                          aria-label={t(($) => $['nodes.humanInputV2.recipients.remove'], {
-                            ns: 'workflow',
-                            recipient: item.label,
-                          })}
-                        />
-                      )}
-                    </ComboboxChip>
+                    </Tooltip>
                   )
                 })}
                 {!readonly && (
@@ -647,7 +628,7 @@ const RecipientsContent = ({
                         event.preventBaseUIHandler()
                         return
                       }
-                      if (event.key === 'Enter' && query.trim() && (!open || !highlighted)) {
+                      if (event.key === 'Enter' && query.trim() && (!open || !highlight)) {
                         event.preventDefault()
                         event.preventBaseUIHandler()
                         submitQuery()
@@ -687,6 +668,7 @@ const RecipientsContent = ({
               <Button
                 variant="ghost"
                 size="sm"
+                className="text-text-tertiary"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setOpen(true)
@@ -706,7 +688,12 @@ const RecipientsContent = ({
                   variable.type === VarType.string || variable.type === VarType.secret
                 }
                 trigger={
-                  <Button ref={variableTriggerRef} variant="ghost" size="sm">
+                  <Button
+                    ref={variableTriggerRef}
+                    variant="ghost"
+                    size="sm"
+                    className="text-text-tertiary"
+                  >
                     <span
                       className="i-custom-vender-line-others-global-variable size-3.5"
                       aria-hidden
@@ -788,7 +775,7 @@ const RecipientsContent = ({
                         count: results.length,
                       })}
               </ComboboxStatus>
-              <ComboboxList<PickerItem>>
+              <ComboboxList<PickerItem> ref={listRef}>
                 {(item) => {
                   const disabled = isDisabled(item)
                   if ('action' in item) {
@@ -823,7 +810,7 @@ const RecipientsContent = ({
                         key={item.key}
                         value={item.key}
                         contact={item.contact}
-                        disabled={disabled}
+                        added={disabled}
                         sourceLabel={sourceLabel(item.contact.type)}
                         conflictMessage={
                           conflict &&
@@ -854,9 +841,14 @@ const RecipientsContent = ({
                             ? `${optionDescriptionId} ${workspaceCountId}`
                             : optionDescriptionId
                         }
-                        className={cn('py-1', initiatorUnavailable && 'data-disabled:opacity-100')}
+                        className="group/special py-1 pe-3 data-disabled:opacity-100"
                       >
-                        <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={cn(
+                            'flex min-w-0 items-center gap-2',
+                            !initiatorUnavailable && 'group-data-disabled/special:opacity-50',
+                          )}
+                        >
                           {isInitiator ? (
                             <InitiatorAvatar
                               size="sm"
@@ -892,12 +884,22 @@ const RecipientsContent = ({
                             </span>
                           </span>
                         </span>
-                        <ComboboxItemIndicator />
+                        {isAdded(item.recipient) && (
+                          <span className="system-xs-regular text-text-tertiary">
+                            {t(($) => $['nodes.humanInputV2.recipients.added'], { ns: 'workflow' })}
+                          </span>
+                        )}
                       </ComboboxItem>
                     </Fragment>
                   )
                 }}
               </ComboboxList>
+              <RecipientContactPreview
+                preview={
+                  previewed && { contact: previewed, sourceLabel: sourceLabel(previewed.type) }
+                }
+                anchor={highlight?.row}
+              />
             </ComboboxPopup>
           </ComboboxPositioner>
         </ComboboxPortal>

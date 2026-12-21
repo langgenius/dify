@@ -76,46 +76,28 @@ const initiatorUnavailableMessage =
 beforeEach(resetContactApi)
 
 describe('recipient selection through generated queries', () => {
-  it('uses batch channel metadata after selecting a contact from search', async () => {
+  it('names a selected contact with its email and source', async () => {
     contactApi.batch.mockResolvedValue({ data: [{ ...contact, im_providers: ['feishu'] }] })
     const user = userEvent.setup()
     const observe = vi.fn()
     renderContactOwner(<Harness observe={observe} />, 'editor')
     await openPicker(user)
     await user.click(await screen.findByRole('option', { name: /^Evan Zhang/ }))
-    await user.click(
-      await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ }),
-    )
-    const dialog = await screen.findByRole('dialog', { name: contact.name })
-    expect(await within(dialog).findByRole('img', { name: 'Feishu' })).toBeVisible()
+    expect(await screen.findByLabelText(/^Evan Zhang.*contactSource\.workspace$/)).toBeVisible()
     expect(observe).toHaveBeenLastCalledWith([{ type: 'contact', contact_id: contact.id }])
     expect(contactApi.contacts).not.toHaveBeenCalled()
   })
 
-  it('restores selected contact channels through the editor-safe batch when details and the node reopen', async () => {
-    contactApi.batch.mockResolvedValue({ data: [{ ...contact, im_providers: ['feishu'] }] })
-    const user = userEvent.setup()
-    const observe = vi.fn()
+  it('restores selected contacts through the editor-safe batch when the node reopens', async () => {
     const selected: HumanInputV2Recipient[] = [{ type: 'contact', contact_id: contact.id }]
+    const observe = vi.fn()
     const first = renderContactOwner(<Harness initial={selected} observe={observe} />, 'editor')
-    const info = await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ })
-    await user.click(info)
-    let dialog = await screen.findByRole('dialog', { name: contact.name })
-    expect(within(dialog).getByRole('img', { name: 'Feishu' })).toBeVisible()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await user.click(info)
-    dialog = await screen.findByRole('dialog', { name: contact.name })
-    expect(within(dialog).getByRole('img', { name: 'Feishu' })).toBeVisible()
+    expect(await screen.findByText(contact.name)).toBeVisible()
     first.unmount()
     first.client.clear()
 
     renderContactOwner(<Harness initial={selected} observe={observe} />, 'editor')
-    await user.click(
-      await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ }),
-    )
-    dialog = await screen.findByRole('dialog', { name: contact.name })
-    expect(within(dialog).getByRole('img', { name: 'Feishu' })).toBeVisible()
+    expect(await screen.findByText(contact.name)).toBeVisible()
     expect(contactApi.batch).toHaveBeenCalledTimes(2)
     expect(contactApi.options).not.toHaveBeenCalled()
     expect(contactApi.contacts).not.toHaveBeenCalled()
@@ -346,7 +328,7 @@ describe('recipient selection through generated queries', () => {
     expect(observe).toHaveBeenLastCalledWith([{ type: 'onetime_email', email: 'evan@example.com' }])
   })
 
-  it('shows where a contact comes from and how to reach it before it is selected', async () => {
+  it('tells assistive technology where a contact comes from and how to reach it', async () => {
     contactApi.options.mockResolvedValue({
       data: [{ ...organizationContact, im_providers: ['feishu', 'slack', 'feishu'] }],
       total: 1,
@@ -357,12 +339,7 @@ describe('recipient selection through generated queries', () => {
     renderContactOwner(<Harness />)
     await openPicker(user)
     const option = await screen.findByRole('option', { name: /^Amanda Lin/ })
-    expect(within(option).getByText('contacts.type.platform')).toBeVisible()
-    expect(
-      within(option)
-        .getAllByRole('img')
-        .map((image) => image.getAttribute('aria-label')),
-    ).toEqual(['Feishu', 'Slack'])
+    expect(option).toHaveAccessibleName(/contacts\.type\.platform, Feishu, Slack$/)
     expect(within(option).queryByRole('button')).not.toBeInTheDocument()
   })
 
@@ -480,6 +457,33 @@ describe('recipient selection through generated queries', () => {
     expect(contactApi.contacts).not.toHaveBeenCalled()
   })
 
+  it('lets keyboard users read the email and source of a readonly contact', async () => {
+    const user = userEvent.setup()
+    renderContactOwner(<Harness initial={[{ type: 'contact', contact_id: contact.id }]} readonly />)
+    const chip = await screen.findByRole('group', {
+      name: /Evan Zhang · evan@example\.com · .*contactSource\.workspace$/,
+    })
+    await user.tab()
+    await user.tab()
+    expect(chip).toHaveFocus()
+    expect(await screen.findByText(`${contact.name} · ${contact.email}`)).toBeVisible()
+  })
+
+  it('marks contacts and special recipients that are already added', async () => {
+    const user = userEvent.setup()
+    renderContactOwner(
+      <Harness initial={[{ type: 'contact', contact_id: contact.id }, { type: 'initiator' }]} />,
+    )
+    await openPicker(user)
+    for (const name of [/^Evan Zhang/, initiatorLabel]) {
+      const option = await screen.findByRole('option', { name })
+      expect(option).toHaveAttribute('aria-disabled', 'true')
+      expect(within(option).getByText('workflow.nodes.humanInputV2.recipients.added')).toBeVisible()
+    }
+    const other = screen.getByRole('option', { name: /^Amanda Lin/ })
+    expect(within(other).queryByText(/recipients\.added/)).not.toBeInTheDocument()
+  })
+
   it('preserves readonly recipients without editable actions', async () => {
     renderContactOwner(<Harness initial={[{ type: 'contact', contact_id: contact.id }]} readonly />)
     expect(await screen.findByText(contact.name)).toBeInTheDocument()
@@ -490,67 +494,8 @@ describe('recipient selection through generated queries', () => {
 })
 
 describe('recipient keyboard editing preserves existing behavior', () => {
-  it.each(['{Enter}', ' '])(
-    'opens a selected contact information button with %s without editing recipients',
-    async (key) => {
-      const user = userEvent.setup(),
-        observe = vi.fn()
-      renderContactOwner(
-        <Harness initial={[{ type: 'contact', contact_id: contact.id }]} observe={observe} />,
-      )
-      const info = await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ })
-      info.focus()
-      await user.keyboard(key)
-      const dialog = await screen.findByRole('dialog', { name: contact.name })
-      expect(within(dialog).getByText(contact.email)).toBeVisible()
-      expect(dialog).toHaveFocus()
-      await user.keyboard('{Delete}{Backspace}')
-      expect(observe).not.toHaveBeenCalled()
-      await user.keyboard('{Escape}')
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      expect(info).toHaveFocus()
-      expect(observe).not.toHaveBeenCalled()
-    },
-  )
-
   it.each(['{Delete}', '{Backspace}'])(
-    '%s on a contact information button cannot remove its recipient',
-    async (key) => {
-      const user = userEvent.setup(),
-        observe = vi.fn()
-      renderContactOwner(
-        <Harness initial={[{ type: 'contact', contact_id: contact.id }]} observe={observe} />,
-      )
-      const info = await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ })
-      info.focus()
-      await user.keyboard(key)
-      expect(observe).not.toHaveBeenCalled()
-      expect(info).toHaveFocus()
-    },
-  )
-
-  it('keeps selected contact information keyboard accessible in readonly mode', async () => {
-    const user = userEvent.setup(),
-      observe = vi.fn()
-    renderContactOwner(
-      <Harness
-        initial={[{ type: 'contact', contact_id: contact.id }]}
-        observe={observe}
-        readonly
-      />,
-    )
-    const info = await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ })
-    info.focus()
-    await user.keyboard('{Enter}')
-    expect(await screen.findByRole('dialog', { name: contact.name })).toBeVisible()
-    await user.keyboard('{Delete}{Backspace}{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(info).toHaveFocus()
-    expect(observe).not.toHaveBeenCalled()
-  })
-
-  it.each(['{Delete}', '{Backspace}'])(
-    'retains chip arrow navigation and %s removal outside information controls',
+    'moves between chips with the arrow keys and removes one with %s',
     async (key) => {
       const user = userEvent.setup(),
         observe = vi.fn()
