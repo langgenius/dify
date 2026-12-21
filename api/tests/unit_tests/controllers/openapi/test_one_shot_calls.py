@@ -458,6 +458,12 @@ def test_a_run_gets_its_file_and_frees_the_slot_before_it_is_read(
     assert not world.calls.take_slot()
 
 
+def test_an_app_file_needs_the_name_of_its_variable(world: World) -> None:
+    text = world.error(CallTool.WRITE, RUN, inputs={}, files={"file": "r.pdf"})
+
+    assert text == 'Nothing ran: files: give each file its name: {"<name>": {"file": "<path>"}}.'
+
+
 def test_an_app_file_variable_takes_no_folder(world: World) -> None:
     text = world.error(CallTool.WRITE, RUN, inputs={}, files={"folder": "./docs"})
 

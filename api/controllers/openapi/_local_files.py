@@ -132,14 +132,16 @@ class _InputReader:
     def __init__(self, registered: RegisteredOp) -> None:
         body = registered.spec.catalog.body
         self._bind = registered.entry["bind"]
-        takes_folder = body is not None and _takes_folder(registered)
-        self._folders = folder_fields(body) if takes_folder else frozenset()
+        self._named = folder_fields(body) if body is not None else frozenset()
+        self._takes_folder = _takes_folder(registered)
         self.files: list[LocalFile] = []
 
     def read(self, name: str, value: Any) -> Any:
         if self._bind.get(name) != Bind.FILE:
             return value
-        return self._replaced(value, place=name, folder=name in self._folders)
+        if name in self._named and isinstance(value, dict) and _kind_of(value) is LocalKind.FILE:
+            raise LocalFileError(f'{name}: give each file its name: {{"<name>": {{"file": "<path>"}}}}.')
+        return self._replaced(value, place=name, folder=self._takes_folder and name in self._named)
 
     def _replaced(self, value: Any, *, place: str, folder: bool) -> Any:
         if value is None:
