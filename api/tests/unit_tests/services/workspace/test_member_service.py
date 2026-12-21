@@ -1020,6 +1020,69 @@ class TestMemberServiceCases:
         return gateway, replace
 
     @staticmethod
+    @pytest.fixture
+    def rbac_invitations(
+        account_domain: AccountDomain,
+        rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> WorkspaceInvitationService:
+        access, _ = rbac_access
+        monkeypatch.setattr(access, "permission_keys", lambda _workspace, _actor: {"workspace.member.manage"})
+        account_domain.delivery.acquire.return_value = nullcontext()
+        return WorkspaceInvitationService(
+            accounts=account_domain.accounts,
+            workspaces=account_domain.workspaces,
+            members=WorkspaceMemberService(
+                workspaces=account_domain.workspaces,
+                accounts=account_domain.repository,
+                access=access,
+                invitation_links=account_domain.delivery,
+            ),
+            invitations=account_domain.delivery,
+        )
+
+    @staticmethod
+    @pytest.mark.parametrize("role", ["normal", "admin"])
+    def test_a_single_rbac_invitation_assigns_the_role_that_stands_for_the_named_one(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
+        rbac_invitations: WorkspaceInvitationService,
+        role: str,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        _, assigned = rbac_access
+
+        invitation = rbac_invitations.invite(
+            RequestContext("request", None, owner_id, workspace_id), "invited@example.com", None, role
+        )
+
+        assert invitation.role == role
+        assert [(item.member_account_id, item.role_ids) for item in assigned.calls] == [
+            (invitation.account_id, [f"role-{role}"])
+        ]
+        # Accepting the link assigns the role again, from the same id.
+        assert account_domain.delivery.create.call_args.args[0].role == f"role-{role}"
+
+    @staticmethod
+    def test_an_rbac_role_that_cannot_be_found_leaves_no_member_behind(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        rbac_invitations: WorkspaceInvitationService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        monkeypatch.setattr(RBACService.Roles, "list", lambda *_args, **_kwargs: Paginated[RBACRole](data=[]))
+
+        with pytest.raises(ValueError, match="Builtin RBAC role not found"):
+            rbac_invitations.invite(
+                RequestContext("request", None, owner_id, workspace_id), "invited@example.com", None, "normal"
+            )
+
+        assert account_domain.repository.find_by_email("invited@example.com") is None
+        account_domain.delivery.create.assert_not_called()
+
+    @staticmethod
     @pytest.mark.parametrize(
         ("status", "already_joined"),
         [

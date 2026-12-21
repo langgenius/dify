@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from typing import Protocol
 
 from enums.account import TenantAccountRole
@@ -176,6 +177,10 @@ class WorkspaceMemberAccessGateway(Protocol):
 
     def owner_id(self, workspace_id: str, actor_id: str) -> str: ...
 
+    def builtin_role_id(self, workspace_id: str, actor_id: str, role: TenantAccountRole) -> str:
+        """The RBAC role that stands for a built-in workspace role; ValueError when the workspace has none."""
+        ...
+
     def assign_role(self, workspace_id: str, actor_id: str, member_id: str, role_id: str) -> None: ...
 
     def change_role(self, workspace_id: str, actor_id: str, member_id: str, role: TenantAccountRole) -> None: ...
@@ -285,6 +290,12 @@ class WorkspaceMemberService:
         )
         self._access.membership_changed(membership, operator_account_id)
         return WorkspaceMembership(workspace_id, account_id, role.value)
+
+    def assignable_role(self, workspace_id: str, operator_id: str, role: TenantAccountRole) -> str:
+        """What ``assign_role`` and an invitation take for a built-in role: its RBAC role id, else its name."""
+        if self._access.rbac_enabled:
+            return self._access.builtin_role_id(workspace_id, operator_id, role)
+        return role.value
 
     def assign_role(self, workspace_id: str, operator_id: str, member_id: str, role_id: str) -> None:
         self._access.assign_role(workspace_id, operator_id, member_id, role_id)
@@ -588,16 +599,22 @@ class WorkspaceInvitationService:
         language: str | None,
         role: str = "normal",
     ) -> WorkspaceInvitation:
-        """Invite one email with the same locked, invitation-aware admission as a batch.
+        """Invite one email to a built-in role, with the same locked, invitation-aware admission as a batch.
+
+        The role is resolved before anything is written, so a role that cannot be assigned leaves no member behind.
+        ``invite_many`` instead takes an RBAC role id while RBAC is on.
 
         Raises:
+            ValueError: The role is not a built-in one, or the workspace has no RBAC role for it.
             WorkspaceInvitationQuotaError: The invitation does not fit the member or seat limit.
             AccountAlreadyInTenantError: The account is already a member.
         """
         workspace_id = context.active_workspace_id
+        assignable = self._members.assignable_role(workspace_id, context.account_id, TenantAccountRole(role))
         with self._invitations.acquire(workspace_id):
             self._admit(workspace_id, (email,))
-            return self._invite(context, email, language, role)
+            invitation = self._invite(context, email, language, assignable)
+        return replace(invitation, role=role)
 
     def _invite(
         self,
