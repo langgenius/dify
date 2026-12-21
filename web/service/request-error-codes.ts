@@ -151,6 +151,8 @@ export const passthroughRequestErrorCodes = [
   'verification_failed',
   'web_app_access_denied',
   'web_login_unavailable',
+  'webapp_access_unavailable',
+  'webapp_public_access_disabled',
   'webapp_resources_changed',
   'webhook_trigger_not_found',
   'workflow_log_export_file_not_found',
