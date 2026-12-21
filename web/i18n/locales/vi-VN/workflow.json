@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "Giá trị không được để trống",
   "errorMsg.authRequired": "Yêu cầu xác thực",
   "errorMsg.configureModel": "Cấu hình mô hình",
+  "errorMsg.configureTestRunConnection": "Cấu hình kết nối cho lần chạy thử.",
   "errorMsg.duplicateOutputVariable": "Biến của nút đầu ra \"{{variable}}\" bị trùng lặp. Tên biến của nút đầu ra phải là duy nhất.",
   "errorMsg.endUserAuthWithTrigger": "Không hỗ trợ ủy quyền người dùng ứng dụng trong quy trình làm việc có trình kích hoạt.",
   "errorMsg.fieldRequired": "{{field}} là bắt buộc",

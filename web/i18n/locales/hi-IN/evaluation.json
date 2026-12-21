@@ -169,6 +169,8 @@
   "results.status.failed": "विफल",
   "results.status.passed": "पास",
   "results.title": "परीक्षण विवरण",
+  "testRunGuidance.action": "मूल्यांकन पर जाएँ",
+  "testRunGuidance.description": "एक साथ कई मामलों का परीक्षण करें और देखें कि कौन-से आउटपुट आपके मानदंडों को पूरा करते हैं।",
   "title": "मूल्यांकन",
   "unpublishedPreview.agents.description": "मूल्यांकन केवल प्रकाशित एजेंटों पर चलता है।",
   "unpublishedPreview.agents.title": "मूल्यांकन सेट करने से पहले अपना एजेंट प्रकाशित करें।",

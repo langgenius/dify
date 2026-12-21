@@ -171,6 +171,8 @@
   "results.status.failed": "Neuspešno",
   "results.status.passed": "Uspešno",
   "results.title": "Podrobnosti testa",
+  "testRunGuidance.action": "Pojdi na Vrednotenje",
+  "testRunGuidance.description": "Preizkusite več primerov hkrati in preverite, kateri izhodi ustrezajo vašim merilom.",
   "title": "Vrednotenje",
   "unpublishedPreview.agents.description": "Vrednotenje se izvaja samo na objavljenih agentih.",
   "unpublishedPreview.agents.title": "Pred nastavitvijo vrednotenja objavite svojega agenta.",

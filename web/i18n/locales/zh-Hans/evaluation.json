@@ -169,6 +169,8 @@
   "results.status.failed": "失败",
   "results.status.passed": "通过",
   "results.title": "测试详情",
+  "testRunGuidance.action": "前往评测",
+  "testRunGuidance.description": "一次测试多条用例，查看哪些输出符合预期标准。",
   "title": "评测",
   "unpublishedPreview.agents.description": "评测仅针对已发布的 Agent 运行。",
   "unpublishedPreview.agents.title": "请先发布 Agent，再配置评测。",

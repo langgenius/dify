@@ -169,6 +169,8 @@
   "results.status.failed": "Gagal",
   "results.status.passed": "Lulus",
   "results.title": "Detail Pengujian",
+  "testRunGuidance.action": "Buka Evaluasi",
+  "testRunGuidance.description": "Uji beberapa kasus sekaligus dan lihat output mana yang memenuhi kriteria Anda.",
   "title": "Evaluasi",
   "unpublishedPreview.agents.description": "Evaluasi hanya berjalan pada agen yang telah diterbitkan.",
   "unpublishedPreview.agents.title": "Terbitkan agen Anda sebelum menyiapkan evaluasi.",

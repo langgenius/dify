@@ -1,24 +1,18 @@
 'use client'
-import type { MetaData } from '../types'
-import type { PluginCategoryEnum, UpdatePluginPayload } from '@/app/components/plugins/types'
-import {
-  createDialogHandle,
-  Dialog,
-  DialogContent,
-  DialogTrigger,
-} from '@langgenius/dify-ui/dialog'
+import type { MetaData, PluginCategoryEnum } from '../types'
+import type { GitHubPlugin } from '../update-plugin/check-github-update'
+import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQueryClient } from '@tanstack/react-query'
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import PluginInfoContent from '../plugin-page/plugin-info'
-import {
-  beginGitHubPluginIntent,
-  checkGitHubPluginUpdate,
-} from '../update-plugin/check-github-update'
+import { PluginUpgradeBadge } from '../plugin-page/plugin-upgrade-badge'
+import { useGitHubPluginUpdate } from '../update-plugin/use-github-plugin-update'
 
 const i18nPrefix = 'action'
 
@@ -33,6 +27,45 @@ type Props = {
   onDelete?: () => void
   meta?: MetaData
 }
+
+function GitHubUpdateAction({ plugin }: { plugin: GitHubPlugin }) {
+  const { t } = useTranslation(['plugin'])
+  const queryClient = useQueryClient()
+  const { githubDialog, checkUpdate, showCheckVersion, requiresUpgrade } = useGitHubPluginUpdate()
+  if (!showCheckVersion) return null
+
+  const label = t(($) => $['action.checkForUpdates'], { ns: 'plugin' })
+  const icon = <span aria-hidden className="i-ri-loop-left-line size-4 text-text-tertiary" />
+
+  return (
+    <>
+      {githubDialog && (
+        <GitHubInstallDialog
+          handle={githubDialog}
+          onUpdated={() => invalidateInstalledPluginList(queryClient, plugin.declaration.category)}
+        />
+      )}
+      <Tooltip>
+        <TooltipTrigger
+          onClick={() => checkUpdate(plugin)}
+          render={
+            requiresUpgrade ? (
+              <Button variant="ghost" size="sm" className="h-6 px-1">
+                {icon}
+                <span className="sr-only">{label}</span>
+                <PluginUpgradeBadge />
+              </Button>
+            ) : (
+              <IconButton aria-label={label}>{icon}</IconButton>
+            )
+          }
+        />
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </>
+  )
+}
+
 const Action = ({
   author,
   pluginUniqueIdentifier,
@@ -45,45 +78,17 @@ const Action = ({
   meta,
 }: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
-  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
-  const queryClient = useQueryClient()
-  const handleFetchNewVersion = async () => {
-    const update = await checkGitHubPluginUpdate(
-      {
-        meta,
-        plugin_unique_identifier: pluginUniqueIdentifier,
-        declaration: { author, category, name: pluginName },
-      },
-      beginGitHubPluginIntent(queryClient),
-    )
-    if (update) githubDialog.openWithPayload(update)
-  }
 
   return (
     <div className="flex space-x-1">
       {isShowFetchNewVersion && (
-        <GitHubInstallDialog
-          handle={githubDialog}
-          onUpdated={() => invalidateInstalledPluginList(queryClient, category)}
+        <GitHubUpdateAction
+          plugin={{
+            meta,
+            plugin_unique_identifier: pluginUniqueIdentifier,
+            declaration: { author, category, name: pluginName },
+          }}
         />
-      )}
-      {/* Only plugin installed from GitHub need to check if it's the new version  */}
-      {isShowFetchNewVersion && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <IconButton
-                aria-label={t(($) => $[`${i18nPrefix}.checkForUpdates`], { ns: 'plugin' })}
-                onClick={handleFetchNewVersion}
-              >
-                <span aria-hidden className="i-ri-loop-left-line size-4 text-text-tertiary" />
-              </IconButton>
-            }
-          />
-          <TooltipContent>
-            {t(($) => $[`${i18nPrefix}.checkForUpdates`], { ns: 'plugin' })}
-          </TooltipContent>
-        </Tooltip>
       )}
       {isShowInfo && (
         <Dialog>

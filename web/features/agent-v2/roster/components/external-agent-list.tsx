@@ -3,7 +3,7 @@
 import type { ExternalAgentAssetResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
@@ -67,6 +67,7 @@ type ExternalAgentListProps = {
   agents: readonly ExternalAgentListItem[]
   filtered: boolean
   onClearFilters: () => void
+  emptyActions?: ReactNode
   editDialog?: DialogHandle<ExternalAgentEditRequest>
   confirmation?: AlertDialogHandle<ExternalAgentConfirmationRequest>
   canReadDetails?: boolean
@@ -329,6 +330,7 @@ export function ExternalAgentList({
   agents,
   filtered,
   onClearFilters,
+  emptyActions,
   editDialog,
   confirmation,
   canReadDetails = true,
@@ -338,7 +340,12 @@ export function ExternalAgentList({
   const { t } = useTranslation(['agentRoster'])
 
   if (agents.length === 0) {
-    return <ExternalAgentEmptyState onClearFilters={filtered ? onClearFilters : undefined} />
+    return (
+      <ExternalAgentEmptyState
+        onClearFilters={filtered ? onClearFilters : undefined}
+        actions={emptyActions}
+      />
+    )
   }
 
   return (

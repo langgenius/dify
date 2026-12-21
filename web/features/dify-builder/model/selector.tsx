@@ -46,7 +46,7 @@ const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSele
     <Button
       type="button"
       variant="ghost"
-      size="small"
+      size="sm"
       disabled={suspended || readonly}
       focusableWhenDisabled={!suspended}
       className="h-auto min-w-0 gap-0.5 p-1 system-xs-regular text-text-tertiary hover:bg-state-base-hover"

@@ -100,10 +100,10 @@ describe('Alert', () => {
             <AlertTitle>Current draft will be overwritten.</AlertTitle>
             <AlertDescription>Export the workflow as a backup before importing.</AlertDescription>
             <AlertActions>
-              <Button size="small" variant="primary">
+              <Button size="sm" variant="primary">
                 Backup current draft
               </Button>
-              <Button size="small">Import anyway</Button>
+              <Button size="sm">Import anyway</Button>
             </AlertActions>
           </Alert>
           <Alert type="error">

@@ -171,6 +171,8 @@
   "results.status.failed": "Niezaliczone",
   "results.status.passed": "Zaliczone",
   "results.title": "Szczegóły testu",
+  "testRunGuidance.action": "Przejdź do Ewaluacji",
+  "testRunGuidance.description": "Testuj wiele przypadków naraz i sprawdzaj, które wyniki spełniają Twoje kryteria.",
   "title": "Ewaluacja",
   "unpublishedPreview.agents.description": "Ewaluacja działa tylko na opublikowanych agentach.",
   "unpublishedPreview.agents.title": "Opublikuj agenta przed skonfigurowaniem ewaluacji.",

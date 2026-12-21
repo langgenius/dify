@@ -61,6 +61,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageManifest,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_import_source import download_app_import_source
 from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import DslImportWarning, serialize_app_dsl
@@ -78,11 +79,13 @@ class RosterAgentPackageExporter:
         self,
         *,
         store: RosterAgentPackageStore,
+        workspace_skills: WorkspaceSkillReader,
         storage_backend: PackageStorageReader,
         dependency_provider: Callable[[str, list[str]], list[PluginDependency]] | None = None,
     ) -> None:
         """Inject the source of export data and external dependency discovery."""
         self._store = store
+        self._workspace_skills = workspace_skills
         self._storage = storage_backend
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
@@ -143,7 +146,7 @@ class RosterAgentPackageExporter:
             app.site = SiteDsl.model_validate(site_data)
         dependency_ids = extract_agent_soul_dependencies(package.soul)
 
-        resources.collect_workspace_skills()
+        resources.collect_workspace_skills(self._workspace_skills)
         app.dependencies = self._dependency_provider(tenant_id, dependency_ids)
         return app, resources
 

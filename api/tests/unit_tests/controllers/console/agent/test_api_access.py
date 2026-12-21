@@ -29,6 +29,11 @@ from yarl import URL
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
+from controllers.console.agent.audio import (
+    AgentChatMessageAudioApi,
+    AgentChatMessageTextApi,
+    AgentTextToSpeechVoicesApi,
+)
 from controllers.console.agent.build_session import (
     AgentBuildDraftApi,
     AgentBuildDraftApplyApi,
@@ -82,7 +87,7 @@ from controllers.console.app.agent_config_inspector import (
     AgentConfigManifestByAgentApi,
     AgentConfigSkillFileDownloadByAgentApi,
 )
-from controllers.console.app.audio import AgentChatMessageAudioApi, AgentChatMessageTextApi, AgentTextToSpeechVoicesApi
+from controllers.console.app.app import AppApiStatus, AppNameApi, AppSiteStatus
 from controllers.console.app.completion import (
     _BUILD_CHAT_FINALIZATION_QUERY,
     AgentBuildChatFinalizeApi,
@@ -305,6 +310,9 @@ def harness(
         api.add_resource(AgentComposerApi, "/agent/<uuid:agent_id>/composer")
         api.add_resource(AgentComposerCandidatesApi, "/agent/<uuid:agent_id>/composer/candidates")
         api.add_resource(AgentComposerValidateApi, "/agent/<uuid:agent_id>/composer/validate")
+        api.add_resource(AppApiStatus, "/apps/<uuid:app_id>/api-enable")
+        api.add_resource(AppSiteStatus, "/apps/<uuid:app_id>/site-enable")
+        api.add_resource(AppNameApi, "/apps/<uuid:app_id>/name")
         api.add_resource(AgentApiAccessApi, "/agent/<uuid:agent_id>/api-access")
         api.add_resource(AgentApiStatusApi, "/agent/<uuid:agent_id>/api-enable")
         api.add_resource(AgentAppListApi, "/agent")
@@ -438,6 +446,22 @@ def test_unpublished_cannot_enable_and_foreign_agents_are_not_found(harness: Har
     foreign_id, _ = harness.create_agent(published=True, tenant_id=str(uuid4()))
     assert harness.get(foreign_id).status_code == HTTPStatus.NOT_FOUND
     assert harness.set(foreign_id, True).status_code == HTTPStatus.NOT_FOUND
+
+
+@pytest.mark.parametrize("surface", ["api", "site"])
+def test_generic_app_routes_reject_unpublished_agent_access(harness: Harness, surface: str) -> None:
+    _, app_id = harness.create_agent()
+    response = harness.client.post(
+        f"/console/api/apps/{app_id}/{surface}-enable", headers=harness.headers, json={f"enable_{surface}": True}
+    )
+
+    assert response.status_code == HTTPStatus.CONFLICT
+    assert response.get_json()["code"] == "agent_not_published"
+    with harness.sessions() as session:
+        app = session.get(App, app_id)
+        assert app is not None
+        assert not app.enable_api
+        assert not app.enable_site
 
 
 def test_log_identity_search_requires_a_keyword_and_an_owned_agent(harness: Harness) -> None:

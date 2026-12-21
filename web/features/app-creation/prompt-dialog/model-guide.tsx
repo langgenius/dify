@@ -54,7 +54,7 @@ function ModelGuideContent({ modelStatus, isCheckingModel, retryModelCheck }: Mo
       </PopoverDescription>
       {modelStatus === 'error' && (
         <Button
-          size="small"
+          size="sm"
           className="self-start"
           loading={isCheckingModel}
           onClick={retryModelCheck}
@@ -64,7 +64,7 @@ function ModelGuideContent({ modelStatus, isCheckingModel, retryModelCheck }: Mo
       )}
       {modelStatus === 'unavailable' && canConfigure && (
         <PopoverClose
-          render={<Button type="button" size="small" className="self-start" />}
+          render={<Button type="button" size="sm" className="self-start" />}
           onClick={() => void setSettings('provider')}
         >
           {t(($) => $['errorMsg.configureModel'], { ns: 'workflow' })}

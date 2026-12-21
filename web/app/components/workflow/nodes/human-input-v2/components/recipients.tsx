@@ -11,6 +11,7 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxItem,
@@ -68,6 +69,13 @@ type RecipientItem = {
   label: string
   recipient: HumanInputV2Recipient
   contact?: ContactOption
+}
+const recipientTintClassName: Partial<Record<HumanInputV2Recipient['type'], string>> = {
+  initiator:
+    'border-transparent bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+  all_workspace_contacts:
+    'border-transparent bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+  dynamic_email: 'border-transparent bg-util-colors-blue-blue-50 text-text-accent',
 }
 const sourceFilters: SourceFilter[] = ['all', 'workspace', 'organization', 'external']
 const getContactLabel = (contact: ContactOption) =>
@@ -368,7 +376,7 @@ const RecipientsContent = ({
           }
         }}
       >
-        <ComboboxInputGroup className="min-h-20 flex-col items-stretch py-2 data-readonly:opacity-70">
+        <ComboboxInputGroup className="min-h-20 flex-col items-stretch pb-2 data-readonly:opacity-70">
           <ComboboxValue<string, true>>
             {() => (
               <ComboboxChips
@@ -443,11 +451,9 @@ const RecipientsContent = ({
                           .join(' ') || undefined
                       }
                       className={cn(
-                        'rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700',
-                        recipient.type === 'all_workspace_contacts' &&
-                          'bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
+                        'gap-1 rounded-full ps-1',
+                        recipientTintClassName[recipient.type],
                       )}
-                      data-recipient-type={recipient.type}
                     >
                       {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
                       {recipient.type === 'onetime_email' && !invalid && (
@@ -490,9 +496,7 @@ const RecipientsContent = ({
                           }
                         />
                       ) : (
-                        <span className="max-w-65 truncate">
-                          {item.contact?.name ?? item.label}
-                        </span>
+                        <ComboboxChipText>{item.contact?.name ?? item.label}</ComboboxChipText>
                       )}
                       {recipient.type === 'all_workspace_contacts' &&
                         workspaceContactCount !== undefined && <span>{workspaceContactCount}</span>}
@@ -548,14 +552,9 @@ const RecipientsContent = ({
                     })}
                     aria-describedby={`${nodeId}-selection-hint${emailError ? ` ${nodeId}-recipient-email-error` : ''}`}
                     aria-invalid={emailError}
-                    placeholder={
-                      value.length
-                        ? ''
-                        : t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
-                            ns: 'workflow',
-                          })
-                    }
-                    className="min-w-4 py-0.5"
+                    placeholder={t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
+                      ns: 'workflow',
+                    })}
                     onKeyDown={(event) => {
                       if (isImeComposing(event)) return
                       if (
@@ -648,7 +647,7 @@ const RecipientsContent = ({
                 render={
                   <Button
                     variant="ghost"
-                    size="small"
+                    size="sm"
                     onClick={() => {
                       inputRef.current?.focus()
                     }}
@@ -667,7 +666,7 @@ const RecipientsContent = ({
                   variable.type === VarType.string || variable.type === VarType.secret
                 }
                 trigger={
-                  <Button ref={variableTriggerRef} variant="ghost" size="small">
+                  <Button ref={variableTriggerRef} variant="ghost" size="sm">
                     <span
                       className="i-custom-vender-line-others-global-variable size-3.5"
                       aria-hidden
@@ -683,7 +682,7 @@ const RecipientsContent = ({
                 }}
               />
               {!open && query.includes('@') && (
-                <Button size="small" onClick={addEmail}>
+                <Button size="sm" onClick={addEmail}>
                   {t(($) => $['nodes.humanInputV2.recipients.addEmail'], { ns: 'workflow' })}
                 </Button>
               )}
@@ -898,18 +897,18 @@ const RecipientsContent = ({
                 }}
               </ComboboxList>
               {query.includes('@') && (
-                <Button size="small" onClick={addEmail}>
+                <Button size="sm" onClick={addEmail}>
                   {t(($) => $['nodes.humanInputV2.recipients.addEmail'], { ns: 'workflow' })}
                 </Button>
               )}
               {search.isError && (
-                <Button size="small" onClick={() => void search.refetch()}>
+                <Button size="sm" onClick={() => void search.refetch()}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               )}
               {(search.hasNextPage || (search.data?.pages.length ?? 0) > 1) && (
                 <Button
-                  size="small"
+                  size="sm"
                   loading={search.isFetchingNextPage}
                   aria-disabled={!search.hasNextPage || search.isFetchingNextPage}
                   onClick={() => {

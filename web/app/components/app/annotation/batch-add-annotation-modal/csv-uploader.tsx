@@ -42,7 +42,7 @@ const CSVUploader = ({ file, updateFile }: Props) => {
                 {t(($) => $['batchModal.csvUploadTitle'], { ns: 'appAnnotation' })}
                 <FileDropTrigger
                   aria-describedby={describedBy}
-                  className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent"
+                  className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
                 >
                   {t(($) => $['batchModal.browse'], { ns: 'appAnnotation' })}
                 </FileDropTrigger>
