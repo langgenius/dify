@@ -286,6 +286,51 @@ describe('Sheet', () => {
       await expect.poll(() => getSheet('Order')).not.toHaveAttribute('data-resizing')
     })
 
+    it('should stay stacked when a sibling child sheet closes after another takes over', async () => {
+      await widenViewport()
+      const renderSiblings = (firstOpen: boolean, secondOpen: boolean) => (
+        <Sheet open>
+          <SheetContent className="w-140">
+            <SheetHeader>
+              <SheetTitle>Order</SheetTitle>
+            </SheetHeader>
+            <Sheet open={firstOpen}>
+              <SheetContent className="w-100">
+                <SheetHeader>
+                  <SheetTitle>Shipment</SheetTitle>
+                </SheetHeader>
+              </SheetContent>
+            </Sheet>
+            <Sheet open={secondOpen}>
+              <SheetContent className="w-120">
+                <SheetHeader>
+                  <SheetTitle>Carrier</SheetTitle>
+                </SheetHeader>
+              </SheetContent>
+            </Sheet>
+          </SheetContent>
+        </Sheet>
+      )
+
+      const screen = await render(renderSiblings(true, false))
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(400)
+      await expect.poll(() => getPeek('Order', 'Shipment')).toBe(14)
+
+      await screen.rerender(renderSiblings(true, true))
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(480)
+      await expect.poll(() => getPeek('Order', 'Carrier')).toBe(14)
+
+      await screen.rerender(renderSiblings(false, true))
+      expect(getSheet('Order')).toHaveAttribute('data-stacked')
+      expect(getSheet('Order').style.getPropertyValue('--sheet-frontmost-width')).toBe('480px')
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(480)
+      await expect.poll(() => getPeek('Order', 'Carrier')).toBe(14)
+
+      await screen.rerender(renderSiblings(false, false))
+      await expect.poll(() => getSheet('Order')).not.toHaveAttribute('data-stacked')
+      await expect.poll(() => getSheet('Order').offsetWidth).toBe(560)
+    })
+
     it('should keep a fractional content width while covered', async () => {
       await widenViewport()
       const width = 'w-[400.4px]'
