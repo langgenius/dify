@@ -48,6 +48,7 @@ from services.app.console_service import (
     InvalidAppAccessModesError,
 )
 from services.app.import_service import AppDefinitionImports
+from services.app.initial_access import start_like_source, start_private
 from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
 from services.app_import_source import download_app_import_source, try_read_yaml
@@ -172,7 +173,6 @@ class ConsoleAppPermissions(AppPermissions):
         return self.snapshot.app.permission_keys_by_resource_ids(app_ids)
 
 
-class EnterpriseConsoleAppAccess(ConsoleAppAccess):
 def require_undeployed_app(app_id: str) -> None:
     """Return when no environment runs the app, so deleting it takes no deployment's source away.
 
@@ -190,6 +190,7 @@ def require_undeployed_app(app_id: str) -> None:
         raise AppStillDeployedError
 
 
+class EnterpriseConsoleAppAccess(ConsoleAppAccess):
     @override
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
         if not dify_config.RBAC_ENABLED:
@@ -217,9 +218,7 @@ def require_undeployed_app(app_id: str) -> None:
 
     @override
     def inherit_access(self, source_app_id: str, app_id: str) -> None:
-        if not SystemFeatureService.is_webapp_auth_enabled():
-            return
-        EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, app_id)
+        start_like_source(source_app_id, app_id)
 
     def __init__(self, *, members: MemberService) -> None:
         self._members = members
@@ -333,7 +332,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             discarded=_DISCARDED_IMPORT_STATUSES,
         )
         if result.created_app_id:
-            AppService.initialize_webapp_access(result.created_app_id)
+            start_private(result.created_app_id)
         return result
 
     @override
@@ -391,7 +390,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             result, tenant_id=context.active_workspace_id, account_id=context.account_id
         )
         if result.created_app_id:
-            AppService.initialize_webapp_access(result.created_app_id)
+            start_private(result.created_app_id)
         return result
 
     @override
@@ -576,12 +575,6 @@ def notify_app_created(context: RequestContext, app: AppRecord) -> None:
         account_id=context.account_id,
         backing_agent_id=app.bound_agent_id,
     )
-
-
-def inherit_agent_webapp_access(source_app_id: str, target_app_id: str) -> None:
-    """Apply the source App's Enterprise access mode to the committed copy."""
-    if SystemFeatureService.is_webapp_auth_enabled():
-        EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, target_app_id)
 
 
 def notify_app_deleted(context: RequestContext, deleted: AppDeletion) -> None:

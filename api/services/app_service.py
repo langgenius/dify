@@ -18,7 +18,7 @@ from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.tool_configuration import mask_agent_tool_parameters
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
-from enums import DeploymentEdition, WebAppAccessMode
+from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
@@ -48,6 +48,7 @@ from repositories.agent.agent_runtime_app import create_backing_agent_for_app, s
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.app.initial_access import start_private
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -423,7 +424,7 @@ class AppService:
             )
         )
 
-        self.initialize_webapp_access(app.id)
+        start_private(app.id)
 
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(app.tenant_id)
@@ -715,17 +716,11 @@ class AppService:
         return AppCreationSettings(dict(app_template["app"]), default_model_config)
 
     @staticmethod
-    def initialize_webapp_access(app_id: str) -> None:
-        """Make a newly created app private; the enterprise server treats an app without a setting as public."""
-        if SystemFeatureService.is_webapp_auth_enabled():
-            EnterpriseService.WebAppAuth.update_app_access_mode(app_id, WebAppAccessMode.PRIVATE)
-
-    @staticmethod
     def notify_created_app(*, event: AppEvent, account_id: str, backing_agent_id: str | None) -> None:
         app_was_created.send(event, created_records_initialized=True)
         initialize_access = _CREATED_APP_ACCESS_INITIALIZERS.get(AppMode(event.mode), _initialize_created_app_access)
         initialize_access(_CreatedApp(event.tenant_id, account_id, event.id, backing_agent_id))
-        AppService.initialize_webapp_access(event.id)
+        start_private(event.id)
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(event.tenant_id)
 

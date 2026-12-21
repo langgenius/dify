@@ -4180,13 +4180,13 @@ def test_agent_copy_requires_workspace_create_even_for_source_owner(harness: Har
 
 @pytest.mark.parametrize(
     ("read_status", "expected_mode"),
-    [(HTTPStatus.OK, "private"), (HTTPStatus.NOT_FOUND, "public")],
-    ids=["inherit-private", "fallback-public"],
+    [(HTTPStatus.OK, "public"), (HTTPStatus.NOT_FOUND, "private")],
+    ids=["inherit-public", "unreadable-starts-private"],
 )
 def test_agent_copy_inherits_enterprise_webapp_access(
     harness: Harness, read_status: HTTPStatus, expected_mode: str
 ) -> None:
-    """Inherit a readable source mode, or use public when Enterprise cannot read the source."""
+    """Inherit a readable source mode, or start private when Enterprise cannot read the source."""
     agent_id, source_app_id = harness.create_agent()
     with harness.sessions.begin() as session:
         snapshot = AgentConfigSnapshot(
@@ -4199,7 +4199,7 @@ def test_agent_copy_inherits_enterprise_webapp_access(
     updates: list[dict[str, str]] = []
     modes: dict[str, str] = {}
     source_settings: dict[str, object] = (
-        {"accessMode": "private"} if read_status == HTTPStatus.OK else {"message": "Missing app settings"}
+        {"accessMode": "public"} if read_status == HTTPStatus.OK else {"message": "Missing app settings"}
     )
 
     class EnterpriseHandler(BaseHTTPRequestHandler):

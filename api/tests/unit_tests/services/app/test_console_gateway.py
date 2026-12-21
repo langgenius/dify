@@ -369,12 +369,12 @@ def test_copy_finishes_transactions_before_external_access(
         calls.append("read_access")
         if missing_settings:
             raise ValueError("No settings")
-        return WebAppSettings(accessMode="private")
+        return WebAppSettings(accessMode="public")
 
     def set_access(app_id: str, access_mode: str) -> None:
         assert not copy_connections
         assert app_id == copied_id
-        assert access_mode == ("public" if missing_settings else "private")
+        assert access_mode == ("private" if missing_settings else "public")
         with sqlite_session_factory() as session:
             assert session.get(App, copied_id) is not None
         calls.append("write_access")
@@ -518,7 +518,6 @@ def test_enterprise_decides_whether_an_app_is_deployed(
 def test_only_enterprise_deploys_apps(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    rbac_domain: RBACDomain,
     edition: DeploymentEdition,
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=edition)

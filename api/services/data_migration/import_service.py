@@ -27,8 +27,8 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from services.app.initial_access import start_private
 from services.app_dsl_service import AppDslService
-from services.app_service import AppService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
     ConflictStrategy,
@@ -367,7 +367,7 @@ class MigrationImportService:
             raise MigrationDataError(f"Workflow import did not return an app id: {workflow_data.get('name')}")
         session.commit()
         if import_result.created_app_id:
-            AppService.initialize_webapp_access(import_result.created_app_id)
+            start_private(import_result.created_app_id)
         return import_result.app_id
 
     def _rewrite_workflow_dsl_provider_ids(self, dsl_content: str, id_mapping: dict[str, str]) -> str:
