@@ -53,6 +53,12 @@ class ModelProviderPaymentLinkClient(Protocol):
     ) -> billing.GetModelProviderPaymentLinkReply: ...
 
 
+class QuotaReserveClient(Protocol):
+    """Callable generated-client operation used to reserve quota."""
+
+    def __call__(self, *, body: billing.QuotaReserveReq) -> billing.QuotaReserveReply: ...
+
+
 class SubscriptionCleanupWhitelistClient(Protocol):
     """Callable generated-client operation used to retrieve the subscription cleanup whitelist."""
 
@@ -76,14 +82,16 @@ class BillingService:
         tenant_id: str,
         exclude_vector_space: bool = False,
         *,
-        subscription_info: SubscriptionInfoClient = billing.subscription_get_subscription_info,
+        subscription_info: SubscriptionInfoClient | None = None,
     ) -> billing.GetSubscriptionInfoReply:
         """Fetch tenant subscription info through the generated billing operation.
 
         The injected operation receives the tenant ID and vector-space exclusion flag;
-        its reply and errors pass through unchanged. The default preserves existing callers.
+        its reply and errors pass through unchanged. When omitted, the generated operation
+        is resolved at call time, preserving existing callers.
         """
-        return subscription_info(tenant_id=tenant_id, exclude_vector_space=exclude_vector_space)
+        client = subscription_info if subscription_info is not None else billing.subscription_get_subscription_info
+        return client(tenant_id=tenant_id, exclude_vector_space=exclude_vector_space)
 
     @classmethod
     def get_vector_space(
@@ -126,9 +134,18 @@ class BillingService:
         amount: int = 1,
         meta: Mapping[str, object] | None = None,
         bucket: str = "",
+        *,
+        quota_reserve_client: QuotaReserveClient | None = None,
     ) -> billing.QuotaReserveReply:
-        """Reserve quota before task execution."""
-        return billing.quota_reserve(
+        """Reserve quota before task execution.
+
+        The injected client receives the generated `billing.QuotaReserveReq` and returns
+        the generated `billing.QuotaReserveReply`. The keyword-only
+        `quota_reserve_client` defaults to `billing.quota_reserve` at call time; client
+        errors propagate unchanged.
+        """
+        client = quota_reserve_client if quota_reserve_client is not None else billing.quota_reserve
+        return client(
             body=billing.QuotaReserveReq(
                 tenant_id=tenant_id,
                 feature_key=feature_key,

@@ -14,6 +14,7 @@ from services.billing_service import (
     BillingService,
     InvoiceClient,
     ModelProviderPaymentLinkClient,
+    QuotaReserveClient,
     SubscriptionCleanupWhitelistClient,
     SubscriptionPaymentLinkClient,
     VectorSpaceClient,
@@ -67,6 +68,15 @@ class TestBillingServiceSubscriptionInfo:
             "tenant_id": [TENANT_ID],
             "exclude_vector_space": ["true"],
         }
+
+    def test_get_info_resolves_generated_client_at_call_time(self) -> None:
+        reply = builders.subscription_info("team")
+
+        with patch.object(billing, "subscription_get_subscription_info", return_value=reply) as get_info:
+            result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
+
+        assert result is reply
+        get_info.assert_called_once_with(tenant_id=TENANT_ID, exclude_vector_space=True)
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
     def test_get_vector_space_uses_the_generated_billing_client(
@@ -330,6 +340,18 @@ class TestBillingServiceSubscriptionInfo:
         assert fake.calls == [(tenant_id, True)]
 
 
+class FakeQuotaReserveClient:
+    """Typed in-memory replacement for the generated quota operation."""
+
+    def __init__(self, reply: billing.QuotaReserveReply) -> None:
+        self.reply = reply
+        self.calls: list[billing.QuotaReserveReq] = []
+
+    def __call__(self, *, body: billing.QuotaReserveReq) -> billing.QuotaReserveReply:
+        self.calls.append(body)
+        return self.reply
+
+
 class TestBillingServiceQuotaOperations:
     """Quota calls build the generated request bodies and return the generated replies."""
 
@@ -347,37 +369,68 @@ class TestBillingServiceQuotaOperations:
 
     def test_quota_reserve_sends_bucket_and_string_meta(self) -> None:
         reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
+        fake_client = FakeQuotaReserveClient(reply)
+        client: QuotaReserveClient = fake_client
+
+        result = BillingService.quota_reserve(
+            tenant_id="t1",
+            feature_key="credit_pool",
+            request_id="req-1",
+            amount=2,
+            meta={"source": "llm.invoke", "attempt": 1},
+            bucket="trial",
+            quota_reserve_client=client,
+        )
+
+        assert result is reply
+        assert len(fake_client.calls) == 1
+        assert fake_client.calls[0] == billing.QuotaReserveReq(
+            tenant_id="t1",
+            feature_key="credit_pool",
+            request_id="req-1",
+            amount=2,
+            meta={"source": "llm.invoke", "attempt": "1"},
+            bucket="trial",
+        )
+
+    def test_quota_reserve_defaults_to_empty_bucket_and_meta(self) -> None:
+        reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
+        fake_client = FakeQuotaReserveClient(reply)
+        client: QuotaReserveClient = fake_client
+
+        result = BillingService.quota_reserve(
+            tenant_id="t1",
+            feature_key="trigger_event",
+            request_id="req-1",
+            quota_reserve_client=client,
+        )
+
+        assert result is reply
+        assert len(fake_client.calls) == 1
+        assert fake_client.calls[0] == billing.QuotaReserveReq(
+            tenant_id="t1", feature_key="trigger_event", request_id="req-1", amount=1, meta={}, bucket=""
+        )
+
+    def test_quota_reserve_resolves_generated_client_at_call_time(self) -> None:
+        reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
 
         with patch.object(billing, "quota_reserve", return_value=reply) as reserve:
             result = BillingService.quota_reserve(
                 tenant_id="t1",
-                feature_key="credit_pool",
+                feature_key="trigger_event",
                 request_id="req-1",
-                amount=2,
-                meta={"source": "llm.invoke", "attempt": 1},
-                bucket="trial",
             )
 
         assert result is reply
         reserve.assert_called_once_with(
             body=billing.QuotaReserveReq(
                 tenant_id="t1",
-                feature_key="credit_pool",
+                feature_key="trigger_event",
                 request_id="req-1",
-                amount=2,
-                meta={"source": "llm.invoke", "attempt": "1"},
-                bucket="trial",
+                amount=1,
+                meta={},
+                bucket="",
             )
-        )
-
-    def test_quota_reserve_defaults_to_empty_bucket_and_meta(self) -> None:
-        reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
-
-        with patch.object(billing, "quota_reserve", return_value=reply) as reserve:
-            BillingService.quota_reserve(tenant_id="t1", feature_key="trigger_event", request_id="req-1")
-
-        assert reserve.call_args.kwargs["body"] == billing.QuotaReserveReq(
-            tenant_id="t1", feature_key="trigger_event", request_id="req-1", amount=1, meta={}, bucket=""
         )
 
     def test_quota_commit_builds_the_request(self) -> None:
