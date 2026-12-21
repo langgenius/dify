@@ -585,6 +585,48 @@ it('saves newly applied features when a follower requests synchronization', asyn
   )
 })
 
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves the merged graph after a follower updates a variable while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    vi.mocked(collaborationManager.refreshGraphSynchronously).mockRestore()
+    vi.spyOn(collaborationManager, 'getNodes').mockReturnValue([
+      createStartNode({ id: 'start', data: { title: 'Updated by peer', variables: [] } }),
+    ])
+
+    await act(async () => {
+      await updateVars(true)
+    })
+
+    expect(api.saveDraft).toHaveBeenCalledOnce()
+    expect(api.saveDraft.mock.calls[0]?.[0].body).toMatchObject({
+      graph: { nodes: [{ data: { title: 'Updated by peer' } }] },
+      features: { opening_statement: 'latest-model' },
+    })
+  },
+)
+
+it.each([
+  { leader: false, trusted: true },
+  { leader: true, trusted: false },
+])(
+  'skips a requested variable save with leader=$leader and trusted=$trusted',
+  async ({ leader, trusted }) => {
+    await renderMain()
+    vi.mocked(collaborationManager.getIsLeader).mockReturnValue(leader)
+    vi.mocked(collaborationManager.canPersistLocalGraph).mockReturnValue(trusted)
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    await act(async () => {
+      await updateVars(true)
+    })
+    expect(collaborationManager.refreshGraphSynchronously).not.toHaveBeenCalled()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  },
+)
+
 it('ignores an older environment refresh that resolves after the latest update', async () => {
   const first = createDeferred<FetchWorkflowDraftResponse>()
   const second = createDeferred<FetchWorkflowDraftResponse>()

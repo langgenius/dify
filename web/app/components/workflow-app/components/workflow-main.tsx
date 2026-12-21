@@ -276,13 +276,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
         collaborationManager.getIsLeader()
       ) {
-        let syncSucceeded = false
-        await doSyncWorkflowDraft(false, {
-          onSuccess: () => {
-            syncSucceeded = true
-          },
-        })
-        if (syncSucceeded)
+        const saved = await doSyncWorkflowDraft(false, undefined, { forceLocal: true })
+        if (saved)
           varsUpdateCompletedSyncRef.current = Math.max(
             varsUpdateCompletedSyncRef.current,
             snapshot.syncRequest,
@@ -407,7 +402,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         return
       }
 
-      collaborationManager.refreshGraphSynchronously()
       void doSyncWorkflowDraft(false, undefined, { forceLocal: true })
         .then((result) => {
           acknowledge(

@@ -39,6 +39,7 @@ vi.mock('@/app/components/workflow/collaboration/core/collaboration-manager', ()
     getIsLeader: (...args: unknown[]) => mockCollaborationGetIsLeader(...args),
     requestWorkflowSync: (...args: unknown[]) => mockCollaborationRequestWorkflowSync(...args),
     canPersistLocalGraph: (...args: unknown[]) => mockCollaborationCanPersistLocalGraph(...args),
+    refreshGraphSynchronously: vi.fn(),
     canFlushGraphOnPageClose: (...args: unknown[]) =>
       mockCollaborationCanFlushGraphOnPageClose(...args),
     canUseLocalDraftFallback: (...args: unknown[]) =>
@@ -1521,6 +1522,49 @@ describe('useNodesSyncDraft', () => {
 
       expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
     })
+
+    it('does not prompt a previewing leader to clear the draft for a peer', async () => {
+      useCollaborationSession({ connected: true, leader: true })
+      const { result, store } = renderUseNodesSyncDraft({
+        isCollaborationEnabled: true,
+        nodes: [],
+        initialStoreState: {
+          workflowRunningData: baseRunningData(),
+          syncWorkflowDraftIsEmpty: false,
+        },
+      })
+
+      const { syncPromise } = await startEmptySave(result, false, undefined, { forceLocal: true })
+
+      expect(store.getState().showConfirm).toBeUndefined()
+      await expect(syncPromise).resolves.toBeNull()
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { save: 'peer', options: { forceLocal: true }, state: { isRestoring: true } },
+      { save: 'local', options: undefined, state: { workflowRunningData: baseRunningData() } },
+    ])(
+      'rechecks read-only state before executing a queued $save save',
+      async ({ options, state }) => {
+        useCollaborationSession({ connected: true, leader: true })
+        const pending = createDeferred<{ hash: string; updated_at: number }>()
+        mockSyncWorkflowDraft.mockReturnValueOnce(pending.promise)
+        const { result, store } = renderUseNodesSyncDraft({ isCollaborationEnabled: true })
+        const { syncPromise: first } = await startEmptySave(result)
+        expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+
+        await act(async () => {
+          const queued = result.current.doSyncWorkflowDraft(false, undefined, options)
+          store.setState(state)
+          pending.resolve({ hash: 'first-hash', updated_at: 1 })
+          await first
+          await expect(queued).resolves.toBeNull()
+        })
+
+        expect(mockSyncWorkflowDraft).toHaveBeenCalledOnce()
+      },
+    )
 
     it('saves a directed sync request locally even before leader status arrives', async () => {
       useCollaborationSession({ connected: true, leader: false })

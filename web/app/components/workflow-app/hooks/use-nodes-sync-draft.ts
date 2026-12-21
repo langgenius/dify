@@ -205,6 +205,7 @@ const useNodesSyncDraftBase = ({
       }
 
       const emptyGraph = isEmptyGraph(baseParams.params.graph)
+      // A peer save must never prompt a read-only preview to confirm clearing the canvas.
       const canSaveEmptyGraph = () => {
         const currentParams = getPostParams()
         return (
@@ -355,6 +356,15 @@ const useNodesSyncDraftBase = ({
       if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
         callback?.onSettled?.()
         return null
+      }
+
+      // Peer edits may still be waiting for the next frame to reach ReactFlow.
+      if (isCollaborationEnabled && options?.forceLocal) {
+        if (!collaborationManager.canPersistLocalGraph()) {
+          callback?.onSettled?.()
+          return null
+        }
+        collaborationManager.refreshGraphSynchronously()
       }
 
       // Capture before ReactFlow resets its store during route unmount.
