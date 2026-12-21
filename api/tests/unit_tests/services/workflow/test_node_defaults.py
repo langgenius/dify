@@ -107,3 +107,10 @@ def test_mapping_typed_fields_are_not_filled_as_their_value_model() -> None:
     datasource_parameters = {"q": {"type": "mixed", "value": "x"}}
     data = fill_node_data({"type": "datasource", "datasource_parameters": datasource_parameters})
     assert data["datasource_parameters"] == datasource_parameters
+
+
+def test_a_field_with_two_names_is_not_written_twice() -> None:
+    filters = {"node_kinds": ["section"], "tags": ["handbook"]}
+    data = {"type": "knowledge-retrieval-v2", "title": "Look up", "metadata_filters": filters}
+
+    assert fill_node_data(data)["metadata_filters"] == filters

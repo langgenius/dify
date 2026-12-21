@@ -143,7 +143,9 @@ def _fill(model: type[BaseModel], value: Mapping[str, Any]) -> dict[str, Any]:
     # graph_diff fills stored graphs that were never validated, and some graphon validators raise KeyError and the
     # like on bad data instead of a ValidationError; a sub-object its model refuses is kept as it is.
     try:
-        filled = model.model_validate(value).model_dump(mode="json")
+        parsed = model.model_validate(value)
+        # Only what the value leaves out: a field dumped under its alias would sit beside the same field as written.
+        filled = parsed.model_dump(mode="json", exclude=parsed.model_fields_set)
     except Exception:
         return dict(value)
     return {**filled, **value}
