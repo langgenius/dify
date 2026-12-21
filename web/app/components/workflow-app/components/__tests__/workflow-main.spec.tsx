@@ -10,12 +10,15 @@ import { createFeaturesStore, FeaturesContext } from '@/app/components/base/feat
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import {
+  baseRunningData,
+  renderWorkflowComponent,
+} from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
@@ -498,6 +501,34 @@ it('saves the trusted graph on a directed request and acknowledges the persisted
   )
   expect(collaborationManager.refreshGraphSynchronously).toHaveBeenCalled()
 })
+
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves simultaneous directed requests in order while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.saveDraft.mockResolvedValueOnce({ result: 'success', hash: 'first-hash', updated_at: 1 })
+    const firstAck = vi.fn()
+    const secondAck = vi.fn()
+
+    act(() => {
+      events.sync.forEach((handler) => {
+        handler({ requestId: 'save-1', acknowledge: firstAck })
+        handler({ requestId: 'save-2', acknowledge: secondAck })
+      })
+    })
+
+    await waitFor(() =>
+      expect(secondAck).toHaveBeenCalledWith({ success: true, hash: 'saved-hash', updatedAt: 2 }),
+    )
+    expect(firstAck).toHaveBeenCalledWith({ success: true, hash: 'first-hash', updatedAt: 1 })
+    expect(api.saveDraft.mock.calls[1]?.[0].body).toMatchObject({
+      _is_collaborative: true,
+      hash: 'first-hash',
+    })
+  },
+)
 
 it('replaces the canvas from a workflow update and records its revision', async () => {
   const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: true } })

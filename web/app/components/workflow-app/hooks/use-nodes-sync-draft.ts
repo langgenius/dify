@@ -42,7 +42,10 @@ const shouldSkipDraftSync = (appId: string | undefined, isWorkflowDataLoaded: bo
 const isEmptyGraph = (graph: { nodes: unknown[]; edges: unknown[] }) =>
   graph.nodes.length === 0 && graph.edges.length === 0
 
-const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
+const useNodesSyncDraftBase = ({
+  getNodesReadOnly,
+  getDraftReadOnly,
+}: ReturnType<typeof useNodesReadOnly>) => {
   const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
   const workflowStore = useWorkflowStore()
@@ -57,6 +60,12 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
   )
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
   const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
+  // A preview locks local edits, but this tab may still be asked to save a peer's graph.
+  const isSyncBlocked = useCallback(
+    (options?: SyncDraftOptions) =>
+      isCollaborationEnabled && options?.forceLocal ? getDraftReadOnly() : getNodesReadOnly(),
+    [isCollaborationEnabled, getDraftReadOnly, getNodesReadOnly],
+  )
   const isMountedRef = useRef(false)
   const emptySyncPendingRef = useRef(false)
   const cancelConfirmationRef = useRef<(() => void) | undefined>(undefined)
@@ -183,7 +192,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
       callback?: SyncDraftCallback,
       options?: SyncDraftOptions,
     ): Promise<SyncDraftResult | null> => {
-      if (getNodesReadOnly()) return null
+      if (isSyncBlocked(options)) return null
       const { isWorkflowDataLoaded } = workflowStore.getState()
       if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
         callback?.onSettled?.()
@@ -323,6 +332,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     },
     [
       workflowStore,
+      isSyncBlocked,
       getNodesReadOnly,
       getPostParams,
       handleRefreshWorkflowDraft,
@@ -333,14 +343,14 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     ],
   )
 
-  const doSyncWorkflowDraftLocally = useSerialAsyncCallback(performLocalSync, getNodesReadOnly)
+  const doSyncWorkflowDraftLocally = useSerialAsyncCallback(performLocalSync)
   const doSyncWorkflowDraft = useCallback(
     async (
       notRefreshWhenSyncError?: boolean,
       callback?: SyncDraftCallback,
       options?: SyncDraftOptions,
     ): Promise<SyncDraftResult | null> => {
-      if (getNodesReadOnly()) return null
+      if (isSyncBlocked(options)) return null
       const { isWorkflowDataLoaded } = workflowStore.getState()
       if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) {
         callback?.onSettled?.()
@@ -408,7 +418,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
     },
     [
       doSyncWorkflowDraftLocally,
-      getNodesReadOnly,
+      isSyncBlocked,
       getPostParams,
       isCollaborationEnabled,
       workflowStore,
@@ -422,14 +432,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
   }
 }
 
-export const useNodesSyncDraftByCanEdit = (canEdit: boolean) => {
-  const { getNodesReadOnly } = useNodesReadOnlyByCanEdit(canEdit)
+export const useNodesSyncDraftByCanEdit = (canEdit: boolean) =>
+  useNodesSyncDraftBase(useNodesReadOnlyByCanEdit(canEdit))
 
-  return useNodesSyncDraftBase(getNodesReadOnly)
-}
-
-export const useNodesSyncDraft = () => {
-  const { getNodesReadOnly } = useNodesReadOnly()
-
-  return useNodesSyncDraftBase(getNodesReadOnly)
-}
+export const useNodesSyncDraft = () => useNodesSyncDraftBase(useNodesReadOnly())

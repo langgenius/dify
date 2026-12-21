@@ -8,9 +8,12 @@ import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
+import {
+  baseRunningData,
+  renderWorkflowCanvasHook,
+} from '@/app/components/workflow/__tests__/workflow-test-env'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
 import { markAppDeletionFailed, markAppDeletionStarted } from '@/service/app-deletion'
@@ -20,7 +23,7 @@ import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-d
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { useNodesSyncDraft } from '../use-nodes-sync-draft'
+import { useNodesSyncDraft, useNodesSyncDraftByCanEdit } from '../use-nodes-sync-draft'
 
 const mockCollaborationIsConnected = vi.fn()
 const mockCollaborationGetIsLeader = vi.fn()
@@ -1474,6 +1477,49 @@ describe('useNodesSyncDraft', () => {
       })
 
       expect(toastError).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.unknown')
+    })
+
+    it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+      'keeps local and page-close saves blocked while the preview is %s',
+      async (status) => {
+        useCollaborationSession({ connected: true, leader: true })
+        const { result } = renderUseNodesSyncDraft({
+          isCollaborationEnabled: true,
+          initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+        })
+
+        await act(async () => {
+          await expect(result.current.doSyncWorkflowDraft()).resolves.toBeNull()
+          result.current.syncWorkflowDraftWhenPageClose()
+        })
+
+        expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each([
+      { reason: 'no edit permission', canEdit: false, state: {} },
+      { reason: 'a locked canvas', canEdit: true, state: { canvasReadOnly: true } },
+      { reason: 'restoring a version', canEdit: true, state: { isRestoring: true } },
+      {
+        reason: 'viewing history',
+        canEdit: true,
+        state: { historyWorkflowData: { id: 'run-1', status: 'succeeded' } },
+      },
+    ])('rejects a directed save during a run with $reason', async ({ canEdit, state }) => {
+      useCollaborationSession({ connected: true, leader: true })
+      const { result } = renderSyncDraft(() => useNodesSyncDraftByCanEdit(canEdit), {
+        isCollaborationEnabled: true,
+        initialStoreState: { workflowRunningData: baseRunningData(), ...state },
+      })
+
+      await act(async () => {
+        await expect(
+          result.current.doSyncWorkflowDraft(false, undefined, { forceLocal: true }),
+        ).resolves.toBeNull()
+      })
+
+      expect(mockSyncWorkflowDraft).not.toHaveBeenCalled()
     })
 
     it('saves a directed sync request locally even before leader status arrives', async () => {
