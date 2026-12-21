@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Generator, Mapping, Sequence
 from copy import deepcopy
 from enum import StrEnum
@@ -302,6 +303,12 @@ def _handle_prompt_based_schema(
     return updated_prompt
 
 
+# A complete reasoning block at the start of the text, matched on the original string so
+# offsets stay valid for characters whose lowercase form has a different length.
+_LEADING_REASONING_BLOCK = re.compile(r"\s*<think\b[^>]*>.*?</think>", re.IGNORECASE | re.DOTALL)
+_LEADING_REASONING_OPEN = re.compile(r"\s*<think\b", re.IGNORECASE)
+
+
 def _strip_leading_reasoning_blocks(text: str) -> str:
     """Return the answer that follows the reasoning blocks a response opens with.
 
@@ -313,24 +320,22 @@ def _strip_leading_reasoning_blocks(text: str) -> str:
         ``text`` is the raw model output; it may be empty and may contain no reasoning.
 
     Postconditions:
-        Pure function, no side effects, never raises.
+        Pure function, no side effects, never raises; runs in time linear in ``len(text)``.
         Leading whitespace and every leading complete ``<think ...>...</think>`` block
-        (tag name matched case-insensitively, whitespace between blocks tolerated) are
-        removed, and the remainder is returned with leading whitespace stripped.
-        Text without a leading block is returned with only leading whitespace stripped.
-        Returns ``""`` when a leading block is never closed (truncated output) or when
-        nothing follows the blocks, so callers can tell "no answer" from an answer.
+        (tags matched case-insensitively, attributes allowed, whitespace between blocks
+        tolerated) are removed, and the remainder is returned with leading whitespace
+        stripped. Text without a leading block is returned with only leading whitespace
+        stripped. Returns ``""`` when a leading block is never closed (truncated output)
+        or when nothing follows the blocks, so callers can tell "no answer" from an answer.
     """
-    answer_text = text.lstrip()
-    unclosed = False
-    while not unclosed and answer_text.lower().startswith("<think"):
-        close_index = answer_text.lower().find("</think>")
-        if close_index < 0:
-            unclosed = True
-            answer_text = ""
-        else:
-            answer_text = answer_text[close_index + len("</think>") :].lstrip()
-    return answer_text
+    answer_text = text
+    block = _LEADING_REASONING_BLOCK.match(answer_text)
+    while block:
+        answer_text = answer_text[block.end() :]
+        block = _LEADING_REASONING_BLOCK.match(answer_text)
+    if _LEADING_REASONING_OPEN.match(answer_text):
+        return ""
+    return answer_text.lstrip()
 
 
 def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
@@ -348,8 +353,9 @@ def _parse_structured_output(result_text: str) -> Mapping[str, Any]:
         a reasoning block that repairs into several candidates, the answer after the blocks
         is preferred if it still repairs into candidates; of a list of candidates the first
         dict wins, or ``{}`` if there is none.
-        Raises ``OutputParserError`` when strict parsing yields a non-dict or the repaired
-        value is neither a dict nor a list. No side effects.
+        Raises ``OutputParserError`` when the repaired value is neither a dict nor a list
+        (for example empty or non-JSON text). The strict parse only accepts a JSON object,
+        so anything else reaches the repair path. No side effects.
     """
     structured_output: Mapping[str, Any] = {}
     parsed: Mapping[str, Any] = {}

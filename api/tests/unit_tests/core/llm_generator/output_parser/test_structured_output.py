@@ -20,6 +20,7 @@ from core.llm_generator.output_parser.structured_output import (
     _parse_structured_output,
     _prepare_schema_for_model,
     _set_response_format,
+    _strip_leading_reasoning_blocks,
     invoke_llm_with_structured_output,
     parse_model_parameters,
     remove_additional_properties,
@@ -387,6 +388,42 @@ class TestStructuredOutput:
             side_effect=AssertionError("json_repair must not be used for a valid answer"),
         ):
             assert _parse_structured_output(prefix + json.dumps(answer)) == answer
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            # Issue #49119: escaped quotes around "word:" were split into an invented "consider" key.
+            {
+                "introduction": "I",
+                "main_content": '<p><strong>"Before continuing, consider:"</strong> does X matter?</p>',
+                "summary": "S",
+                "key_concepts": ["c"],
+            },
+            {"value": "a\\"},
+            {"value": "line\n", "next": "kept"},
+        ],
+    )
+    @pytest.mark.parametrize("prefix", ["<think>\n\n</think>", '<Think t="1">{"draft": 1}</THINK>\n'])
+    def test_parse_structured_output_returns_valid_answer_after_reasoning_unchanged(
+        self, prefix: str, answer: dict[str, object]
+    ) -> None:
+        assert _parse_structured_output(prefix + json.dumps(answer)) == answer
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ('<think>\u0130\u0130</think>{"a": 1}', '{"a": 1}'),
+            (' \n<Think duration="2s">x</THINK>\n<think>y</think>\n{"a": 1}', '{"a": 1}'),
+            ('{"content": "<think>x</think>"}', '{"content": "<think>x</think>"}'),
+            ('  {"a": 1}', '{"a": 1}'),
+            ('<think>{"key": "value"}', ""),
+            ("<think>done</think>\n<think>truncated", ""),
+            ("<think>only reasoning</think>\n", ""),
+            ("", ""),
+        ],
+    )
+    def test_strip_leading_reasoning_blocks(self, text: str, expected: str) -> None:
+        assert _strip_leading_reasoning_blocks(text) == expected
 
     def test_parse_structured_output_invalid_answer_after_reasoning_is_still_repaired(self) -> None:
         text = '<think>\n\n</think>\n```json\n{"key": "value",}\n```'
