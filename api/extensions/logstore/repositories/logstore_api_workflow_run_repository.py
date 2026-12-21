@@ -18,8 +18,9 @@ import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Protocol, cast, override
+from typing import Annotated, Any, Protocol, TypedDict, cast, override
 
+from pydantic import BeforeValidator, TypeAdapter, ValidationError
 from sqlalchemy.orm import sessionmaker
 
 from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
@@ -173,6 +174,38 @@ class LogStoreQueryClient(Protocol):
         line: int = 100,
         reverse: bool = True,
     ) -> list[dict]: ...
+
+
+class LogStoreAppStatusCountRow(TypedDict):
+    """One row of the per-app status count query."""
+
+    tenant_id: str
+    app_id: str
+    status: str
+    count: Annotated[int, BeforeValidator(safe_int)]
+
+
+class LogStoreAppLastStartedRow(TypedDict):
+    """One row of the per-app newest start time query."""
+
+    tenant_id: str
+    app_id: str
+    last_started_at: str
+
+
+_APP_STATUS_COUNT_ROW: TypeAdapter[LogStoreAppStatusCountRow] = TypeAdapter(LogStoreAppStatusCountRow)
+_APP_LAST_STARTED_ROW: TypeAdapter[LogStoreAppLastStartedRow] = TypeAdapter(LogStoreAppLastStartedRow)
+
+
+def _parse_rows[RowT](adapter: TypeAdapter[RowT], rows: Iterable[Mapping[str, Any]]) -> list[RowT]:
+    """Parse LogStore rows once at the boundary, skipping rows that do not have the expected shape."""
+    parsed: list[RowT] = []
+    for row in rows:
+        try:
+            parsed.append(adapter.validate_python(row))
+        except ValidationError:
+            logger.warning("Skipping malformed LogStore row: %s", row)
+    return parsed
 
 
 class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
@@ -718,16 +751,16 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             raise
 
         counts: dict[str, dict[WorkflowExecutionStatus, int]] = {}
-        for row in results:
-            app_id = row.get("app_id")
-            if app_id not in tenant_id_by_app_id or tenant_id_by_app_id[app_id] != row.get("tenant_id"):
+        for row in _parse_rows(_APP_STATUS_COUNT_ROW, results):
+            app_id = row["app_id"]
+            if tenant_id_by_app_id.get(app_id) != row["tenant_id"]:
                 continue
             try:
-                status = WorkflowExecutionStatus(str(row.get("status")))
+                status = WorkflowExecutionStatus(row["status"])
             except ValueError:
-                logger.warning("Invalid status value: %s, skipping", row.get("status"))
+                logger.warning("Invalid status value: %s, skipping", row["status"])
                 continue
-            counts.setdefault(app_id, {})[status] = safe_int(row.get("count", 0))
+            counts.setdefault(app_id, {})[status] = row["count"]
         return counts
 
     def _last_started_at_by_app(
@@ -753,16 +786,10 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             raise
 
         last_created_at: dict[str, datetime] = {}
-        for row in results:
-            app_id = row.get("app_id")
-            started_at = row.get("last_started_at")
-            if (
-                app_id in tenant_id_by_app_id
-                and tenant_id_by_app_id[app_id] == row.get("tenant_id")
-                and isinstance(started_at, str)
-                and started_at
-            ):
-                last_created_at[app_id] = ensure_naive_utc(datetime.fromisoformat(started_at))
+        for row in _parse_rows(_APP_LAST_STARTED_ROW, results):
+            app_id = row["app_id"]
+            if tenant_id_by_app_id.get(app_id) == row["tenant_id"] and row["last_started_at"]:
+                last_created_at[app_id] = ensure_naive_utc(datetime.fromisoformat(row["last_started_at"]))
         return last_created_at
 
     @staticmethod

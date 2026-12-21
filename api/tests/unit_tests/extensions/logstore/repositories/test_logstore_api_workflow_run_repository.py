@@ -1,6 +1,6 @@
 import datetime
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from typing import override
 
 import pytest
@@ -9,6 +9,9 @@ from sqlalchemy.orm import sessionmaker
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_run_repository import (
     LogstoreAPIWorkflowRunRepository,
+    LogStoreAppLastStartedRow,
+    LogStoreAppStatusCountRow,
+    LogStoreQueryClient,
     _dict_to_workflow_run,
 )
 from graphon.enums import WorkflowExecutionStatus
@@ -63,20 +66,25 @@ def test_dict_to_workflow_run_defaults_missing_started_at_to_naive_utc_now() -> 
     assert abs((model.created_at - datetime.datetime.now(tz=datetime.UTC).replace(tzinfo=None)).total_seconds()) < 60
 
 
-class _FakeLogStore:
+type _Row = LogStoreAppStatusCountRow | LogStoreAppLastStartedRow
+
+
+class _FakeLogStore(LogStoreQueryClient):
     """In-memory LogStore client that records the SQL the repository sends."""
 
     supports_pg_protocol = False
 
-    def __init__(self, rows: list[dict[str, object]]) -> None:
+    def __init__(self, rows: Sequence[_Row]) -> None:
         self.rows = rows
         self.sql: list[str] = []
 
+    @override
     def execute_sql(self, *, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
         assert logstore == AliyunLogStore.workflow_execution_logstore
         self.sql.append(sql)
-        return self.rows
+        return [dict(row) for row in self.rows]
 
+    @override
     def get_logs(self, **_options: object) -> list[dict[str, object]]:
         raise AssertionError("these tests only read through SQL")
 
@@ -92,7 +100,7 @@ _SOURCES = [WorkflowRunTriggeredFrom.APP_RUN, WorkflowRunTriggeredFrom.WEBHOOK]
 class _RoutingLogStore(_FakeLogStore):
     """Answer the windowed count query and the newest-start query with separate rows."""
 
-    def __init__(self, counts: list[dict[str, object]], last: list[dict[str, object]]) -> None:
+    def __init__(self, counts: list[LogStoreAppStatusCountRow], last: list[LogStoreAppLastStartedRow]) -> None:
         super().__init__([])
         self.counts = counts
         self.last = last
@@ -100,13 +108,13 @@ class _RoutingLogStore(_FakeLogStore):
     @override
     def execute_sql(self, *, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
         super().execute_sql(sql=sql, logstore=logstore)
-        return self.last if "MAX(started_at)" in sql else self.counts
+        return [dict(row) for row in (self.last if "MAX(started_at)" in sql else self.counts)]
 
 
 def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant() -> None:
     client = _RoutingLogStore(
         counts=[
-            {"tenant_id": "tenant-1", "app_id": "app-1", "status": "succeeded", "count": "3"},
+            {"tenant_id": "tenant-1", "app_id": "app-1", "status": "succeeded", "count": 3},
             {"tenant_id": "tenant-1", "app_id": "app-1", "status": "running", "count": 1},
             {"tenant_id": "tenant-2", "app_id": "app-1", "status": "failed", "count": 9},
             {"tenant_id": "tenant-1", "app_id": "app-1", "status": "bogus", "count": 9},
