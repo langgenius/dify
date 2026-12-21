@@ -11,7 +11,6 @@ import {
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
-  AutocompleteItemIndicator,
   AutocompleteItemText,
   AutocompleteList,
   AutocompletePopup,
@@ -58,7 +57,6 @@ const renderAutocomplete = ({
                 <AutocompleteList role="listbox" aria-label="autocomplete list" data-testid="list">
                   <AutocompleteItem value="workflow">
                     <AutocompleteItemText>Workflow</AutocompleteItemText>
-                    <AutocompleteItemIndicator />
                   </AutocompleteItem>
                   <AutocompleteItem value="dataset">
                     <AutocompleteItemText>Dataset</AutocompleteItemText>
@@ -455,7 +453,6 @@ describe('Autocomplete wrappers', () => {
                       {(item) => (
                         <AutocompleteItem key={item} value={item}>
                           <AutocompleteItemText>{item}</AutocompleteItemText>
-                          <AutocompleteItemIndicator />
                         </AutocompleteItem>
                       )}
                     </AutocompleteList>

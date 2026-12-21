@@ -14,7 +14,6 @@ import {
 } from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
-  floatingItemIndicatorClassName,
   floatingPopupAnimationClassName,
   floatingSeparatorClassName,
   positionerClassName,
@@ -418,29 +417,6 @@ function AutocompleteStatus({ className, ...props }: AutocompleteStatusProps) {
   )
 }
 
-/**
- * A trailing icon at the end of an item, an arrow by default.
- * Renders a `<span>` element.
- */
-function AutocompleteItemIndicator({
-  className,
-  children,
-  ...props
-}: AutocompleteItemIndicatorProps) {
-  return (
-    <span className={cn(floatingItemIndicatorClassName, className)} {...props}>
-      {children ?? (
-        <span
-          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
-          aria-hidden="true"
-        />
-      )}
-    </span>
-  )
-}
-
-type AutocompleteItemIndicatorProps = React.ComponentProps<'span'>
-
 export {
   Autocomplete,
   AutocompleteClear,
@@ -451,7 +427,6 @@ export {
   AutocompleteInput,
   AutocompleteInputGroup,
   AutocompleteItem,
-  AutocompleteItemIndicator,
   AutocompleteItemText,
   AutocompleteList,
   AutocompletePopup,
@@ -481,7 +456,6 @@ export type {
   AutocompleteHighlightEventReason,
   AutocompleteInputGroupProps,
   AutocompleteInputProps,
-  AutocompleteItemIndicatorProps,
   AutocompleteItemProps,
   AutocompleteItemTextProps,
   AutocompleteListProps,

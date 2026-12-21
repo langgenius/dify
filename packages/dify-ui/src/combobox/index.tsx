@@ -365,22 +365,17 @@ function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
 
-function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIndicatorProps) {
+type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'>
+
+function ComboboxItemIndicator({ className, ...props }: ComboboxItemIndicatorProps) {
   return (
     <BaseCombobox.ItemIndicator
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
+      <span className="i-dify-ui-ri-check-line size-4" aria-hidden />
     </BaseCombobox.ItemIndicator>
   )
-}
-
-type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'> & {
-  /**
-   * The indicator content. Renders a check icon when omitted.
-   */
-  children?: React.ReactNode
 }
 
 type ComboboxGroupLabelProps = BaseCombobox.GroupLabel.Props
