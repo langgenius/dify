@@ -11,6 +11,7 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxClear,
   ComboboxCollection,
   ComboboxEmpty,
@@ -741,6 +742,187 @@ describe('Combobox wrappers', () => {
         .toBe(restingGroupOutlineStyle)
       await expect.poll(() => getComputedStyle(chip.element()).outlineStyle).toBe('solid')
       await expect.poll(() => getComputedStyle(chip.element()).outlineOffset).toBe('-2px')
+    })
+
+    const renderChipField = ({
+      defaultValue = ['maya'],
+      disabled = false,
+      readOnly = false,
+      width = 320,
+    }: {
+      defaultValue?: string[]
+      disabled?: boolean
+      readOnly?: boolean
+      width?: number
+    } = {}) =>
+      renderWithSafeViewport(
+        <div style={{ width }}>
+          <Combobox
+            multiple
+            defaultValue={defaultValue}
+            disabled={disabled}
+            readOnly={readOnly}
+            items={['maya', 'nora']}
+          >
+            <ComboboxInputGroup data-testid="input-group">
+              <ComboboxValue<string, true>>
+                {(selectedValue) => (
+                  <ComboboxChips>
+                    {selectedValue?.map((item) => (
+                      <ComboboxChip key={item} data-testid="chip">
+                        <ComboboxChipText data-testid="chip-text">{item}</ComboboxChipText>
+                        <ComboboxChipRemove aria-label={`Remove ${item}`} />
+                      </ComboboxChip>
+                    ))}
+                    <ComboboxInput aria-label="Reviewers" placeholder="e.g. Nora" />
+                  </ComboboxChips>
+                )}
+              </ComboboxValue>
+              <ComboboxInputTrigger />
+            </ComboboxInputGroup>
+            <ComboboxPortal>
+              <ComboboxPositioner>
+                <ComboboxPopup>
+                  <ComboboxList<string>>
+                    {(item) => (
+                      <ComboboxItem key={item} value={item}>
+                        {item}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxList>
+                </ComboboxPopup>
+              </ComboboxPositioner>
+            </ComboboxPortal>
+          </Combobox>
+        </div>,
+      )
+
+    it('should show the placeholder only while nothing is selected', async () => {
+      const screen = await renderChipField()
+      const input = screen.getByRole('combobox', { name: 'Reviewers' })
+      const placeholderOpacity = () => getComputedStyle(input.element(), '::placeholder').opacity
+
+      expect(placeholderOpacity()).toBe('0')
+
+      await screen.getByRole('button', { name: 'Remove maya' }).click()
+
+      await expect.poll(placeholderOpacity).toBe('1')
+    })
+
+    it('should keep the placeholder hidden beside chips while disabled', async () => {
+      const screen = await renderChipField({ disabled: true })
+      const input = screen.getByRole('combobox', { name: 'Reviewers' })
+
+      await expect.element(input).toBeDisabled()
+      expect(getComputedStyle(input.element(), '::placeholder').opacity).toBe('0')
+    })
+
+    it('should keep the field height and the trigger position when the first chip appears', async () => {
+      const screen = await renderChipField({ defaultValue: [] })
+      const group = screen.getByTestId('input-group')
+      // The open popup hides the trigger from the accessibility tree, so resolve it up front.
+      const trigger = screen.getByRole('button', { name: 'Open combobox options' }).element()
+      const emptyHeight = group.element().getBoundingClientRect().height
+      const triggerInset = () =>
+        group.element().getBoundingClientRect().right - trigger.getBoundingClientRect().right
+      const emptyTriggerInset = triggerInset()
+
+      await screen.getByRole('combobox', { name: 'Reviewers' }).click()
+      await screen.getByRole('option', { name: 'maya' }).click()
+      await expect.element(screen.getByTestId('chip')).toBeVisible()
+
+      expect(emptyHeight).toBe(32)
+      expect(group.element().getBoundingClientRect().height).toBe(emptyHeight)
+      expect(triggerInset()).toBe(emptyTriggerInset)
+    })
+
+    it('should keep a remove button inert on hover while disabled', async () => {
+      const screen = await renderChipField({ disabled: true })
+      const remove = screen.getByRole('button', { name: 'Remove maya' })
+      const restingColor = getComputedStyle(remove.element()).color
+
+      await remove.hover({ force: true })
+
+      expect(remove.element().matches(':hover')).toBe(true)
+      expect(getComputedStyle(remove.element()).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      expect(getComputedStyle(remove.element()).color).toBe(restingColor)
+    })
+
+    it('should mark an invalid chip with its own colors only while enabled', async () => {
+      const renderChips = (disabled: boolean) =>
+        renderWithSafeViewport(
+          <Combobox multiple disabled={disabled} defaultValue={['maya', 'nora']}>
+            <ComboboxInputGroup>
+              <ComboboxChips>
+                <ComboboxChip data-testid="valid">maya</ComboboxChip>
+                <ComboboxChip data-testid="invalid" aria-invalid>
+                  nora
+                </ComboboxChip>
+                <ComboboxInput aria-label="Reviewers" />
+              </ComboboxChips>
+            </ComboboxInputGroup>
+          </Combobox>,
+        )
+      const colors = (element: Element) => {
+        const { backgroundColor, borderTopColor, color } = getComputedStyle(element)
+        return [backgroundColor, borderTopColor, color]
+      }
+
+      const enabled = await renderChips(false)
+      const valid = colors(enabled.getByTestId('valid').element())
+      colors(enabled.getByTestId('invalid').element()).forEach((color, index) =>
+        expect(color).not.toBe(valid[index]),
+      )
+      await enabled.unmount()
+
+      const disabled = await renderChips(true)
+      expect(colors(disabled.getByTestId('invalid').element())).toEqual(
+        colors(disabled.getByTestId('valid').element()),
+      )
+    })
+
+    it('should hide remove buttons while read-only', async () => {
+      const screen = await renderChipField({ readOnly: true })
+
+      await expect.element(screen.getByTestId('chip')).toBeVisible()
+      await expect.element(screen.getByLabelText('Remove maya')).not.toBeVisible()
+    })
+
+    it('should let chips fill a column input group without stretching its height', async () => {
+      const screen = await renderWithSafeViewport(
+        <Combobox multiple defaultValue={['maya']} items={['maya']}>
+          <ComboboxInputGroup
+            data-testid="input-group"
+            className="flex-col"
+            style={{ width: 320, minHeight: 120 }}
+          >
+            <ComboboxChips data-testid="chips">
+              <ComboboxChip>maya</ComboboxChip>
+              <ComboboxInput aria-label="Reviewers" />
+            </ComboboxChips>
+            <p>Hint</p>
+          </ComboboxInputGroup>
+        </Combobox>,
+      )
+      const group = screen.getByTestId('input-group').element().getBoundingClientRect()
+      const chips = screen.getByTestId('chips').element().getBoundingClientRect()
+
+      expect(chips.height).toBe(30)
+      expect(chips.left - group.left).toBe(5)
+      expect(group.right - chips.right).toBe(9)
+    })
+
+    it('should truncate long chip text and keep the remove button inside the field', async () => {
+      const longName = 'Customer support escalation and product operations'
+      const screen = await renderChipField({ defaultValue: [longName], width: 200 })
+      const text = screen.getByTestId('chip-text').element()
+      const remove = screen.getByRole('button', { name: `Remove ${longName}` }).element()
+      const trigger = screen.getByRole('button', { name: 'Open combobox options' }).element()
+
+      expect(text.scrollWidth).toBeGreaterThan(text.clientWidth)
+      expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(
+        trigger.getBoundingClientRect().left,
+      )
     })
 
     it('should expose a controlled null value to a typed multiple value renderer', async () => {
