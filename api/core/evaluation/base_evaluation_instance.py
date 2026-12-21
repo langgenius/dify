@@ -19,12 +19,15 @@ logger = logging.getLogger(__name__)
 
 
 def get_evaluation_credit_usage_metadata() -> dict[str, object]:
-    """Attribute built-in scoring to Evaluation and the scoped target app type, if known."""
+    """Attribute scoring to Evaluation and only the app identity supplied by the target scope."""
     request_metadata = get_credit_usage_metadata() or {}
-    return {
+    metadata: dict[str, object] = {
         "app_type": normalize_credit_usage_app_type(request_metadata.get("app_type")),
         "created_by": CreditUsageCreatedBy.EVALUATION,
     }
+    if "app_id" in request_metadata:
+        metadata["app_id"] = request_metadata["app_id"]
+    return metadata
 
 
 class BaseEvaluationInstance(ABC):

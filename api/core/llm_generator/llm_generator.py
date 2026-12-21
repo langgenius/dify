@@ -24,7 +24,7 @@ from core.llm_generator.prompts import (
     SYSTEM_STRUCTURED_OUTPUT_GENERATE,
     WORKFLOW_RULE_CONFIG_PROMPT_GENERATE_TEMPLATE,
 )
-from core.model_context import with_credit_usage_created_by
+from core.model_context import use_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.telemetry import PromptGenerationEvent, TelemetryContext
@@ -42,6 +42,14 @@ from models import App, Message, WorkflowNodeExecutionModel
 from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
+
+
+def _generator_model(tenant_id: str, model_config: ModelConfig, app_id: str | None) -> ModelInstance:
+    """Resolve a generation model with its feature and optional app bound for every subsequent call."""
+    with use_credit_usage_metadata({"app_id": app_id} if app_id is not None else None):
+        return ModelManager.for_tenant(tenant_id=tenant_id).get_model_instance(
+            tenant_id=tenant_id, model_type=ModelType.LLM, provider=model_config.provider, model=model_config.name
+        )
 
 
 def _normalize_completion_params(completion_params: dict[str, object]) -> tuple[dict[str, object], list[str]]:
@@ -254,7 +262,10 @@ class LLMGenerator:
 
         with measure_time() as timer:
             response: LLMResult = model_instance.invoke_llm(
-                prompt_messages=list(prompts), model_parameters={"max_tokens": 500, "temperature": 1}, stream=False
+                prompt_messages=list(prompts),
+                model_parameters={"max_tokens": 500, "temperature": 1},
+                stream=False,
+                request_metadata={"app_id": app_id} if app_id is not None else None,
             )
         answer = response.message.get_text_content()
         if not answer.strip():
@@ -492,13 +503,7 @@ class LLMGenerator:
 
             no_variable_prompt_messages: list[PromptMessage] = [UserPromptMessage(content=prompt_generate)]
 
-            model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
-            model_instance = model_manager.get_model_instance(
-                tenant_id=tenant_id,
-                model_type=ModelType.LLM,
-                provider=args.model_config_data.provider,
-                model=args.model_config_data.name,
-            )
+            model_instance = _generator_model(tenant_id, args.model_config_data, app_id)
 
             response: LLMResult | None = None
             with measure_time() as timer:
@@ -553,13 +558,7 @@ class LLMGenerator:
         prompt_generate_messages: list[PromptMessage] = [UserPromptMessage(content=prompt_generate_prompt)]
 
         # get model instance
-        model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
-        model_instance = model_manager.get_model_instance(
-            tenant_id=tenant_id,
-            model_type=ModelType.LLM,
-            provider=args.model_config_data.provider,
-            model=args.model_config_data.name,
-        )
+        model_instance = _generator_model(tenant_id, args.model_config_data, app_id)
 
         prompt_content: LLMResult | None = None
         with measure_time() as timer:
@@ -661,13 +660,7 @@ class LLMGenerator:
             remove_template_variables=False,
         )
 
-        model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
-        model_instance = model_manager.get_model_instance(
-            tenant_id=tenant_id,
-            model_type=ModelType.LLM,
-            provider=args.model_config_data.provider,
-            model=args.model_config_data.name,
-        )
+        model_instance = _generator_model(tenant_id, args.model_config_data, app_id)
 
         prompt_messages: list[PromptMessage] = [UserPromptMessage(content=prompt)]
         model_parameters = args.model_config_data.completion_params
@@ -741,13 +734,7 @@ class LLMGenerator:
     def generate_structured_output(
         cls, tenant_id: str, args: RuleStructuredOutputPayload, *, app_id: str | None = None
     ) -> StructuredOutputResultDict:
-        model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
-        model_instance = model_manager.get_model_instance(
-            tenant_id=tenant_id,
-            model_type=ModelType.LLM,
-            provider=args.model_config_data.provider,
-            model=args.model_config_data.name,
-        )
+        model_instance = _generator_model(tenant_id, args.model_config_data, app_id)
 
         prompt_messages: list[PromptMessage] = [
             SystemPromptMessage(content=SYSTEM_STRUCTURED_OUTPUT_GENERATE),
@@ -940,12 +927,7 @@ class LLMGenerator:
             injected_instruction = injected_instruction.replace(current_type, current or "null")
         if error_message_type in injected_instruction:
             injected_instruction = injected_instruction.replace(error_message_type, error_message or "null")
-        model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_model_instance(
-            tenant_id=tenant_id,
-            model_type=ModelType.LLM,
-            provider=model_config.provider,
-            model=model_config.name,
-        )
+        model_instance = _generator_model(tenant_id, model_config, app_id)
         match node_type:
             case "llm" | "agent":
                 system_prompt = LLM_MODIFY_PROMPT_SYSTEM

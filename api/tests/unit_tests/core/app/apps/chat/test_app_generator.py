@@ -556,7 +556,7 @@ class TestChatAppRunner:
                 patch.object(ChatAppRunner, "moderation_for_inputs", return_value=(None, {}, "hi")),
                 patch.object(ChatAppRunner, "query_app_annotations_to_reply", return_value=None),
                 patch.object(ChatAppRunner, "recalc_llm_max_tokens"),
-                patch("core.app.apps.chat.app_runner.ModelInstance", _StubModelInstance),
+                patch("core.app.apps.chat.app_runner.ModelManager.get_message_model_instance", _StubModelInstance),
             ):
                 runner.run(app_generate_entity, queue_manager, conversation, message, sqlite_session)
         finally:

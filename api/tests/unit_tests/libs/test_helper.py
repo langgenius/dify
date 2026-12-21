@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
@@ -24,9 +24,33 @@ from libs.helper import (
     escape_like_pattern,
     extract_remote_ip,
     extract_tenant_id,
+    length_prefixed_response,
 )
 from models.account import Account
 from models.model import EndUser
+
+
+def test_closing_length_prefixed_response_closes_the_source() -> None:
+    closed: list[bool] = []
+
+    def source() -> Generator[str | bytes]:
+        try:
+            yield "hello"
+            yield b"world"
+            pytest.fail("disconnect must stop consumption")
+        finally:
+            closed.append(True)
+
+    with DifyApp(__name__).test_request_context("/"):
+        response = length_prefixed_response(0xF, source())
+        stream = iter(response.response)
+        for expected in (b"hello", b"world"):
+            frame = next(stream)
+            assert isinstance(frame, bytes)
+            assert frame[0] == 0xF
+            assert frame[14:] == expected
+        response.close()
+    assert closed == [True]
 
 
 def test_email_with_valid_email() -> None:

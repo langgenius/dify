@@ -2,6 +2,7 @@ from typing_extensions import TypedDict
 
 from core.app.app_config.entities import EasyUIBasedAppConfig
 from core.app.entities.app_invoke_entities import ModelConfigWithCredentialsEntity
+from core.app.llm.quota import HostedMeteredInvocationManager
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderModelBundle, bind_model_route
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
@@ -85,7 +86,13 @@ class ModelConfigConverter:
             raise ProviderTokenNotInitError(f"Model {model_name} credentials is not initialized.")
         elif provider_model.status == ModelStatus.NO_PERMISSION:
             raise ModelCurrentlyNotSupportError(f"Dify Hosted OpenAI {model_name} currently not support.")
-        elif provider_model.status == ModelStatus.QUOTA_EXCEEDED:
+        elif (
+            provider_model.status == ModelStatus.QUOTA_EXCEEDED
+            and HostedMeteredInvocationManager.metered_route(
+                provider_model_bundle.configuration, model_type=ModelType.LLM, model_name=model_name
+            )
+            is None
+        ):
             raise QuotaExceededError(f"Model provider {provider_name} quota exceeded.")
 
         # model config

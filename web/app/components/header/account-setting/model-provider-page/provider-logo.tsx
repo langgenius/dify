@@ -2,6 +2,10 @@ import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { cn } from '@langgenius/dify-ui/cn'
 import { providerLogoMap } from './utils'
 
+// Next imports SVGs as static images, while Vite can supply a URL directly.
+const imageSrc = (image: { src: string } | string) =>
+  typeof image === 'string' ? image : image.src
+
 export function ProviderLogo({
   provider,
   size,
@@ -21,7 +25,7 @@ export function ProviderLogo({
       )}
     >
       {'image' in logo ? (
-        <img alt="" src={logo.image.src} className="size-full object-contain" />
+        <img alt="" src={imageSrc(logo.image)} className="size-full object-contain" />
       ) : (
         <span className={cn(logo.iconClassName, 'size-full')} />
       )}

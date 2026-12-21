@@ -8,7 +8,7 @@ import subprocess
 import time
 import uuid
 from collections.abc import Callable, Generator, Iterable, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast, overload, override
@@ -444,11 +444,12 @@ def length_prefixed_response(
     stream_response = response
 
     def generate() -> Generator[bytes]:
-        for chunk in stream_response:
-            if isinstance(chunk, str):
-                yield pack_response_with_length_prefix(chunk.encode("utf-8"))
-            else:
-                yield pack_response_with_length_prefix(chunk)
+        with closing(stream_response):
+            for chunk in stream_response:
+                if isinstance(chunk, str):
+                    yield pack_response_with_length_prefix(chunk.encode("utf-8"))
+                else:
+                    yield pack_response_with_length_prefix(chunk)
 
     return Response(
         _stream_with_request_context(generate()),

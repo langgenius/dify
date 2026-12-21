@@ -23,6 +23,7 @@ type ModelProviderPageBodyProps = {
   marketplace: MarketplaceLinks | null
   searchText: string
   pluginSummaryMap: Map<string, ModelProviderPluginSummary>
+  onViewUsage?: () => void
   onOpenMarketplace?: () => void
 }
 
@@ -177,6 +178,7 @@ const ModelProviderPageBody = ({
   searchText,
   pluginSummaryMap,
   onOpenMarketplace,
+  onViewUsage,
 }: ModelProviderPageBodyProps) => {
   const { t } = useTranslation(['modelProvider'])
   const { data: deploymentEdition } = useSuspenseQuery({
@@ -190,7 +192,7 @@ const ModelProviderPageBody = ({
         <div
           data-step-by-step-tour-target={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderCredits}
         >
-          <QuotaPanel providers={providers} />
+          <QuotaPanel providers={providers} onViewUsage={onViewUsage} />
         </div>
       )}
       {isLoadingModelProviders && (

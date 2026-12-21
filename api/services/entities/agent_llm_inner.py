@@ -13,7 +13,8 @@ type AgentConfigVersionKind = Literal["snapshot", "draft", "build_draft"]
 
 
 class AgentLLMInvokeCaller(BaseModel):
-    invocation_id: str
+    # Explicit retries may carry a UUID; missing or invalid IDs use a fresh billing identity.
+    invocation_id: str | None = None
     agent_run_id: str
     call_index: int = Field(ge=1)
     tenant_id: str

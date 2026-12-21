@@ -15,7 +15,7 @@ from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
 from core.db.session_factory import create_session
 from core.memory.token_buffer_memory import TokenBufferMemory
-from core.model_manager import ModelInstance
+from core.model_manager import ModelInstance, ModelManager
 from core.moderation.base import ModerationError
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPropertyKey
@@ -176,7 +176,7 @@ class AgentChatAppRunner(AppRunner):
         assert agent_entity is not None
 
         # init model instance
-        model_instance = ModelInstance(
+        model_instance = ModelManager.get_message_model_instance(
             provider_model_bundle=application_generate_entity.model_conf.provider_model_bundle,
             model=application_generate_entity.model_conf.model,
         )

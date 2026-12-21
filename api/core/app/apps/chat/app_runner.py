@@ -18,7 +18,7 @@ from core.app.entities.queue_entities import QueueAnnotationReplyEvent
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
 from core.db.session_factory import create_session
 from core.memory.token_buffer_memory import TokenBufferMemory
-from core.model_manager import ModelInstance
+from core.model_manager import ModelInstance, ModelManager
 from core.moderation.base import ModerationError
 from graphon.file import File
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
@@ -222,7 +222,7 @@ class ChatAppRunner(AppRunner):
         self.recalc_llm_max_tokens(model_config=application_generate_entity.model_conf, prompt_messages=prompt_messages)
 
         # Invoke model
-        model_instance = ModelInstance(
+        model_instance = ModelManager.get_message_model_instance(
             provider_model_bundle=application_generate_entity.model_conf.provider_model_bundle,
             model=application_generate_entity.model_conf.model,
         )

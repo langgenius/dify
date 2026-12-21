@@ -106,6 +106,7 @@ class WorkspaceService:
             "role": workspace.role,
             "plan": credits.plan,
             "credits": credits.remaining_credits,
+            **({"metered_balance": credits.metered_balance} if credits.metered_balance is not None else {}),
         }
 
     def get_effective_credit_pool(self, workspace_id: str) -> EffectiveCreditPool:

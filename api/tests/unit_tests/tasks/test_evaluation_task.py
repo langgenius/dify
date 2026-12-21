@@ -400,7 +400,10 @@ def test_workflow_metric_runner_scores_only_rows_with_a_matching_node(
     sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, target_type: EvaluationTargetType
 ) -> None:
     def evaluate(items: list[EvaluationItemInput]) -> list[EvaluationItemResult]:
-        assert get_evaluation_credit_usage_metadata() == {"app_type": "workflow", "created_by": "evaluation"}
+        expected = {"app_type": "workflow", "created_by": "evaluation"}
+        if target_type == EvaluationTargetType.APPS:
+            expected["app_id"] = run_data.target_id
+        assert get_evaluation_credit_usage_metadata() == expected
         return [
             EvaluationItemResult(index=0, metrics=[EvaluationMetric(name="answer_relevancy", value=0.9)])
             for _item in items

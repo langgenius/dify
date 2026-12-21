@@ -99,6 +99,14 @@ class ConsoleAppAccess(Protocol):
 
 
 class ConsoleApps(Protocol):
+    def app_names(self, tenant_id: str, app_ids: set[str]) -> dict[str, str]:
+        """In one scoped read return only names matching the tenant and requested IDs."""
+        ...
+
+    def app_name_page(self, tenant_id: str, after: str | None, limit: int) -> dict[str, str]:
+        """Read at most limit workspace apps in ID order after an optional exclusive cursor."""
+        ...
+
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage: ...
 
     def recent(self, context: RequestContext, params: AppListParams) -> list[RecentAppListItem]: ...
@@ -423,6 +431,20 @@ class ConsoleAppService:
     def check_import_dependencies(self, context: RequestContext, app_id: str) -> CheckDependenciesResult:
         self._apps.get_reference(context, app_id)
         return self._transfers.check_dependencies(context, app_id)
+
+    def ledger_app_names(self, context: RequestContext, app_ids: set[str]) -> dict[str, str]:
+        """For an admitted billing reader resolve only current workspace apps, skipping empty pages."""
+        return self._apps.app_names(context.active_workspace_id, app_ids) if app_ids else {}
+
+    def ledger_app_page(
+        self, context: RequestContext, after: str | None, limit: int
+    ) -> tuple[dict[str, str], str | None]:
+        """Page an admitted billing reader's workspace by ID across all modes, without counting apps."""
+        names = self._apps.app_name_page(context.active_workspace_id, after, limit + 1)
+        if len(names) <= limit:
+            return names, None
+        names.popitem()
+        return names, next(reversed(names))
 
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage:
         permissions = self._access.permissions(context)

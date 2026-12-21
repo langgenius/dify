@@ -56,7 +56,7 @@ from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from models.provider import ProviderType
 
 if TYPE_CHECKING:
-    from core.app.llm.quota import ModelQuotaReservation
+    from core.app.llm.quota import HostedMeteredInvocationManager, ModelQuotaReservation, PreparedHostedInvocation
 
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
@@ -678,12 +678,50 @@ class QuotaManagedModelInstance(ModelInstance):
         """Reserve hosted quota before inference; a subclass may return an unmetered executor instead."""
         return self._reserve_quota_for_request(request_metadata)
 
+    def _prepare_metered_invocation(
+        self,
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: dict[str, Any] | None,
+        tools: Sequence[PromptMessageTool] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> "tuple[HostedMeteredInvocationManager, PreparedHostedInvocation] | ModelInstance | None":
+        """Select one accounting path before dispatch for an already bound LLM.
+
+        Return an admitted metered call, a custom executor after definitive
+        denial, or None to reserve legacy quota for excluded or unpriced models.
+        All other failures propagate before inference.
+        """
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        metered = HostedMeteredInvocationManager.for_instance(self)
+        if metered is None:
+            return None
+        request_id = self._get_reservation_request_id(request_metadata)
+        if request_id == str(UUID(int=0)):
+            request_id = None  # Billing does not admit the nil UUID.
+        try:
+            prepared = metered.prepare(
+                prompt_messages=prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                request_id=request_id,
+                request_metadata=request_metadata,
+            )
+        except InsufficientHostedCreditsError:
+            if isinstance(self, HostedCreditFallbackModelInstance):
+                custom = self._resolve_custom_model(request_metadata)
+                if custom is not None:
+                    return custom
+            raise
+        return (metered, prepared) if prepared is not None else None
+
     @contextmanager
     def _admitted_invocation(
-        self, request_metadata: Mapping[str, object] | None
+        self, request_metadata: Mapping[str, object] | None, *, custom: ModelInstance | None = None
     ) -> "Generator[ModelQuotaReservation | ModelInstance]":
-        """Release any unsettled reservation when the hosted invocation ends."""
-        admission = self._prepare_invocation(request_metadata)
+        """Use an already selected custom executor or reserve legacy quota and release it if unsettled."""
+        admission = custom if custom is not None else self._prepare_invocation(request_metadata)
         try:
             yield admission
         finally:
@@ -749,7 +787,23 @@ class QuotaManagedModelInstance(ModelInstance):
             )
 
         effective_request_metadata = self._resolve_request_metadata(request_metadata)
-        with self._admitted_invocation(effective_request_metadata) as admission:
+        route = self._prepare_metered_invocation(
+            prompt_messages=normalized_prompt_messages,
+            model_parameters=model_parameters,
+            tools=tools,
+            request_metadata=effective_request_metadata,
+        )
+        if isinstance(route, tuple):
+            metered, prepared = route
+            return metered.invoke_non_stream(
+                prepared,
+                prompt_messages=normalized_prompt_messages,
+                tools=tools,
+                stop=normalized_stop,
+                callbacks=callbacks,
+                request_metadata=effective_request_metadata,
+            )
+        with self._admitted_invocation(effective_request_metadata, custom=route) as admission:
             invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
             response = invoke(
                 prompt_messages=normalized_prompt_messages,
@@ -776,8 +830,26 @@ class QuotaManagedModelInstance(ModelInstance):
         callbacks: list[Callback] | None,
         request_metadata: Mapping[str, object] | None,
     ) -> Generator:
+        """Admit a stream lazily, committing fixed Credits on the first chunk and releasing unused quota."""
         effective_request_metadata = self._resolve_request_metadata(request_metadata)
-        with self._admitted_invocation(effective_request_metadata) as admission:
+        route = self._prepare_metered_invocation(
+            prompt_messages=prompt_messages,
+            model_parameters=model_parameters,
+            tools=tools,
+            request_metadata=effective_request_metadata,
+        )
+        if isinstance(route, tuple):
+            metered, prepared = route
+            yield from metered.invoke_stream(
+                prepared,
+                prompt_messages=prompt_messages,
+                tools=tools,
+                stop=stop,
+                callbacks=callbacks,
+                request_metadata=effective_request_metadata,
+            )
+            return
+        with self._admitted_invocation(effective_request_metadata, custom=route) as admission:
             invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
             response = invoke(
                 prompt_messages=prompt_messages,
@@ -936,7 +1008,7 @@ class QuotaManagedModelInstance(ModelInstance):
 
 
 class HostedCreditFallbackModelInstance(QuotaManagedModelInstance):
-    """Replace only an invocation that Cloud Billing declined before inference starts."""
+    """Use custom credentials only after a definitive hosted credit denial before inference."""
 
     @override
     def _reserve_model_quota(
@@ -1096,6 +1168,23 @@ class ModelManager:
         if configuration.system_configuration.current_quota_type in {ProviderQuotaType.TRIAL, ProviderQuotaType.PAID}:
             return HostedCreditFallbackModelInstance
         return QuotaManagedModelInstance
+
+    @classmethod
+    def get_message_model_instance(cls, provider_model_bundle: ProviderModelBundle, model: str) -> ModelInstance:
+        """Assemble a Chat or legacy Agent model from the route already bound by app configuration.
+
+        The message event owns legacy quota for these callers. Eligible System
+        models settle each invocation before the event instead.
+        """
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        route = HostedMeteredInvocationManager.metered_route(
+            provider_model_bundle.configuration,
+            model_type=provider_model_bundle.model_type_instance.model_type,
+            model_name=model,
+        )
+        model_instance_class = cls._model_instance_class(provider_model_bundle) if route is not None else ModelInstance
+        return model_instance_class(provider_model_bundle, model)
 
     def get_model_instance(
         self,

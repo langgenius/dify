@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.model_context import use_credit_usage_metadata
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import (
     ToolInvokeError,
@@ -61,7 +62,9 @@ class AgentToolRuntimeGateway:
         """
         with self._sessions() as session:
             try:
-                yield self._invoke(request, session=session)
+                with use_credit_usage_metadata({"app_id": request.caller.app_id}):
+                    messages = self._invoke(request, session=session)
+                yield messages
                 session.commit()
             except Exception:
                 session.rollback()

@@ -373,6 +373,14 @@ class PluginModelRuntime(ModelRuntime):
                 stream=stream,
                 app_id=app_id,
             )
+        # Bind the observer at invocation time, before Graphon can synthesize
+        # empty usage or moderation can alter delivered chunks. The lazy import
+        # avoids a cycle through the LLM application's legacy quota exports.
+        from core.app.llm.usage_capture import get_raw_llm_usage_tracker, observe_raw_chunks
+
+        tracker = get_raw_llm_usage_tracker()
+        if tracker is not None:
+            result = observe_raw_chunks(result, tracker)
         if stream:
             return result
 

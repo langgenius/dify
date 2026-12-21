@@ -1,4 +1,5 @@
 from collections.abc import Generator, Mapping
+from contextlib import closing
 
 from pydantic import BaseModel
 
@@ -8,9 +9,10 @@ class BaseBackwardsInvocation:
     def convert_to_event_stream(cls, response: Generator[BaseModel | Mapping | str] | BaseModel | Mapping):
         if isinstance(response, Generator):
             try:
-                for chunk in response:
-                    if isinstance(chunk, BaseModel | dict):
-                        yield BaseBackwardsInvocationResponse(data=chunk).model_dump_json().encode()
+                with closing(response):
+                    for chunk in response:
+                        if isinstance(chunk, BaseModel | dict):
+                            yield BaseBackwardsInvocationResponse(data=chunk).model_dump_json().encode()
             except Exception as e:
                 error_message = BaseBackwardsInvocationResponse(error=str(e)).model_dump_json()
                 yield error_message.encode()

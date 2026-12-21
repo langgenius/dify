@@ -1,5 +1,6 @@
 import json
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
 from decimal import Decimal
 from typing import TypedDict, Unpack
 from unittest.mock import MagicMock
@@ -24,12 +25,15 @@ from core.app.entities.app_invoke_entities import (
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import QueueMessageFileEvent
+from core.app.llm.usage_capture import RawLLMUsageTracker, stream_with_usage_capture
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.credit_usage import CreditUsageAppType
+from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
+from core.tools.entities.tool_entities import ToolInvokeMeta
 from graphon.model_runtime.callbacks.base_callback import Callback
-from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
-from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage, PromptMessageTool
 from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
@@ -285,6 +289,38 @@ class TestOrganizeHistoricPromptMessages:
 
 
 class TestRun:
+    @pytest.mark.parametrize("interrupted", [False, True], ids=["exhausted", "closed-early"])
+    def test_run_finalizes_metered_generator(
+        self, runner: DummyRunner, mocker: MockerFixture, interrupted: bool
+    ) -> None:
+        provider_closed: list[bool] = []
+        settlements: list[bool] = []
+
+        def provider_stream() -> Generator[LLMResultChunk]:
+            try:
+                for content in ("first", "second"):
+                    yield LLMResultChunk(
+                        model="test-model",
+                        delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=content)),
+                    )
+            finally:
+                provider_closed.append(True)
+
+        def on_finish(_tracker: RawLLMUsageTracker, successful: bool) -> None:
+            assert provider_closed == [True]
+            settlements.append(successful)
+
+        chunks = stream_with_usage_capture(provider_stream, RawLLMUsageTracker(), on_finish)
+        mocker.patch.object(runner.model_instance, "invoke_llm", return_value=chunks)
+
+        with closing(runner.run(runner.session, _make_message(), "query", {})) as response:
+            assert next(response).delta.message.content == "f"
+            assert not settlements
+            if not interrupted:
+                list(response)
+
+        assert settlements == [not interrupted]
+
     def test_run_handles_empty_parser_output(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
@@ -509,10 +545,15 @@ class TestRun:
             side_effect=[[action], []],
         )
 
-        agent_invoke = mocker.patch(
-            "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
-            return_value=("ok", [], MagicMock(to_dict=lambda: {})),
-        )
+        def invoke_tool(**kwargs: object) -> tuple[str, list[str], ToolInvokeMeta]:
+            assert kwargs["app_id"] == runner.app_config.app_id
+            assert get_credit_usage_metadata() == {
+                "app_id": runner.app_config.app_id,
+                "app_type": CreditUsageAppType.AGENT,
+            }
+            return "ok", [], ToolInvokeMeta(time_cost=0, tool_config={})
+
+        agent_invoke = mocker.patch("core.agent.cot_agent_runner.ToolEngine.agent_invoke", side_effect=invoke_tool)
 
         assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 5

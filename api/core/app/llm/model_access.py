@@ -7,8 +7,9 @@ from typing import Any
 from dify_agent.layers.dify_plugin import DifyModelModality
 
 from core.app.entities.app_invoke_entities import DifyRunContext, ModelConfigWithCredentialsEntity
-from core.entities.model_entities import ModelWithProviderEntity
-from core.entities.provider_configuration import configuration_for_model
+from core.app.llm.quota import HostedMeteredInvocationManager
+from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
+from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
 from core.errors.error import ProviderTokenNotInitError
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
@@ -17,6 +18,18 @@ from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPro
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.llm.exc import LLMModeRequiredError, ModelNotExistError
 from graphon.nodes.llm.protocols import CredentialsProvider
+
+
+def _validate_model_status(
+    configuration: ProviderConfiguration, provider_model: ModelWithProviderEntity, model_name: str
+) -> None:
+    """Surface catalog errors, deferring metered balance decisions to invocation admission."""
+    if (
+        provider_model.status != ModelStatus.QUOTA_EXCEEDED
+        or HostedMeteredInvocationManager.metered_route(configuration, model_type=ModelType.LLM, model_name=model_name)
+        is None
+    ):
+        provider_model.raise_for_status()
 
 
 class DifyCredentialsProvider:
@@ -79,7 +92,7 @@ class DifyCredentialsProvider:
         provider_model = provider_configuration.get_provider_model(model_type=ModelType.LLM, model=model_name)
         if provider_model is None:
             raise ModelNotExistError(f"Model {model_name} not exist.")
-        provider_model.raise_for_status()
+        _validate_model_status(provider_configuration, provider_model, model_name)
 
         credentials = provider_configuration.get_current_credentials(model_type=ModelType.LLM, model=model_name)
         if credentials is None:
@@ -220,7 +233,7 @@ def fetch_model_config(
         )
         if provider_model is None:
             raise ModelNotExistError(f"Model {node_data_model.name} does not exist.")
-        provider_model.raise_for_status()
+        _validate_model_status(provider_model_bundle.configuration, provider_model, node_data_model.name)
 
     model_schema = model_instance.model_type_instance.get_model_schema(node_data_model.name, credentials)
     if model_schema is None:

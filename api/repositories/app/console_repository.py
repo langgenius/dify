@@ -558,6 +558,26 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             )
 
     @override
+    def app_names(self, tenant_id: str, app_ids: set[str]) -> dict[str, str]:
+        """Project one ledger page's names in a single tenant-scoped read, omitting missing IDs."""
+        stmt = select(App.id, App.name).where(App.tenant_id == tenant_id, App.id.in_(app_ids))
+        with self._session_factory() as session:
+            return dict(session.execute(stmt).tuples().all())
+
+    @override
+    def app_name_page(self, tenant_id: str, after: str | None, limit: int) -> dict[str, str]:
+        """Page Studio's regular apps and public Agent Apps, excluding internal runtime apps before pagination."""
+        stmt = select(App.id, App.name).where(
+            App.tenant_id == tenant_id,
+            App.is_universal.is_(False),
+            sa.or_(App.mode != AppMode.AGENT, self._agent_app_exists_filter(tenant_id)),
+        )
+        if after:
+            stmt = stmt.where(App.id > after)
+        with self._session_factory() as session:
+            return dict(session.execute(stmt.order_by(App.id).limit(limit)).tuples().all())
+
+    @override
     def related_apps(self, tenant_id: str, app_ids: Sequence[str]) -> list[AppRecord]:
         if not app_ids:
             return []

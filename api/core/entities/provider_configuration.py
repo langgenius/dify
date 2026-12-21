@@ -138,6 +138,22 @@ def configuration_for_model(
     capability, not another price or allowlist. A missing hosted offer keeps the Custom route;
     a workspace-disabled hosted offer is rejected.
     """
+    if (
+        model_type == ModelType.LLM
+        and dify_config.HOSTED_CREDITS_METERED_TENANT_IDS.strip()
+        and configuration.using_provider_type == ProviderType.CUSTOM
+        and dify_config.is_hosted_credits_metered_tenant_enabled(configuration.tenant_id)
+        and configuration.preferred_provider_type == ProviderType.SYSTEM
+    ):
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        system_route = configuration.model_copy(update={"using_provider_type": ProviderType.SYSTEM})
+        if HostedMeteredInvocationManager.metered_route(
+            system_route, model_type=model_type, model_name=model
+        ) and system_route._system_offers_model(system_route.require_current_system_quota(), model_type, model):
+            system_route._require_model_enabled(model_type, model)
+            return system_route
+
     if not dify_config.HOSTED_MODEL_CREDIT_CONFIG or dify_config.get_model_credits(model) != 0:
         return configuration
     if configuration.using_provider_type == ProviderType.SYSTEM:

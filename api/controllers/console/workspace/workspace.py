@@ -28,6 +28,7 @@ from controllers.console.error import (
 )
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
+from controllers.console.workspace.hosted_credit_fields import MeteredCreditBalanceResponse
 from controllers.console.wraps import model_validate
 from enums import CloudPlan, DeploymentEdition
 from enums.account import TenantAccountRole
@@ -128,6 +129,7 @@ class CurrentWorkspaceSummaryResponse(ResponseModel):
     role: TenantAccountRole
     plan: CloudPlan | None
     credits: int | None = Field(description="Remaining credits in the effective pool; -1 means unlimited.")
+    metered_balance: MeteredCreditBalanceResponse | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TenantListItemResponse(ResponseModel):
