@@ -4,7 +4,7 @@ import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { Provider as JotaiProvider } from 'jotai/react'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
-import { use, useEffect } from 'react'
+import { Suspense, use, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, UNSAFE_DataRouterStateContext, useMatches } from 'react-router'
 import { IS_PROD } from '@/config'
@@ -198,13 +198,15 @@ export default function RootLayout({
                     <I18nServerProvider>
                       <DocumentMetadataSync />
                       <AppToaster timeout={5000} limit={3} />
-                      <SystemFeaturesBootstrapBoundary>
-                        <HotkeysProvider platform={hotkeyPlatform}>
-                          <TooltipProvider>
-                            <AppAccessBoundary>{content}</AppAccessBoundary>
-                          </TooltipProvider>
-                        </HotkeysProvider>
-                      </SystemFeaturesBootstrapBoundary>
+                      <Suspense fallback={<div className="min-h-dvh flex-1 bg-background-body" />}>
+                        <SystemFeaturesBootstrapBoundary>
+                          <HotkeysProvider platform={hotkeyPlatform}>
+                            <TooltipProvider>
+                              <AppAccessBoundary>{content}</AppAccessBoundary>
+                            </TooltipProvider>
+                          </HotkeysProvider>
+                        </SystemFeaturesBootstrapBoundary>
+                      </Suspense>
                     </I18nServerProvider>
                   </TanStackQueryProvider>
                 </QueryStateProvider>

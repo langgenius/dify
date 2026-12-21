@@ -84,6 +84,7 @@ function notFoundDocument(requestUrl: URL, requestHeaders: Headers, ip?: string)
     headers: {
       'Cache-Control': 'no-store',
       'x-middleware-rewrite': destination.href,
+      ...(ip ? { [`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`]: ip } : {}),
     },
   })
 }

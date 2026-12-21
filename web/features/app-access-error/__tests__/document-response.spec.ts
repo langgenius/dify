@@ -128,6 +128,9 @@ describe('WebApp document admission', () => {
     )
     expect(result?.headers.get('location')).toBeNull()
     expect(result?.headers.get('cache-control')).toBe('no-store')
+    expect(result?.headers.get(`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`)).toBe(
+      '203.0.113.42',
+    )
     expect(forwarded.get(APP_UNAVAILABLE_IP_HEADER)).toBe('203.0.113.42')
     expect(forwarded.has('x-dify-webapp-proxy-secret')).toBe(false)
     expect(forwarded.has('x-dify-webapp-client-ip')).toBe(false)
@@ -140,6 +143,7 @@ describe('WebApp document admission', () => {
     const forwarded = new Headers(incoming.headers)
     const result = await getWebAppDocumentResponse(incoming, forwarded)
     expect(result?.status).toBe(404)
+    expect(result?.headers.has(`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`)).toBe(false)
     expect(forwarded.has(APP_UNAVAILABLE_IP_HEADER)).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })

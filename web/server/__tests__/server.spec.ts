@@ -1,0 +1,202 @@
+// @vitest-environment node
+
+import fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+const configuration = vi.hoisted(() => ({
+  NEXT_PUBLIC_BASE_PATH: '',
+  NEXT_PUBLIC_ALLOW_EMBED: false,
+  NEXT_PUBLIC_CSP_WHITELIST: '',
+  WEBAPP_ACCESS_PREFLIGHT_URL: undefined as string | undefined,
+  WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: undefined as string | undefined,
+}))
+
+vi.mock('@/env', () => ({
+  env: configuration,
+  getDatasetMap: () => ({
+    'data-base-path': configuration.NEXT_PUBLIC_BASE_PATH,
+  }),
+}))
+
+describe('loadServerEnvFiles', () => {
+  let tempDir: string
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-env-'))
+  })
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  it('loads .env* files in Next/Vite precedence without overwriting existing process.env keys', async () => {
+    const { loadServerEnvFiles } = await import('../load-env')
+    fs.writeFileSync(
+      path.join(tempDir, '.env'),
+      'NEXT_PUBLIC_API_PREFIX=http://from-dotenv/console/api\nBASE_ORIGIN=https://cloud.example\n',
+    )
+    fs.writeFileSync(
+      path.join(tempDir, '.env.production'),
+      `NEXT_PUBLIC_API_PREFIX=http://from-production/console/api\nEXPANDED_URL=\${BASE_ORIGIN}/api\n`,
+    )
+    fs.writeFileSync(
+      path.join(tempDir, '.env.local'),
+      'NEXT_PUBLIC_API_PREFIX=http://from-local/console/api\nLOCAL_ONLY=from-local\n',
+    )
+    fs.writeFileSync(
+      path.join(tempDir, '.env.production.local'),
+      'NEXT_PUBLIC_API_PREFIX=http://from-prod-local/console/api\nSHELL_OVERRIDE=from-file\n',
+    )
+
+    const targetEnv: NodeJS.ProcessEnv = {
+      NODE_ENV: 'production',
+      SHELL_OVERRIDE: 'from-shell',
+    }
+
+    loadServerEnvFiles({
+      envDir: tempDir,
+      nodeEnv: 'production',
+      targetEnv,
+    })
+
+    expect(targetEnv.NEXT_PUBLIC_API_PREFIX).toBe('http://from-prod-local/console/api')
+    expect(targetEnv.LOCAL_ONLY).toBe('from-local')
+    expect(targetEnv.EXPANDED_URL).toBe('https://cloud.example/api')
+    expect(targetEnv.SHELL_OVERRIDE).toBe('from-shell')
+  })
+})
+
+describe('Node & Cloudflare Worker static assets and error handoff', () => {
+  let clientDir: string
+  const fetchMock = vi.fn<typeof fetch>()
+
+  beforeEach(() => {
+    clientDir = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-client-'))
+    fs.mkdirSync(path.join(clientDir, 'assets'), { recursive: true })
+    fs.writeFileSync(
+      path.join(clientDir, 'index.html'),
+      '<!doctype html><html><head><link rel="icon" href="/favicon.ico" /></head><body><div id="root"></div></body></html>',
+    )
+    fs.writeFileSync(path.join(clientDir, 'assets/app-123.js'), 'console.log("ok")')
+    fs.writeFileSync(path.join(clientDir, 'favicon.ico'), 'ico-bytes')
+
+    configuration.NEXT_PUBLIC_BASE_PATH = ''
+    configuration.WEBAPP_ACCESS_PREFLIGHT_URL = undefined
+    configuration.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET = undefined
+    fetchMock.mockReset()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    fs.rmSync(clientDir, { recursive: true, force: true })
+  })
+
+  it('serves existing /assets/* with immutable caching and returns 404 no-store for missing bundles on Node', async () => {
+    const { createNodeWebApp } = await import('../node-app')
+    const app = createNodeWebApp({ clientDistDir: clientDir })
+
+    const okRes = await app.fetch(new Request('http://localhost:3000/assets/app-123.js'))
+    expect(okRes.status).toBe(200)
+    expect(okRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(await okRes.text()).toBe('console.log("ok")')
+
+    const missingRes = await app.fetch(new Request('http://localhost:3000/assets/missing-chunk.js'))
+    expect(missingRes.status).toBe(404)
+    expect(missingRes.headers.get('cache-control')).toBe('no-store')
+    expect(missingRes.headers.get('content-type')).not.toContain('text/html')
+  })
+
+  it('dispatches basePath-prefixed bundles and public files to ASSETS in Cloudflare Worker', async () => {
+    configuration.NEXT_PUBLIC_BASE_PATH = '/dify'
+    const worker = (await import('../worker')).default
+
+    const assetsFetch = vi.fn(async (reqInput: Request | URL | string) => {
+      const req = reqInput instanceof Request ? reqInput : new Request(reqInput)
+      const pathname = new URL(req.url).pathname
+      if (pathname === '/assets/app-123.js') {
+        return new Response('console.log("worker-bundle")', {
+          status: 200,
+          headers: { 'content-type': 'application/javascript' },
+        })
+      }
+      if (pathname === '/favicon.ico') {
+        return new Response('worker-ico', {
+          status: 200,
+          headers: { 'content-type': 'image/x-icon' },
+        })
+      }
+      if (pathname === '/index.html') {
+        return new Response('<!doctype html><html><body><div id="root"></div></body></html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        })
+      }
+      return new Response('Not Found', { status: 404 })
+    })
+
+    const workerEnv = {
+      NEXT_PUBLIC_BASE_PATH: '/dify',
+      ASSETS: { fetch: assetsFetch },
+    }
+
+    const bundleRes = await worker.fetch(
+      new Request('https://example.com/dify/assets/app-123.js'),
+      workerEnv,
+    )
+    expect(bundleRes.status).toBe(200)
+    expect(bundleRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(await bundleRes.text()).toBe('console.log("worker-bundle")')
+
+    const missingBundleRes = await worker.fetch(
+      new Request('https://example.com/dify/assets/missing.js'),
+      workerEnv,
+    )
+    expect(missingBundleRes.status).toBe(404)
+    expect(missingBundleRes.headers.get('cache-control')).toBe('no-store')
+
+    const iconRes = await worker.fetch(
+      new Request('https://example.com/dify/favicon.ico'),
+      workerEnv,
+    )
+    expect(iconRes.status).toBe(200)
+    expect(await iconRes.text()).toBe('worker-ico')
+
+    const docRes = await worker.fetch(new Request('https://example.com/dify/apps'), workerEnv)
+    expect(docRes.status).toBe(200)
+    expect(await docRes.text()).toContain('data-base-path="/dify"')
+  })
+
+  it('injects verified visitor IP into 404 preflight error HTML documents', async () => {
+    configuration.WEBAPP_ACCESS_PREFLIGHT_URL =
+      'http://gateway.internal:8080/api/webapp/access-mode'
+    configuration.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET = 'unit-test-secret'
+    fetchMock.mockResolvedValue(
+      Response.json(
+        { code: 'app_not_found', status: 404, message: 'App not found.' },
+        { status: 404 },
+      ),
+    )
+
+    const { createWebServerApp } = await import('../app')
+    const app = createWebServerApp({
+      getIndexHtml: () => '<!doctype html><html><body><div id="root"></div></body></html>',
+    })
+
+    const res = await app.fetch(
+      new Request('https://apps.example/chat/missing-code', {
+        headers: {
+          'X-Dify-Webapp-Client-Ip': '203.0.113.42',
+          'X-Dify-Webapp-Proxy-Secret': 'unit-test-secret',
+        },
+      }),
+    )
+
+    expect(res.status).toBe(404)
+    const html = await res.text()
+    expect(html).toContain('data-app-unavailable="1"')
+    expect(html).toContain('data-app-unavailable-ip="203.0.113.42"')
+  })
+})

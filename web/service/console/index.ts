@@ -1,10 +1,9 @@
 import type { consoleRouterContract } from '@dify/contracts/console'
-import type { ClientLink } from '@orpc/client'
 import type { ContractRouterClient } from '@orpc/contract'
 import type { JsonifiedClient } from '@orpc/openapi-client'
 import type { TanstackQueryOperationContext } from '@orpc/tanstack-query'
 import type { OnUploadProgress } from '@/service/xhr-fetch'
-import { createORPCClient, DynamicLink } from '@orpc/client'
+import { createORPCClient } from '@orpc/client'
 import { consoleBrowserLink } from './browser'
 import { createConsoleQuery } from './query-policies'
 
@@ -25,15 +24,5 @@ export type ConsoleClient = JsonifiedClient<
   ContractRouterClient<typeof consoleRouterContract, ConsoleClientContext>
 >
 
-declare global {
-  var $consoleServerLink: ClientLink<ConsoleClientContext> | undefined
-}
-
-const consoleLink = new DynamicLink<ConsoleClientContext>(() => {
-  if (typeof window === 'undefined' && globalThis.$consoleServerLink)
-    return globalThis.$consoleServerLink
-  return consoleBrowserLink
-})
-
-export const consoleClient: ConsoleClient = createORPCClient(consoleLink)
+export const consoleClient: ConsoleClient = createORPCClient(consoleBrowserLink)
 export const consoleQuery = createConsoleQuery(consoleClient)

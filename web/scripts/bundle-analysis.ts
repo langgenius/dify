@@ -161,16 +161,35 @@ export async function collect(appDirectory: string, commit: string): Promise<Sna
     const name = tail.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!
     packages[name] = (packages[name] ?? 0) + module.size
   }
-  const pkgPath = await readFile(join(app, 'node_modules/vite-plus/package.json'), 'utf8').catch(
-    () => readFile(join(app, 'node_modules/vinext/package.json'), 'utf8'),
-  )
-  const pkg: unknown = JSON.parse(pkgPath)
-  if (!record(pkg) || typeof pkg.version !== 'string')
-    throw new Error('Missing Vite+/Vinext version.')
+  const pkgCandidates = [
+    join(app, 'node_modules/vinext/package.json'),
+    join(app, '../node_modules/vinext/package.json'),
+    join(app, 'node_modules/vite-plus/package.json'),
+    join(app, '../node_modules/vite-plus/package.json'),
+    join(app, 'node_modules/vite/package.json'),
+    join(app, '../node_modules/vite/package.json'),
+    join(app, '../package.json'),
+  ]
+  let bundlerVersion: string | null = null
+  for (const candidate of pkgCandidates) {
+    const raw = await readFile(candidate, 'utf8').catch(() => null)
+    if (!raw) continue
+    const parsed: unknown = JSON.parse(raw)
+    if (!record(parsed)) continue
+    if (typeof parsed.version === 'string') {
+      bundlerVersion = parsed.version
+      break
+    }
+    if (record(parsed.devDependencies) && typeof parsed.devDependencies['vite-plus'] === 'string') {
+      bundlerVersion = parsed.devDependencies['vite-plus']
+      break
+    }
+  }
+  if (!bundlerVersion) throw new Error('Missing Vite+/Vinext version.')
   return {
     version: 1,
     commit,
-    vinext: pkg.version,
+    vinext: bundlerVersion,
     rolldown: analysis.meta.version,
     totals: { js: await sumFiles(analysis.chunks.map((c) => c.name)), css: await sumFiles(css) },
     entries,

@@ -79,6 +79,7 @@ const clientSchema = {
   NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
+  NEXT_PUBLIC_ENABLE_AGENTATION: coercedBoolean.default(true),
   /**
    * Enable preview features that are still in development.
    * Currently gates the `/create` and `/refine` slash commands in the
@@ -273,6 +274,9 @@ export const env = createEnv({
     NEXT_PUBLIC_ENABLE_AGENT_V2: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
       : getRuntimeEnv('enableAgentV2'),
+    NEXT_PUBLIC_ENABLE_AGENTATION: isServer
+      ? process.env.NEXT_PUBLIC_ENABLE_AGENTATION
+      : getRuntimeEnv('enableAgentation'),
     NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW
       : getRuntimeEnv('enableFeaturePreview'),

@@ -70,7 +70,7 @@ export function createWorker() {
     assets: {
       htmlHandling: 'none',
       notFoundHandling: 'none',
-      runWorkerFirst: ['/*', '!/assets/*', '!/*/assets/*', ...publicRoutes],
+      runWorkerFirst: basePath ? ['/*'] : ['/*', '!/assets/*', ...publicRoutes],
     },
     env: {
       ASSETS: bindings.assets(),
