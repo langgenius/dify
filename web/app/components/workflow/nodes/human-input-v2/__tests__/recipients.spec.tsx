@@ -67,7 +67,7 @@ const openPicker = async (user: ReturnType<typeof userEvent.setup>) => {
       name: 'workflow.nodes.humanInputV2.recipients.addContact',
     }),
   )
-  return screen.findByRole('grid')
+  return screen.findByRole('listbox')
 }
 const field = () => screen.getByRole('combobox')
 const initiatorLabel = 'workflow.nodes.humanInputV2.recipients.type.initiator'
@@ -82,7 +82,7 @@ describe('recipient selection through generated queries', () => {
     const observe = vi.fn()
     renderContactOwner(<Harness observe={observe} />, 'editor')
     await openPicker(user)
-    await user.click(await screen.findByRole('gridcell', { name: /^Evan Zhang/ }))
+    await user.click(await screen.findByRole('option', { name: /^Evan Zhang/ }))
     await user.click(
       await screen.findByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ }),
     )
@@ -127,8 +127,8 @@ describe('recipient selection through generated queries', () => {
       observe = vi.fn()
     renderContactOwner(<Harness observe={observe} />)
     await openPicker(user)
-    await screen.findByRole('gridcell', { name: /^Evan Zhang/ })
-    await user.click(screen.getByRole('gridcell', { name: /^Evan Zhang/ }))
+    await screen.findByRole('option', { name: /^Evan Zhang/ })
+    await user.click(screen.getByRole('option', { name: /^Evan Zhang/ }))
     expect(observe).toHaveBeenLastCalledWith([{ type: 'contact', contact_id: contact.id }])
     await user.click(await screen.findByRole('button', { name: /recipients.remove.*Evan Zhang/ }))
     expect(observe).toHaveBeenLastCalledWith([])
@@ -142,7 +142,7 @@ describe('recipient selection through generated queries', () => {
     renderContactOwner(<Harness isTriggerMode observe={observe} />)
     await openPicker(user)
 
-    const initiator = await screen.findByRole('gridcell', { name: initiatorLabel })
+    const initiator = await screen.findByRole('option', { name: initiatorLabel })
     expect(initiator).toHaveAttribute('aria-disabled', 'true')
     expect(initiator).toHaveAccessibleDescription(initiatorUnavailableMessage)
     expect(within(initiator).getByText(initiatorUnavailableMessage)).toBeVisible()
@@ -162,7 +162,7 @@ describe('recipient selection through generated queries', () => {
     renderContactOwner(<Harness observe={observe} />)
 
     await user.type(await screen.findByRole('combobox'), 'initiator')
-    const initiator = await screen.findByRole('gridcell', { name: initiatorLabel })
+    const initiator = await screen.findByRole('option', { name: initiatorLabel })
     expect(initiator).not.toHaveAttribute('aria-disabled', 'true')
     await screen.findByText(/recipients\.resultCount/)
     await user.keyboard('{Enter}')
@@ -214,18 +214,18 @@ describe('recipient selection through generated queries', () => {
     const user = userEvent.setup()
     renderContactOwner(<Harness />)
     await openPicker(user)
-    await screen.findByRole('gridcell', { name: /^Evan Zhang/ })
+    await screen.findByRole('option', { name: /^Evan Zhang/ })
     await user.click(
       screen.getByRole('radio', {
         name: 'workflow.nodes.humanInputV2.recipients.contactSource.workspace',
       }),
     )
     expect(contactApi.options).toHaveBeenCalledTimes(1)
-    const more = screen.getByRole('button', { name: 'workflow.common.loadMore' })
-    await user.click(more)
-    expect(await screen.findByRole('gridcell', { name: /^Evan Zhang/ })).toBeVisible()
-    await waitFor(() => expect(more).toHaveAttribute('aria-disabled', 'true'))
-    expect(more).toHaveFocus()
+    await user.click(screen.getByRole('option', { name: 'workflow.common.loadMore' }))
+    expect(await screen.findByRole('option', { name: /^Evan Zhang/ })).toBeVisible()
+    expect(
+      screen.queryByRole('option', { name: 'workflow.common.loadMore' }),
+    ).not.toBeInTheDocument()
     expect(contactApi.options).toHaveBeenCalledTimes(2)
   })
 
@@ -239,8 +239,8 @@ describe('recipient selection through generated queries', () => {
     }))
     renderContactOwner(<Harness />)
     await user.type(await screen.findByRole('combobox'), 'amanda')
-    expect(await screen.findByRole('gridcell', { name: /^Amanda Lin/ })).toBeVisible()
-    expect(screen.queryByRole('gridcell', { name: /^Evan Zhang/ })).not.toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: /^Amanda Lin/ })).toBeVisible()
+    expect(screen.queryByRole('option', { name: /^Evan Zhang/ })).not.toBeInTheDocument()
     expect(
       contactApi.options.mock.calls.every(
         ([input]) => !input.query.keyword || input.query.keyword === 'amanda',
@@ -253,8 +253,8 @@ describe('recipient selection through generated queries', () => {
     contactApi.options.mockRejectedValueOnce(new Error('unavailable'))
     renderContactOwner(<Harness />)
     await openPicker(user)
-    await user.click(await screen.findByRole('button', { name: 'common.operation.retry' }))
-    expect(await screen.findByRole('gridcell', { name: /^Evan Zhang/ })).toBeVisible()
+    await user.click(await screen.findByRole('option', { name: 'common.operation.retry' }))
+    expect(await screen.findByRole('option', { name: /^Evan Zhang/ })).toBeVisible()
   })
 
   it('shows the load failure over a generic server message', async () => {
@@ -280,11 +280,7 @@ describe('recipient selection through generated queries', () => {
         observe = vi.fn()
       renderContactOwner(<Harness observe={observe} />)
       await user.type(await screen.findByRole('combobox'), input)
-      await user.click(
-        await screen.findByRole('button', {
-          name: 'workflow.nodes.humanInputV2.recipients.addEmail',
-        }),
-      )
+      await user.click(await screen.findByRole('option', { name: /recipients\.addEmail/ }))
       expect(observe).toHaveBeenLastCalledWith(
         input.split(',').map((email) => ({ type: 'onetime_email', email: email.trim() })),
       )
@@ -300,16 +296,75 @@ describe('recipient selection through generated queries', () => {
         observe = vi.fn()
       renderContactOwner(<Harness observe={observe} />)
       await user.type(await screen.findByRole('combobox'), input)
-      await user.click(
-        screen.getByRole('button', { name: 'workflow.nodes.humanInputV2.recipients.addEmail' }),
-      )
+      await screen.findByRole('option', { name: /recipients\.addEmail/ })
+      await user.keyboard('{Enter}')
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'workflow.nodes.humanInputV2.recipients.emailInvalidOrDuplicate',
       )
       expect(field()).toHaveAttribute('aria-invalid', 'true')
+      expect(field()).toHaveValue(input)
       expect(observe).not.toHaveBeenCalled()
     },
   )
+
+  it('keeps the text and reports an error when Enter finds nothing to add', async () => {
+    contactApi.options.mockResolvedValue({ data: [], total: 0, page: 1, limit: 20 })
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await user.type(await screen.findByRole('combobox'), 'nobody')
+    await waitFor(() => expect(contactApi.options.mock.lastCall![0].query.keyword).toBe('nobody'))
+    await screen.findByText(/recipients\.resultCount/)
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(field()).toHaveValue('nobody')
+    expect(observe).not.toHaveBeenCalled()
+  })
+
+  it('offers the contact with the typed email first and does not offer the same email again', async () => {
+    const partial = { ...organizationContact, email: `x${contact.email}` }
+    contactApi.options.mockResolvedValue({ data: [partial, contact], total: 2, page: 1, limit: 20 })
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await user.type(await screen.findByRole('combobox'), contact.email.toUpperCase())
+    await screen.findByRole('option', { name: /^Evan Zhang/ })
+    expect(screen.queryByRole('option', { name: /recipients\.addEmail/ })).not.toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    expect(observe).toHaveBeenLastCalledWith([{ type: 'contact', contact_id: contact.id }])
+  })
+
+  it('offers a new email before contacts that only partly match it', async () => {
+    const partial = { ...contact, email: 'evan@example.com.cn' }
+    contactApi.options.mockResolvedValue({ data: [partial], total: 1, page: 1, limit: 20 })
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await user.type(await screen.findByRole('combobox'), 'evan@example.com')
+    await screen.findByRole('option', { name: /^Evan Zhang/ })
+    await user.keyboard('{Enter}')
+    expect(observe).toHaveBeenLastCalledWith([{ type: 'onetime_email', email: 'evan@example.com' }])
+  })
+
+  it('shows where a contact comes from and how to reach it before it is selected', async () => {
+    contactApi.options.mockResolvedValue({
+      data: [{ ...organizationContact, im_providers: ['feishu', 'slack', 'feishu'] }],
+      total: 1,
+      page: 1,
+      limit: 20,
+    })
+    const user = userEvent.setup()
+    renderContactOwner(<Harness />)
+    await openPicker(user)
+    const option = await screen.findByRole('option', { name: /^Amanda Lin/ })
+    expect(within(option).getByText('contacts.type.platform')).toBeVisible()
+    expect(
+      within(option)
+        .getAllByRole('img')
+        .map((image) => image.getAttribute('aria-label')),
+    ).toEqual(['Feishu', 'Slack'])
+    expect(within(option).queryByRole('button')).not.toBeInTheDocument()
+  })
 
   it('ignores Enter while Safari reports an unfinished composition', async () => {
     const observe = vi.fn()
@@ -344,7 +399,7 @@ describe('recipient selection through generated queries', () => {
     await user.click(workspaceFilter())
     expect(workspaceFilter()).toBeChecked()
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('grid')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
     await openPicker(user)
     expect(workspaceFilter()).toBeChecked()
   })
@@ -408,7 +463,7 @@ describe('recipient selection through generated queries', () => {
     const user = userEvent.setup()
     renderContactOwner(<Harness />)
     await openPicker(user)
-    const workspace = await screen.findByRole('gridcell', { name: 'QA workspace' })
+    const workspace = await screen.findByRole('option', { name: 'QA workspace' })
     expect(await within(workspace).findByText('7')).toBeVisible()
   })
 
@@ -417,7 +472,7 @@ describe('recipient selection through generated queries', () => {
     const observe = vi.fn()
     renderContactOwner(<Harness observe={observe} />, 'editor')
     await openPicker(user)
-    const workspace = await screen.findByRole('gridcell', { name: 'QA workspace' })
+    const workspace = await screen.findByRole('option', { name: 'QA workspace' })
     expect(within(workspace).queryByText('7')).not.toBeInTheDocument()
     await user.click(workspace)
     expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
@@ -577,7 +632,7 @@ describe('recipient keyboard editing preserves existing behavior', () => {
       observe = vi.fn()
     renderContactOwner(<Harness observe={observe} />)
     await user.type(await screen.findByRole('combobox'), 'Evan')
-    await screen.findByRole('gridcell', { name: /^Evan Zhang/ })
+    await screen.findByRole('option', { name: /^Evan Zhang/ })
     await user.keyboard('{Enter}')
     expect(observe).toHaveBeenLastCalledWith([{ type: 'contact', contact_id: contact.id }])
   })
@@ -587,9 +642,9 @@ describe('recipient keyboard editing preserves existing behavior', () => {
       observe = vi.fn()
     renderContactOwner(<Harness observe={observe} />)
     await openPicker(user)
-    await screen.findByRole('gridcell', { name: /^Evan Zhang/ })
+    await screen.findByRole('option', { name: /^Evan Zhang/ })
     await user.type(field(), 'Amanda')
-    expect(screen.queryByRole('gridcell', { name: /^Evan Zhang/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /^Evan Zhang/ })).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
     expect(observe).not.toHaveBeenCalled()
     expect(
@@ -599,7 +654,55 @@ describe('recipient keyboard editing preserves existing behavior', () => {
     ).toBe(true)
   })
 
-  it('replaces a conflicting source explicitly instead of adding the same email twice', async () => {
+  it('does not choose all workspace contacts on Enter while contacts are loading', async () => {
+    contactApi.options.mockImplementation(() => new Promise(() => {}))
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await user.type(await screen.findByRole('combobox'), 'QA')
+    await waitFor(() => expect(contactApi.options.mock.lastCall![0].query.keyword).toBe('QA'))
+    await user.keyboard('{Enter}')
+    expect(observe).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(field()).toHaveValue('QA')
+  })
+
+  it('does not choose all workspace contacts on Enter after the search fails', async () => {
+    contactApi.options.mockRejectedValue(new Error('offline'))
+    const user = userEvent.setup()
+    const observe = vi.fn()
+    renderContactOwner(<Harness observe={observe} />)
+    await user.type(await screen.findByRole('combobox'), 'QA')
+    await screen.findByRole('option', { name: 'common.operation.retry' })
+    await user.keyboard('{Enter}')
+    expect(observe).not.toHaveBeenCalled()
+  })
+
+  it('requests a page once while it loads and retries only that page after it fails', async () => {
+    let fail!: (error: Error) => void
+    contactApi.options.mockImplementation(({ query }) =>
+      query.page === 1
+        ? Promise.resolve({ data: [contact], total: 40, page: 1, limit: 20 })
+        : new Promise((_, reject) => {
+            fail = reject
+          }),
+    )
+    const user = userEvent.setup()
+    renderContactOwner(<Harness />)
+    await openPicker(user)
+    const more = await screen.findByRole('option', { name: 'workflow.common.loadMore' })
+    await user.click(more)
+    await waitFor(() => expect(more).toHaveAttribute('aria-disabled', 'true'))
+    await user.click(more)
+    const pages = () => contactApi.options.mock.calls.map(([input]) => input.query.page)
+    expect(pages()).toEqual([1, 2])
+
+    await act(async () => fail(new Error('offline')))
+    await user.click(await screen.findByRole('option', { name: 'common.operation.retry' }))
+    await waitFor(() => expect(pages()).toEqual([1, 2, 2]))
+  })
+
+  it('replaces the selected contact that has the same email, in place', async () => {
     contactApi.options.mockResolvedValue({
       data: [contact, { ...organizationContact, email: contact.email }],
       total: 2,
@@ -616,17 +719,9 @@ describe('recipient keyboard editing preserves existing behavior', () => {
     )
     await waitFor(() => expect(contactApi.batch).toHaveBeenCalled())
     const picker = await openPicker(user)
-    const option = await within(picker).findByRole('gridcell', { name: /^Amanda Lin/ })
-    expect(option).toHaveAttribute('aria-disabled', 'true')
-    await user.click(
-      within(picker).getByRole('button', { name: /recipients.contactInfo.*Amanda Lin/ }),
-    )
-    const dialog = await screen.findByRole('dialog', { name: organizationContact.name })
-    await user.click(
-      within(dialog).getByRole('button', {
-        name: 'workflow.nodes.humanInputV2.recipients.useThisInstead',
-      }),
-    )
+    const option = await within(picker).findByRole('option', { name: /^Amanda Lin/ })
+    expect(within(option).getByText(/recipients\.duplicateSource.*Evan Zhang/)).toBeVisible()
+    await user.click(option)
     expect(observe).toHaveBeenLastCalledWith([
       { type: 'initiator' },
       { type: 'contact', contact_id: organizationContact.id },

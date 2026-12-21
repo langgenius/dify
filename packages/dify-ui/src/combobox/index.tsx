@@ -50,7 +50,6 @@ function Combobox<Value, Multiple extends boolean | undefined = false, Item = Va
 }
 
 const createComboboxItems = BaseCombobox.createItems
-const ComboboxRow = BaseCombobox.Row
 const useComboboxFilter = BaseCombobox.useFilter
 const useComboboxFilteredItems = BaseCombobox.useFilteredItems
 
@@ -99,8 +98,6 @@ type ComboboxCollectionProps<Item = unknown> = Omit<BaseCombobox.Collection.Prop
 function ComboboxCollection<Item = unknown>(props: ComboboxCollectionProps<Item>) {
   return <BaseCombobox.Collection {...props} />
 }
-
-type ComboboxRowProps = BaseCombobox.Row.Props
 
 // The popup is limited to the available height and lays its parts out in a column, so a status
 // sharing it with the list leaves the list to shrink. The popup scrolls only when nothing can.
@@ -558,7 +555,6 @@ export {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
-  ComboboxRow,
   ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
@@ -594,7 +590,6 @@ export type {
   ComboboxPortalProps,
   ComboboxPositionerProps,
   ComboboxProps,
-  ComboboxRowProps,
   ComboboxSeparatorProps,
   ComboboxStatusProps,
   ComboboxTriggerProps,

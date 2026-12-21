@@ -1,52 +1,62 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ReactElement, RefObject } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { Button } from '@langgenius/dify-ui/button'
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from '@langgenius/dify-ui/popover'
+import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useTranslation } from 'react-i18next'
 import { ContactChannelIcon } from '@/features/contacts/management/channel-icon'
 import { getContactChannelLabel } from '@/features/contacts/management/channel-utils'
 import { RecipientAvatar } from './recipient-avatar'
 
+export function RecipientChannelIcon({
+  provider,
+  className,
+}: {
+  provider: ContactOption['im_providers'][number] | 'email'
+  className?: string
+}) {
+  const { t } = useTranslation(['contacts'])
+
+  return (
+    <span
+      role="img"
+      aria-label={
+        provider === 'email'
+          ? t(($) => $['directory.channel.email'], { ns: 'contacts' })
+          : getContactChannelLabel(provider)
+      }
+      className={className}
+    >
+      <ContactChannelIcon provider={provider} className="size-3.5" />
+    </span>
+  )
+}
+
 type RecipientContactPreviewProps = {
-  contact?: ContactOption
-  children: ReactElement
-  conflictingContact?: ContactOption
-  onReplace?: () => void
-  returnFocus?: RefObject<HTMLElement | null>
+  contact: ContactOption
+  sourceLabel: string
+  triggerLabel: string
 }
 
 export function RecipientContactPreview({
   contact,
-  children,
-  conflictingContact,
-  onReplace,
-  returnFocus,
+  sourceLabel,
+  triggerLabel,
 }: RecipientContactPreviewProps) {
-  const { t } = useTranslation(['workflow', 'contacts'])
-  const providers = [...(contact?.email ? ['email'] : []), ...new Set(contact?.im_providers ?? [])]
-  const sourceLabel = (source: ContactOption['type']) =>
-    source === 'platform'
-      ? t(($) => $['type.platform'], { ns: 'contacts' })
-      : t(($) => $[`nodes.humanInputV2.recipients.contactSource.${source}`], { ns: 'workflow' })
+  const { t } = useTranslation(['contacts'])
+  const providers = [
+    ...(contact.email ? (['email'] as const) : []),
+    ...new Set(contact.im_providers),
+  ]
 
   return (
-    <Popover>
-      <PopoverTrigger render={children} openOnHover />
-      {contact && (
-        <PopoverContent
-          finalFocus={returnFocus}
-          side="left"
-          align="start"
-          sideOffset={4}
-          className="nokey flex w-60 flex-col gap-2 bg-components-tooltip-bg p-4 backdrop-blur-[5px]"
-        >
+    <Infotip>
+      <InfotipTrigger
+        aria-label={triggerLabel}
+        iconVariant="information"
+        size="sm"
+        className="m-0.5"
+      />
+      <InfotipContent side="left" align="start" className="w-60">
+        <div className="flex flex-col gap-2 p-2.5">
           <div
             aria-hidden="true"
             className="size-10 shrink-0 rounded-full border-2 border-components-panel-bg"
@@ -61,22 +71,15 @@ export function RecipientContactPreview({
           </div>
           <div className="flex w-full flex-col gap-px">
             <div className="flex items-start gap-1">
-              <PopoverTitle className="min-w-0 system-md-medium wrap-anywhere text-text-primary">
+              <InfotipTitle className="min-w-0 system-md-medium wrap-anywhere text-text-primary">
                 {contact.name}
-              </PopoverTitle>
+              </InfotipTitle>
               <Badge size="xs" className="mt-0.5">
-                {sourceLabel(contact.type)}
+                {sourceLabel}
               </Badge>
             </div>
             {contact.email && (
-              <div className="flex items-center gap-0.5">
-                <p className="system-xs-regular wrap-anywhere text-text-tertiary">
-                  {contact.email}
-                </p>
-                {conflictingContact && (
-                  <span className="i-ri-lock-line size-3 shrink-0 text-text-tertiary" aria-hidden />
-                )}
-              </div>
+              <p className="system-xs-regular wrap-anywhere text-text-tertiary">{contact.email}</p>
             )}
           </div>
           {providers.length > 0 && (
@@ -86,54 +89,16 @@ export function RecipientContactPreview({
               className="flex flex-wrap gap-1"
             >
               {providers.map((provider) => (
-                <span
+                <RecipientChannelIcon
                   key={provider}
-                  role="img"
-                  aria-label={
-                    provider === 'email'
-                      ? t(($) => $['directory.channel.email'], { ns: 'contacts' })
-                      : getContactChannelLabel(provider)
-                  }
+                  provider={provider}
                   className="flex size-5 items-center justify-center rounded-[5px] border border-divider-regular bg-components-panel-on-panel-item-bg"
-                >
-                  <ContactChannelIcon provider={provider} className="size-3.5" />
-                </span>
+                />
               ))}
             </div>
           )}
-          {conflictingContact && (
-            <>
-              <div className="my-2 h-px w-full bg-divider-subtle" />
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-col gap-0.5 system-xs-regular">
-                  <p className="system-xs-medium text-text-secondary">
-                    {t(($) => $['nodes.humanInputV2.recipients.duplicateSource'], {
-                      ns: 'workflow',
-                      name: conflictingContact.name,
-                      source: sourceLabel(conflictingContact.type),
-                    })}
-                  </p>
-                  <p className="text-text-tertiary">
-                    {t(($) => $['nodes.humanInputV2.recipients.emailAlreadySelected'], {
-                      ns: 'workflow',
-                    })}
-                  </p>
-                </div>
-                {onReplace && (
-                  <PopoverClose
-                    render={<Button size="sm" className="self-start" />}
-                    onClick={onReplace}
-                  >
-                    {t(($) => $['nodes.humanInputV2.recipients.useThisInstead'], {
-                      ns: 'workflow',
-                    })}
-                  </PopoverClose>
-                )}
-              </div>
-            </>
-          )}
-        </PopoverContent>
-      )}
-    </Popover>
+        </div>
+      </InfotipContent>
+    </Infotip>
   )
 }
