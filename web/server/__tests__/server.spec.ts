@@ -199,4 +199,23 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(html).toContain('data-app-unavailable="1"')
     expect(html).toContain('data-app-unavailable-ip="203.0.113.42"')
   })
+
+  it('resolves dist/client from both direct dist/server and split dist/server/assets chunk directories', async () => {
+    const { resolveDefaultClientDistDir } = await import('../node-app')
+    const distRoot = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-dist-layout-'))
+
+    try {
+      const builtClientDir = path.join(distRoot, 'dist/client')
+      const builtServerDir = path.join(distRoot, 'dist/server')
+      const builtServerAssetsDir = path.join(distRoot, 'dist/server/assets')
+      fs.mkdirSync(builtClientDir, { recursive: true })
+      fs.mkdirSync(builtServerAssetsDir, { recursive: true })
+      fs.writeFileSync(path.join(builtClientDir, 'index.html'), '<!doctype html><html></html>')
+
+      expect(resolveDefaultClientDistDir(builtServerDir, '/unrelated')).toBe(builtClientDir)
+      expect(resolveDefaultClientDistDir(builtServerAssetsDir, '/unrelated')).toBe(builtClientDir)
+    } finally {
+      fs.rmSync(distRoot, { recursive: true, force: true })
+    }
+  })
 })

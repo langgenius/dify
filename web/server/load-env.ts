@@ -16,11 +16,12 @@ function resolveDefaultEnvDirs(): string[] {
   }
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url))
-  const isBuiltDistServer =
-    path.basename(currentDir) === 'server' && path.basename(path.dirname(currentDir)) === 'dist'
-  const packageRoot = isBuiltDistServer
-    ? path.resolve(currentDir, '../..')
-    : path.resolve(currentDir, '..')
+  const normalizedParts = currentDir.split(path.sep)
+  const distIndex = normalizedParts.lastIndexOf('dist')
+  const packageRoot =
+    distIndex > 0 && normalizedParts[distIndex + 1] === 'server'
+      ? normalizedParts.slice(0, distIndex).join(path.sep) || path.sep
+      : path.resolve(currentDir, '..')
 
   return [...new Set([process.cwd(), packageRoot])]
 }
