@@ -4,8 +4,15 @@ import { useState } from 'react'
 import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router'
 import { useParams, useSearchParams } from '@/next/navigation'
 import { AgentDetailSidebarSlot } from '../(console)/detail-sidebar-slots'
+import { I18nServerProvider } from '../components/provider/i18n-server'
+import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
-import { RoutePageAdapter } from '../router-helpers'
+import {
+  AppRouteErrorBoundary,
+  ConsoleErrorBoundary,
+  RootErrorBoundary,
+  RoutePageAdapter,
+} from '../router-helpers'
 
 describe('RoutePageAdapter & Console detailSidebar routing', () => {
   it('remounts synchronous and asynchronous page subtrees when route params change, but preserves state on query changes', async () => {
@@ -135,4 +142,63 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
       expect(handle?.detailSidebar).toBe(AgentDetailSidebarSlot)
     }
   })
+
+  it.each([
+    ['ConsoleErrorBoundary', ConsoleErrorBoundary, true],
+    ['AppRouteErrorBoundary', AppRouteErrorBoundary, true],
+    ['RootErrorBoundary', RootErrorBoundary, false],
+  ] as const)(
+    'resets React Router render error boundary on retry in %s without loaders',
+    async (_name, BoundaryComponent, wrapWithProviders) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      let shouldThrow = true
+
+      function FlakyRoute() {
+        if (shouldThrow) {
+          throw new Error('Transient render failure')
+        }
+        return <main>Recovered route content</main>
+      }
+
+      const router = createMemoryRouter(
+        [
+          {
+            path: '/apps',
+            Component: FlakyRoute,
+            ErrorBoundary: BoundaryComponent,
+          },
+        ],
+        { initialEntries: ['/apps?tab=all#list'] },
+      )
+
+      try {
+        const tree = <RouterProvider router={router} />
+        render(
+          wrapWithProviders ? (
+            <TanStackQueryProvider>
+              <I18nServerProvider>{tree}</I18nServerProvider>
+            </TanStackQueryProvider>
+          ) : (
+            tree
+          ),
+        )
+
+        const retryButton = await screen.findByRole('button')
+        shouldThrow = false
+
+        await act(async () => {
+          retryButton.click()
+        })
+
+        await waitFor(() => {
+          expect(screen.getByRole('main')).toHaveTextContent('Recovered route content')
+        })
+        expect(router.state.location.pathname).toBe('/apps')
+        expect(router.state.location.search).toBe('?tab=all')
+        expect(router.state.location.hash).toBe('#list')
+      } finally {
+        errorSpy.mockRestore()
+      }
+    },
+  )
 })

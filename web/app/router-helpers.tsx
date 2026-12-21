@@ -2,12 +2,13 @@ import type { ComponentType, ReactNode } from 'react'
 import type { RouteHandle } from '@/next/navigation'
 import { Suspense, use, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, Outlet, useMatches, useRevalidator, useRouteError } from 'react-router'
+import { Navigate, Outlet, useLocation, useMatches, useNavigate, useRouteError } from 'react-router'
 import { env } from '@/env'
 import {
   isNotFoundError,
   isRedirectError,
   useParams,
+  useRouter,
   useRouterRefreshRevision,
   useSearchParams,
 } from '@/next/navigation'
@@ -142,9 +143,28 @@ export function RootHydrateFallback() {
   return <div className="min-h-dvh flex-1 bg-background-body" />
 }
 
+function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {}) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const router = useRouter()
+
+  return () => {
+    if (resetGlobalQueries) {
+      void getQueryClient().resetQueries({
+        predicate: (query) => query.state.status === 'error',
+      })
+    }
+    router.refresh()
+    void navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: location.state,
+    })
+  }
+}
+
 export function AppRouteErrorBoundary() {
   const error = useRouteError()
-  const revalidator = useRevalidator()
+  const handleRetry = useRouteErrorRetry()
 
   if (isRedirectError(error)) {
     return <Navigate to={stripBasePath(error.destination)} replace />
@@ -153,25 +173,18 @@ export function AppRouteErrorBoundary() {
     return <ConsoleNotFound />
   }
 
-  return <AppError error={normalizeRouteError(error)} retry={() => void revalidator.revalidate()} />
+  return <AppError error={normalizeRouteError(error)} retry={handleRetry} />
 }
 
 export function RootErrorBoundary() {
   const error = useRouteError()
-  const revalidator = useRevalidator()
+  const handleRetry = useRouteErrorRetry({ resetGlobalQueries: true })
 
   if (isRedirectError(error)) {
     return <Navigate to={stripBasePath(error.destination)} replace />
   }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />
-  }
-
-  const handleRetry = () => {
-    void getQueryClient().resetQueries({
-      predicate: (query) => query.state.status === 'error',
-    })
-    void revalidator.revalidate()
   }
 
   return (
@@ -187,7 +200,7 @@ export function RootErrorBoundary() {
 
 export function ConsoleErrorBoundary() {
   const error = useRouteError()
-  const revalidator = useRevalidator()
+  const handleRetry = useRouteErrorRetry()
 
   if (isRedirectError(error)) {
     return <Navigate to={stripBasePath(error.destination)} replace />
@@ -196,9 +209,7 @@ export function ConsoleErrorBoundary() {
     return <ConsoleNotFound />
   }
 
-  return (
-    <ConsoleError error={normalizeRouteError(error)} retry={() => void revalidator.revalidate()} />
-  )
+  return <ConsoleError error={normalizeRouteError(error)} retry={handleRetry} />
 }
 
 export function ConsoleRouteShell() {
