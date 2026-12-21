@@ -97,7 +97,7 @@ const PromptValuePanel = ({
     if (hasChanges) setInputs(newInputs)
   }, [promptVariables, inputs, setInputs])
 
-  const canNotRun = useMemo(() => {
+  const canNotRun = (() => {
     if (mode !== 'completion') return true
 
     if (isAdvancedMode) {
@@ -107,14 +107,7 @@ const PromptValuePanel = ({
     } else {
       return !modelConfig.configs.prompt_template
     }
-  }, [
-    chatPromptConfig?.prompt,
-    completionPromptConfig.prompt?.text,
-    isAdvancedMode,
-    mode,
-    modelConfig.configs.prompt_template,
-    modelModeType,
-  ])
+  })()
 
   const handleInputValueChange = (key: string, value: string | boolean) => {
     if (debugInputReadonly) return

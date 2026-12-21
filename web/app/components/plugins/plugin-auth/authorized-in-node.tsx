@@ -76,7 +76,7 @@ const AuthorizedInNode = ({
       return (
         <Button
           {...triggerProps}
-          size="small"
+          size="sm"
           className={cn(
             triggerProps.className,
             open && !removed && 'bg-components-button-ghost-bg-hover',

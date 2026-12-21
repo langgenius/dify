@@ -317,10 +317,14 @@ function DocumentUpdatedCell({ updatedAt }: { updatedAt: string }) {
 const DocumentRow = memo(
   ({
     document,
+    onReindex,
     onRemove,
+    onRename,
   }: {
     document: LogicalDocument
+    onReindex: () => void
     onRemove: (row: HTMLTableRowElement | null) => void
+    onRename: () => void
   }) => {
     const rowRef = useRef<HTMLTableRowElement>(null)
     return (
@@ -331,7 +335,12 @@ const DocumentRow = memo(
         <DocumentStatusCell documentId={document.id} />
         <DocumentUpdatedCell updatedAt={document.updatedAt} />
         <td className="w-10 align-middle">
-          <DocumentActionsMenu document={document} onRemove={() => onRemove(rowRef.current)} />
+          <DocumentActionsMenu
+            document={document}
+            onReindex={onReindex}
+            onRemove={() => onRemove(rowRef.current)}
+            onRename={onRename}
+          />
         </td>
       </tr>
     )
@@ -491,9 +500,13 @@ function DocumentsTableHeader() {
 }
 
 function DocumentsTable({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
@@ -572,7 +585,9 @@ function DocumentsTable({
               <DocumentRow
                 key={document.id}
                 document={document}
+                onReindex={() => onReindex(document)}
                 onRemove={(row) => onRemove(document.id, row)}
+                onRename={() => onRename(document)}
               />
             ))}
           </tbody>
@@ -673,16 +688,20 @@ function DocumentsTable({
 }
 
 export function DocumentsList({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeDocuments'])
 
   return (
     <>
       <div className="min-w-0">
-        <DocumentsTable onRemove={onRemove} />
+        <DocumentsTable onReindex={onReindex} onRemove={onRemove} onRename={onRename} />
       </div>
       <p className="flex min-h-4 items-center gap-1.5 system-xs-regular text-text-tertiary">
         <span aria-hidden className="i-ri-information-2-line size-3.5" />

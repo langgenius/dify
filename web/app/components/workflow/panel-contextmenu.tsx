@@ -8,9 +8,8 @@ import {
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { editorResourceKindAtom, isChatflowAtom } from './editor-resource/state'
+import { isChatflowAtom } from './editor-resource/state'
 import { useHooksStore } from './hooks-store/store'
-import { useDSL } from './hooks/use-DSL'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { useWorkflowMoveMode } from './hooks/use-workflow-panel-interactions'
 import { useWorkflowStartRun } from './hooks/use-workflow-start-run'
@@ -22,11 +21,18 @@ import { ShortcutKbd } from './shortcuts/shortcut-kbd'
 import { useStore } from './store/workflow'
 import { WorkflowRunningStatus } from './types'
 
-export function PanelContextmenu({ onClose }: { onClose: () => void }) {
+export function PanelContextmenu({
+  onClose,
+  onExportDSL,
+  onImportDSL,
+}: {
+  onClose: () => void
+  onExportDSL?: () => void
+  onImportDSL?: () => void
+}) {
   const { t } = useTranslation(['app', 'workflow', 'workflowComments'])
   const isPanelContextMenu = useStore((s) => s.contextMenuTarget?.type === 'panel')
   const clipboardElements = useStore((s) => s.clipboardElements)
-  const setShowImportDSLModal = useStore((s) => s.setShowImportDSLModal)
   const pendingComment = useStore((s) => s.pendingComment)
   const setCommentPlacing = useStore((s) => s.setCommentPlacing)
   const setCommentQuickAdd = useStore((s) => s.setCommentQuickAdd)
@@ -37,9 +43,7 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
   const { handleStartWorkflowRun, handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
   const { handleAddNote } = useOperator()
   const { isCommentModeAvailable } = useWorkflowMoveMode()
-  const { exportCheck } = useDSL()
   const accessControl = useHooksStore((s) => s.accessControl)
-  const resourceKind = useAtomValue(editorResourceKindAtom)
   const isChatflow = useAtomValue(isChatflowAtom)
   const workflowOperationReadOnly = !!(
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
@@ -48,7 +52,6 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
     isRestoring
   )
   const canEditWorkflow = accessControl.canEdit && !workflowOperationReadOnly
-  const shouldHideImportApp = resourceKind === 'snippet'
 
   const addBlockTrigger = (
     <ContextMenuItem
@@ -163,20 +166,22 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
           </ContextMenuGroup>
         </>
       )}
-      {accessControl.canImportExportDSL && (
+      {accessControl.canImportExportDSL && (Boolean(onExportDSL) || Boolean(onImportDSL)) && (
         <>
           <ContextMenuSeparator />
           <ContextMenuGroup>
-            <ContextMenuItem
-              className="justify-between gap-4 px-3 text-text-secondary"
-              onClick={() => exportCheck?.()}
-            >
-              {t(($) => $.exportApp, { ns: 'app' })}
-            </ContextMenuItem>
-            {!shouldHideImportApp && (
+            {onExportDSL && (
               <ContextMenuItem
                 className="justify-between gap-4 px-3 text-text-secondary"
-                onClick={() => setShowImportDSLModal(true)}
+                onClick={onExportDSL}
+              >
+                {t(($) => $.exportApp, { ns: 'app' })}
+              </ContextMenuItem>
+            )}
+            {onImportDSL && (
+              <ContextMenuItem
+                className="justify-between gap-4 px-3 text-text-secondary"
+                onClick={onImportDSL}
               >
                 {t(($) => $.importApp, { ns: 'app' })}
               </ContextMenuItem>

@@ -20,6 +20,8 @@ import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AutoAvatarButton } from '@/app/components/base/auto-avatar/auto-avatar-button'
+import { useAutoAvatar } from '@/app/components/base/auto-avatar/use-auto-avatar'
 import {
   IconPicker,
   IconPickerContent,
@@ -46,13 +48,26 @@ type CreateAppProps = {
   defaultAppMode?: AppType
 }
 
+type CreateAppInnerProps = CreateAppProps & {
+  onCreatingChange?: (creating: boolean) => void
+}
+
 const CREATE_APP_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
+const DEFAULT_APP_ICON = {
+  type: 'emoji',
+  icon: '🤖',
+  background: '#FFEAD5',
+} as const satisfies IconPickerValue
 
 const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
 }
 
-function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
+function CreateApp({
+  onCreateFromTemplate,
+  defaultAppMode,
+  onCreatingChange,
+}: CreateAppInnerProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
   const { push } = useRouter()
@@ -60,13 +75,17 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
   const contentRef = useRef<HTMLDivElement>(null)
 
   const [appMode, setAppMode] = useState<AppType>(defaultAppMode || 'advanced-chat')
-  const [appIcon, setAppIcon] = useState<IconPickerValue>({
-    type: 'emoji',
-    icon: '🤖',
-    background: '#FFEAD5',
-  })
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const autoAvatar = useAutoAvatar({
+    defaultAuto: true,
+    initialIcon: DEFAULT_APP_ICON,
+    name,
+    description,
+    fileName: 'app-icon.png',
+    emptySeedName: 'app',
+  })
+  const { resolveForSubmit: resolveAppIconForSubmit } = autoAvatar
   const [isAppTypeExpanded, setIsAppTypeExpanded] = useState(() =>
     shouldExpandBeginnerAppTypes(defaultAppMode),
   )
@@ -92,7 +111,21 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
     }),
   )
   const creatingRef = useRef(false)
+  const mountedRef = useRef(true)
+  const onCreatingChangeRef = useRef(onCreatingChange)
   const [isCreating, setIsCreating] = useState(false)
+
+  useEffect(() => {
+    onCreatingChangeRef.current = onCreatingChange
+  }, [onCreatingChange])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      onCreatingChangeRef.current?.(false)
+    }
+  }, [])
 
   const onCreate = useCallback(async () => {
     if (isAppQuotaUnavailable || isAppsFull || !canCreateApp) return
@@ -113,14 +146,17 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
     if (creatingRef.current) return
     creatingRef.current = true
     setIsCreating(true)
+    onCreatingChangeRef.current?.(true)
     try {
+      const resolvedIcon = await resolveAppIconForSubmit({ name, description })
+      if (!mountedRef.current) return
       const app = await createApp({
         body: {
           name,
           description,
-          icon_type: appIcon.type,
-          icon: appIcon.type === 'emoji' ? appIcon.icon : appIcon.fileId,
-          icon_background: appIcon.type === 'emoji' ? appIcon.background : undefined,
+          icon_type: resolvedIcon.icon_type ?? DEFAULT_APP_ICON.type,
+          icon: resolvedIcon.icon ?? DEFAULT_APP_ICON.icon,
+          icon_background: resolvedIcon.icon_background ?? undefined,
           mode: appModeResult.data,
         },
       })
@@ -142,6 +178,8 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
     } catch (error) {
       // Only a failure re-enables the form; after success it stays busy so it cannot submit twice.
       creatingRef.current = false
+      onCreatingChangeRef.current?.(false)
+      if (!mountedRef.current) return
       setIsCreating(false)
       toast.error(
         error instanceof Error
@@ -157,7 +195,7 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
     name,
     t,
     appMode,
-    appIcon,
+    resolveAppIconForSubmit,
     description,
     push,
     workspacePermissionKeys,
@@ -334,15 +372,30 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
                     />
                   </Field>
                 </div>
-                <IconPicker value={appIcon} onValueChange={setAppIcon}>
-                  <IconPickerTrigger
-                    aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                    className="shrink-0 rounded-2xl"
+                <div className="relative shrink-0">
+                  <IconPicker
+                    value={autoAvatar.displayIcon}
+                    onValueChange={autoAvatar.selectManualIcon}
                   >
-                    <IconPickerIcon size="xxl" className="rounded-2xl" />
-                  </IconPickerTrigger>
-                  <IconPickerContent />
-                </IconPicker>
+                    <IconPickerTrigger
+                      aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+                      className="shrink-0 rounded-2xl"
+                    >
+                      <IconPickerIcon size="xxl" className="rounded-2xl" />
+                    </IconPickerTrigger>
+                    <IconPickerContent />
+                  </IconPicker>
+                  {autoAvatar.canAutoGenerate && (
+                    <AutoAvatarButton
+                      isAutoActive={autoAvatar.isAutoActive}
+                      isGenerating={autoAvatar.isGenerating}
+                      disabled={isCreating}
+                      size="xs"
+                      className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
+                      onClick={autoAvatar.regenerate}
+                    />
+                  )}
+                </div>
               </Fieldset>
               <div>
                 <div className="mb-1 flex h-6 items-center">
@@ -369,6 +422,7 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
             <div className="flex items-center justify-between pt-5 pb-10">
               <button
                 type="button"
+                disabled={isCreating}
                 className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-xs-regular text-text-tertiary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                 onClick={onCreateFromTemplate}
               >
@@ -378,7 +432,7 @@ function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
                 </div>
               </button>
               <div className="flex gap-2">
-                <DialogClose render={<Button />}>
+                <DialogClose disabled={isCreating} render={<Button />}>
                   {t(($) => $['newApp.Cancel'], { ns: 'app' })}
                 </DialogClose>
                 <Button
@@ -434,14 +488,28 @@ const CreateAppModal = ({
   defaultAppMode,
 }: CreateAppDialogProps) => {
   const { t } = useTranslation(['app'])
+  const creatingRef = useRef(false)
+  const handleCreatingChange = useCallback((creating: boolean) => {
+    creatingRef.current = creating
+  }, [])
 
   return (
     <CreateAppDialogShell
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && creatingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
+      }}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
     >
-      <CreateApp onCreateFromTemplate={onCreateFromTemplate} defaultAppMode={defaultAppMode} />
+      <CreateApp
+        onCreateFromTemplate={onCreateFromTemplate}
+        defaultAppMode={defaultAppMode}
+        onCreatingChange={handleCreatingChange}
+      />
     </CreateAppDialogShell>
   )
 }
