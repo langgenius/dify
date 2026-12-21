@@ -37,6 +37,8 @@ _TARGET_HANDLE: Final = "target"
 _CANVAS_TYPE: Final = "custom"
 _HANDLE_KEYS: Final = frozenset({"sourceHandle", "targetHandle"})
 _EDGE_ID_PARTS: Final = ("source", "sourceHandle", "target", "targetHandle")
+# Where the canvas was left; only the canvas moves it.
+_CANVAS_VIEW_KEY: Final = "viewport"
 _AUTHORED_GRAPH_KEYS: Final = frozenset({"nodes", "edges"})
 
 # What makes a saved step the same configuration, with what a step that does not say it has.
@@ -123,7 +125,8 @@ def complete_graph(
     # The canvas lays out an app saved without positions itself, so such a step is not Dify's to move here.
     _place(drawing, skip={node_id for node_id, node in saved.nodes.items() if not _has_position(node)})
     kept = {key: copy.deepcopy(value) for key, value in shown.items() if key not in _AUTHORED_GRAPH_KEYS}
-    return {**kept, **graph, "nodes": list(drawing.nodes.values()), "edges": _completed_edges(drawing, saved.edges)}
+    written = {key: value for key, value in graph.items() if key != _CANVAS_VIEW_KEY}
+    return {**kept, **written, "nodes": list(drawing.nodes.values()), "edges": _completed_edges(drawing, saved.edges)}
 
 
 @dataclass(frozen=True)

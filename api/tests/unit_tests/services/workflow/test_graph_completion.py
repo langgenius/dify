@@ -579,6 +579,19 @@ def test_a_connection_out_of_the_container_does_not_stand_in_for_the_entrys_own(
     assert edges == {("X", "end"), ("X", "a")}
 
 
+def test_the_canvas_view_is_the_canvass_own() -> None:
+    view = {"x": 1.0, "y": 2.0, "zoom": 0.5}
+    step = _saved("start", 80.0, "start")
+    moved: dict[str, object] = {"viewport": {"x": 9.0, "y": 9.0, "zoom": 1.0}}
+    unsaid: dict[str, object] = {}
+
+    for sent in (unsaid, moved):
+        assert (
+            complete_graph({**_graph([step]), **sent}, shown={**_graph([step]), "viewport": view})["viewport"] == view
+        )
+        assert "viewport" not in complete_graph({**_graph([step]), **sent}, shown={})
+
+
 def test_a_connection_id_never_repeats() -> None:
     sent = _graph(
         [_step("a"), _step("b")],

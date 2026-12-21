@@ -996,9 +996,10 @@ class AppDslService:
                 graph = workflow_data.get("graph", {})
                 if not isinstance(graph, dict):
                     raise ValueError("Workflow graph must be a mapping")
-                # The source canvas position should not determine the imported app's initial view.
                 graph = graph.copy()
-                graph.pop("viewport", None)
+                if saved_app is None:
+                    # The source canvas position should not determine the imported app's initial view.
+                    graph.pop("viewport", None)
                 graph = self._import_external_graph(graph, tenant_id=target_tenant_id, account_id=account.id)
                 for node in graph.get("nodes", []):
                     if node.get("data", {}).get("type", "") == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL:

@@ -1660,7 +1660,7 @@ def _connect_everything(session: Session, app_id: str) -> None:
             },
         ]
     )
-    draft.graph = json.dumps(graph)
+    draft.graph = json.dumps({**graph, "viewport": {"x": 12.0, "y": 34.0, "zoom": 0.5}})
     draft.environment_variables = [SecretVariable(id=_SECRET_VARIABLE_ID, name="TOKEN", value="s3cr3t-value")]
     session.commit()
 
@@ -1690,6 +1690,7 @@ def _connections(session: Session, app_id: str) -> dict[str, object]:
         "node account": _node(session, app_id, "post").get("credential_id"),
         "HTTP sign-in": _node(session, app_id, "call")["authorization"],
         "schedule": _node(session, app_id, "start")["config"],
+        "canvas view": _draft(session, app_id).graph_dict.get("viewport"),
         "secret variable": _draft(session, app_id).environment_variables[0].value,
     }
 
