@@ -30,6 +30,7 @@ from controllers.common.rbac import (
 from controllers.openapi._audit import emit_wrong_surface
 from controllers.openapi._errors import (
     AppModeMismatch,
+    KnowledgeBaseAgentAccessBlockedError,
     MemberLicenseExceeded,
     MemberLimitExceeded,
     PluginInstallForbidden,
@@ -37,13 +38,16 @@ from controllers.openapi._errors import (
     ServiceApiDisabled,
     SkillsDisabled,
     WebAppAccessRequiresEE,
+    WorkspaceAgentAccessDisabledError,
 )
 from controllers.openapi._models import Hint
 from controllers.openapi._transfer import require_file_transfers
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import (
+    PathParam,
     load_app,
     load_caller,
+    load_path_param,
     load_workspace,
     load_workspace_role,
     route_has_app,
@@ -64,6 +68,7 @@ from services.app.run_access import (
 from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
+from services.knowledge_agent.errors import AgentAccessDisabledError, KnowledgeBasesBlockedError
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.plugin.plugin_permission_service import PluginPermissionService
 from services.system_feature_service import SystemFeatureService
@@ -364,6 +369,24 @@ class CheckPluginInstallSetting(Requirement):
                 raise PluginInstallForbidden("Plugin install is turned off in this workspace.")
             case unknown:
                 raise PluginInstallForbidden(f"Plugin install setting {unknown!r} is not known to this server.")
+
+
+class CheckKnowledgeBaseOpenToAgents(Requirement):
+    """The workspace's agent switch and the knowledge base's "Personal agents" switch, as on the knowledge MCP
+    server. Declared after membership, so only a member learns that a switch is off."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        try:
+            application_services().knowledge_agent.policy.require_open_to_agents(
+                tenant_id=str(load_workspace(ctx).id),
+                account_id=str(subject.account_id),
+                control_space_id=load_path_param(ctx, PathParam.KNOWLEDGE_SPACE_ID),
+            )
+        except AgentAccessDisabledError as error:
+            raise WorkspaceAgentAccessDisabledError() from error
+        except KnowledgeBasesBlockedError as error:
+            raise KnowledgeBaseAgentAccessBlockedError() from error
 
 
 class CheckSkillEnabled(Requirement):

@@ -62,6 +62,7 @@ from controllers.openapi.auth.requirements import (
     CheckAppQuota,
     CheckDocumentsUploadQuota,
     CheckFileTransfersEnabled,
+    CheckKnowledgeBaseOpenToAgents,
     CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
     CheckRBACPermission,
@@ -1811,6 +1812,7 @@ _REQ_ACCOUNT_WORKSPACE_READ_MEMBER = (
     CheckScope(Scope.WORKSPACE_READ),
     CheckWorkspaceMember(),
 )
+_REQ_KNOWLEDGE_FS_READ = (*_REQ_ACCOUNT_WORKSPACE_READ_MEMBER, CheckKnowledgeBaseOpenToAgents())
 _REQ_DATASET_READ = (
     *_REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     CheckRBACPermission(RBACCheck(RBACPermission.DATASET_READONLY, DatasetId())),
@@ -2056,13 +2058,13 @@ _REQ_APPS_LIST: tuple[Requirement, ...] = (
 )
 
 DECLARED: dict[str, tuple[Requirement, ...]] = {
-    "knowledge_fs.ls": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.tree": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.grep": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.find": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.diff": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.cat": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
-    "knowledge_fs.stat": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
+    "knowledge_fs.ls": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.tree": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.grep": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.find": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.diff": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.cat": _REQ_KNOWLEDGE_FS_READ,
+    "knowledge_fs.stat": _REQ_KNOWLEDGE_FS_READ,
     "describe.account": _REQ_ACCOUNT_FULL,
     "account.sessions.revoke_self": _REQ_ACCOUNT_FULL,
     "get.account.session": _REQ_ACCOUNT_FULL,

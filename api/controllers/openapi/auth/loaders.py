@@ -20,6 +20,7 @@ class PathParam(StrEnum):
     APP_ID = "app_id"
     WORKSPACE_ID = "workspace_id"
     FORM_TOKEN = "form_token"
+    KNOWLEDGE_SPACE_ID = "knowledge_space_id"
 
 
 def route_has_app(ctx: Context) -> bool:
@@ -84,7 +85,7 @@ def load_workspace_role(ctx: Context) -> TenantAccountRole:
     return ctx._workspace_role
 
 
-def _path_param(ctx: Context, name: str) -> str:
+def load_path_param(ctx: Context, name: PathParam) -> str:
     try:
         return ctx.view_args[name]
     except KeyError as caught_error:
@@ -94,7 +95,7 @@ def _path_param(ctx: Context, name: str) -> str:
 
 
 def _fetch_app(ctx: Context) -> App:
-    raw = _path_param(ctx, PathParam.APP_ID)
+    raw = load_path_param(ctx, PathParam.APP_ID)
     try:
         # Canonical dashed form, so a bare-hex path parameter names the same app.
         app_id = str(uuid.UUID(raw))
