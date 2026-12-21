@@ -178,6 +178,7 @@ type ComboboxInputGroupSize = NonNullable<
 >
 
 const ComboboxInputGroupSizeContext = React.createContext<ComboboxInputGroupSize>('md')
+const ComboboxInChipsContext = React.createContext(false)
 
 type ComboboxInputGroupProps = BaseCombobox.InputGroup.Props &
   NonNullableVariantProps<typeof comboboxInputGroupVariants>
@@ -217,10 +218,17 @@ type ComboboxInputProps = Omit<BaseCombobox.Input.Props, 'size'>
 
 function ComboboxInput({ className, autoComplete = 'off', ...props }: ComboboxInputProps) {
   const size = React.use(ComboboxInputGroupSizeContext)
+  const inChips = React.use(ComboboxInChipsContext)
   return (
     <BaseCombobox.Input
       autoComplete={autoComplete}
-      className={(state) => cn(comboboxInputVariants({ size }), resolveClassName(className, state))}
+      className={(state) =>
+        cn(
+          comboboxInputVariants({ size }),
+          inChips && 'h-6 min-w-12 py-0 group-not-data-placeholder/combobox:placeholder:opacity-0',
+          resolveClassName(className, state),
+        )
+      }
       {...props}
     />
   )
@@ -495,27 +503,57 @@ function ComboboxStatus({ className, ...props }: ComboboxStatusProps) {
   )
 }
 
+const comboboxChipsVariants = cva(
+  'flex w-full min-w-0 cursor-text flex-wrap items-center gap-1 py-0.75 group-data-disabled/combobox:cursor-not-allowed group-data-readonly/combobox:cursor-default',
+  {
+    variants: {
+      size: {
+        sm: '',
+        md: 'group-not-data-placeholder/combobox:-ms-1 group-not-data-placeholder/combobox:w-[calc(100%+--spacing(1))] group-not-data-placeholder/combobox:last:-me-1 group-not-data-placeholder/combobox:last:w-[calc(100%+--spacing(2))]',
+        lg: 'group-not-data-placeholder/combobox:-ms-2 group-not-data-placeholder/combobox:w-[calc(100%+--spacing(2))] group-not-data-placeholder/combobox:last:-me-2 group-not-data-placeholder/combobox:last:w-[calc(100%+--spacing(4))]',
+      } satisfies Record<ComboboxInputGroupSize, string>,
+    },
+    defaultVariants: {
+      size: 'md',
+    },
+  },
+)
+
 type ComboboxChipsProps = BaseCombobox.Chips.Props
 
+/**
+ * Wraps the selected chips and the input of a multiple combobox inside `ComboboxInputGroup`.
+ * The input's placeholder is hidden while anything is selected.
+ * Renders a `<div>` element.
+ */
 function ComboboxChips({ className, ...props }: ComboboxChipsProps) {
+  const size = React.use(ComboboxInputGroupSizeContext)
   return (
-    <BaseCombobox.Chips
-      className={(state) =>
-        cn('flex w-full min-w-0 flex-wrap items-center gap-1', resolveClassName(className, state))
-      }
-      {...props}
-    />
+    <ComboboxInChipsContext value={true}>
+      <BaseCombobox.Chips
+        className={(state) =>
+          cn(comboboxChipsVariants({ size }), resolveClassName(className, state))
+        }
+        {...props}
+      />
+    </ComboboxInChipsContext>
   )
 }
 
 type ComboboxChipProps = BaseCombobox.Chip.Props
 
+/**
+ * One selected value. Set `aria-invalid` to mark a value that needs attention.
+ * Renders a `<div>` element.
+ */
 function ComboboxChip({ className, ...props }: ComboboxChipProps) {
   return (
     <BaseCombobox.Chip
       className={(state) =>
         cn(
-          'inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-state-base-hover px-1.5 py-0.5 system-xs-medium text-text-secondary',
+          'inline-flex h-6 max-w-full min-w-0 cursor-default items-center gap-0.5 rounded-md border border-divider-deep bg-components-badge-white-to-dark ps-1.5 pe-1 system-xs-regular text-text-secondary data-readonly:pe-1.5',
+          'not-data-disabled:aria-invalid:border-state-destructive-hover-alt not-data-disabled:aria-invalid:bg-state-destructive-hover not-data-disabled:aria-invalid:text-text-destructive',
+          'data-disabled:cursor-not-allowed data-disabled:text-components-input-text-filled-disabled',
           insetFocusRingClassName,
           resolveClassName(className, state),
         )
@@ -523,6 +561,16 @@ function ComboboxChip({ className, ...props }: ComboboxChipProps) {
       {...props}
     />
   )
+}
+
+type ComboboxChipTextProps = React.ComponentProps<'span'>
+
+/**
+ * The text of a chip, truncated when the chip fills the row.
+ * Renders a `<span>` element.
+ */
+function ComboboxChipText({ className, ...props }: ComboboxChipTextProps) {
+  return <span className={cn('min-w-0 truncate', className)} {...props} />
 }
 
 function ComboboxChipRemove({ className, children, ...props }: ComboboxChipRemoveProps) {
@@ -533,14 +581,16 @@ function ComboboxChipRemove({ className, children, ...props }: ComboboxChipRemov
       }
       className={(state) =>
         cn(
-          'flex size-3.5 shrink-0 items-center justify-center rounded-sm text-text-tertiary group-data-readonly/combobox:hidden hover:bg-state-base-hover-alt hover:text-text-secondary',
+          'flex size-4 shrink-0 items-center justify-center rounded-sm text-text-tertiary group-data-readonly/combobox:hidden',
+          'hover:bg-state-base-hover-alt hover:text-text-secondary',
+          'data-disabled:cursor-not-allowed data-disabled:text-components-input-text-filled-disabled data-disabled:hover:bg-transparent data-disabled:hover:text-components-input-text-filled-disabled',
           focusRingClassName,
           resolveClassName(className, state),
         )
       }
       {...props}
     >
-      {children ?? <span className="i-dify-ui-ri-close-line size-3" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-3.5" aria-hidden="true" />}
     </BaseCombobox.ChipRemove>
   )
 }
@@ -552,6 +602,7 @@ export {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxClear,
   ComboboxCollection,
   ComboboxEmpty,
@@ -586,6 +637,7 @@ export type {
   ComboboxChipProps,
   ComboboxChipRemoveProps,
   ComboboxChipsProps,
+  ComboboxChipTextProps,
   ComboboxClearProps,
   ComboboxCollectionProps,
   ComboboxEmptyProps,

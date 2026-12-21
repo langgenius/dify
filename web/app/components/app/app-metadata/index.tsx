@@ -270,15 +270,16 @@ export function AppMetadataForm({
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
         {children}
-        <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+        <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
           <FieldsetLegend className="col-span-2 py-1">
             {t(($) => $['newApp.captionName'], { ns: 'app' })}
           </FieldsetLegend>
-          <div className="flex items-center gap-1">
+          <div className="relative shrink-0">
             <IconPicker value={autoAvatar.displayIcon} onValueChange={autoAvatar.selectManualIcon}>
               <IconPickerTrigger
                 disabled={busy}
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
+                className="flex shrink-0 rounded-[10px]"
               >
                 <IconPickerIcon size="large" />
               </IconPickerTrigger>
@@ -289,7 +290,8 @@ export function AppMetadataForm({
                 isAutoActive={autoAvatar.isAutoActive}
                 isGenerating={autoAvatar.isGenerating}
                 disabled={busy}
-                size="sm"
+                size="xs"
+                className="absolute -end-1 -bottom-1 rounded-full shadow-xs"
                 onClick={autoAvatar.regenerate}
               />
             )}

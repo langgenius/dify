@@ -6,7 +6,7 @@ export const floatingGroupLabelClassName =
 export const floatingSeparatorClassName = 'my-1 h-px bg-divider-subtle'
 
 export const floatingPopupAnimationClassName =
-  'origin-(--transform-origin) transition-[transform,scale,opacity] data-ending-style:scale-95 data-starting-style:scale-95 data-ending-style:opacity-0 data-starting-style:opacity-0 data-instant:transition-none motion-reduce:transition-none'
+  'origin-(--transform-origin) transition-[transform,scale,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:duration-100 data-ending-style:scale-95 data-starting-style:scale-95 data-ending-style:opacity-0 data-starting-style:opacity-0 data-instant:transition-none motion-reduce:transition-none'
 // Positioners hide with their anchor: Base UI only emits `data-anchor-hidden` when the anchor is
 // clipped, display:none or unmounted, and would otherwise keep the popup at the viewport origin.
 export const positionerClassName =
