@@ -142,7 +142,7 @@ class WorkflowInstructionSuggestionsPayload(BaseModel):
     ``suggestions`` list is a valid 200 (soft-fail).
     """
 
-    mode: Literal["workflow", "advanced-chat"] = Field(..., description="Target app mode for the suggestions")
+    mode: WorkflowGraphMode = Field(..., description="Target app mode for the suggestions")
     language: str | None = Field(default=None, description="Optional language to write the suggestions in")
     count: int = Field(default=4, ge=1, le=6, description="Number of suggestions to return (1-6)")
 

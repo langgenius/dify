@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from inspect import unwrap as _generator_api_unwrap
-from typing import Literal
 from unittest.mock import MagicMock
 
 import pytest
@@ -456,7 +455,7 @@ def test_workflow_generate_maps_invoke_error(app: Flask, monkeypatch: pytest.Mon
 
 
 def test_workflow_generate_accepts_advanced_chat_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The payload Literal must accept advanced-chat as well as workflow."""
+    """The payload enum accepts advanced-chat as well as workflow."""
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
 
@@ -581,7 +580,7 @@ def test_generate_instruction_suggestions_parses_and_cleans(sqlite_session: Sess
     instance = MagicMock()
     instance.invoke_llm.return_value.message.get_text_content.return_value = '["Summarize a URL", "Translate text"]'
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode="workflow", count=4, model_instance=instance
+        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW, count=4, model_instance=instance
     )
 
     assert result == ["Summarize a URL", "Translate text"]
@@ -596,7 +595,7 @@ def test_generate_instruction_suggestions_dedupes_and_caps(sqlite_session: Sessi
         '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]'
     )
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode="advanced-chat", count=3, model_instance=instance
+        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.ADVANCED_CHAT, count=3, model_instance=instance
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]
@@ -616,7 +615,7 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(
     monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
 
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode="workflow"
+        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == []
@@ -649,7 +648,7 @@ def test_workflow_instruction_suggestions_route_returns_list(
         *,
         tenant_id: str,
         session: Session,
-        mode: Literal["workflow", "advanced-chat"],
+        mode: WorkflowGraphMode,
         language: str | None,
         count: int,
     ) -> list[str]:
@@ -671,17 +670,15 @@ def test_workflow_instruction_suggestions_route_returns_list(
         method="POST",
         json={"mode": "workflow", "language": "French", "count": 3},
     ):
-        response = method(
-            api,
-            WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()),
-            sqlite_session,
-            "t1",
-        )
+        payload = WorkflowInstructionSuggestionsPayload.model_validate(request.get_json())
+        assert payload.mode is WorkflowGraphMode.WORKFLOW
+        assert payload.model_dump(mode="json")["mode"] == "workflow"
+        response = method(api, payload, sqlite_session, "t1")
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
     assert captured is not None
     assert captured["session"] is sqlite_session
-    assert captured["mode"] == "workflow"
+    assert captured["mode"] is WorkflowGraphMode.WORKFLOW
     assert captured["language"] == "French"
     assert captured["count"] == 3
     assert captured_context is not None
@@ -711,12 +708,10 @@ def test_workflow_instruction_suggestions_route_empty_is_valid_200(
         method="POST",
         json={"mode": "advanced-chat"},
     ):
-        response = method(
-            api,
-            WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()),
-            sqlite_session,
-            "t1",
-        )
+        payload = WorkflowInstructionSuggestionsPayload.model_validate(request.get_json())
+        assert payload.mode is WorkflowGraphMode.ADVANCED_CHAT
+        assert payload.model_dump(mode="json")["mode"] == "advanced-chat"
+        response = method(api, payload, sqlite_session, "t1")
 
     assert response == {"suggestions": []}
 

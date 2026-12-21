@@ -21,7 +21,7 @@ from core.model_manager import ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_model_manager
 from core.workflow.generator import tool_catalogue as tool_catalogue_module
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
-from core.workflow.generator.types import GraphNodeDict
+from core.workflow.generator.types import GraphNodeDict, WorkflowGraphMode
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResult, LLMUsage
@@ -964,7 +964,7 @@ class TestLlmGeneratorMissingCases:
 
             assert (
                 LLMGenerator.generate_workflow_instruction_suggestions(
-                    "tenant", session=sqlite_session, mode="workflow"
+                    "tenant", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW
                 )
                 == []
             )
@@ -984,7 +984,7 @@ class TestLlmGeneratorMissingCases:
             mock_for_tenant.return_value = model_manager
 
             result = LLMGenerator.generate_workflow_instruction_suggestions(
-                "tenant", session=sqlite_session, mode="workflow"
+                "tenant", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW
             )
             assert result == ["idea 1", "idea 2"]
             invocation.assert_called_once()
@@ -1004,7 +1004,7 @@ class TestLlmGeneratorMissingCases:
             mock_for_tenant.return_value = model_manager
 
             result = LLMGenerator.generate_workflow_instruction_suggestions(
-                "tenant", session=sqlite_session, mode="workflow"
+                "tenant", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW
             )
             assert result == []
             invocation.assert_called_once()
@@ -1024,7 +1024,7 @@ class TestLlmGeneratorMissingCases:
             mock_for_tenant.return_value = model_manager
 
             result = LLMGenerator.generate_workflow_instruction_suggestions(
-                "tenant", session=sqlite_session, mode="workflow"
+                "tenant", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW
             )
             assert result == []
             invocation.assert_called_once()

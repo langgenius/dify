@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from typing import Any, Literal, Protocol, TypedDict, cast
+from typing import Any, Protocol, TypedDict, cast
 
 import json_repair
 from dify_trace_sdk.emitter import TraceScope
@@ -174,7 +174,7 @@ class WorkflowInstructionSuggestionsCall(TypedDict):
 
     tenant_id: str
     session: Session
-    mode: Literal["workflow", "advanced-chat"]
+    mode: WorkflowGraphMode
     language: str | None
     count: int
 
@@ -306,7 +306,7 @@ class LLMGenerator:
         tenant_id: str,
         *,
         session: Session,
-        mode: Literal["workflow", "advanced-chat"],
+        mode: WorkflowGraphMode,
         language: str | None = None,
         count: int = 4,
         model_instance: ModelInstance | None = None,
@@ -335,7 +335,9 @@ class LLMGenerator:
 
         context_block = cls._build_suggestion_context(tenant_id, session=session)
         app_type_label = (
-            "Workflow — single-shot automation" if mode == "workflow" else "Chatflow — conversational multi-turn"
+            "Workflow — single-shot automation"
+            if mode == WorkflowGraphMode.WORKFLOW
+            else "Chatflow — conversational multi-turn"
         )
 
         user_lines = [
