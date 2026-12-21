@@ -26,7 +26,7 @@ def run_stream(chunks: list[str]) -> tuple[ThinkStreamState, str]:
     return state, "".join(emitted)
 
 
-def test_opening_tag_split_across_chunks_opens_the_block():
+def test_opening_tag_split_across_chunks_opens_the_block() -> None:
     state = ThinkStreamState()
     assert state.feed_text(THINK_OPEN[:4]) == ""
     assert state.feed_text(THINK_OPEN[4:] + "internal reasoning") == THINK_OPEN + "internal reasoning"
@@ -35,7 +35,7 @@ def test_opening_tag_split_across_chunks_opens_the_block():
     assert state.text == THINK_OPEN + "internal reasoning" + THINK_CLOSE
 
 
-def test_closing_tag_split_across_chunks_closes_the_block():
+def test_closing_tag_split_across_chunks_closes_the_block() -> None:
     state = ThinkStreamState()
     state.feed_text(THINK_OPEN + "thought" + THINK_CLOSE[:5])
     assert state.feed_text(THINK_CLOSE[5:] + "Final answer") == THINK_CLOSE + "Final answer"
@@ -44,7 +44,7 @@ def test_closing_tag_split_across_chunks_closes_the_block():
     assert state.text == THINK_OPEN + "thought" + THINK_CLOSE + "Final answer"
 
 
-def test_nested_opening_tag_split_across_chunks_is_repaired():
+def test_nested_opening_tag_split_across_chunks_is_repaired() -> None:
     state = ThinkStreamState()
     state.feed_text(THINK_OPEN + "step 1" + THINK_OPEN[:4])
     assert state.feed_text(THINK_OPEN[4:] + "step 2") == THINK_CLOSE + THINK_OPEN + "step 2"
@@ -52,7 +52,7 @@ def test_nested_opening_tag_split_across_chunks_is_repaired():
     assert state.close_if_open() == THINK_CLOSE
 
 
-def test_partial_prefix_that_never_completes_is_emitted_unchanged():
+def test_partial_prefix_that_never_completes_is_emitted_unchanged() -> None:
     state = ThinkStreamState()
     assert state.feed_text(THINK_OPEN[:4]) == ""
     assert state.feed_text("x") == THINK_OPEN[:4] + "x"
@@ -62,20 +62,20 @@ def test_partial_prefix_that_never_completes_is_emitted_unchanged():
 
 
 @pytest.mark.parametrize("tail_text", ["score <", "</div", "x </", "a <thin"])
-def test_plain_text_ending_in_a_tag_prefix_keeps_every_character(tail_text):
+def test_plain_text_ending_in_a_tag_prefix_keeps_every_character(tail_text: str) -> None:
     state, emitted = run_stream([tail_text])
     assert emitted == tail_text
     assert state.text == tail_text
 
 
-def test_every_emitted_chunk_adds_up_to_the_final_text():
+def test_every_emitted_chunk_adds_up_to_the_final_text() -> None:
     chunks = ["Intro ", THINK_OPEN + "reasoning", THINK_CLOSE + " answer ", "score <"]
     state, emitted = run_stream(chunks)
     assert emitted == state.text
     assert state.text == "Intro " + THINK_OPEN + "reasoning" + THINK_CLOSE + " answer score <"
 
 
-def test_character_by_character_stream_matches_the_whole_text():
+def test_character_by_character_stream_matches_the_whole_text() -> None:
     whole = "Intro " + THINK_OPEN + "reasoning" + THINK_CLOSE + " answer"
     state, emitted = run_stream(list(whole))
     assert emitted == state.text
