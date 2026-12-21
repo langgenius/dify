@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl prosi o dostęp za pomocą SSO. Jeśli nie rozpocząłeś tego z poziomu terminala, zamknij tę kartę.",
   "authorize.title": "Autoryzuj difyctl",
   "authorize.viaSSO": "przez SSO",
-  "authorize.workspace": "Obszar roboczy:",
   "chooser.signInAccount": "Zaloguj się przez konto Dify",
   "chooser.signInSSO": "Zaloguj się przez SSO",
   "chooser.subtitle": "Kod <codeTag>{{code}}</codeTag> jest ważny. Wybierz sposób logowania.",

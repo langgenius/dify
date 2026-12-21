@@ -58,15 +58,31 @@ export const stream = {
 }
 
 /**
+ * Generate suggestions using the request-scoped read-only Session
+ *
  * Suggest example workflow-generator instructions for the tenant
+ * Preconditions: decorators validate the payload and tenant ID; session is the
+ * active SQLAlchemy Session injected by with_session.
+ * Args:
+ * req_data: Validated workflow instruction suggestion options.
+ * session: Request-scoped Session used for tenant context reads.
+ * current_tenant_id: Tenant whose default model generates suggestions.
+ * Returns: The response payload containing generated suggestions, including an
+ * empty list when the generator soft-fails.
+ * Side effects: Calls the LLM generator with the injected Session. The handler
+ * does not commit or close the request-scoped Session.
+ * Failure behavior: Validation failures remain handled by the decorators; the
+ * generator's soft-failure result is returned as an empty suggestions list.
  */
 export const post3 = oc
   .route({
-    description: 'Suggest example workflow-generator instructions for the tenant',
+    description:
+      "Suggest example workflow-generator instructions for the tenant\nPreconditions: decorators validate the payload and tenant ID; session is the\nactive SQLAlchemy Session injected by with_session.\nArgs:\n    req_data: Validated workflow instruction suggestion options.\n    session: Request-scoped Session used for tenant context reads.\n    current_tenant_id: Tenant whose default model generates suggestions.\nReturns: The response payload containing generated suggestions, including an\n    empty list when the generator soft-fails.\nSide effects: Calls the LLM generator with the injected Session. The handler\n    does not commit or close the request-scoped Session.\nFailure behavior: Validation failures remain handled by the decorators; the\n    generator's soft-failure result is returned as an empty suggestions list.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkflowGenerateSuggestions',
     path: '/workflow-generate/suggestions',
+    summary: 'Generate suggestions using the request-scoped read-only Session',
     tags: ['console'],
   })
   .input(z.object({ body: zPostWorkflowGenerateSuggestionsBody }))

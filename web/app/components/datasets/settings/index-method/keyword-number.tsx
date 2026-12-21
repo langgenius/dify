@@ -69,7 +69,7 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
         onValueChange={handleInputChange}
       >
         <NumberFieldGroup>
-          <NumberFieldInput aria-label={label} className="w-12 flex-none px-2 text-center" />
+          <NumberFieldInput aria-label={label} className="w-12 flex-none text-center" />
           <NumberFieldControls>
             <NumberFieldIncrement />
             <NumberFieldDecrement />

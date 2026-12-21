@@ -152,19 +152,19 @@ const ModelLoadBalancingModal = ({
   const extendedSecretFormSchemas = useMemo(() => {
     if (providerFormSchemaPredefined) {
       return (
-        provider?.provider_credential_schema?.credential_form_schemas?.filter(
+        provider.provider_credential_schema?.credential_form_schemas?.filter(
           ({ type }) => type === FormTypeEnum.secretInput,
         ) ?? []
       )
     }
     return (
-      provider?.model_credential_schema?.credential_form_schemas?.filter(
+      provider.model_credential_schema?.credential_form_schemas?.filter(
         ({ type }) => type === FormTypeEnum.secretInput,
       ) ?? []
     )
   }, [
-    provider?.model_credential_schema?.credential_form_schemas,
-    provider?.provider_credential_schema?.credential_form_schemas,
+    provider.model_credential_schema?.credential_form_schemas,
+    provider.provider_credential_schema?.credential_form_schemas,
     providerFormSchemaPredefined,
   ])
   const encodeConfigEntrySecretValues = useCallback(
@@ -379,7 +379,7 @@ const ModelLoadBalancingModal = ({
               <DialogBody inert={loading}>
                 <div
                   className={cn(
-                    'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
+                    'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
                     loading && 'opacity-60',
                     draftConfig.enabled
                       ? 'border-components-panel-border'

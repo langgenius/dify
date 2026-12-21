@@ -1,5 +1,6 @@
 {
   "nodes.agent.clickToViewParameterSchema": "Click to view parameter schema",
+  "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> has {{original}} characters, exceeding the {{limit}}-character limit per variable. The Agent received only the first {{sent}}.",
   "nodes.agent.installPlugin.cancel": "Cancel",
   "nodes.agent.installPlugin.changelog": "Change log",
   "nodes.agent.installPlugin.desc": "About to install the following integration",
@@ -50,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Inline setup",
   "nodes.agent.roster.inlineSetup.type": "Only in this node",
   "nodes.agent.roster.makeCopy": "Make a copy",
-  "nodes.agent.roster.more": "More agent actions",
   "nodes.agent.roster.openPanel": "Open {{name}} details",
   "nodes.agent.roster.panelLabel": "{{name}} details",
   "nodes.agent.sessionContinuity.description": "When on, the agent retains its history within this chat. When off, it starts a new session for each user message.",
@@ -72,6 +72,7 @@
   "nodes.agent.task.learnMore": "Learn more",
   "nodes.agent.task.mention": "Mention",
   "nodes.agent.task.placeholder": "Describe what this agent should do...",
+  "nodes.agent.task.textVariableCharacterLimit": "The agent receives up to {{limit}} characters from each referenced text variable. Text you type or paste here is sent separately as task instructions.",
   "nodes.agent.task.tooltip": "What the agent should do at this step.",
   "nodes.agent.toolbox": "toolbox",
   "nodes.agent.unsupportedStrategy": "Unsupported strategy"

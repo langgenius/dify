@@ -367,15 +367,15 @@ const PluginsPanel = ({
         canDeletePlugin={canDeletePlugin}
         canUpdatePlugin={canUpdatePlugin}
       />
-      {currentBuiltinTool && !currentBuiltinTool.plugin_id && (
-        <ProviderDetail
-          collection={currentBuiltinTool}
-          onHide={handleDetailHide}
-          onRefreshData={() => {
-            void invalidateInstalledPluginList(queryClient)
-          }}
-        />
-      )}
+      <ProviderDetail
+        collection={
+          currentBuiltinTool && !currentBuiltinTool.plugin_id ? currentBuiltinTool : undefined
+        }
+        onHide={handleDetailHide}
+        onRefreshData={() => {
+          void invalidateInstalledPluginList(queryClient)
+        }}
+      />
       <UninstallPluginDialog
         handle={uninstallDialog}
         getFallbackFocus={getUninstallFallbackFocus}

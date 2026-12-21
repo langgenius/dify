@@ -1483,7 +1483,7 @@ class ToolProviderMCPApi(Resource):
                 db_provider.authed = reconnect.authed
                 db_provider.tools = reconnect.tools
 
-                result = ToolTransformService.mcp_provider_to_user_provider(db_provider)
+                result = ToolTransformService.mcp_provider_to_user_provider(db_provider, session=session)
         except Exception:
             # Best-effort: if initial fetch fails (e.g., auth required), return created provider as-is
             logger.warning("Failed to fetch MCP tools after creation", exc_info=True)
@@ -1516,6 +1516,7 @@ class ToolProviderMCPApi(Resource):
         validation_result = MCPToolManageService.validate_server_url_standalone(
             tenant_id=current_tenant_id,
             new_server_url=req_data.server_url,
+            headers=req_data.headers or {},
             validation_data=validation_data,
         )
 
@@ -1705,7 +1706,7 @@ class ToolMCPDetailApi(Resource):
         user = provider.load_user(session)
         user_name = user.name if user else ""
         return _dump_tool_provider_payload(
-            ToolTransformService.mcp_provider_to_user_provider(provider, user_name=user_name).to_dict()
+            ToolTransformService.mcp_provider_to_user_provider(provider, user_name=user_name, session=session).to_dict()
         )
 
 

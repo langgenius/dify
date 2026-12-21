@@ -85,9 +85,6 @@ type CommonHooksFnMap = {
   handleWorkflowTriggerPluginRunInWorkflow: (nodeId?: string) => void
   handleWorkflowRunAllTriggersInWorkflow: (nodeIds: string[]) => void
   availableNodesMetaData?: AvailableNodesMetaData
-  exportCheck?: () => Promise<void>
-  handleExportDSL?: (include?: boolean, flowId?: string) => Promise<boolean>
-  isExporting: boolean
   fetchInspectVars: (params: {
     passInVars?: boolean
     vars?: VarInInspect[]
@@ -146,9 +143,6 @@ export const createHooksStore = ({
   availableNodesMetaData = {
     nodes: [],
   },
-  exportCheck = async () => noop(),
-  handleExportDSL = async () => false,
-  isExporting = false,
   fetchInspectVars = async () => noop(),
   hasNodeInspectVars = () => false,
   hasSetInspectVar = () => false,
@@ -188,9 +182,6 @@ export const createHooksStore = ({
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
     fetchInspectVars,
     hasNodeInspectVars,
     hasSetInspectVar,

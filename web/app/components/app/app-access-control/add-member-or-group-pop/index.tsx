@@ -171,7 +171,7 @@ export default function AddMemberOrGroupDialog({
         render={
           <Button
             variant="ghost-accent"
-            size="small"
+            size="sm"
             aria-label={t(($) => $['operation.add'], { ns: 'common' })}
             className="min-w-13 shrink-0 gap-x-0.5 px-2 data-popup-open:bg-state-accent-hover"
           >

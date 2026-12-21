@@ -61,7 +61,7 @@ export default function DeleteRoleDialog({
     >
       {({ payload: role }) =>
         role && (
-          <AlertDialogContent finalFocus={finalFocusRef} backdropProps={{ forceRender: true }}>
+          <AlertDialogContent finalFocus={finalFocusRef}>
             <AlertDialogHeader>
               <AlertDialogTitle>
                 {t(($) => $['role.deleteTitle'], { ns: 'permission', name: role.name })}
