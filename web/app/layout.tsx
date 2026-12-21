@@ -17,7 +17,7 @@ import dynamic from '@/next/dynamic'
 import { useParams, usePathname, useSearchParams } from '@/next/navigation'
 import { isClient } from '@/utils/client'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
-import { formatDocumentTitle } from '@/utils/document-title'
+import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
 import { CloudAnalytics } from './components/base/analytics-consent/cloud-analytics'
 import { AgentationLoader } from './components/devtools/agentation-loader'
@@ -111,9 +111,10 @@ function DataRouterTitleSync({ applicationTitle }: { applicationTitle: string })
         }
       }
 
-      if (cancelled) return
+      await Promise.resolve()
+      if (cancelled || hasActiveClientDocumentTitle()) return
       if (!routeTitle) {
-        if (!document.title || document.title === 'Dify') document.title = applicationTitle
+        document.title = applicationTitle
         return
       }
 

@@ -1,6 +1,8 @@
 import { useFormatForDisplay } from '@tanstack/react-hotkeys'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import useDocumentTitle from '@/hooks/use-document-title'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
@@ -117,5 +119,75 @@ describe('RootLayout and metadata resolution (SPA)', () => {
     )
 
     expect(screen.getByTestId('shortcut')).toHaveTextContent(expectedShortcut)
+  })
+
+  it('resets previous route titles on untitled routes while preserving active useDocumentTitle pages', async () => {
+    function AccountPage() {
+      useDocumentTitle('Account')
+      return <main>Account</main>
+    }
+
+    const router = createMemoryRouter(
+      [
+        {
+          element: <RootLayout />,
+          children: [
+            {
+              path: '/apps',
+              element: <main>Apps</main>,
+              handle: {
+                metadataModule: {
+                  generateMetadata: () => ({ title: 'Studio' }),
+                },
+              },
+            },
+            {
+              path: '/templates',
+              element: <main>Templates</main>,
+            },
+            {
+              path: '/account',
+              element: <AccountPage />,
+              handle: {
+                metadataModule: {
+                  generateMetadata: () => ({ title: 'Fallback Account' }),
+                },
+              },
+            },
+          ],
+        },
+      ],
+      { initialEntries: ['/apps'] },
+    )
+
+    render(<RouterProvider router={router} />)
+
+    await waitFor(() => {
+      expect(document.title).toBe('Studio - Dify')
+    })
+
+    await act(async () => {
+      await router.navigate('/templates')
+    })
+
+    await waitFor(() => {
+      expect(document.title).toBe('Dify')
+    })
+
+    await act(async () => {
+      await router.navigate('/account')
+    })
+
+    await waitFor(() => {
+      expect(document.title).toBe('Account - Dify')
+    })
+
+    await act(async () => {
+      await router.navigate('/templates')
+    })
+
+    await waitFor(() => {
+      expect(document.title).toBe('Dify')
+    })
   })
 })

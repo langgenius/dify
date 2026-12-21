@@ -18,6 +18,7 @@ import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
 import { usePathname, useSearchParams } from '@/next/navigation'
 import { getAvatarInitial } from '@/utils/avatar'
+import { registerActiveClientDocumentTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
 import { getBrowserLocale } from './locale'
 import LocaleMenu from './locale-menu'
@@ -50,7 +51,9 @@ function PageContent({ clientIp, embedded, account }: AppNotAccessibleProps) {
   useEffect(() => {
     const previous = document.title
     document.title = title
+    const unregister = registerActiveClientDocumentTitle()
     return () => {
+      unregister()
       document.title = previous
     }
   }, [title])

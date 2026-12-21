@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const configuration = vi.hoisted(() => ({
@@ -97,7 +98,10 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     fs.rmSync(clientDir, { recursive: true, force: true })
   })
 
-  it('serves existing /assets/* with immutable caching and returns 404 no-store for missing bundles on Node', async () => {
+  it('serves existing /assets/* with immutable caching and gzip compression, and returns 404 no-store for missing bundles on Node', async () => {
+    const largeBundleSource = 'console.log("ok");\n'.repeat(100)
+    fs.writeFileSync(path.join(clientDir, 'assets/app-large.js'), largeBundleSource)
+
     const { createNodeWebApp } = await import('../node-app')
     const app = createNodeWebApp({ clientDistDir: clientDir })
 
@@ -105,6 +109,20 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(okRes.status).toBe(200)
     expect(okRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
     expect(await okRes.text()).toBe('console.log("ok")')
+
+    const compressedRes = await app.fetch(
+      new Request('http://localhost:3000/assets/app-large.js', {
+        headers: { 'Accept-Encoding': 'gzip, deflate' },
+      }),
+    )
+    expect(compressedRes.status).toBe(200)
+    expect(compressedRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect(compressedRes.headers.get('content-encoding')).toBe('gzip')
+    expect(compressedRes.headers.get('vary')).toContain('Accept-Encoding')
+    const decompressed = zlib
+      .gunzipSync(new Uint8Array(await compressedRes.arrayBuffer()))
+      .toString('utf-8')
+    expect(decompressed).toBe(largeBundleSource)
 
     const missingRes = await app.fetch(new Request('http://localhost:3000/assets/missing-chunk.js'))
     expect(missingRes.status).toBe(404)

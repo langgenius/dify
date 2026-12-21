@@ -4,6 +4,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { compress } from 'hono/compress'
 import { env } from '@/env'
 import { createWebServerApp } from './app'
 
@@ -43,6 +44,8 @@ export function createNodeWebApp(options: NodeWebAppOptions = {}): Hono {
 
   const app = new Hono()
   const basePath = (options.basePath ?? env.NEXT_PUBLIC_BASE_PATH) || ''
+
+  app.use('*', compress())
 
   const stripBasePath = (requestPath: string) => {
     if (!basePath) return requestPath
