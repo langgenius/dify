@@ -86,7 +86,7 @@ import {
 </Combobox>
 ```
 
-Chips are for multiple selection only; a single combobox puts `ComboboxInput` directly in the input group. For a select-like field with search, use a filterable `Select` instead.
+Chips are for multiple selection only; a single combobox puts `ComboboxInput` directly in the input group.
 
 Add `ComboboxTrigger` when people pick from a list they can browse. Leave it out when the field is mainly for typing, when another control already opens the list, or when the list is always visible.
 
@@ -126,14 +126,14 @@ Set `inline` and `open` when the list is part of the page rather than a popup. I
 
 ## Keyboard
 
-| Key                    | Action                                                                                     |
-| ---------------------- | ------------------------------------------------------------------------------------------ |
-| `ArrowDown`, `ArrowUp` | Opens the popup from the input and moves the highlight between items.                      |
-| `Enter`                | Selects the highlighted item. In single mode it fills the input and closes the popup.      |
-| `Escape`               | Closes the popup and restores the input. With the popup closed, clears the selected value. |
-| `ArrowLeft`            | Moves focus from the start of the input to the last chip, then to the previous chip.       |
-| `ArrowRight`           | Moves focus to the next chip, then back to the input.                                      |
-| `Backspace`, `Delete`  | Removes the focused chip. `Backspace` in an empty input removes the last chip.             |
+| Key                    | Action                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ArrowDown`, `ArrowUp` | Opens the popup from the input and moves the highlight between items.                                                                      |
+| `Enter`                | Selects the highlighted item. In single mode it fills the input and closes the popup. In multiple mode the popup closes only after typing. |
+| `Escape`               | Closes the popup and restores the input. With the popup closed, clears the selected value.                                                 |
+| `ArrowLeft`            | Moves focus from the start of the input to the last chip, then to the previous chip.                                                       |
+| `ArrowRight`           | Moves focus to the next chip, then back to the input.                                                                                      |
+| `Backspace`, `Delete`  | Removes the focused chip. `Backspace` in an empty input removes the last chip.                                                             |
 
 ## API reference
 
