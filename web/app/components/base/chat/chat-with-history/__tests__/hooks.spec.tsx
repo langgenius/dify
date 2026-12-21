@@ -1764,6 +1764,57 @@ describe('useChatWithHistory', () => {
       })
     })
 
+    it('retains confirmed stopped calls and the partial answer on reopening an Agent conversation', async () => {
+      mockFetchConversations.mockResolvedValue(
+        createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),
+      )
+      const recorded = {
+        target_kind: 'dify',
+        created_at: '2026-12-18T02:55:37Z',
+        reply_state: 'received',
+      }
+      const call = {
+        ...recorded,
+        call_id: 'recorded-call',
+        target_id: 'analyst',
+        target_name: 'Stock checker',
+        target_icon: { icon_type: 'emoji', icon: '📦', icon_background: '#FFEDD5' },
+        status: 'stopped',
+        status_details: { lifecycle_status: 'stopped' },
+        output: 'Partial result',
+      }
+      const shipping = {
+        ...recorded,
+        call_id: 'shipping-call',
+        target_id: 'courier',
+        target_name: 'Shipping assistant',
+        target_icon: { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
+        status: 'succeeded',
+        status_details: { lifecycle_status: 'succeeded' },
+      }
+      mockFetchChatList.mockResolvedValue({
+        data: [
+          {
+            id: 'answer',
+            query: 'Research',
+            answer: 'Partial answer',
+            status: 'stopped',
+            message_files: [],
+            agent_calls: [call, shipping],
+          },
+        ],
+      })
+      const { result } = await renderWithClient(() =>
+        useChatWithHistory(undefined, { isNewAgent: true }),
+      )
+      await waitFor(() => {
+        expect(result.current.appPrevChatTree[0]?.children?.[0]).toMatchObject({
+          content: 'Partial answer',
+          agent_calls: [call, shipping],
+        })
+      })
+    })
+
     it('keeps the generic reason for failed Agent answers in history', async () => {
       mockFetchConversations.mockResolvedValue(
         createConversationData({ data: [createConversationItem({ id: 'conversation-1' })] }),

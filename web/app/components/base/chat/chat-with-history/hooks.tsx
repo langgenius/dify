@@ -50,6 +50,7 @@ import {
 } from '@/service/share-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
+import { readHistoryAgentCalls } from '../chat/agent-call-history'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
@@ -431,6 +432,7 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
     newChatList.push({
       id: item.id,
       content: item.answer,
+      agent_calls: isNewAgent ? readHistoryAgentCalls(item) : undefined,
       agent_thoughts: addFileInfos(
         item.agent_thoughts ? sortAgentSorts(item.agent_thoughts) : item.agent_thoughts,
         item.message_files,

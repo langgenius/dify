@@ -161,12 +161,13 @@ An authorized reader SHALL receive a safe explanation of a known failure on the 
 
 ### Requirement: Explain individual calls in Thinking
 
-Console Preview SHALL show each direct call using the target information supplied for that call.
+Console Preview and the published Web App SHALL show each direct call using the target information supplied for that call.
 
 #### Scenario: Keep the called Agent visible
 
 - **WHEN** a Dify Agent is removed from the draft after a call
 - **THEN** its supplied name and icon remain visible in the current conversation
+- **AND** a published Web App reader can see the supplied identity without access to the candidate directory
 
 ## Verification References
 
