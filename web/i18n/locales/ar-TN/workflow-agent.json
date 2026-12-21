@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "إعداد inline",
   "nodes.agent.roster.inlineSetup.type": "فقط في هذه العقدة",
   "nodes.agent.roster.makeCopy": "إنشاء نسخة",
-  "nodes.agent.roster.more": "إجراءات وكيل أخرى",
   "nodes.agent.roster.openPanel": "فتح تفاصيل {{name}}",
   "nodes.agent.roster.panelLabel": "تفاصيل {{name}}",
   "nodes.agent.sessionContinuity.description": "عند التشغيل، يحتفظ الوكيل بسجله داخل هذه المحادثة. عند الإيقاف، يبدأ جلسة جديدة لكل رسالة من المستخدم.",

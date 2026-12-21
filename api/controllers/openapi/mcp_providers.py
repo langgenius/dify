@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Final
 
-from flask_restx import Resource
-from sqlalchemy.orm import Session
+from flask_restx import Api, Resource
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest
 
 from constants.oauth_bearer import Scope
@@ -70,17 +70,23 @@ def _require_provider(session: Session, tenant_id: str, provider_id: str) -> Non
         raise ProviderNotFound("MCP tool not found")
 
 
-def _describe(tenant_id: str, provider_id: str) -> McpProviderResponse:
+def _describe(
+    tenant_id: str,
+    provider_id: str,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> McpProviderResponse:
     """Project one stored provider into the response with secrets masked.
 
     Raises ProviderNotFound when `provider_id` names no provider of the
     workspace.
     """
-    with _session() as session:
+    open_session = session_maker if session_maker is not None else _session
+    with open_session() as session:
         service = _service(session)
         _require_provider(session, tenant_id, provider_id)
         provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-        entity = ToolTransformService.mcp_provider_to_user_provider(provider)
+        entity = ToolTransformService.mcp_provider_to_user_provider(provider, session=session)
     return McpProviderResponse(
         id=entity.id,
         name=entity.name,
@@ -171,6 +177,18 @@ class McpProvidersApi(Resource):
 
 @openapi_ns.route(_ITEM)
 class McpProviderApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        session_maker: sessionmaker[Session] | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._session_maker = session_maker
+
+    def _open_session(self) -> Session:
+        return self._session_maker() if self._session_maker is not None else _session()
+
     @endpoint(
         op="describe.mcp_provider",
         grant_scope=Scope.OPENAPI_WRITE,
@@ -189,7 +207,7 @@ class McpProviderApi(Resource):
         provider through OAuth, which this API does not drive. Answers 404
         when `provider_id` names no provider.
         """
-        return _describe(ctx.workspace.id, provider_id)
+        return _describe(ctx.workspace.id, provider_id, session_maker=self._session_maker)
 
     @endpoint(
         op="set.mcp_provider",
@@ -223,7 +241,7 @@ class McpProviderApi(Resource):
         """
         configuration = body.configuration or MCPConfiguration()
 
-        with _session() as session, _mcp_errors():
+        with self._open_session() as session, _mcp_errors():
             _require_provider(session, ctx.workspace.id, provider_id)
             validation_data = _service(session).get_provider_for_url_validation(
                 tenant_id=ctx.workspace.id, provider_id=provider_id
@@ -236,7 +254,7 @@ class McpProviderApi(Resource):
                 validation_data=validation_data,
             )
 
-        with _session() as session, _mcp_errors():
+        with self._open_session() as session, _mcp_errors():
             service = _service(session)
             existing = service.get_provider_by_id(provider_id=provider_id, tenant_id=ctx.workspace.id)
             service.update_provider(
@@ -256,7 +274,7 @@ class McpProviderApi(Resource):
             )
             session.commit()
 
-        return _describe(ctx.workspace.id, provider_id)
+        return _describe(ctx.workspace.id, provider_id, session_maker=self._session_maker)
 
     @endpoint(
         op="delete.mcp_provider",
@@ -273,7 +291,7 @@ class McpProviderApi(Resource):
         Apps that used the provider's tools lose them. Answers 404 when
         `provider_id` names no provider.
         """
-        with _session() as session, _mcp_errors():
+        with self._open_session() as session, _mcp_errors():
             _require_provider(session, ctx.workspace.id, provider_id)
             _service(session).delete_provider(tenant_id=ctx.workspace.id, provider_id=provider_id)
             session.commit()

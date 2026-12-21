@@ -168,6 +168,7 @@ from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.llm_inner_service import AgentLLMInnerService
+from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
@@ -448,6 +449,7 @@ class ApplicationServices:
     agent_difyctl_pat: AgentDifyctlPatService
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
+    agent_log_commands: AgentLogCommandService
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
     advanced_prompt_templates: AdvancedPromptTemplateService
     api_based_extensions: APIBasedExtensionApplicationService
@@ -929,7 +931,7 @@ def build_application_services(
             include_evaluation=dify_config.ENABLE_EVALUATION,
         ),
     )
-    agent_observability = build_agent_observability(database_client=database_client)
+    agent_observability, agent_log_commands = build_agent_observability(database_client=database_client)
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
     personal_access_tokens = build_personal_access_token_service(
         database_client=database_client, apps=apps.console, datasets=knowledge.datasets
@@ -1087,6 +1089,7 @@ def build_application_services(
             store=agent_roster_repository, rbac_members=rbac.members
         ),
         agent_observability=agent_observability,
+        agent_log_commands=agent_log_commands,
         agent_log_exports=LogExportTaskService(
             task_type=AgentLogExportTask,
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),

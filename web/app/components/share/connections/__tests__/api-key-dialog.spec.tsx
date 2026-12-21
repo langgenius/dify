@@ -98,7 +98,7 @@ describe('ApiKeyDialog', () => {
         name: '',
         credentials: { api_key: '  provider-secret  ' },
       })
-      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
     },
   )
 
@@ -160,7 +160,7 @@ describe('ApiKeyDialog', () => {
       expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
       expect(token).toHaveValue('provider-secret-retry')
       await user.click(save)
-      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
       expect(toast.error).toHaveBeenCalledOnce()
     },
   )
@@ -210,6 +210,6 @@ describe('ApiKeyDialog', () => {
     expect(apiKey).toHaveValue('  provider-secret  ')
     await user.click(save)
     expect(onSave).toHaveBeenNthCalledWith(2, values)
-    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything())
   })
 })

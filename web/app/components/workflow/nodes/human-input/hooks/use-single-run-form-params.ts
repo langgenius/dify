@@ -157,7 +157,7 @@ const useSingleRunFormParams = ({
       isWorkflowMode,
       submitWorkflowForm,
       submitChatflowForm,
-      formData?.inputs,
+      formData,
       inputs.inputs,
       requiredInputs,
     ],

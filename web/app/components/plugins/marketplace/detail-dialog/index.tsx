@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Plugin } from '@/app/components/plugins/types'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useCallback, useEffect, useRef } from 'react'
@@ -14,11 +15,9 @@ const MARKETPLACE_INSTALL_MESSAGE_TYPE = 'dify-marketplace:install-plugin'
 const MARKETPLACE_INSTALL_STATUS_MESSAGE_TYPE = 'dify-marketplace:install-plugin-status'
 const SILENT_INSTALL_TIMEOUT_MS = 5 * 60 * 1000
 
-type MarketplaceDetailDialogProps = {
+type MarketplaceDetailDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   isInstalled: boolean
-  open: boolean
   plugin: Plugin
-  onOpenChange: (open: boolean) => void
 }
 
 const isInstallRequest = (data: unknown, pluginUniqueIdentifier: string) => {
@@ -38,9 +37,8 @@ function OpenMarketplaceDetailDialog({
   plugin,
   src,
   title,
-}: {
+}: Required<Pick<DialogProps, 'onOpenChange'>> & {
   canInstallPlugin: boolean
-  onOpenChange: (open: boolean) => void
   plugin: Plugin
   src: string
   title: string

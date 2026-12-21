@@ -20,9 +20,10 @@ Supported execution modes:
 
 import json
 import logging
-from collections.abc import Generator, Mapping, Sequence
-from typing import Any, cast
+from collections.abc import Callable, Generator, Mapping, Sequence
+from typing import Any, NotRequired, TypedDict, cast
 
+from pydantic import TypeAdapter, with_config
 from sqlalchemy.orm import Session, make_transient, sessionmaker
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
@@ -31,6 +32,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
 from factories import file_factory
+from graphon.file import FileUploadConfig
 from graphon.file.models import File
 from graphon.graph.scoping import resolve_container_id
 from models import Account
@@ -45,6 +47,39 @@ from services.workflow_service import WorkflowService
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
+
+
+_FileUploadConfigConverter = Callable[[Mapping[str, Any], bool], FileUploadConfig | None]
+
+
+@with_config(extra="allow")
+class SnippetGraphNode(TypedDict):
+    """Persisted node fields used for graph wiring; preserve extra editor metadata."""
+
+    id: str
+    data: dict[str, object]
+    parentId: NotRequired[str | None]
+
+
+@with_config(extra="allow")
+class SnippetGraphEdge(TypedDict):
+    """Persisted edge fields used for graph wiring; preserve extra editor metadata."""
+
+    source: str
+    target: str
+    sourceHandle: NotRequired[str | None]
+    targetHandle: NotRequired[str | None]
+
+
+@with_config(extra="allow")
+class SnippetGraph(TypedDict):
+    """Persisted snippet graph with optional legacy node and edge arrays."""
+
+    nodes: NotRequired[list[SnippetGraphNode]]
+    edges: NotRequired[list[SnippetGraphEdge]]
+
+
+_SNIPPET_GRAPH_ADAPTER = TypeAdapter(SnippetGraph)
 
 
 class _SnippetAsApp:
@@ -267,9 +302,15 @@ class SnippetGenerateService:
         returned unchanged.  Otherwise a virtual Start node is injected and the
         workflow object is detached from the SQLAlchemy session so the in-memory
         change is never flushed to the database.
+
+        Precondition: workflow.graph_dict is a decoded workflow JSON mapping.
+        Postcondition: Existing Start graphs return unchanged; otherwise the virtual
+            Start graph is attached only to the transient workflow object.
+        Failure: Malformed graph structure raises a Pydantic validation error before
+            detachment; container ownership validation errors propagate.
         """
-        graph_dict = workflow.graph_dict
-        nodes: list[dict[str, Any]] = graph_dict.get("nodes", [])
+        graph_dict = _SNIPPET_GRAPH_ADAPTER.validate_python(workflow.graph_dict)
+        nodes = graph_dict.get("nodes", [])
 
         has_start = any(node.get("data", {}).get("type") == "start" for node in nodes)
         if has_start:
@@ -289,22 +330,26 @@ class SnippetGenerateService:
     @classmethod
     def _inject_virtual_start_node(
         cls,
-        graph_dict: Mapping[str, Any],
-        input_fields: list[dict[str, Any]],
-    ) -> dict[str, Any]:
+        graph_dict: SnippetGraph,
+        input_fields: list[dict[str, object]],
+    ) -> SnippetGraph:
         """
         Build a new graph dict with a virtual Start node prepended.
 
         The virtual Start node is wired to top-level nodes with no incoming
         edges. Container children retain their own entry points.
 
+        Precondition: graph_dict has the validated SnippetGraph shape.
+        Postcondition: Returns a copy with the virtual Start wiring and preserves the
+            input graph and all extra editor metadata.
+        Failure: Ambiguous or invalid container ownership errors propagate.
         :param graph_dict: Original graph configuration.
         :param input_fields: Snippet input field definitions from
             ``CustomizedSnippet.input_fields_list``.
         :return: New graph dict containing the virtual Start node and edges.
         """
-        nodes: list[dict[str, Any]] = list(graph_dict.get("nodes", []))
-        edges: list[dict[str, Any]] = list(graph_dict.get("edges", []))
+        nodes = list(graph_dict.get("nodes", []))
+        edges = list(graph_dict.get("edges", []))
 
         nodes_by_id = {node["id"]: node for node in nodes}
         # A container's entry node has no incoming edges, but is not a graph root.
@@ -320,9 +365,9 @@ class SnippetGenerateService:
         ]
 
         # Build Start node ``variables`` from snippet input fields.
-        start_variables: list[dict[str, Any]] = []
+        start_variables: list[dict[str, object]] = []
         for field in input_fields:
-            var: dict[str, Any] = {
+            var: dict[str, object] = {
                 "variable": field.get("variable", ""),
                 "label": field.get("label", field.get("variable", "")),
                 "type": field.get("type", "text-input"),
@@ -333,7 +378,7 @@ class SnippetGenerateService:
                 var["max_length"] = field["max_length"]
             start_variables.append(var)
 
-        virtual_start_node: dict[str, Any] = {
+        virtual_start_node: SnippetGraphNode = {
             "id": cls._VIRTUAL_START_NODE_ID,
             "data": {
                 "type": "start",
@@ -343,7 +388,7 @@ class SnippetGenerateService:
         }
 
         # Create edges from virtual Start to each root candidate.
-        new_edges: list[dict[str, Any]] = [
+        new_edges: list[SnippetGraphEdge] = [
             {
                 "source": cls._VIRTUAL_START_NODE_ID,
                 "sourceHandle": "source",
@@ -491,16 +536,28 @@ class SnippetGenerateService:
             )
 
     @staticmethod
-    def parse_files(workflow: Workflow, files: list[dict] | None = None) -> Sequence[File]:
+    def parse_files(
+        workflow: Workflow,
+        files: Sequence[Mapping[str, Any]] | None = None,
+        *,
+        file_upload_config_converter: _FileUploadConfigConverter = FileUploadConfigManager.convert,
+    ) -> Sequence[File]:
         """
         Parse file mappings into File objects based on workflow configuration.
 
+        Precondition: the converter accepts workflow feature config and files contain
+            file-factory mapping payloads.
+        Postcondition: Returns no files when uploads are disabled; otherwise delegates
+            the provided mappings and converted config to the file factory.
+        Failure: Converter and file-factory exceptions propagate unchanged.
         :param workflow: Workflow instance for file upload config
         :param files: Raw file mapping dicts
+        :param file_upload_config_converter: Config converter dependency; defaults to
+            the production file-upload config converter.
         :return: Parsed File objects
         """
         files = files or []
-        file_extra_config = FileUploadConfigManager.convert(workflow.features_dict, is_vision=False)
+        file_extra_config = file_upload_config_converter(workflow.features_dict, False)
         if file_extra_config is None:
             return []
         return file_factory.build_from_mappings(

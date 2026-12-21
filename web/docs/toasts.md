@@ -49,11 +49,21 @@ A success toast is appropriate when the result is not on screen: a background jo
 - When choosing the business error, preserve the actionable reason. Use [`useRequestErrorMessage`]`(error, fallback)`, `useRequestErrorDescriber()` or `describeRequestError(error, { t, fallback })`: a known code gets its translated text, upstream detail stays, and the caller's translated `fallback` replaces the server's text only for codes the catalog does not know. Add a `requestErrors` entry when the backend documents a new code. Opting a request out of the toast must not hide details such as name conflicts, quota limits, unsupported file types, or permission requirements.
 - Client-side validation belongs at the field through the [form contract], never in a toast.
 
+## Actions
+
+A toast action is a shortcut, not the only path to an outcome; see the [Dify UI Toast contract] for the primitive API and keyboard model.
+
+- Dismiss the toast (`toast.dismiss(id)`) when its action or link completes.
+- Prefer self-contained action callbacks (passing explicit IDs or routing via a link) over unmount cleanup. Only persistent (`timeout: 0`) or surface-bound toasts need to dismiss their stable `id` when their owner unmounts or changes identity.
+- Deduplicate repeated notifications for the same subject with a stable `id`, and include a `description` when similar action toasts can stack.
+- Keep `description` to phrasing content only (no block elements such as `<div>`), because `description` renders inside a `<p>`. Use `actionProps` for button commands and inline links for navigation.
+
 ## Existing Code
 
 Many existing calls predate these rules and are migrated in batches. Do not copy them into new code, and do not remove an error toast without confirming the query cache covers that failure.
 
 [CopyFeedback]: ../app/components/base/copy-feedback/index.tsx
+[Dify UI Toast contract]: ../../packages/dify-ui-docs/content/components/toast/index.mdx
 [`describeRequestError`]: ../service/request-error-message.ts
 [`useRequestErrorMessage`]: ../service/use-request-error-message.ts
 [form contract]: ../../packages/dify-ui-docs/content/guides/forms/index.mdx
