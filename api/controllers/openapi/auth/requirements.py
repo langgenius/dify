@@ -256,10 +256,7 @@ class CheckAppMode(Requirement):
 class CheckWebAppAuthEnterprise(Requirement):
     @staticmethod
     def available() -> bool:
-        return (
-            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
-            and SystemFeatureService.get_public_system_features().webapp_auth.enabled
-        )
+        return SystemFeatureService.is_webapp_auth_enabled()
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -423,7 +420,7 @@ def _require_app_access(require: Callable[[AppLogin, AppTarget], None], subject:
     except OutsideAppAccessRefusedError as error:
         raise Forbidden("subject_not_allowed_for_access_mode") from error
     except WebAppAccessUnavailableError as error:
-        raise ServiceUnavailable("The app's web access could not be checked. Please try again later.") from error
+        raise ServiceUnavailable("Your access to the app could not be checked. Please try again later.") from error
 
 
 class CheckAppAccess(Requirement):

@@ -3,14 +3,16 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import httpx
 import pytest
 
 from core.rbac import RBACPermission, RBACResourceScope
 from models.account import TenantAccountRole
-from services.app.run_access import AppTarget
+from services.app.run_access import AppTarget, ConsoleAccessUnavailableError
 from services.app.run_access_gateway import MemberAppPermissions
 from services.enterprise.rbac_service import RBACService
 from services.entities.app_entities import AppAgentBinding
+from services.errors.enterprise import EnterpriseServiceError
 from services.rbac.resource_queries import ResourceQueryService
 
 APP = AppTarget(workspace_id="workspace-1", app_id="app-1")
@@ -161,3 +163,18 @@ def test_with_rbac_an_app_behind_a_workflow_only_agent_opens_to_nobody(
 
     assert not _permissions(apps, Workspaces()).may_test(ACCOUNT, APP)
     assert check.asked == []
+
+
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), EnterpriseServiceError("down"), ValueError("not json")])
+def test_an_rbac_outage_is_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], failure: Exception
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> bool:
+        raise failure
+
+    config_overrides(RBAC_ENABLED=True)
+    monkeypatch.setattr(RBACService.CheckAccess, "check", fail)
+    permissions = _permissions(Apps(), Workspaces())
+    for may in (permissions.may_test, permissions.may_view, permissions.may_manage_access_point):
+        with pytest.raises(ConsoleAccessUnavailableError):
+            may(ACCOUNT, APP)

@@ -6,6 +6,7 @@ door never opens for a login that is not a workspace member.
 """
 
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -44,6 +45,10 @@ class OutsideAppAccessRefusedError(AppAccessRefusedError):
     """The app's web access mode does not serve outside SSO logins."""
 
 
+class ConsoleAccessUnavailableError(WebAppAccessUnavailableError):
+    """The enterprise server did not say what this member may do in the console."""
+
+
 class WebAppAccess(Protocol):
     """The app's web access. Both raise WebAppAccessUnavailableError when the enterprise server gives no answer."""
 
@@ -53,7 +58,10 @@ class WebAppAccess(Protocol):
 
 
 class ConsoleAppPermissions(Protocol):
-    """What a workspace member may do with the app in the console, with RBAC on or off."""
+    """What a workspace member may do with the app in the console, with RBAC on or off.
+
+    All raise ConsoleAccessUnavailableError when the enterprise server gives no answer.
+    """
 
     def may_test(self, account_id: str, app: AppTarget) -> bool: ...
 
@@ -79,8 +87,10 @@ class AppRunAccessService:
 
     def require_describe(self, login: AppLogin, app: AppTarget) -> None:
         """Return when the login may run the app, or is a member who sees it in the console; raise otherwise."""
-        if login.account_id is not None and self._console.may_view(login.account_id, app):
-            return
+        # During a console outage the web app may still admit the member; if it does not, the run rule reports it.
+        with suppress(ConsoleAccessUnavailableError):
+            if login.account_id is not None and self._console.may_view(login.account_id, app):
+                return
         self.require_run(login, app)
 
     def _member_runs(self, login: AppLogin, app: AppTarget) -> None:

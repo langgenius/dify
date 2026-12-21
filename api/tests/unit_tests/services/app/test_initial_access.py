@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from enums import DeploymentEdition
 from models.model import App
-from services.app.initial_access import start_like_source, start_private
+from services.app.initial_access import InitialAccessNotSavedError, start_like_source, start_private
 from services.enterprise.base import EnterpriseRequest
 from services.errors.enterprise import EnterpriseServiceError
 from tests.helpers.unit.model_factories import make_app
@@ -77,6 +77,17 @@ def test_a_copy_starts_like_its_source(enterprise: Enterprise, mode: str) -> Non
 
 
 @pytest.mark.usefixtures("new_app")
+@pytest.mark.parametrize(("mode", "started"), [("public", "private"), ("sso_verified", "sso_verified")])
+def test_a_copy_does_not_start_public_when_the_server_disables_it(
+    enterprise: Enterprise, config_overrides: Callable[..., None], mode: str, started: str
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, WEBAPP_PUBLIC_ACCESS_ENABLED=False)
+    enterprise.source = {"accessMode": mode}
+    start_like_source("source", "new")
+    assert enterprise.modes == [("new", started)]
+
+
+@pytest.mark.usefixtures("new_app")
 @pytest.mark.parametrize(
     "source", [{}, {"accessMode": None}, httpx.ReadTimeout("slow"), EnterpriseServiceError("down")]
 )
@@ -99,7 +110,7 @@ def test_an_app_whose_access_cannot_be_set_is_taken_offline(
 ) -> None:
     enterprise.source, enterprise.written = source, written
 
-    with pytest.raises((EnterpriseServiceError, httpx.HTTPError, ValueError)):
+    with pytest.raises(InitialAccessNotSavedError):
         start_like_source("source", "new")
 
     sqlite_session.expire_all()

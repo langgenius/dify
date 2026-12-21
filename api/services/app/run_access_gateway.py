@@ -2,11 +2,14 @@
 
 from typing import Protocol, override
 
+import httpx
+
 from configs import dify_config
 from core.rbac import RBACPermission, RBACResourceScope
 from models.account import TenantAccountRole
-from services.app.run_access import AppTarget, ConsoleAppPermissions
+from services.app.run_access import AppTarget, ConsoleAccessUnavailableError, ConsoleAppPermissions
 from services.app.webapp_access_settings import AccessPointPermissions
+from services.errors.enterprise import EnterpriseServiceError
 from services.rbac.resource_access import app_resource, may_use_resource
 from services.rbac.resource_queries import ResourceQueryService
 
@@ -74,4 +77,7 @@ class MemberAppPermissions(ConsoleAppPermissions, AccessPointPermissions):
             scene, owner_id = agent_scene, self._resources.get_agent_creator(app.workspace_id, resource.id)
         else:
             scene, owner_id = app_scene, self._resources.get_app_maintainer(app.workspace_id, resource.id)
-        return may_use_resource(app.workspace_id, account_id, scene=scene, resource=resource, owner_id=owner_id)
+        try:
+            return may_use_resource(app.workspace_id, account_id, scene=scene, resource=resource, owner_id=owner_id)
+        except (EnterpriseServiceError, httpx.HTTPError, ValueError) as error:
+            raise ConsoleAccessUnavailableError from error

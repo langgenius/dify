@@ -69,7 +69,7 @@ class AppWebAppAccessApi(Resource):
     @console_ns.expect(console_ns.models[WebAppAccessUpdatePayload.__name__])
     @console_ns.response(200, "Web app access updated", console_ns.models[SimpleResultResponse.__name__])
     @only_edition_enterprise
-    @console_account_admission()
+    @console_account_admission(require_browser_session=True)
     @model_validate(WebAppAccessUpdatePayload)
     def put(self, req_data: WebAppAccessUpdatePayload, request_context: RequestContext, app_id: UUID):
         change = WebAppAccessChange(
@@ -98,7 +98,7 @@ class AppWebAppAccessSubjectsApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(200, "Allowed groups and members", console_ns.models[WebAppAllowedSubjectsResponse.__name__])
     @only_edition_enterprise
-    @console_account_admission()
+    @console_account_admission(require_browser_session=True)
     def get(self, request_context: RequestContext, app_id: UUID):
         try:
             subjects = application_services().apps.webapp_access_settings.get_allowed_subjects(

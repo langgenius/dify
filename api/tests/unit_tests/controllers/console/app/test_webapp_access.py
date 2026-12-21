@@ -1,12 +1,14 @@
 """The console's web app access routes, through real admission and wiring down to the enterprise server's API."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 
 import pytest
 
+from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from enums import DeploymentEdition, WebAppAccessMode
+from libs.token import _real_cookie_name
 from models.account import TenantAccountJoin, TenantAccountRole
 from services.enterprise.base import EnterpriseRequest
 from services.errors.enterprise import EnterpriseAPIError
@@ -15,8 +17,10 @@ from tests.unit_tests.controllers.console.agent.test_api_access import Harness
 
 pytest_plugins = ("tests.unit_tests.controllers.console.agent.test_api_access",)
 
-GROUP = {"id": "group-1", "name": "Support", "groupSize": 2}
-MEMBER = {"id": "account-2", "name": "Ada", "email": "ada@example.com", "avatar": ""}
+GROUP_ID = "00000000-0000-0000-0000-0000000000b1"
+MEMBER_ID = "00000000-0000-0000-0000-0000000000b2"
+GROUP = {"id": GROUP_ID, "name": "Support", "groupSize": 2}
+MEMBER = {"id": MEMBER_ID, "name": "Ada", "email": "ada@example.com", "avatar": ""}
 
 
 @dataclass
@@ -33,6 +37,14 @@ class EnterpriseServer:
         if self.down:
             raise EnterpriseAPIError()
         return {"groups": [GROUP], "members": [MEMBER]} if method == "GET" else {"message": "success"}
+
+
+@pytest.fixture
+def harness(harness: Harness) -> Harness:
+    """Signed in the way a browser is: a session cookie and the CSRF header, no bearer token."""
+    token = harness.headers["Authorization"].removeprefix("Bearer ")
+    harness.client.set_cookie(_real_cookie_name(COOKIE_NAME_ACCESS_TOKEN), token)
+    return replace(harness, headers={HEADER_NAME_CSRF_TOKEN: harness.headers[HEADER_NAME_CSRF_TOKEN]})
 
 
 @pytest.fixture
@@ -60,13 +72,13 @@ def test_an_editor_sets_the_mode_and_list_and_reads_the_list(harness: Harness, e
     saved = harness.client.put(
         _url(app_id),
         headers=harness.headers,
-        json={"access_mode": "private", "group_ids": ["group-1"], "member_ids": ["account-2"]},
+        json={"access_mode": "private", "group_ids": [GROUP_ID], "member_ids": [MEMBER_ID]},
     )
     listed = harness.client.get(f"{_url(app_id)}/subjects", headers=harness.headers)
 
     assert saved.status_code == HTTPStatus.OK, saved.get_json()
     assert listed.get_json() == {
-        "groups": [{"id": "group-1", "name": "Support", "size": 2}],
+        "groups": [{"id": GROUP_ID, "name": "Support", "size": 2}],
         "members": [MEMBER],
     }
     assert enterprise.calls == [
@@ -77,8 +89,8 @@ def test_an_editor_sets_the_mode_and_list_and_reads_the_list(harness: Harness, e
                 "appId": app_id,
                 "accessMode": WebAppAccessMode.PRIVATE,
                 "subjects": [
-                    {"subjectId": "group-1", "subjectType": "group"},
-                    {"subjectId": "account-2", "subjectType": "account"},
+                    {"subjectId": GROUP_ID, "subjectType": "group"},
+                    {"subjectId": MEMBER_ID, "subjectType": "account"},
                 ],
             },
         ),
@@ -120,3 +132,17 @@ def test_an_enterprise_failure_is_reported_as_unavailable(harness: Harness, ente
 def test_other_editions_have_no_such_route(harness: Harness) -> None:
     _, app_id = harness.create_agent()
     assert harness.client.get(f"{_url(app_id)}/subjects", headers=harness.headers).status_code == HTTPStatus.NOT_FOUND
+
+
+def test_the_admin_api_key_cannot_read_or_change_access(harness: Harness, enterprise: EnterpriseServer) -> None:
+    _, app_id = harness.create_agent()
+    client = harness.client.application.test_client()
+    headers = {"Authorization": "Bearer admin-key", "X-WORKSPACE-ID": harness.tenant_id}
+    with config_overrides_context(ADMIN_API_KEY_ENABLE=True, ADMIN_API_KEY="admin-key"):
+        saved = client.put(_url(app_id), headers=headers, json={"access_mode": "public"})
+        listed = client.get(f"{_url(app_id)}/subjects", headers=headers)
+        same_key_elsewhere = client.get("/console/api/agent", headers=headers)
+
+    assert (saved.status_code, listed.status_code) == (HTTPStatus.UNAUTHORIZED, HTTPStatus.UNAUTHORIZED)
+    assert same_key_elsewhere.status_code == HTTPStatus.OK
+    assert enterprise.calls == []

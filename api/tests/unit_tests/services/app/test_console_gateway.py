@@ -52,6 +52,7 @@ from services.app.console_gateway import (
 )
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.enterprise.base import EnterpriseRequest
@@ -484,7 +485,7 @@ def test_only_cloud_version_export_consults_workspace_plan(
     [
         ({"deletable": True}, None),
         ({"deletable": False, "reason": "deployed"}, AppStillDeployedError),
-        ({}, AppStillDeployedError),
+        ({}, AppDeploymentCheckError),
         (None, AppDeploymentCheckError),
         ({"deletable": "yes"}, AppDeploymentCheckError),
         (EnterpriseServiceError("down", status_code=500), AppDeploymentCheckError),
@@ -1136,7 +1137,7 @@ def test_console_package_export_forwards_roster_options(
     assert captured["preserve_agent_bindings"] is True
 
 
-@pytest.mark.parametrize("outcome", ["disabled", "write_error", "false_result"])
+@pytest.mark.parametrize("outcome", ["disabled", "write_error", "saved"])
 def test_inherit_access_preserves_copy_contract(
     monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain, outcome: str
 ) -> None:
@@ -1158,14 +1159,14 @@ def test_inherit_access_preserves_copy_contract(
         assert kwargs["json"] == {"appId": "target", "accessMode": "private_all"}
         if outcome == "write_error":
             raise error
-        return {"result": False}
+        return {"message": "success"}
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", request)
     gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
     if outcome == "write_error":
-        with pytest.raises(EnterpriseServiceError) as raised:
+        with pytest.raises(InitialAccessNotSavedError) as raised:
             gateway.inherit_access("source", "target")
-        assert raised.value is error
+        assert raised.value.__cause__ is error
     else:
         assert gateway.inherit_access("source", "target") is None
     assert calls == ([] if outcome == "disabled" else ["GET", "POST"])

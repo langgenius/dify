@@ -57,9 +57,9 @@ class WorkspacePermission(BaseModel):
 
 
 class AppDeletability(BaseModel):
-    """Whether no environment runs the app. An answer that does not say so means one may."""
+    """Whether no environment runs the app."""
 
-    deletable: StrictBool = False
+    deletable: StrictBool
 
 
 class DefaultWorkspaceJoinResult(BaseModel):
@@ -354,7 +354,7 @@ class EnterpriseService:
         @classmethod
         def update_app_access_mode(
             cls, app_id: str, access_mode: str, *, group_ids: Sequence[str] = (), member_ids: Sequence[str] = ()
-        ):
+        ) -> None:
             """Save the mode; for private apps also replace the groups and members let in."""
             if not app_id:
                 raise ValueError("app_id must be provided.")
@@ -375,9 +375,7 @@ class EnterpriseService:
             if subjects:
                 data["subjects"] = subjects
 
-            response = EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
-
-            return response.get("result", False)
+            EnterpriseRequest.send_request("POST", "/webapp/access-mode", json=data)
 
         @classmethod
         def cleanup_webapp(cls, app_id: str):

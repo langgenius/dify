@@ -188,21 +188,29 @@ class TestWebAppAuth:
 
     def test_update_access_mode_accepts_sso_verified(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"result": True}
+            req.send_request.return_value = {"message": "success"}
             EnterpriseService.WebAppAuth.update_app_access_mode("a1", "sso_verified")
 
         req.send_request.assert_called_once_with(
             "POST", "/webapp/access-mode", json={"appId": "a1", "accessMode": "sso_verified"}
         )
 
-    def test_update_access_mode_delegates_and_returns(self) -> None:
+    def test_update_access_mode_sends_the_allowed_groups_and_members(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"result": True}
-            result = EnterpriseService.WebAppAuth.update_app_access_mode("a1", "public")
+            req.send_request.return_value = {"message": "success"}
+            EnterpriseService.WebAppAuth.update_app_access_mode("a1", "private", group_ids=["g1"], member_ids=["m1"])
 
-        assert result is True
         req.send_request.assert_called_once_with(
-            "POST", "/webapp/access-mode", json={"appId": "a1", "accessMode": "public"}
+            "POST",
+            "/webapp/access-mode",
+            json={
+                "appId": "a1",
+                "accessMode": "private",
+                "subjects": [
+                    {"subjectId": "g1", "subjectType": "group"},
+                    {"subjectId": "m1", "subjectType": "account"},
+                ],
+            },
         )
 
     def test_cleanup_webapp_raises_on_empty_app_id(self) -> None:

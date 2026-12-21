@@ -5116,7 +5116,6 @@ class TestWorkflowAgentPreviewIdentityCases:
         ("sso_verified", "success"),
         ("public", "read_timeout"),
         ("private", "write_error"),
-        ("private", "false_result"),
         ("private", "disabled"),
         ("private", "conversion_error"),
     ],
@@ -5134,6 +5133,7 @@ def test_convert_to_workflow_inherits_webapp_access(
     from events.event_handlers.create_installed_app_when_app_created import handle as create_installation
     from events.event_handlers.create_site_record_when_app_created import handle as create_site
     from models.model import AppModelConfig, InstalledApp, Site
+    from services.app.initial_access import InitialAccessNotSavedError
     from services.enterprise.enterprise_service import EnterpriseRequest
     from services.errors.enterprise import EnterpriseServiceError
     from services.workflow import workflow_converter as converter_module
@@ -5203,7 +5203,7 @@ def test_convert_to_workflow_inherits_webapp_access(
             if outcome == "write_error":
                 raise write_error
             written[target_id] = kwargs["json"]["accessMode"]
-            return {"result": outcome != "false_result"}
+            return {"message": "success"}
 
         monkeypatch.setattr(EnterpriseRequest, "send_request", request)
         service = WorkflowService(session_maker=sqlite_session_factory)
@@ -5213,9 +5213,9 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert calls == []
             return
         if outcome == "write_error":
-            with pytest.raises(EnterpriseServiceError) as raised:
+            with pytest.raises(InitialAccessNotSavedError) as raised:
                 service.convert_to_workflow(source, account, {"name": "Converted"}, session=session)
-            assert raised.value is write_error
+            assert raised.value.__cause__ is write_error
             assert calls == ["GET", "POST"]
         else:
             target = service.convert_to_workflow(source, account, {"name": "Converted"}, session=session)

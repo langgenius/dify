@@ -11,6 +11,7 @@ from services.app.run_access import (
     AppLogin,
     AppRunAccessService,
     AppTarget,
+    ConsoleAccessUnavailableError,
     MemberAppAccessRefusedError,
     OutsideAppAccessRefusedError,
 )
@@ -85,6 +86,29 @@ def test_a_member_who_tests_the_app_runs_it_while_its_web_access_is_unavailable(
     AppRunAccessService(console=Console(tests=True), web=Unavailable()).require_run(MEMBER, APP)
     with pytest.raises(WebAppAccessUnavailableError):
         AppRunAccessService(console=Console(), web=Unavailable()).require_run(MEMBER, APP)
+
+
+class ConsoleOutage(Console):
+    @override
+    def may_test(self, account_id: str, app: AppTarget) -> bool:
+        raise ConsoleAccessUnavailableError
+
+    @override
+    def may_view(self, account_id: str, app: AppTarget) -> bool:
+        raise ConsoleAccessUnavailableError
+
+
+def test_web_access_admits_a_member_while_the_console_cannot_answer() -> None:
+    service = AppRunAccessService(console=ConsoleOutage(), web=Web(admits=True))
+    service.require_describe(MEMBER, APP)
+    service.require_run(MEMBER, APP)
+
+
+def test_a_console_outage_is_reported_when_web_access_does_not_admit() -> None:
+    service = AppRunAccessService(console=ConsoleOutage(), web=Web())
+    for require in (service.require_describe, service.require_run):
+        with pytest.raises(ConsoleAccessUnavailableError):
+            require(MEMBER, APP)
 
 
 def test_a_member_who_views_the_app_reads_its_detail_but_does_not_run_it() -> None:

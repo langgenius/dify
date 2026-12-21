@@ -6,7 +6,7 @@ from http import HTTPStatus
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi import _app_settings
@@ -23,6 +23,7 @@ from models.agent import AgentSource
 from models.model import App
 from services.app.run_access import AppTarget
 from services.app.webapp_access_settings import AllowedSubjects, WebAppAccessChange, WebAppAccessSettingsService
+from services.errors.app import ConsoleAppNotFoundError
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.helpers.unit.agent_model_factories import make_test_agent
 from tests.helpers.unit.model_factories import make_app, make_tenant
@@ -88,9 +89,14 @@ def _context(session: Session) -> Context:
     return ctx
 
 
+@dataclass
 class _Apps:
+    deleted: bool
+
     def require_app(self, *, workspace_id: str, app_id: str) -> None:
         assert (workspace_id, app_id) == ("workspace-1", "app-1")
+        if self.deleted:
+            raise ConsoleAppNotFoundError("App not found.")
 
 
 @dataclass
@@ -128,10 +134,10 @@ class _Store:
 def use_access_settings(
     monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices
 ) -> Callable[..., _Store]:
-    def use(*, allowed: bool = True, public: bool = True) -> _Store:
+    def use(*, allowed: bool = True, public: bool = True, deleted: bool = False) -> _Store:
         store = _Store()
         settings = WebAppAccessSettingsService(
-            apps=_Apps(), permissions=_Permissions(allowed), store=store, public_access_enabled=public
+            apps=_Apps(deleted), permissions=_Permissions(allowed), store=store, public_access_enabled=public
         )
         services = account_application_services
         services = replace(services, apps=replace(services.apps, webapp_access_settings=settings))
@@ -147,6 +153,18 @@ def test_webapp_access_read_failure_is_unavailable(
     use_access_settings()
     with pytest.raises(WebAppAccessUnavailable):
         _app_settings.webapp_access(_context(sqlite_session))
+
+
+def test_an_app_deleted_during_the_request_is_not_found(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store]
+) -> None:
+    use_access_settings(deleted=True)
+    with pytest.raises(NotFound):
+        _app_settings.webapp_access(_context(sqlite_session))
+    with pytest.raises(NotFound):
+        _app_settings.update_webapp_access(
+            _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE_ALL)
+        )
 
 
 def test_a_member_the_service_refuses_gets_403(

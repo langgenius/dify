@@ -40,6 +40,7 @@ from services.app.webapp_access_settings import (
 )
 from services.app_site_service import AppSiteAppNotFoundError, AppSiteChanges, AppSiteNotFoundError
 from services.entities.app_entities import AppFieldChanges, AppRecord
+from services.errors.app import ConsoleAppNotFoundError
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 REGULAR_MODES: Final = (
@@ -227,6 +228,8 @@ def _member_and_app(ctx: Context) -> tuple[str, AppTarget]:
 def webapp_access(ctx: Context) -> WebAppAccess:
     try:
         access_mode = application_services().apps.webapp_access_settings.get_mode(*_member_and_app(ctx))
+    except ConsoleAppNotFoundError as error:
+        raise NotFound(str(error)) from error
     except WebAppAccessSettingsRefusedError as error:
         raise Forbidden(_ACCESS_REFUSED) from error
     except WebAppAccessUnavailableError as error:
@@ -241,6 +244,8 @@ def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAcces
         application_services().apps.webapp_access_settings.update(
             *_member_and_app(ctx), WebAppAccessChange(mode=body.access_mode)
         )
+    except ConsoleAppNotFoundError as error:
+        raise NotFound(str(error)) from error
     except WebAppAccessSettingsRefusedError as error:
         raise Forbidden(_ACCESS_REFUSED) from error
     except PublicWebAppAccessDisabledError as error:
