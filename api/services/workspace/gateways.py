@@ -412,10 +412,13 @@ class DeploymentWorkspaceMemberAccessGateway:
             role_ids=[role_id],
         )
 
+    def builtin_role_id(self, workspace_id: str, actor_id: str, role: TenantAccountRole) -> str:
+        return self._role_id(workspace_id, actor_id, role.value)
+
     def change_role(self, workspace_id: str, actor_id: str, member_id: str, role: TenantAccountRole) -> None:
         if not TenantAccountRole.is_non_owner_role(role):
             raise InvalidWorkspaceMemberRoleError("Owner changes require ownership transfer.")
-        self.assign_role(workspace_id, actor_id, member_id, self._role_id(workspace_id, actor_id, role.value))
+        self.assign_role(workspace_id, actor_id, member_id, self.builtin_role_id(workspace_id, actor_id, role))
 
     def transfer_owner(self, workspace_id: str, actor_id: str, member_id: str) -> None:
         old_owner_id = self.owner_id(workspace_id, actor_id)
