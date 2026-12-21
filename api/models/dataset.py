@@ -1147,35 +1147,41 @@ class DatasetQuery(TypeBase):
     )
 
     def get_queries(self, *, session: Session) -> list[dict[str, Any]]:
+        """Read structured query records while preserving legacy plain text."""
         try:
-            queries = json.loads(self.content)
-            if isinstance(queries, list):
-                for query in queries:
-                    if query["content_type"] == QueryType.IMAGE_QUERY:
-                        file_info = session.scalar(select(UploadFile).where(UploadFile.id == query["content"]))
-                        if file_info:
-                            query["file_info"] = {
-                                "id": file_info.id,
-                                "name": file_info.name,
-                                "size": file_info.size,
-                                "extension": file_info.extension,
-                                "mime_type": file_info.mime_type,
-                                "source_url": sign_upload_file_preview_url(file_info.id, file_info.extension),
-                            }
-                    else:
-                        query["file_info"] = None
-
-                return queries
-            else:
-                return [queries]
+            decoded = json.loads(self.content)
         except JSONDecodeError:
-            return [
-                {
-                    "content_type": QueryType.TEXT_QUERY,
-                    "content": self.content,
-                    "file_info": None,
-                }
-            ]
+            decoded = None
+
+        candidates = decoded if isinstance(decoded, list) else [decoded]
+        legacy_query = {"content_type": QueryType.TEXT_QUERY, "content": self.content, "file_info": None}
+        if not candidates:
+            return [legacy_query]
+
+        queries: list[dict[str, Any]] = []
+        for candidate in candidates:
+            if (
+                not isinstance(candidate, dict)
+                or candidate.get("content_type") not in (QueryType.TEXT_QUERY, QueryType.IMAGE_QUERY)
+                or not isinstance(candidate.get("content"), str)
+            ):
+                return [legacy_query]
+            queries.append(candidate)
+
+        for query in queries:
+            query["file_info"] = None
+            if query["content_type"] == QueryType.IMAGE_QUERY:
+                file_info = session.scalar(select(UploadFile).where(UploadFile.id == query["content"]))
+                if file_info:
+                    query["file_info"] = {
+                        "id": file_info.id,
+                        "name": file_info.name,
+                        "size": file_info.size,
+                        "extension": file_info.extension,
+                        "mime_type": file_info.mime_type,
+                        "source_url": sign_upload_file_preview_url(file_info.id, file_info.extension),
+                    }
+        return queries
 
 
 class DatasetKeywordTable(TypeBase):
