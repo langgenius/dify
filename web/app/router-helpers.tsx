@@ -3,6 +3,7 @@ import type { RouteHandle } from '@/next/navigation'
 import { Suspense, use, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useRouteError } from 'react-router'
+import { ExternalAgentDetailSidebar } from '@/features/agent-v2/external-agent/detail-sidebar'
 import {
   isNotFoundError,
   isRedirectError,
@@ -11,6 +12,7 @@ import {
   useRouterRefreshRevision,
   useSearchParams,
 } from '@/next/navigation'
+import { normalizeInternalHref, normalizePathname, searchParamsToRecord } from '@/utils/url-path'
 import ConsoleError from './(console)/error'
 import ConsoleLayout from './(console)/layout'
 import ConsoleNotFound from './(console)/not-found'
@@ -30,17 +32,6 @@ function isAsyncFunction(
   return Object.prototype.toString.call(fn) === '[object AsyncFunction]'
 }
 
-function searchParamsToObject(
-  searchParams: URLSearchParams,
-): Record<string, string | string[] | undefined> {
-  const record: Record<string, string | string[] | undefined> = {}
-  for (const key of new Set(searchParams.keys())) {
-    const values = searchParams.getAll(key)
-    record[key] = values.length > 1 ? values : values[0]
-  }
-  return record
-}
-
 function AsyncPromiseRenderer({ promise }: { promise: Promise<ReactNode | void> }) {
   const content = use(promise)
   return <>{content ?? null}</>
@@ -52,7 +43,7 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
   const { i18n } = useTranslation([])
   const activeLanguage = i18n.language
   const refreshRevision = useRouterRefreshRevision()
-  const searchObject = useMemo(() => searchParamsToObject(searchParams), [searchParams])
+  const searchObject = useMemo(() => searchParamsToRecord(searchParams), [searchParams])
   const paramsKey = useMemo(
     () =>
       JSON.stringify(Object.entries(params).sort(([left], [right]) => left.localeCompare(right))),
@@ -64,22 +55,21 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
     () => ({ params: paramsPromise, searchParams: searchParamsPromise }),
     [paramsPromise, searchParamsPromise],
   )
-  const asyncPromise = useMemo(() => {
-    if (!isAsyncFunction(component)) return null
-    return component({
-      ...routeProps,
-      __locale: activeLanguage,
-      __refreshRevision: refreshRevision,
-    })
-  }, [activeLanguage, component, refreshRevision, routeProps])
+  const asyncEntry = useMemo(
+    () => ({
+      cacheKey: `${activeLanguage}:${refreshRevision}`,
+      promise: isAsyncFunction(component) ? component(routeProps) : null,
+    }),
+    [activeLanguage, component, refreshRevision, routeProps],
+  )
 
-  if (asyncPromise) {
+  if (asyncEntry.promise) {
     return (
       <Suspense
         key={paramsKey}
         fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}
       >
-        <AsyncPromiseRenderer promise={asyncPromise} />
+        <AsyncPromiseRenderer promise={asyncEntry.promise} />
       </Suspense>
     )
   }
@@ -99,19 +89,18 @@ export function RouteLayoutAdapter({ component }: { component: RouteEntryCompone
     () => ({ params: paramsPromise, children: outlet }),
     [outlet, paramsPromise],
   )
-  const asyncPromise = useMemo(() => {
-    if (!isAsyncFunction(component)) return null
-    return component({
-      ...routeProps,
-      __locale: activeLanguage,
-      __refreshRevision: refreshRevision,
-    })
-  }, [activeLanguage, component, refreshRevision, routeProps])
+  const asyncEntry = useMemo(
+    () => ({
+      cacheKey: `${activeLanguage}:${refreshRevision}`,
+      promise: isAsyncFunction(component) ? component(routeProps) : null,
+    }),
+    [activeLanguage, component, refreshRevision, routeProps],
+  )
 
-  if (asyncPromise) {
+  if (asyncEntry.promise) {
     return (
       <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
-        <AsyncPromiseRenderer promise={asyncPromise} />
+        <AsyncPromiseRenderer promise={asyncEntry.promise} />
       </Suspense>
     )
   }
@@ -125,37 +114,14 @@ function normalizeRouteError(error: unknown): Error {
   return new Error(typeof error === 'string' ? error : 'Unexpected route error')
 }
 
-function normalizeRedirectDestination(href: string): string {
-  if (!href.startsWith('/')) return href
-  const suffixIndex = href.search(/[?#]/)
-  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
-  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
-  const canonicalPathname =
-    rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') || '/' : rawPathname
-  return `${canonicalPathname}${suffix}`
-}
-
-export function CanonicalPathGuard() {
-  const location = useLocation()
-  if (location.pathname.length > 1 && location.pathname.endsWith('/')) {
-    const canonicalPathname = location.pathname.replace(/\/+$/, '') || '/'
-    return (
-      <Navigate
-        to={{ pathname: canonicalPathname, search: location.search, hash: location.hash }}
-        replace
-      />
-    )
+function renderRouteControlError(error: unknown): ReactNode | null {
+  if (isRedirectError(error)) {
+    return <Navigate to={normalizeInternalHref(error.destination)} replace />
   }
-  return <Outlet />
-}
-
-export function RootHydrateFallback() {
-  return <div className="min-h-dvh flex-1 bg-background-body" />
-}
-
-export function ExploreAppsRedirect() {
-  const location = useLocation()
-  return <Navigate to={{ pathname: '/', search: location.search, hash: location.hash }} replace />
+  if (isNotFoundError(error)) {
+    return <ConsoleNotFound />
+  }
+  return null
 }
 
 function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {}) {
@@ -177,30 +143,47 @@ function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries
   }
 }
 
+export function CanonicalPathGuard() {
+  const location = useLocation()
+  if (location.pathname.length > 1 && location.pathname.endsWith('/')) {
+    return (
+      <Navigate
+        to={{
+          pathname: normalizePathname(location.pathname),
+          search: location.search,
+          hash: location.hash,
+        }}
+        replace
+      />
+    )
+  }
+  return <Outlet />
+}
+
+export function RootHydrateFallback() {
+  return <div className="min-h-dvh flex-1 bg-background-body" />
+}
+
+export function ExploreAppsRedirect() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/', search: location.search, hash: location.hash }} replace />
+}
+
 export function AppRouteErrorBoundary() {
   const error = useRouteError()
   const handleRetry = useRouteErrorRetry()
-
-  if (isRedirectError(error)) {
-    return <Navigate to={normalizeRedirectDestination(error.destination)} replace />
-  }
-  if (isNotFoundError(error)) {
-    return <ConsoleNotFound />
-  }
-
-  return <AppError error={normalizeRouteError(error)} retry={handleRetry} />
+  return (
+    renderRouteControlError(error) ?? (
+      <AppError error={normalizeRouteError(error)} retry={handleRetry} />
+    )
+  )
 }
 
 export function RootErrorBoundary() {
   const error = useRouteError()
   const handleRetry = useRouteErrorRetry({ resetGlobalQueries: true })
-
-  if (isRedirectError(error)) {
-    return <Navigate to={normalizeRedirectDestination(error.destination)} replace />
-  }
-  if (isNotFoundError(error)) {
-    return <ConsoleNotFound />
-  }
+  const controlResponse = renderRouteControlError(error)
+  if (controlResponse) return controlResponse
 
   return (
     <TanStackQueryProvider>
@@ -216,15 +199,16 @@ export function RootErrorBoundary() {
 export function ConsoleErrorBoundary() {
   const error = useRouteError()
   const handleRetry = useRouteErrorRetry()
+  return (
+    renderRouteControlError(error) ?? (
+      <ConsoleError error={normalizeRouteError(error)} retry={handleRetry} />
+    )
+  )
+}
 
-  if (isRedirectError(error)) {
-    return <Navigate to={normalizeRedirectDestination(error.destination)} replace />
-  }
-  if (isNotFoundError(error)) {
-    return <ConsoleNotFound />
-  }
-
-  return <ConsoleError error={normalizeRouteError(error)} retry={handleRetry} />
+export function ExternalAgentDetailSidebarSlot() {
+  const { agentId = '' } = useParams<{ agentId: string }>()
+  return <ExternalAgentDetailSidebar agentId={agentId} />
 }
 
 export function ConsoleRouteShell() {

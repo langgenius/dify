@@ -1,14 +1,21 @@
 import type { AppRouterInstance, NavigateOptions, RouteParams } from './navigation-context'
 import { useContext, useMemo, useSyncExternalStore } from 'react'
 import {
+  UNSAFE_DataRouterStateContext,
   useInRouterContext,
   useLocation,
-  useMatches,
   useNavigate,
   useParams as useReactRouterParams,
   useRevalidator,
 } from 'react-router'
 import { env } from '@/env'
+import {
+  isExternalHref,
+  normalizeInternalHref,
+  normalizePathname,
+  stripBasePath,
+  withBasePath,
+} from '@/utils/url-path'
 import {
   NotFoundError,
   ReadonlyURLSearchParams,
@@ -22,7 +29,6 @@ export { isNotFoundError, isRedirectError, ReadonlyURLSearchParams } from './nav
 
 export type RouteHandle = {
   routeGroup?: string
-  segments?: string[]
   detailSidebar?: React.ComponentType
   metadataModule?: {
     metadata?: unknown
@@ -31,42 +37,6 @@ export type RouteHandle = {
       searchParams: Promise<Record<string, string | string[] | undefined>>
     }) => unknown
   }
-}
-
-function stripLeadingBasePath(pathname: string): string {
-  const basePath = env.NEXT_PUBLIC_BASE_PATH
-  if (!basePath || !pathname.startsWith('/')) return pathname
-  if (pathname === basePath) return '/'
-  if (
-    pathname.startsWith(`${basePath}/`) ||
-    pathname.startsWith(`${basePath}?`) ||
-    pathname.startsWith(`${basePath}#`)
-  )
-    return pathname.slice(basePath.length) || '/'
-  return pathname
-}
-
-function normalizePathname(pathname: string): string {
-  return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname
-}
-
-function normalizeInternalHref(href: string): string {
-  if (!href.startsWith('/')) return href
-  const suffixIndex = href.search(/[?#]/)
-  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
-  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
-  return `${normalizePathname(rawPathname)}${suffix}`
-}
-
-function withBasePath(href: string): string {
-  const basePath = env.NEXT_PUBLIC_BASE_PATH
-  if (!basePath || !href.startsWith('/')) return href
-  if (href === '/') return basePath
-  return `${basePath}${href}`
-}
-
-function isExternalHref(href: string): boolean {
-  return /^[a-z][a-z\d+\-.]*:/i.test(href) || href.startsWith('//')
 }
 
 let historyRevision = 0
@@ -120,27 +90,19 @@ function ensureHistoryPatched() {
   if (typeof window === 'undefined' || patchedHistories.has(window.history)) return
   patchedHistories.add(window.history)
 
-  const originalPushState = window.history.pushState
-  const originalReplaceState = window.history.replaceState
+  const wrapHistoryWrite = <T extends History['pushState']>(original: T): T =>
+    function (this: History, ...args: Parameters<T>) {
+      const previousKey = getReactRouterStateKey(window.history.state)
+      const nextKey = getReactRouterStateKey(args[0])
+      original.apply(this, args)
+      // Skip React Router's own route transitions (which assign a fresh router state `key`
+      // before a suspended destination route commits) so outgoing routes keep their own location.
+      if (nextKey !== null && nextKey !== previousKey) return
+      notifyHistoryListeners()
+    } as T
 
-  window.history.pushState = function (...args) {
-    const previousKey = getReactRouterStateKey(window.history.state)
-    const nextKey = getReactRouterStateKey(args[0])
-    originalPushState.apply(this, args)
-    // Skip React Router's own route transitions (which assign a fresh router state `key`
-    // before a suspended destination route commits) so outgoing routes keep their own location.
-    if (nextKey !== null && nextKey !== previousKey) return
-    notifyHistoryListeners()
-  }
-
-  window.history.replaceState = function (...args) {
-    const previousKey = getReactRouterStateKey(window.history.state)
-    const nextKey = getReactRouterStateKey(args[0])
-    originalReplaceState.apply(this, args)
-    if (nextKey !== null && nextKey !== previousKey) return
-    notifyHistoryListeners()
-  }
-
+  window.history.pushState = wrapHistoryWrite(window.history.pushState)
+  window.history.replaceState = wrapHistoryWrite(window.history.replaceState)
   window.addEventListener('popstate', notifyHistoryListeners)
 }
 
@@ -172,7 +134,7 @@ function resolveRouterWithHistoryLocation(
 
   if (typeof window !== 'undefined' && revision !== syncedRouterRevision) {
     return {
-      pathname: stripLeadingBasePath(window.location.pathname),
+      pathname: stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH),
       search: window.location.search,
     }
   }
@@ -197,7 +159,9 @@ function createFallbackRouter(
         return
       }
       if (canNavigateDocument) {
-        window.location.assign(isExternalHref(normalized) ? normalized : withBasePath(normalized))
+        window.location.assign(
+          isExternalHref(normalized) ? normalized : withBasePath(normalized, env.NEXT_PUBLIC_BASE_PATH),
+        )
       }
     },
     replace: (href, options) => {
@@ -207,7 +171,9 @@ function createFallbackRouter(
         return
       }
       if (canNavigateDocument) {
-        window.location.replace(isExternalHref(normalized) ? normalized : withBasePath(normalized))
+        window.location.replace(
+          isExternalHref(normalized) ? normalized : withBasePath(normalized, env.NEXT_PUBLIC_BASE_PATH),
+        )
       }
     },
     back: () => {
@@ -303,7 +269,7 @@ export function usePathname(): string {
   if (testCtx) return testCtx.pathname
   if (!inRouter) {
     return typeof window !== 'undefined'
-      ? normalizePathname(stripLeadingBasePath(window.location.pathname))
+      ? normalizePathname(stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH))
       : '/'
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
@@ -360,25 +326,17 @@ export function useParams<T extends RouteParams = RouteParams>(): T {
 
 export function useSelectedLayoutSegments(): string[] {
   const testCtx = useContext(TestNavigationContext)
+  const dataRouterState = useContext(UNSAFE_DataRouterStateContext)
   const inRouter = useInRouterContext()
   if (testCtx) return testCtx.segments
   if (!inRouter) return []
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   const location = useLocation()
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  let matches: ReturnType<typeof useMatches> = []
-  try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- Only Data Routers support useMatches; MemoryRouter falls back to pathname segments.
-    matches = useMatches()
-  } catch {
-    matches = []
-  }
-
   const pathSegments = location.pathname.split('/').filter(Boolean)
-  const groupMatch = matches.find(
-    (match) => (match.handle as RouteHandle | undefined)?.routeGroup !== undefined,
+  const groupMatch = dataRouterState?.matches.find(
+    (match) => (match.route.handle as RouteHandle | undefined)?.routeGroup !== undefined,
   )
-  const routeGroup = (groupMatch?.handle as RouteHandle | undefined)?.routeGroup
+  const routeGroup = (groupMatch?.route.handle as RouteHandle | undefined)?.routeGroup
   return routeGroup ? [routeGroup, ...pathSegments] : pathSegments
 }
 

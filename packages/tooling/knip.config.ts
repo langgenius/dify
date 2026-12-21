@@ -11,6 +11,7 @@ const config: KnipConfig = {
     web: {
       entry: [
         'app/entry-client.tsx!',
+        // Route modules export `generateMetadata` / `metadata` consumed dynamically via `app/router-lazy.ts`.
         'app/**/{page,layout}.tsx!',
         'server/node.ts!',
         'server/worker.ts!',

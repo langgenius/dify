@@ -2,9 +2,9 @@ import type { RouteHandle } from '@/next/navigation'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router'
+import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import Link from '@/next/link'
 import { redirect, useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
-import { AgentDetailSidebarSlot } from '../(console)/detail-sidebar-slots'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
@@ -141,7 +141,7 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
       const handle = (
         loaded && 'handle' in loaded ? loaded.handle : agentLayoutMatch?.route.handle
       ) as RouteHandle | undefined
-      expect(handle?.detailSidebar).toBe(AgentDetailSidebarSlot)
+      expect(handle?.detailSidebar).toBe(AgentDetailSidebar)
     }
   })
 
@@ -250,6 +250,7 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
   })
 
   it('preserves logical routes matching the configured basename across Link, router.push, and redirect()', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     document.documentElement.dataset.basePath = '/datasets'
     try {
       function HomeNav() {
@@ -333,6 +334,7 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
       })
     } finally {
       delete document.documentElement.dataset.basePath
+      errorSpy.mockRestore()
     }
   })
 

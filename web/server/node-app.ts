@@ -6,7 +6,8 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { compress } from 'hono/compress'
 import { env } from '@/env'
-import { createWebServerApp } from './app'
+import { stripBasePath } from '@/utils/url-path'
+import { createWebServerApp, finalizeImmutableAssetResponse } from './app'
 
 export type NodeWebAppOptions = {
   clientDistDir?: string
@@ -44,43 +45,23 @@ export function createNodeWebApp(options: NodeWebAppOptions = {}): Hono {
 
   const app = new Hono()
   const basePath = (options.basePath ?? env.NEXT_PUBLIC_BASE_PATH) || ''
+  const rewritePath = (requestPath: string) => stripBasePath(requestPath, basePath)
 
   app.use('*', compress())
 
-  const stripBasePath = (requestPath: string) => {
-    if (!basePath) return requestPath
-    if (requestPath === basePath) return '/'
-    if (requestPath.startsWith(`${basePath}/`)) return requestPath.slice(basePath.length)
-    return requestPath
-  }
-
   const staticFiles = serveStatic({
     root: relativeClientRoot,
-    rewriteRequestPath: stripBasePath,
+    rewriteRequestPath: rewritePath,
   })
 
   // Serve hashed Vite bundles with immutable caching; return 404 (never immutable SPA HTML) when absent.
-  app.use(`${basePath}/assets/*`, async (c) => {
-    const response = await staticFiles(c, async () => {})
-    if (response && response.status < 400) {
-      if (response.status === 200) {
-        const headers = new Headers(response.headers)
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable')
-        return new Response(response.body, {
-          status: response.status,
-          headers,
-        })
-      }
-      return response
-    }
-    return c.text('Not Found', 404, {
-      'Cache-Control': 'no-store',
-    })
-  })
+  app.use(`${basePath}/assets/*`, async (c) =>
+    finalizeImmutableAssetResponse(await staticFiles(c, async () => {})),
+  )
 
   // Serve public static files (excluding index.html, which requires runtime attribute injection).
   app.use('*', async (c, next) => {
-    const cleanPath = stripBasePath(c.req.path)
+    const cleanPath = rewritePath(c.req.path)
     if (cleanPath === '/' || cleanPath === '/index.html' || !path.extname(cleanPath)) {
       return next()
     }

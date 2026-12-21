@@ -12,16 +12,33 @@ function resolveInlineScriptCode(
   dangerouslySetInnerHTML: ScriptProps['dangerouslySetInnerHTML'],
   children: ReactNode,
 ): string | undefined {
-  if (typeof dangerouslySetInnerHTML?.__html === 'string') {
-    return dangerouslySetInnerHTML.__html
-  }
-  if (typeof children === 'string') {
-    return children
-  }
-  if (Array.isArray(children) && children.every((item) => typeof item === 'string')) {
+  if (typeof dangerouslySetInnerHTML?.__html === 'string') return dangerouslySetInnerHTML.__html
+  if (typeof children === 'string') return children
+  if (Array.isArray(children) && children.every((item) => typeof item === 'string'))
     return children.join('')
-  }
   return undefined
+}
+
+function applyDataAttributes(script: HTMLScriptElement, attrs: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith('data-') && value !== undefined && value !== null) {
+      script.setAttribute(key, String(value))
+    }
+  }
+}
+
+function attachScriptEvents(
+  script: HTMLScriptElement,
+  onLoaded: () => void,
+  onError?: (error: unknown) => void,
+) {
+  const handleError = (event: ErrorEvent) => onError?.(event)
+  script.addEventListener('load', onLoaded, { once: true })
+  script.addEventListener('error', handleError, { once: true })
+  return () => {
+    script.removeEventListener('load', onLoaded)
+    script.removeEventListener('error', handleError)
+  }
 }
 
 export default function Script({
@@ -46,23 +63,22 @@ export default function Script({
   const executedInlineRef = useRef<string | null>(null)
 
   useEffect(() => {
+    const notifyReady = () => {
+      onLoad?.()
+      onReady?.()
+    }
+
     if (!src) {
       if (!inlineCode) {
-        onLoad?.()
-        onReady?.()
+        notifyReady()
         return
       }
 
-      if (id) {
-        const existing = document.querySelector<HTMLScriptElement>(`script#${CSS.escape(id)}`)
-        if (existing) {
-          onLoad?.()
-          onReady?.()
-          return
-        }
-      } else if (executedInlineRef.current === inlineCode) {
-        onLoad?.()
-        onReady?.()
+      const alreadyExecuted = id
+        ? Boolean(document.querySelector<HTMLScriptElement>(`script#${CSS.escape(id)}`))
+        : executedInlineRef.current === inlineCode
+      if (alreadyExecuted) {
+        notifyReady()
         return
       }
 
@@ -70,17 +86,12 @@ export default function Script({
       if (id) script.id = id
       if (type) script.type = type
       if (nonce) script.nonce = nonce
-      for (const [key, value] of Object.entries(rest)) {
-        if (key.startsWith('data-') && value !== undefined && value !== null) {
-          script.setAttribute(key, String(value))
-        }
-      }
+      applyDataAttributes(script, rest)
       script.dataset.loaded = 'true'
       script.text = inlineCode
       executedInlineRef.current = inlineCode
       document.head.appendChild(script)
-      onLoad?.()
-      onReady?.()
+      notifyReady()
       return
     }
 
@@ -88,23 +99,10 @@ export default function Script({
     const existing = document.querySelector<HTMLScriptElement>(selector)
     if (existing) {
       if (existing.dataset.loaded === 'true') {
-        onLoad?.()
-        onReady?.()
+        notifyReady()
         return
       }
-      const handleExistingLoad = () => {
-        onLoad?.()
-        onReady?.()
-      }
-      const handleExistingError = (event: ErrorEvent) => {
-        onError?.(event)
-      }
-      existing.addEventListener('load', handleExistingLoad, { once: true })
-      existing.addEventListener('error', handleExistingError, { once: true })
-      return () => {
-        existing.removeEventListener('load', handleExistingLoad)
-        existing.removeEventListener('error', handleExistingError)
-      }
+      return attachScriptEvents(existing, notifyReady, onError)
     }
 
     const script = document.createElement('script')
@@ -117,28 +115,18 @@ export default function Script({
     if (referrerPolicy) script.referrerPolicy = referrerPolicy
     script.async = asyncProp
     if (defer !== undefined) script.defer = defer
+    applyDataAttributes(script, rest)
 
-    for (const [key, value] of Object.entries(rest)) {
-      if (key.startsWith('data-') && value !== undefined && value !== null)
-        script.setAttribute(key, String(value))
-    }
-
-    const handleLoad = () => {
-      script.dataset.loaded = 'true'
-      onLoad?.()
-      onReady?.()
-    }
-    const handleError = (event: ErrorEvent) => {
-      onError?.(event)
-    }
-    script.addEventListener('load', handleLoad, { once: true })
-    script.addEventListener('error', handleError, { once: true })
+    const detach = attachScriptEvents(
+      script,
+      () => {
+        script.dataset.loaded = 'true'
+        notifyReady()
+      },
+      onError,
+    )
     document.head.appendChild(script)
-
-    return () => {
-      script.removeEventListener('load', handleLoad)
-      script.removeEventListener('error', handleError)
-    }
+    return detach
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Script tag lifecycle tracks identity (`id`, `src`, and `inlineCode`).
   }, [id, inlineCode, src])
 

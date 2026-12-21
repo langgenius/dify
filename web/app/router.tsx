@@ -1,14 +1,11 @@
 import type { RouteObject } from 'react-router'
 import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
-import {
-  AgentDetailSidebarSlot,
-  AppDetailSidebarSlot,
-  DatasetDetailSidebarSlot,
-  ExternalAgentDetailSidebarSlot,
-  SnippetDetailSidebarSlot,
-} from './(console)/detail-sidebar-slots'
+import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import ConsoleNotFound from './(console)/not-found'
+import { AppDetailSidebar } from './components/app-sidebar/app-detail-sidebar'
+import { DatasetDetailSidebar } from './components/app-sidebar/dataset-detail-sidebar'
+import { SnippetDetailSidebar } from './components/snippets/components/snippet-detail-sidebar'
 import RootLayout from './layout'
 import {
   AppRouteErrorBoundary,
@@ -16,6 +13,7 @@ import {
   ConsoleErrorBoundary,
   ConsoleRouteShell,
   ExploreAppsRedirect,
+  ExternalAgentDetailSidebarSlot,
   RootErrorBoundary,
   RootHydrateFallback,
 } from './router-helpers'
@@ -445,7 +443,7 @@ const rootChildren: RouteObject[] = [
           },
           {
             path: ':snippetId',
-            handle: { detailSidebar: SnippetDetailSidebarSlot },
+            handle: { detailSidebar: SnippetDetailSidebar },
             children: [
               {
                 index: true,
@@ -466,7 +464,7 @@ const rootChildren: RouteObject[] = [
       {
         path: 'app/:appId',
         ...lazyLayout(() => import('./(console)/app/[appId]/layout'), {
-          detailSidebar: AppDetailSidebarSlot,
+          detailSidebar: AppDetailSidebar,
         }),
         children: [
           {
@@ -518,7 +516,7 @@ const rootChildren: RouteObject[] = [
           {
             path: ':agentId',
             ...lazyLayout(() => import('./(console)/agents/[agentId]/layout'), {
-              detailSidebar: AgentDetailSidebarSlot,
+              detailSidebar: AgentDetailSidebar,
             }),
             children: [
               {
@@ -663,7 +661,7 @@ const rootChildren: RouteObject[] = [
           {
             path: ':datasetId',
             ...lazyLayout(() => import('./(console)/datasets/[datasetId]/layout'), {
-              detailSidebar: DatasetDetailSidebarSlot,
+              detailSidebar: DatasetDetailSidebar,
             }),
             children: [
               {

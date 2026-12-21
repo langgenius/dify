@@ -2,8 +2,31 @@ import { Hono } from 'hono'
 import { env } from '@/env'
 import { APP_UNAVAILABLE_IP_HEADER } from '@/features/app-access-error/document-constants'
 import { proxy } from '@/proxy'
+import { canonicalizeRedirectPathname, stripBasePath } from '@/utils/url-path'
 import { injectSpaHtmlRuntime, resolveRequestLocale } from './html'
-import { createServerRoutesApp } from './routes'
+import { createServerRoutesApp, getServerRoutePatterns } from './routes'
+
+const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+export function finalizeImmutableAssetResponse(
+  response: Response | null | undefined | void,
+): Response {
+  if (response && response.status < 400) {
+    if (response.status === 200) {
+      const headers = new Headers(response.headers)
+      headers.set('Cache-Control', IMMUTABLE_ASSET_CACHE_CONTROL)
+      return new Response(response.body, {
+        status: response.status,
+        headers,
+      })
+    }
+    return response
+  }
+  return new Response('Not Found', {
+    status: 404,
+    headers: { 'Cache-Control': 'no-store' },
+  })
+}
 
 export type WebServerOptions = {
   getIndexHtml: (request: Request) => Promise<string> | string
@@ -31,13 +54,6 @@ const CONSOLE_PATH_PREFIXES = [
   '/tools',
 ]
 
-function stripBasePath(pathname: string, basePath: string): string {
-  if (!basePath) return pathname
-  if (pathname === basePath) return '/'
-  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
-  return pathname
-}
-
 function isConsoleDocumentPath(pathname: string): boolean {
   if (pathname === '/') return true
   return CONSOLE_PATH_PREFIXES.some(
@@ -63,8 +79,10 @@ export function createWebServerApp({
   app.use('*', async (c, next) => {
     const requestUrl = new URL(c.req.url)
     if (requestUrl.pathname.length > 1 && requestUrl.pathname.endsWith('/')) {
-      const canonicalPathname = `/${requestUrl.pathname.replace(/^\/+|\/+$/g, '')}`
-      return c.redirect(`${canonicalPathname}${requestUrl.search}`, 308)
+      return c.redirect(
+        `${canonicalizeRedirectPathname(requestUrl.pathname)}${requestUrl.search}`,
+        308,
+      )
     }
     return next()
   })
@@ -81,28 +99,18 @@ export function createWebServerApp({
   }
 
   // Server HTTP routes (`/auth/refresh`, `/log-exports/...`) with proxy security headers applied.
-  app.on(
-    ['GET'],
-    [
-      '/auth/refresh',
-      '/log-exports/:workspaceId/:kind/:appId/:taskId',
-      ...(basePath
-        ? [`${basePath}/auth/refresh`, `${basePath}/log-exports/:workspaceId/:kind/:appId/:taskId`]
-        : []),
-    ],
-    async (c) => {
-      const gate = await proxy(c.req.raw)
-      const routeResponse = await serverRoutes.fetch(c.req.raw)
-      const headers = new Headers(routeResponse.headers)
-      if (!headers.has('content-security-policy') && !headers.has('x-frame-options')) {
-        copySecurityHeaders(gate.headers, headers)
-      }
-      return new Response(routeResponse.body, {
-        status: routeResponse.status,
-        headers,
-      })
-    },
-  )
+  app.on(['GET'], getServerRoutePatterns(basePath), async (c) => {
+    const gate = await proxy(c.req.raw)
+    const routeResponse = await serverRoutes.fetch(c.req.raw)
+    const headers = new Headers(routeResponse.headers)
+    if (!headers.has('content-security-policy') && !headers.has('x-frame-options')) {
+      copySecurityHeaders(gate.headers, headers)
+    }
+    return new Response(routeResponse.body, {
+      status: routeResponse.status,
+      headers,
+    })
+  })
 
   // All remaining routes serve the SPA HTML document (or 404/503/307 preflight gates).
   app.all('*', async (c) => {

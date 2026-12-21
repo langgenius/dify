@@ -2,11 +2,18 @@ import type { AnchorHTMLAttributes, MouseEvent, Ref } from 'react'
 import { useContext } from 'react'
 import { Link as ReactRouterLink, useInRouterContext } from 'react-router'
 import { env } from '@/env'
+import { isExternalHref, normalizeInternalHref, withBasePath } from '@/utils/url-path'
 import { StandaloneRouterContext, TestNavigationContext } from './navigation-context'
 
 type UrlObject = {
   pathname?: string | null
-  query?: Record<string, string | number | boolean | readonly (string | number | boolean)[] | null | undefined> | string | null
+  query?:
+    | Record<
+        string,
+        string | number | boolean | readonly (string | number | boolean)[] | null | undefined
+      >
+    | string
+    | null
   hash?: string | null
 }
 
@@ -46,37 +53,31 @@ function formatHref(href: string | UrlObject): string {
   return `${pathname}${search}${hash}`
 }
 
-function isExternalHref(href: string): boolean {
-  return /^[a-z][a-z\d+\-.]*:/i.test(href) || href.startsWith('//')
-}
-
 function isModifiedEvent(event: MouseEvent<HTMLAnchorElement>): boolean {
   const target = event.currentTarget.getAttribute('target')
-  return (
+  return Boolean(
     (target && target !== '_self') ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey ||
-    event.button !== 0
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0,
   )
 }
 
-function normalizeInternalHref(href: string): string {
-  if (!href.startsWith('/')) return href
-  const suffixIndex = href.search(/[?#]/)
-  const rawPathname = (suffixIndex === -1 ? href : href.slice(0, suffixIndex)) || '/'
-  const suffix = suffixIndex === -1 ? '' : href.slice(suffixIndex)
-  const canonicalPathname =
-    rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') || '/' : rawPathname
-  return `${canonicalPathname}${suffix}`
-}
-
-function withBasePath(href: string): string {
-  const basePath = env.NEXT_PUBLIC_BASE_PATH
-  if (!basePath || !href.startsWith('/')) return href
-  if (href === '/') return basePath
-  return `${basePath}${href}`
+function shouldCancelOnNavigate(
+  event: MouseEvent<HTMLAnchorElement>,
+  onNavigate?: (event: LinkNavigateEvent) => void,
+): boolean {
+  if (!onNavigate) return false
+  let prevented = false
+  onNavigate({
+    preventDefault: () => {
+      prevented = true
+    },
+  })
+  if (prevented) event.preventDefault()
+  return prevented
 }
 
 export default function Link({
@@ -105,21 +106,14 @@ export default function Link({
   }
 
   if (testCtx || !inRouter) {
+    const basePath = env.NEXT_PUBLIC_BASE_PATH
+    const fallbackHref =
+      testCtx || standaloneRouter ? resolvedHref : withBasePath(resolvedHref, basePath)
+
     const handleFallbackClick = (event: MouseEvent<HTMLAnchorElement>) => {
       onClick?.(event)
       if (event.defaultPrevented || isModifiedEvent(event)) return
-      if (onNavigate) {
-        let navigatePrevented = false
-        onNavigate({
-          preventDefault: () => {
-            navigatePrevented = true
-          },
-        })
-        if (navigatePrevented) {
-          event.preventDefault()
-          return
-        }
-      }
+      if (shouldCancelOnNavigate(event, onNavigate)) return
       if (testCtx) {
         event.preventDefault()
         if (replace) testCtx.router.replace(resolvedHref, { scroll })
@@ -140,11 +134,9 @@ export default function Link({
       }
       if (replace && typeof window !== 'undefined') {
         event.preventDefault()
-        window.location.replace(withBasePath(resolvedHref))
+        window.location.replace(withBasePath(resolvedHref, basePath))
       }
     }
-
-    const fallbackHref = testCtx || standaloneRouter ? resolvedHref : withBasePath(resolvedHref)
 
     return (
       <a ref={ref} href={fallbackHref} onClick={handleFallbackClick} {...rest}>
@@ -155,14 +147,8 @@ export default function Link({
 
   const handleRouterClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event)
-    if (event.defaultPrevented || isModifiedEvent(event) || !onNavigate) return
-    let navigatePrevented = false
-    onNavigate({
-      preventDefault: () => {
-        navigatePrevented = true
-      },
-    })
-    if (navigatePrevented) event.preventDefault()
+    if (event.defaultPrevented || isModifiedEvent(event)) return
+    shouldCancelOnNavigate(event, onNavigate)
   }
 
   return (

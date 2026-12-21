@@ -10,6 +10,7 @@ import {
   canUseLogExportDownloadFrame,
   LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
 } from '@/features/log-export/utils'
+import { stripBasePath } from '@/utils/url-path'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -74,16 +75,9 @@ function createPassThroughResponse(requestHeaders: Headers): Response {
   return new Response(null, { status: 200, headers: responseHeaders })
 }
 
-function stripConfiguredBasePath(pathname: string, basePath = env.NEXT_PUBLIC_BASE_PATH): string {
-  if (!basePath) return pathname
-  if (pathname === basePath) return '/'
-  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
-  return pathname
-}
-
 export async function proxy(request: ProxyRequestLike) {
   const url = resolveRequestUrl(request)
-  const pathname = stripConfiguredBasePath(url.pathname)
+  const pathname = stripBasePath(url.pathname, env.NEXT_PUBLIC_BASE_PATH)
   const { search } = url
 
   const requestHeaders = new Headers(request.headers)

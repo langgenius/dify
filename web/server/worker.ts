@@ -1,7 +1,8 @@
 import path from 'node:path'
 import process from 'node:process'
 import { env } from '@/env'
-import { createWebServerApp } from './app'
+import { tryStripBasePath } from '@/utils/url-path'
+import { createWebServerApp, finalizeImmutableAssetResponse } from './app'
 
 export type WorkerEnv = Record<string, unknown> & {
   ASSETS?: {
@@ -23,13 +24,6 @@ function resolveConfiguredBasePath(workerEnv: WorkerEnv): string {
   return (fromBinding ?? env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/$/, '')
 }
 
-function stripBasePath(pathname: string, basePath: string): string | null {
-  if (!basePath) return pathname
-  if (pathname === basePath) return '/'
-  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
-  return null
-}
-
 async function tryServeWorkerStaticAsset(
   request: Request,
   workerEnv: WorkerEnv,
@@ -40,27 +34,13 @@ async function tryServeWorkerStaticAsset(
   }
 
   const url = new URL(request.url)
-  const strippedPath = stripBasePath(url.pathname, basePath)
+  const strippedPath = tryStripBasePath(url.pathname, basePath)
   if (!strippedPath) return null
 
   if (strippedPath.startsWith('/assets/')) {
     const assetUrl = new URL(`${strippedPath}${url.search}`, url.origin)
     const response = await workerEnv.ASSETS.fetch(new Request(assetUrl, request))
-    if (response.status < 400) {
-      if (response.status === 200) {
-        const headers = new Headers(response.headers)
-        headers.set('Cache-Control', 'public, max-age=31536000, immutable')
-        return new Response(response.body, {
-          status: response.status,
-          headers,
-        })
-      }
-      return response
-    }
-    return new Response('Not Found', {
-      status: 404,
-      headers: { 'Cache-Control': 'no-store' },
-    })
+    return finalizeImmutableAssetResponse(response)
   }
 
   if (strippedPath === '/' || strippedPath === '/index.html' || !path.posix.extname(strippedPath)) {

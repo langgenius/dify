@@ -4,6 +4,7 @@ import { isIP } from 'node:net'
 import { env } from '@/env'
 import { isAccessMode } from '@/models/access-control'
 import { parseWebAppAddress } from '@/service/webapp-address'
+import { stripBasePath } from '@/utils/url-path'
 import { APP_UNAVAILABLE_IP_HEADER, APP_UNAVAILABLE_PATH } from './document-constants'
 
 const PROXY_SECRET_HEADER = 'x-dify-webapp-proxy-secret'
@@ -20,13 +21,6 @@ export function resolveRequestUrl(request: ProxyRequestLike): URL {
   if (request.nextUrl) return new URL(request.nextUrl.href)
   if (request.url) return new URL(request.url, 'http://localhost')
   return new URL('http://localhost/')
-}
-
-function stripConfiguredBasePath(pathname: string, basePath = env.NEXT_PUBLIC_BASE_PATH): string {
-  if (!basePath) return pathname
-  if (pathname === basePath) return '/'
-  if (pathname.startsWith(`${basePath}/`)) return pathname.slice(basePath.length)
-  return pathname
 }
 
 function authenticatedProxyIp(request: ProxyRequestLike) {
@@ -106,7 +100,7 @@ export async function getWebAppDocumentResponse(
   requestHeaders.delete(VERIFIED_IP_HEADER)
 
   const requestUrl = resolveRequestUrl(request)
-  const pathname = stripConfiguredBasePath(requestUrl.pathname)
+  const pathname = stripBasePath(requestUrl.pathname, env.NEXT_PUBLIC_BASE_PATH)
   if (pathname === APP_UNAVAILABLE_PATH) return notFoundDocument(requestUrl, requestHeaders)
 
   const address = parseWebAppAddress(pathname)

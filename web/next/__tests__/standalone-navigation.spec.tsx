@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useQueryState } from 'nuqs'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
@@ -114,7 +114,9 @@ describe('standalone navigation outside React Router', () => {
       expect(screen.getByTestId('live-filter')).toHaveTextContent('none')
 
       await user.click(screen.getByRole('button', { name: 'Set Shallow Filter' }))
-      expect(screen.getByTestId('live-filter')).toHaveTextContent('rag')
+      await waitFor(() => {
+        expect(screen.getByTestId('live-filter')).toHaveTextContent('rag')
+      })
 
       act(() => {
         window.history.replaceState(null, '', '/integrations/builtin?filter=rag')
@@ -216,16 +218,22 @@ describe('standalone navigation outside React Router', () => {
       render(<RouterProvider router={router} />)
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Redirect to Signin' }))
+        await Promise.resolve()
       })
 
       expect(screen.getByTestId('redirect-param')).toHaveTextContent('/app/wf-1/workflow')
       expect(capturedRedirectOnFirstSigninRender).toBe('/app/wf-1/workflow')
-      expect(screen.getByTestId('async-count')).toHaveTextContent('count:1')
+      await waitFor(() => {
+        expect(screen.getByTestId('async-count')).toHaveTextContent('count:1')
+      })
 
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Refresh Route' }))
+        await Promise.resolve()
       })
-      expect(screen.getByTestId('async-count')).toHaveTextContent('count:2')
+      await waitFor(() => {
+        expect(screen.getByTestId('async-count')).toHaveTextContent('count:2')
+      })
     } finally {
       window.history.replaceState(null, '', originalHref)
     }

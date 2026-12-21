@@ -7,6 +7,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { loadEnv } from 'vite'
 import { buildServerBundle } from '../../scripts/build-server.ts'
+import { canonicalizeRedirectPathname, stripBasePath } from '../../utils/url-path.ts'
 
 const devRequestHeadersStorage = new AsyncLocalStorage<Headers>()
 
@@ -40,14 +41,10 @@ export function spaDevPlugin(projectRoot: string): Plugin {
         const queryIndex = rawUrl.indexOf('?')
         const pathname = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)
         const search = queryIndex === -1 ? '' : rawUrl.slice(queryIndex)
-        const routePathname =
-          configuredBasePath &&
-          (pathname === configuredBasePath || pathname.startsWith(`${configuredBasePath}/`))
-            ? pathname.slice(configuredBasePath.length) || '/'
-            : pathname
+        const routePathname = stripBasePath(pathname, configuredBasePath)
 
         if (routePathname.length > 1 && routePathname.endsWith('/')) {
-          const canonicalRoutePath = `/${routePathname.replace(/^\/+|\/+$/g, '')}`
+          const canonicalRoutePath = canonicalizeRedirectPathname(routePathname)
           res.statusCode = 308
           res.setHeader('Location', `${configuredBasePath}${canonicalRoutePath}${search}`)
           res.end()

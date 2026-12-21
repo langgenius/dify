@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider, useAtomValue, useSetAtom } from 'jotai'
 import { renderToString } from 'react-dom/server'
-import { DatasetDetailSidebarSlot } from '@/app/(console)/detail-sidebar-slots'
+import { DatasetDetailSidebar } from '@/app/components/app-sidebar/dataset-detail-sidebar'
 import {
   detailSidebarModeAtom,
   setDetailSidebarModeAtom,
@@ -248,8 +248,8 @@ describe('MainNavLayout', () => {
   })
 
   it.each([
-    ['/datasets/dataset-1/documents/create', DatasetDetailSidebarSlot],
-    ['/datasets/dataset-1/documents/create-from-pipeline', DatasetDetailSidebarSlot],
+    ['/datasets/dataset-1/documents/create', DatasetDetailSidebar],
+    ['/datasets/dataset-1/documents/create-from-pipeline', DatasetDetailSidebar],
   ] as const)(
     'keeps the Knowledge sidebar on document upload route %s',
     (pathname, SidebarSlot) => {

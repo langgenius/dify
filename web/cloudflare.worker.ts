@@ -21,8 +21,7 @@ const publicDir = fileURLToPath(new URL('./public', import.meta.url))
 function appTopLevelSegments(dir = appDir, found = new Set<string>()) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith('_')) continue
-    if (entry.name.startsWith('(') || entry.name.startsWith('@'))
-      appTopLevelSegments(path.join(dir, entry.name), found)
+    if (entry.name.startsWith('(')) appTopLevelSegments(path.join(dir, entry.name), found)
     else if (!entry.name.startsWith('[')) found.add(entry.name)
   }
   return found

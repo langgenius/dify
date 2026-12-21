@@ -18,6 +18,7 @@ import { useParams, usePathname, useSearchParams } from '@/next/navigation'
 import { isClient } from '@/utils/client'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/document-title'
+import { searchParamsToRecord } from '@/utils/url-path'
 import { basePath } from '@/utils/var'
 import { CloudAnalytics } from './components/base/analytics-consent/cloud-analytics'
 import { AgentationLoader } from './components/devtools/agentation-loader'
@@ -54,17 +55,6 @@ function syncFaviconLinks(iconHref: string, includeAppleIcon: boolean) {
   }
 }
 
-function searchParamsToObject(
-  searchParams: URLSearchParams,
-): Record<string, string | string[] | undefined> {
-  const record: Record<string, string | string[] | undefined> = {}
-  for (const key of new Set(searchParams.keys())) {
-    const values = searchParams.getAll(key)
-    record[key] = values.length > 1 ? values : values[0]
-  }
-  return record
-}
-
 function DataRouterTitleSync({ applicationTitle }: { applicationTitle: string }) {
   const { i18n } = useTranslation([])
   const language = i18n.language
@@ -78,7 +68,7 @@ function DataRouterTitleSync({ applicationTitle }: { applicationTitle: string })
     async function resolveTitle() {
       if (!language) return
       let routeTitle: string | { absolute: string } | null = null
-      const searchRecord = searchParamsToObject(searchParams)
+      const searchRecord = searchParamsToRecord(searchParams)
 
       for (let idx = matches.length - 1; idx >= 0; idx -= 1) {
         const handle = matches[idx]?.handle as RouteHandle | undefined
