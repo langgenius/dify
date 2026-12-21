@@ -207,7 +207,7 @@ export function KnowledgeSpaceShell({
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background-body py-1"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-clip bg-background-body py-1"
       style={
         {
           '--new-rag-sidebar-width': sidebarExpanded ? '248px' : '64px',
@@ -215,7 +215,7 @@ export function KnowledgeSpaceShell({
       }
     >
       {pageTitleElement}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-hidden ps-1 sm:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-clip ps-1 sm:flex-row">
         <aside
           className={cn(
             'flex shrink-0 flex-col overflow-hidden rounded-lg bg-components-panel-bg shadow-xs transition-[width] motion-reduce:transition-none',
@@ -445,7 +445,7 @@ export function KnowledgeSpaceShell({
             </Button>
           </div>
         </aside>
-        <section className="@container/knowledge-content mx-1 flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-components-panel-bg shadow-xs">
+        <section className="@container/knowledge-content mx-1 flex min-h-0 min-w-0 flex-1 overflow-clip rounded-lg bg-components-panel-bg shadow-xs">
           <KnowledgeSpaceProvider
             space={knowledgeSpaceQuery.data}
             refetch={async () => (await knowledgeSpaceQuery.refetch()).data}
