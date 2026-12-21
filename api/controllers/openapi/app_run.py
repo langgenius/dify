@@ -67,6 +67,7 @@ from controllers.service_api.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
+    WorkflowVersionExecutionNotAllowedError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -84,6 +85,7 @@ from services.app_task_service import WorkflowStopOutcome
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
     WorkflowNotPublishedError,
@@ -109,6 +111,8 @@ def _translate_service_errors() -> Generator[None]:
         yield
     except WorkflowNotFoundError as ex:
         raise NotFound(str(ex)) from ex
+    except PinnedWorkflowVersionNotAllowedError as ex:
+        raise WorkflowVersionExecutionNotAllowedError() from ex
     except (IsDraftWorkflowError, WorkflowIdFormatError) as ex:
         raise BadRequest(str(ex)) from ex
     except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:

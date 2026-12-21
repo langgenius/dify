@@ -20,7 +20,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
-from enums import DeploymentEdition, QuotaType
+from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
@@ -32,6 +32,7 @@ from services.end_user_connection_execution_adapters import (
     prepare_web_connection_execution,
 )
 from services.errors.app import (
+    PinnedWorkflowVersionNotAllowedError,
     QuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
@@ -39,6 +40,7 @@ from services.errors.app import (
     WorkflowNotPublishedError,
 )
 from services.errors.llm import InvokeRateLimitError
+from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService, unlimited
 from services.workflow_execution_identity import build_workflow_execution_identity
@@ -687,11 +689,16 @@ class AppGenerateService:
         selected workflow unchanged. Invalid/missing versions retain their
         existing errors; Service API personal-auth graphs are rejected before
         any graph execution or streaming task is scheduled.
+
+        Raises:
+            PinnedWorkflowVersionNotAllowedError: A version is requested and the workspace is on the Sandbox plan.
         """
         workflow_service = WorkflowService()
 
         # If workflow_id is specified, get the specific workflow version
         if workflow_id:
+            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
+                raise PinnedWorkflowVersionNotAllowedError
             try:
                 _ = uuid.UUID(workflow_id)
             except ValueError as caught_error:
