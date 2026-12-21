@@ -1,9 +1,13 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useQueryState } from 'nuqs'
+import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
+import { createBrowserRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { standaloneMarketplaceClient } from '@/app/components/plugins/marketplace/standalone/client'
+import { RoutePageAdapter } from '@/app/router-helpers'
 import Link from '../link'
-import { useRouter } from '../navigation'
+import { usePathname, useRouter, useSearchParams } from '../navigation'
 
 function RouterProbe() {
   const router = useRouter()
@@ -70,5 +74,84 @@ describe('standalone navigation outside React Router', () => {
 
     await user.click(screen.getByRole('link', { name: 'Replace Link' }))
     expect(replaceSpy).toHaveBeenCalledWith('/plugins/replaced')
+  })
+
+  it('observes native history.replaceState pathname updates and shallow nuqs query updates inside React Router', async () => {
+    const user = userEvent.setup()
+    const originalHref = window.location.href
+    window.history.replaceState(null, '', '/integrations/provider')
+
+    function LiveRouteProbe() {
+      const pathname = usePathname()
+      const searchParams = useSearchParams()
+      const [, setFilter] = useQueryState('filter')
+      return (
+        <div>
+          <span data-testid="live-pathname">{pathname}</span>
+          <span data-testid="live-filter">{searchParams.get('filter') ?? 'none'}</span>
+          <button type="button" onClick={() => void setFilter('rag')}>
+            Set Shallow Filter
+          </button>
+        </div>
+      )
+    }
+
+    const router = createBrowserRouter([
+      {
+        path: '*',
+        element: (
+          <NuqsAdapter>
+            <LiveRouteProbe />
+          </NuqsAdapter>
+        ),
+      },
+    ])
+
+    try {
+      render(<RouterProvider router={router} />)
+      expect(screen.getByTestId('live-pathname')).toHaveTextContent('/integrations/provider')
+      expect(screen.getByTestId('live-filter')).toHaveTextContent('none')
+
+      await user.click(screen.getByRole('button', { name: 'Set Shallow Filter' }))
+      expect(screen.getByTestId('live-filter')).toHaveTextContent('rag')
+
+      act(() => {
+        window.history.replaceState(null, '', '/integrations/builtin?filter=rag')
+      })
+      expect(screen.getByTestId('live-pathname')).toHaveTextContent('/integrations/builtin')
+      expect(screen.getByTestId('live-filter')).toHaveTextContent('rag')
+    } finally {
+      window.history.replaceState(null, '', originalHref)
+    }
+  })
+
+  it('caches async route page promises above Suspense without re-invoking on suspend', async () => {
+    let resolvePage!: (node: React.ReactNode) => void
+    const onInvoke = vi.fn()
+    async function AsyncPage() {
+      onInvoke()
+      return await new Promise<React.ReactNode>((resolve) => {
+        resolvePage = resolve
+      })
+    }
+
+    const router = createBrowserRouter([
+      {
+        path: '*',
+        element: <RoutePageAdapter component={AsyncPage} />,
+      },
+    ])
+
+    await act(async () => {
+      render(<RouterProvider router={router} />)
+    })
+    expect(onInvoke).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolvePage(<div>Installed Ready</div>)
+    })
+
+    expect(screen.getByText('Installed Ready')).toBeInTheDocument()
+    expect(onInvoke).toHaveBeenCalledTimes(1)
   })
 })

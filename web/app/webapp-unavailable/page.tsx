@@ -25,21 +25,24 @@ export default function UnavailableWebAppDocument() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const timeoutSignal = AbortSignal.timeout(3000)
-    const signal = AbortSignal.any([controller.signal, timeoutSignal])
+    const timeoutId = setTimeout(() => controller.abort(), 3000)
 
     // Identity is optional and time-bounded so profile failures cannot block the error page.
     // `handleUnauthorizedLocally` avoids triggering Console session recovery on 401.
     void consoleClient.account.profile
-      .get({}, { signal, context: { handleUnauthorizedLocally: true } })
+      .get({}, { signal: controller.signal, context: { handleUnauthorizedLocally: true } })
       .then((profile) => {
         if (!controller.signal.aborted) {
           setAccount({ name: profile.name, avatar_url: profile.avatar_url })
         }
       })
       .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(timeoutId)
+      })
 
     return () => {
+      clearTimeout(timeoutId)
       controller.abort()
     }
   }, [])

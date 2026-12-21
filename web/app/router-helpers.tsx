@@ -47,14 +47,7 @@ function stripBasePath(href: string): string {
   return href
 }
 
-function AsyncComponentRenderer({
-  fn,
-  routeProps,
-}: {
-  fn: (props: Record<string, unknown>) => Promise<ReactNode | void>
-  routeProps: Record<string, unknown>
-}) {
-  const promise = useMemo(() => fn(routeProps), [fn, routeProps])
+function AsyncPromiseRenderer({ promise }: { promise: Promise<ReactNode | void> }) {
   const content = use(promise)
   return <>{content ?? null}</>
 }
@@ -69,16 +62,20 @@ export function RoutePageAdapter({ component }: { component: RouteEntryComponent
     () => ({ params: paramsPromise, searchParams: searchParamsPromise }),
     [paramsPromise, searchParamsPromise],
   )
+  const asyncPromise = useMemo(
+    () => (isAsyncFunction(component) ? component(routeProps) : null),
+    [component, routeProps],
+  )
 
-  if (isAsyncFunction(component)) {
+  if (asyncPromise) {
     return (
       <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
-        <AsyncComponentRenderer fn={component} routeProps={routeProps} />
+        <AsyncPromiseRenderer promise={asyncPromise} />
       </Suspense>
     )
   }
 
-  const SyncComponent = component
+  const SyncComponent = component as ComponentType<Record<string, unknown>>
   return <SyncComponent params={paramsPromise} searchParams={searchParamsPromise} />
 }
 
@@ -90,16 +87,20 @@ export function RouteLayoutAdapter({ component }: { component: RouteEntryCompone
     () => ({ params: paramsPromise, children: outlet }),
     [outlet, paramsPromise],
   )
+  const asyncPromise = useMemo(
+    () => (isAsyncFunction(component) ? component(routeProps) : null),
+    [component, routeProps],
+  )
 
-  if (isAsyncFunction(component)) {
+  if (asyncPromise) {
     return (
       <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
-        <AsyncComponentRenderer fn={component} routeProps={routeProps} />
+        <AsyncPromiseRenderer promise={asyncPromise} />
       </Suspense>
     )
   }
 
-  const SyncLayout = component
+  const SyncLayout = component as ComponentType<Record<string, unknown>>
   return <SyncLayout params={paramsPromise}>{outlet}</SyncLayout>
 }
 

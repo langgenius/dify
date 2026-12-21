@@ -1,5 +1,6 @@
 import type { AppRouterInstance, NavigateOptions, RouteParams } from './navigation-context'
-import { useContext, useMemo } from 'react'
+import { useOptimisticSearchParams } from 'nuqs/adapters/react-router/v8'
+import { useContext, useMemo, useSyncExternalStore } from 'react'
 import {
   useInRouterContext,
   useLocation,
@@ -7,7 +8,6 @@ import {
   useNavigate,
   useParams as useReactRouterParams,
   useRevalidator,
-  useSearchParams as useReactRouterSearchParams,
 } from 'react-router'
 import { env } from '@/env'
 import {
@@ -45,6 +45,76 @@ function stripLeadingBasePath(href: string): string {
 
 function isExternalHref(href: string): boolean {
   return /^[a-z][a-z\d+\-.]*:/i.test(href) || href.startsWith('//')
+}
+
+let historyRevision = 0
+let syncedRouterKey: string | null = null
+let syncedRouterRevision = 0
+const patchedHistories = new WeakSet<History>()
+const historyListeners = new Set<() => void>()
+
+function notifyHistoryListeners() {
+  historyRevision += 1
+  for (const listener of historyListeners) listener()
+}
+
+function ensureHistoryPatched() {
+  if (typeof window === 'undefined' || patchedHistories.has(window.history)) return
+  patchedHistories.add(window.history)
+
+  const originalPushState = window.history.pushState
+  const originalReplaceState = window.history.replaceState
+
+  window.history.pushState = function (...args) {
+    originalPushState.apply(this, args)
+    notifyHistoryListeners()
+  }
+
+  window.history.replaceState = function (...args) {
+    originalReplaceState.apply(this, args)
+    notifyHistoryListeners()
+  }
+
+  window.addEventListener('popstate', notifyHistoryListeners)
+}
+
+function subscribeHistory(listener: () => void): () => void {
+  ensureHistoryPatched()
+  historyListeners.add(listener)
+  return () => {
+    historyListeners.delete(listener)
+  }
+}
+
+function getHistoryRevision(): number {
+  ensureHistoryPatched()
+  return historyRevision
+}
+
+function getServerHistoryRevision(): number {
+  return 0
+}
+
+function resolveRouterWithHistoryLocation(
+  routerLocation: { key: string; pathname: string; search: string },
+  revision: number,
+): { pathname: string; search: string } {
+  if (syncedRouterKey !== routerLocation.key) {
+    syncedRouterKey = routerLocation.key
+    syncedRouterRevision = revision
+  }
+
+  if (typeof window !== 'undefined' && revision !== syncedRouterRevision) {
+    return {
+      pathname: stripLeadingBasePath(window.location.pathname),
+      search: window.location.search,
+    }
+  }
+
+  return {
+    pathname: routerLocation.pathname,
+    search: routerLocation.search,
+  }
 }
 
 function createFallbackRouter(
@@ -152,10 +222,20 @@ export function useRouter(): AppRouterInstance {
 export function usePathname(): string {
   const testCtx = useContext(TestNavigationContext)
   const inRouter = useInRouterContext()
+  const revision = useSyncExternalStore(
+    subscribeHistory,
+    getHistoryRevision,
+    getServerHistoryRevision,
+  )
   if (testCtx) return testCtx.pathname
-  if (!inRouter) return typeof window !== 'undefined' ? window.location.pathname : '/'
+  if (!inRouter) {
+    return typeof window !== 'undefined'
+      ? stripLeadingBasePath(window.location.pathname)
+      : '/'
+  }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  return useLocation().pathname
+  const routerLocation = useLocation()
+  return resolveRouterWithHistoryLocation(routerLocation, revision).pathname
 }
 
 const emptySearchParams = new ReadonlyURLSearchParams()
@@ -163,6 +243,11 @@ const emptySearchParams = new ReadonlyURLSearchParams()
 export function useSearchParams(): ReadonlyURLSearchParams {
   const testCtx = useContext(TestNavigationContext)
   const inRouter = useInRouterContext()
+  const revision = useSyncExternalStore(
+    subscribeHistory,
+    getHistoryRevision,
+    getServerHistoryRevision,
+  )
   if (testCtx) return testCtx.searchParams
   if (!inRouter) {
     return typeof window !== 'undefined'
@@ -170,28 +255,38 @@ export function useSearchParams(): ReadonlyURLSearchParams {
       : emptySearchParams
   }
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  const [searchParams] = useReactRouterSearchParams()
+  const routerLocation = useLocation()
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- Subscribes to shallow nuqs updates before history flushes.
+  const optimisticSearchParams = useOptimisticSearchParams()
+  const liveLocation = resolveRouterWithHistoryLocation(routerLocation, revision)
+  const effectiveSearch =
+    revision !== syncedRouterRevision ? liveLocation.search : optimisticSearchParams.toString()
+
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
-  return useMemo(() => new ReadonlyURLSearchParams(searchParams), [searchParams])
+  return useMemo(() => new ReadonlyURLSearchParams(effectiveSearch), [effectiveSearch])
 }
+
+const emptyParams: RouteParams = {}
 
 export function useParams<T extends RouteParams = RouteParams>(): T {
   const testCtx = useContext(TestNavigationContext)
   const inRouter = useInRouterContext()
   if (testCtx) return testCtx.params as T
-  if (!inRouter) return {} as T
+  if (!inRouter) return emptyParams as T
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   const rawParams = useReactRouterParams()
+  const serializedParams = JSON.stringify(rawParams)
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   return useMemo(() => {
-    const normalized: Record<string, string | string[] | undefined> = { ...rawParams }
-    if (typeof rawParams['*'] === 'string') {
-      const splat = rawParams['*'].split('/').filter(Boolean)
+    const parsed = JSON.parse(serializedParams) as Record<string, string | undefined>
+    const normalized: Record<string, string | string[] | undefined> = { ...parsed }
+    if (typeof parsed['*'] === 'string') {
+      const splat = parsed['*'].split('/').filter(Boolean)
       normalized.slug ??= splat.length ? splat : undefined
       normalized.category ??= splat.length ? splat : undefined
     }
     return normalized as T
-  }, [rawParams])
+  }, [serializedParams])
 }
 
 export function useSelectedLayoutSegments(): string[] {
