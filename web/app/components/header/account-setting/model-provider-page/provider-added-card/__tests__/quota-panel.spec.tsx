@@ -177,11 +177,12 @@ describe('QuotaPanel', () => {
     expect(screen.getByText(/modelProvider\.resetDate/)).toBeInTheDocument()
   })
 
-  it('shows the exact metered balance in the model provider quota panel', () => {
+  it('rounds the metered balance and protects sub-cent usage', () => {
     credits = createCredits({ metered_balance: createMeteredBalanceFixture() })
     renderQuotaPanel(<QuotaPanel providers={mockProviders} />)
 
-    expect(screen.getByText('99.996848')).toBeInTheDocument()
+    expect(screen.getAllByText('100')).toHaveLength(2)
+    expect(screen.getByText('<0.01')).toBeInTheDocument()
     expect(screen.getByText('billing.hostedCredits.title')).toBeInTheDocument()
     expect(screen.queryByText(/modelProvider\.used/)).not.toBeInTheDocument()
   })

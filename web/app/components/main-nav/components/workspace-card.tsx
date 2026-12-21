@@ -8,6 +8,11 @@ import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
+  PreviewCard,
+  PreviewCardContent,
+  PreviewCardTrigger,
+} from '@langgenius/dify-ui/preview-card'
+import {
   noop,
   useMutation,
   useQuery,
@@ -21,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import { isMeteredBalance } from '@/app/components/billing/hosted-credits/balance'
 import { HostedCreditsDebtNotice } from '@/app/components/billing/hosted-credits/debt-notice'
+import { exactCredits, overviewCredits } from '@/app/components/billing/hosted-credits/format'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -81,11 +87,22 @@ function WorkspaceCardSkeleton({
   )
 }
 
-function WorkspaceCreditsLabel({ credits, unit }: { credits: string; unit?: string }) {
+function WorkspaceCreditsLabel({
+  credits,
+  unit,
+  hasTooltip,
+}: {
+  credits: string
+  unit?: string
+  hasTooltip: boolean
+}) {
   const label = [credits, unit].filter(Boolean).join(' ')
 
   return (
-    <span className="flex min-w-0 flex-1 items-baseline gap-0.5" title={label}>
+    <span
+      className="flex min-w-0 flex-1 items-baseline gap-0.5"
+      title={hasTooltip ? undefined : label}
+    >
       <span className="shrink-0 system-xs-medium">{`${credits}${unit ? ' ' : ''}`}</span>
       {unit && <span className="min-w-0 truncate system-xs-regular">{unit}</span>}
     </span>
@@ -116,14 +133,29 @@ function WorkspaceCardTrigger({
   onPlanClick: () => void
 }) {
   const { t } = useTranslation(['billing', 'common', 'navigation'])
-  const creditsUnit = meteredBalance
-    ? t(($) => $['hostedCredits.title'], { ns: 'billing' })
-    : t(($) => $['mainNav.workspace.creditsUnit'], { ns: 'navigation' })
+  const creditsUnit = t(($) => $['mainNav.workspace.creditsUnit'], { ns: 'navigation' })
   const openMenuLabel = t(($) => $['mainNav.workspace.openMenu'], { ns: 'navigation' })
   const isUnlimited = meteredBalance?.is_unlimited ?? credits === -1
   const formattedCredits = isUnlimited
     ? t(($) => $['license.unlimited'], { ns: 'common' })
-    : (meteredBalance?.display_signed_balance ?? (credits === null ? '' : formatCredits(credits)))
+    : meteredBalance
+      ? overviewCredits(meteredBalance.signed_balance)
+      : credits === null
+        ? ''
+        : formatCredits(credits)
+  const creditsLink = (
+    <Link
+      href={creditsHref}
+      className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
+    >
+      <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
+      <WorkspaceCreditsLabel
+        credits={formattedCredits}
+        hasTooltip={!!meteredBalance && !isUnlimited}
+        unit={isUnlimited ? undefined : creditsUnit}
+      />
+    </Link>
+  )
   const showStatus = status !== undefined && status !== null
 
   return (
@@ -154,18 +186,20 @@ function WorkspaceCardTrigger({
       </PopoverTrigger>
       {showCloudBilling && (
         <div className="flex items-center justify-center gap-1.5 border-t border-divider-subtle py-2 ps-2 pe-2.5">
-          {(credits !== null || meteredBalance) && (
-            <Link
-              href={creditsHref}
-              className="flex min-w-0 flex-1 items-center gap-0.5 px-1 text-start text-text-tertiary -outline-offset-2 outline-state-accent-solid transition-colors hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-solid"
-            >
-              <span className="i-custom-vender-main-nav-credits size-3 shrink-0" aria-hidden />
-              <WorkspaceCreditsLabel
-                credits={formattedCredits}
-                unit={isUnlimited ? undefined : creditsUnit}
-              />
-            </Link>
-          )}
+          {(credits !== null || meteredBalance) &&
+            (meteredBalance && !isUnlimited ? (
+              <PreviewCard>
+                <PreviewCardTrigger render={creditsLink} />
+                <PreviewCardContent
+                  side="top"
+                  className="rounded-lg bg-gray-900 px-2 py-1.5 system-xs-medium text-text-primary-on-surface"
+                >
+                  <bdi dir="ltr">{exactCredits(meteredBalance.signed_balance)}</bdi> {creditsUnit}
+                </PreviewCardContent>
+              </PreviewCard>
+            ) : (
+              creditsLink
+            ))}
           {showPlanAction && (
             <button
               type="button"
@@ -180,7 +214,7 @@ function WorkspaceCardTrigger({
       )}
       {showCloudBilling && meteredBalance && (
         <div className="px-2 pb-2 empty:hidden">
-          <HostedCreditsDebtNotice balance={meteredBalance} compact />
+          <HostedCreditsDebtNotice balance={meteredBalance} />
         </div>
       )}
     </div>
@@ -348,7 +382,7 @@ export function WorkspaceCard() {
           planActionLabel={planActionLabel}
           creditsHref={
             currentWorkspace.meteredBalance && ['owner', 'admin'].includes(currentWorkspace.role)
-              ? '?settings=billing'
+              ? `${buildIntegrationPath('provider')}?view=usage`
               : buildIntegrationPath('provider')
           }
           onPrefetchWorkspaces={prefetchWorkspaces}

@@ -170,7 +170,7 @@ describe('WorkspaceCard', () => {
     expect(creditsLink).toHaveTextContent('7,500 navigation.mainNav.workspace.creditsUnit')
   })
 
-  it('links the exact metered balance to billing and shows the outstanding debt', () => {
+  it('links the clamped metered balance to AI Credits Usage and shows the outstanding debt', () => {
     mockCurrentWorkspaceQuery({
       ...currentWorkspaceValue,
       credits: 0,
@@ -184,9 +184,27 @@ describe('WorkspaceCard', () => {
     })
     renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD' } })
 
-    const creditsLink = screen.getByRole('link', { name: '-0.003019 billing.hostedCredits.title' })
-    expect(creditsLink).toHaveAttribute('href', '?settings=billing')
+    const creditsLink = screen.getByRole('link', {
+      name: '0 navigation.mainNav.workspace.creditsUnit',
+    })
+    expect(creditsLink).toHaveAttribute('href', '/integrations/model-provider?view=usage')
     expect(screen.getByText(/billing\.hostedCredits\.debtNotice/)).toBeInTheDocument()
+  })
+
+  it('keeps a metered member on the provider list and previews the exact balance', async () => {
+    const user = userEvent.setup()
+    mockCurrentWorkspaceQuery({
+      ...currentWorkspaceValue,
+      role: 'normal',
+      metered_balance: createMeteredBalanceFixture({ signed_balance: '1987654321' }),
+    })
+    renderWorkspaceCard({ systemFeatures: { deployment_edition: 'CLOUD' } })
+    const link = screen.getByRole('link', {
+      name: '1,987.65 navigation.mainNav.workspace.creditsUnit',
+    })
+    expect(link).toHaveAttribute('href', '/integrations/model-provider')
+    await user.hover(link)
+    expect(await screen.findByText('1,987.654321')).toBeVisible()
   })
 
   it('renders unlimited credits from the summary contract', () => {

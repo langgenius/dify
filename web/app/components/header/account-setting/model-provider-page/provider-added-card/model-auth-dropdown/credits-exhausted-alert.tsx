@@ -78,7 +78,7 @@ export default function CreditsExhaustedAlert({
             {meteredBalance.display_signed_balance}{' '}
             {t(($) => $['hostedCredits.title'], { ns: 'billing' })}
           </bdi>
-          <HostedCreditsDebtNotice balance={meteredBalance} compact />
+          <HostedCreditsDebtNotice balance={meteredBalance} />
         </div>
       ) : (
         <Meter value={meterValue} max={meterMax} className="mt-3 flex flex-col gap-1">

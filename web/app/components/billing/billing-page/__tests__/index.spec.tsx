@@ -1,6 +1,7 @@
 import { ORPCError } from '@orpc/client'
 import { act, screen } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
+import { createMeteredBalanceFixture } from '@/test/console/current-workspace'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
 import Billing from '../index'
@@ -43,7 +44,10 @@ const renderBilling = () => {
   }
   const { wrapper } = createConsoleQueryWrapper({
     queryClient,
-    currentWorkspace: { role: isManager ? 'owner' : 'normal' },
+    currentWorkspace: {
+      role: isManager ? 'owner' : 'normal',
+      metered_balance: createMeteredBalanceFixture(),
+    },
     systemFeatures: { deployment_edition: deploymentEdition },
   })
 
@@ -56,6 +60,16 @@ describe('Billing', () => {
     currentBillingUrl = 'https://billing.example.com'
     isManager = true
     deploymentEdition = 'CLOUD'
+  })
+
+  it('keeps the plan and invoices without a metered wallet or usage panel', () => {
+    renderBilling()
+    expect(screen.getByTestId('plan-component')).toBeVisible()
+    expect(screen.getByRole('link', { name: /billing.viewBillingTitle/ })).toBeVisible()
+    expect(
+      screen.queryByRole('region', { name: 'billing.hostedCredits.title' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('billing.hostedCredits.ledger')).not.toBeInTheDocument()
   })
 
   it('hides the billing action from non-manager members', () => {
