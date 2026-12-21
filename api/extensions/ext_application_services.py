@@ -131,6 +131,7 @@ from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
+from repositories.one_shot_call_store import RedisOneShotCallStore
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
@@ -280,6 +281,7 @@ from services.oauth_device_application_service import (
 )
 from services.oauth_device_flow import DeviceFlowRedis
 from services.oauth_server_service import OAUTH_ACCESS_TOKEN_EXPIRES_IN, OAuthServerService
+from services.one_shot_call import OneShotCallService
 from services.openapi_execution_service import OpenApiExecutionService
 from services.personal_access_token_service import PersonalAccessTokenService
 from services.plugin.app_invocation import PluginAppInvocationService
@@ -520,6 +522,7 @@ class ApplicationServices:
     app_tasks: AppTaskControlService
     run_jobs: RunJobService
     file_transfers: FileTransferService
+    one_shot_calls: OneShotCallService
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
@@ -1296,6 +1299,11 @@ def build_application_services(
             paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
         ),
         file_transfers=_build_file_transfer_service(database_client=database_client),
+        one_shot_calls=OneShotCallService(
+            store=RedisOneShotCallStore(redis_client=redis),
+            secret_key=dify_config.SECRET_KEY,
+            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
+        ),
         trial_apps=build_trial_app_services(
             trial_apps=trial_apps,
             app_generation=app_generation,
