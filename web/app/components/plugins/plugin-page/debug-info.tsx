@@ -1,5 +1,6 @@
 'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
+import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -18,6 +19,8 @@ import { useOpenPluginPricing } from './use-open-plugin-pricing'
 const i18nPrefix = 'debugInfo'
 
 type DebugInfoProps = {
+  popoverAlign?: PopoverContentProps['align']
+  popoverSide?: PopoverContentProps['side']
   triggerClassName?: string
   triggerContent?: ReactNode
   triggerVariant?: ButtonProps['variant']
@@ -28,6 +31,8 @@ function deniesPluginDebugging(features: object) {
 }
 
 function DebugInfo({
+  popoverAlign = 'start',
+  popoverSide = 'top',
   triggerClassName,
   triggerContent,
   triggerVariant = 'secondary',
@@ -60,6 +65,8 @@ function DebugInfo({
 
   return (
     <DebugConnection
+      popoverAlign={popoverAlign}
+      popoverSide={popoverSide}
       title={title}
       triggerClassName={triggerClassNames}
       triggerContent={triggerContent}
@@ -69,6 +76,8 @@ function DebugInfo({
 }
 
 function DebugConnection({
+  popoverAlign,
+  popoverSide,
   title,
   triggerClassName,
   triggerContent,
@@ -100,7 +109,11 @@ function DebugConnection({
           </Button>
         }
       />
-      <PopoverContent side="top" align="start" className="border-0 bg-transparent p-0 shadow-none">
+      <PopoverContent
+        side={popoverSide}
+        align={popoverAlign}
+        className="border-0 bg-transparent p-0 shadow-none"
+      >
         <PluginSidecarPanel
           title={title}
           footer={

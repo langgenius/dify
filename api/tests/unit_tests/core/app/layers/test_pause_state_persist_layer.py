@@ -20,6 +20,7 @@ from core.app.layers.pause_state_persist_layer import (
     _WorkflowGenerateEntityWrapper,
 )
 from graphon.entities.pause_reason import ExternalWait
+from graphon.enums import NodeState
 from graphon.runtime import RuntimeState, VariablePool
 from models.model import AppMode
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
@@ -117,6 +118,30 @@ def test_resumption_context_defaults_elapsed_time_for_legacy_snapshots() -> None
 
     assert restored.elapsed_time == 0.0
     assert restored.get_generate_entity().workflow_execution_timing.elapsed_time == 0.0
+
+
+def test_legacy_pause_recovers_entry_across_a_previously_submitted_form() -> None:
+    """After a form resumes, its node can still be unknown at the next pause."""
+    runtime = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
+    runtime.restore_graph_state(
+        node_states={"later": NodeState.TAKEN, "approval": NodeState.UNKNOWN, "entry": NodeState.TAKEN},
+        edge_states={"to-form": NodeState.TAKEN, "from-form": NodeState.TAKEN},
+    )
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_graph_runtime_state = runtime.dumps()
+    graph = {
+        "nodes": [
+            {"id": "later", "data": {"type": "trigger-webhook"}},
+            {"id": "entry", "data": {"type": "trigger-schedule"}},
+            {"id": "approval", "data": {"type": "human-input"}},
+            {"id": "note", "type": "custom-note", "parentId": 1},
+        ],
+        "edges": [
+            {"id": "to-form", "source": "entry", "target": "approval"},
+            {"id": "from-form", "source": "approval", "target": "later"},
+        ],
+    }
+    assert context.legacy_workflow_root_node_id(graph) == "entry"
 
 
 @pytest.mark.parametrize("user_from", [UserFrom.ACCOUNT, UserFrom.END_USER])

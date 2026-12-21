@@ -37,7 +37,7 @@ export function ExternalAgentRequestState({
             : t(($) => $['errorBoundary.title'], { ns: 'common' })}
       </p>
       {!denied && !missing && retry && (
-        <Button size="small" loading={retrying} onClick={retry}>
+        <Button size="sm" loading={retrying} onClick={retry}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       )}

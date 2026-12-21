@@ -169,7 +169,7 @@ const PluginItem = ({
                   plugin.latest_version !== plugin.version && (
                     <StatusDot
                       status="error"
-                      size="small"
+                      size="sm"
                       className="absolute -inset-e-0.5 -top-0.5"
                     />
                   )}
@@ -177,11 +177,11 @@ const PluginItem = ({
             </div>
             <div className="relative flex h-4 min-w-0 items-center">
               <Description
-                className="min-w-0 flex-1 group-focus-within/plugin-item:pe-20 group-hover/plugin-item:pe-20 [@media(hover:none)]:pe-20"
+                className="min-w-0 flex-1"
                 text={descriptionText}
                 descriptionLineRows={1}
               />
-              <div className="pointer-events-none absolute inset-e-0 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+              <div className="pointer-events-none absolute inset-e-0 z-20 shrink-0 opacity-0 transition-opacity group-focus-within/plugin-item:pointer-events-auto group-focus-within/plugin-item:relative group-focus-within/plugin-item:opacity-100 group-hover/plugin-item:pointer-events-auto group-hover/plugin-item:relative group-hover/plugin-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:relative [@media(hover:none)]:opacity-100">
                 <Action
                   pluginUniqueIdentifier={plugin_unique_identifier}
                   author={author}

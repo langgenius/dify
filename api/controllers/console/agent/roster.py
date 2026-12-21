@@ -40,6 +40,7 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
+from controllers.console.app.error import AppDeployUnavailableError, AppInUseError
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
 from controllers.console.flask_admission import console_account_admission
@@ -109,6 +110,7 @@ from services.agent.version_store import (
 from services.entities.agent_entities import RosterListQuery
 from services.entities.app_entities import AppListParams, CreateAppParams, UpdateAppParams
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
@@ -598,7 +600,7 @@ class AgentAppApi(Resource):
             raise AgentNameConflictError from exc
         return _agent_app_detail_response(detail)
 
-    @error_responses(AgentNotFoundError)
+    @error_responses(AgentNotFoundError, AppInUseError, AppDeployUnavailableError)
     @console_ns.response(HTTPStatus.NO_CONTENT, "Agent app deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
@@ -611,6 +613,10 @@ class AgentAppApi(Resource):
             application_services().agent_apps.lifecycle.delete(request_context, str(agent_id))
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
+        except AppStillDeployedError as exc:
+            raise AppInUseError from exc
+        except AppDeploymentCheckError as exc:
+            raise AppDeployUnavailableError from exc
         return "", HTTPStatus.NO_CONTENT
 
 
@@ -830,15 +836,20 @@ class AgentLogMessagesApi(Resource):
     def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query(AgentLogMessagesQuery)
+        services = application_services()
         try:
-            payload = application_services().agent_observability.list_log_messages(
-                context, str(agent_id), str(conversation_id), query
-            )
+            try:
+                page = services.agent_observability.list_log_messages(
+                    context, str(agent_id), str(conversation_id), query
+                )
+            except ValueError as exc:
+                abort(HTTPStatus.BAD_REQUEST, description=str(exc))
+            # Record a read only after the response has been serialized successfully.
+            response = dump_response(AgentLogMessageListResponse, page)
+            services.agent_log_commands.mark_console_read(context, page)
         except AgentObservabilityNotFoundError as exc:
             raise AgentNotFoundError from exc
-        except ValueError as exc:
-            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
-        return dump_response(AgentLogMessageListResponse, payload)
+        return response
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")

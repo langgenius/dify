@@ -77,7 +77,7 @@ const RoleModal = ({ mode, open, role, onClose, onSubmit }: RoleModalProps) => {
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent className="h-[85dvh] w-140" backdropProps={{ forceRender: true }}>
+      <DialogContent className="h-[85dvh] w-140">
         <form
           className="contents"
           onSubmit={(event) => {

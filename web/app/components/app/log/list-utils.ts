@@ -12,7 +12,6 @@ import type { FileResponse } from '@/types/workflow'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
-import { get } from 'es-toolkit/compat'
 import { isPlainObject } from 'es-toolkit/predicate'
 import { buildChatItemTree, getThreadMessages } from '@/app/components/base/chat/utils'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
@@ -30,8 +29,6 @@ type LogDetailMessage = {
 }
 
 type ConversationLogDetail = {
-  from_account_name?: string | null
-  from_end_user_session_id?: string | null
   message?: LogDetailMessage | null
   message_count?: number
   model_config?: {
@@ -353,30 +350,18 @@ export const isNearTopLoadMore = ({
 export const getConversationRowValues = ({
   isChatMode,
   log,
-  noChatLabel,
-  noOutputLabel,
 }: {
   isChatMode: boolean
   log: Omit<ConversationLogDetail, 'model_config'>
-  noChatLabel: string
-  noOutputLabel: string
 }) => {
-  const endUser = log.from_end_user_session_id || log.from_account_name
-  const rawLeftValue: unknown =
-    get(log, isChatMode ? 'name' : 'message.inputs.query') ||
-    (!isChatMode ? get(log, 'message.query') || get(log, 'message.inputs.default_input') : '') ||
-    ''
-  const leftValue =
-    typeof rawLeftValue === 'string' || typeof rawLeftValue === 'number' ? rawLeftValue : ''
-  const rightValue = get(log, isChatMode ? 'message_count' : 'message.answer')
+  if (isChatMode) return { leftValue: log.name, rightValue: log.message_count }
 
-  return {
-    endUser,
-    isLeftEmpty: !leftValue,
-    isRightEmpty: !rightValue,
-    leftValue: leftValue || noChatLabel,
-    rightValue: rightValue === 0 ? 0 : rightValue || noOutputLabel,
-  }
+  const { inputs, query, answer } = log.message ?? {}
+  const input = [inputs?.query, query, inputs?.default_input].find(
+    (value): value is string | number =>
+      typeof value === 'number' || (typeof value === 'string' && value !== ''),
+  )
+  return { leftValue: input, rightValue: answer }
 }
 
 export const getDetailVarList = (

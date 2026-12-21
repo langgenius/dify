@@ -152,7 +152,7 @@ export function ServiceApiAccessCard({ agentId }: { agentId: string }) {
             rel="noopener noreferrer"
             className={buttonVariants({
               variant: 'secondary',
-              size: 'medium',
+              size: 'md',
               className: 'flex items-center gap-1 px-3',
             })}
           >
