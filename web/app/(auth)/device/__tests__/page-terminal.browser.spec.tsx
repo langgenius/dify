@@ -126,7 +126,9 @@ async function expectConsoleLoginChooser(
   screen: Awaited<ReturnType<typeof renderDevicePage>>['screen'],
 ) {
   const login = screen.getByRole('link', { name: 'deviceFlow.chooser.signInAccount' })
-  await expect.element(login).toHaveAttribute('href', '/signin')
+  await expect
+    .element(login)
+    .toHaveAttribute('href', '/signin?redirect_url=%2Fdevice%3Fuser_code%3DABCD-3456')
   // boundary: keep the native click inside this component test; the application owns navigation.
   login.element().addEventListener('click', (event) => event.preventDefault(), { once: true })
   await login.click()

@@ -178,7 +178,7 @@ export default function SignInConfirmation({
             disabled={!choice || !onConfirm || isSwitchingAccount}
             loading={isSubmitting}
             variant="primary"
-            size="large"
+            size="lg"
             tone={choice === 'delete' ? 'destructive' : 'default'}
             className="h-auto min-h-9 w-full py-2 whitespace-normal"
           >
@@ -192,7 +192,7 @@ export default function SignInConfirmation({
           {onSwitchAccount && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               disabled={isSubmitting}
               loading={isSwitchingAccount}
               onClick={onSwitchAccount}
@@ -203,7 +203,7 @@ export default function SignInConfirmation({
           )}
           {supportsMigration &&
             (busy ? (
-              <Button variant="ghost" size="small" disabled className="w-full">
+              <Button variant="ghost" size="sm" disabled className="w-full">
                 {t(($) => $['history.notNow'], { ns: 'login' })}
               </Button>
             ) : (
@@ -212,7 +212,7 @@ export default function SignInConfirmation({
                 replace
                 prefetch={false}
                 className={cn(
-                  buttonVariants({ size: 'small', variant: 'ghost' }),
+                  buttonVariants({ size: 'sm', variant: 'ghost' }),
                   'h-auto min-h-6 w-full py-1 whitespace-normal text-text-tertiary',
                 )}
               >

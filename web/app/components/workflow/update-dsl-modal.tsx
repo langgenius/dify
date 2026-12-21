@@ -326,7 +326,7 @@ function ImportForm({
             {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
           </AlertTitle>
           <AlertActions>
-            <Button type="button" size="small" disabled={isImporting} onClick={onBackup}>
+            <Button type="button" size="sm" disabled={isImporting} onClick={onBackup}>
               <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
               {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
             </Button>

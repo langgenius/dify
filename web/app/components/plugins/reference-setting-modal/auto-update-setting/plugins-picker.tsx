@@ -93,7 +93,7 @@ const PluginsPicker = ({ updateMode, value, onChange, integrationCategory }: Pro
 
       <ToolPicker
         trigger={
-          <Button className="h-6 w-full" size="small" variant="secondary-accent">
+          <Button className="h-6 w-full" size="sm" variant="secondary-accent">
             <span aria-hidden="true" className="i-ri-add-line size-3.5" />
             {t(($) => $[`${i18nPrefix}.operation.select`], { ns: 'plugin' })}
           </Button>

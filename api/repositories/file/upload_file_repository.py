@@ -65,14 +65,21 @@ def lock_and_validate_owned_upload_files_in_session(
 ) -> dict[str, UploadFile]:
     """Validate references and lock their UploadFile rows in the owner transaction.
 
-    Optional ids lock portable assets only when present in the workspace.
-    Plain IDs require a tenant UploadFile. ``TextFileReferenceId`` values from
-    execution results can also resolve to a tenant ToolFile. That lookup only
-    classifies the reference; it does not attach the tool file or authorize reads.
-    ``TextLinkedUploadFileId`` values from preview links are optional.
-    Plain IDs take precedence when an ID is supplied more than one way.
-    Return locked UploadFiles or raise ``UploadFileReferenceNotFoundError``
-    for required IDs that cannot be resolved.
+    Preconditions: ``session`` is bound to an active database transaction and ``tenant_id``
+    identifies the owning workspace. Plain IDs in ``upload_file_ids`` require a tenant-owned
+    ``UploadFile``; empty IDs are rejected. ``TextFileReferenceId`` values from execution
+    results can also resolve to a tenant ``ToolFile`` (that lookup only classifies the
+    reference and does not attach the tool file or authorize reads).
+    ``TextLinkedUploadFileId`` values from preview links and ``optional_ids`` lock portable
+    assets only when present in the workspace. Plain IDs take precedence when an ID is
+    supplied more than one way.
+
+    Postconditions: acquires ``FOR SHARE`` row locks on tenant-owned ``UploadFile`` rows in
+    ascending ``id`` order, hinting ``FORCE INDEX (PRIMARY)`` on MySQL so InnoDB never
+    traverses ``upload_file_owner_idx`` before locking the clustered index while keeping
+    ``tenant_id`` filtering in SQL. Returns only tenant-owned locked ``UploadFile`` rows keyed
+    by ``id``, or raises ``UploadFileReferenceNotFoundError`` for required IDs that cannot be
+    resolved without mutating rows.
     """
 
     invalid_ids = {file_id for file_id in upload_file_ids if not file_id}
@@ -87,8 +94,12 @@ def lock_and_validate_owned_upload_files_in_session(
     ids = tuple(sorted({str(file_id) for file_id in upload_file_ids}.union(optional_ids)))
     if not ids:
         return {}
+    # Force PRIMARY on MySQL so InnoDB cannot scan upload_file_owner_idx before
+    # the clustered index and invert lock order against concurrent PK-first
+    # DELETEs during reclamation, while preserving SQL tenant_id filtering.
     files = session.scalars(
         select(UploadFile)
+        .with_hint(UploadFile, "FORCE INDEX (PRIMARY)", dialect_name="mysql")
         .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(ids))
         .order_by(UploadFile.id)
         .with_for_update(read=True)
@@ -207,12 +218,27 @@ class UploadFileRepository:
         tenant_id: str,
         file_ids: Sequence[str],
     ) -> tuple[UploadFile, ...]:
+        """Lock candidate UploadFile rows for reclamation in deterministic primary-key order.
+
+        Preconditions: ``session`` is bound to an active database transaction and ``tenant_id``
+        identifies the owning workspace. Empty IDs in ``file_ids`` are ignored.
+
+        Postconditions: acquires ``FOR UPDATE`` row locks on tenant-owned ``UploadFile`` rows in
+        ascending ``id`` order, hinting ``FORCE INDEX (PRIMARY)`` on MySQL so InnoDB never
+        traverses ``upload_file_owner_idx`` before locking the clustered index while keeping
+        ``tenant_id`` filtering in SQL. Returns locked rows in ascending ``id`` order without
+        mutating rows.
+        """
         ids = tuple(sorted({file_id for file_id in file_ids if file_id}))
         if not ids:
             return ()
+        # Force PRIMARY on MySQL so InnoDB cannot scan upload_file_owner_idx
+        # before the clustered index and cause tenant-wide gap locks or
+        # lock-order inversion with concurrent PK deletes.
         return tuple(
             session.scalars(
                 select(UploadFile)
+                .with_hint(UploadFile, "FORCE INDEX (PRIMARY)", dialect_name="mysql")
                 .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(ids))
                 .order_by(UploadFile.id)
                 .with_for_update()

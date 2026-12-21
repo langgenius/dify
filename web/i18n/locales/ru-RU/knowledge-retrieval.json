@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Качество",
   "retrievalTest.queryImages": "Изображения запроса",
   "retrievalTest.queryPlaceholder": "Введите запрос для проверки поиска…",
+  "retrievalTest.recordCount": "Найдено фрагментов ({{count}})",
   "retrievalTest.recordSummary": "{{count}} фрагм. за {{duration}}",
   "retrievalTest.records": "История",
   "retrievalTest.removeImage": "Удалить {{name}}",

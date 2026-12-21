@@ -19,6 +19,7 @@ from flask_restx.model import Model, ModelBase, OrderedModel, instance
 from flask_restx.swagger import Swagger
 from flask_restx.utils import not_none
 
+JSON_NULL_RESPONSE_VENDOR_KEY = "dify-json-null-response"
 BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY = "dify-binary-response-media-types"
 _BINARY_RESPONSE_MEDIA_TYPES_EXTENSION = f"x-{BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY}"
 TYPED_EVENT_STREAM_RESPONSE_VENDOR_KEY = "dify-typed-event-stream-response"
@@ -46,6 +47,7 @@ def _add_transport_response_schemas(payload: dict[str, object]) -> None:
             if method not in _HTTP_METHODS or not isinstance(operation, dict):
                 continue
 
+            json_null = operation.pop(f"x-{JSON_NULL_RESPONSE_VENDOR_KEY}", False)
             binary_media_types = operation.pop(_BINARY_RESPONSE_MEDIA_TYPES_EXTENSION, [])
             # Keep this extension so finalization is idempotent. The offline
             # exporter finalizes the already-finalized Flask-RESTX payload once
@@ -64,6 +66,8 @@ def _add_transport_response_schemas(payload: dict[str, object]) -> None:
                 content = response.get("content")
                 if not isinstance(content, dict):
                     continue
+                if json_null and str(status) == "200":
+                    content["application/json"] = {"schema": {"type": "null"}}
                 for media_type, media in list(content.items()):
                     if not isinstance(media_type, str) or not isinstance(media, dict):
                         continue
@@ -82,7 +86,7 @@ def _add_transport_response_schemas(payload: dict[str, object]) -> None:
                         media["schema"] = {"type": "string"}
                     elif normalized_media_type in normalized_binary_media_types:
                         # Binary responses are explicitly marked by the
-                        # service_api.schema.binary_response decorator. Do not
+                        # common.schema.binary_response decorator. Do not
                         # guess from an unfamiliar non-JSON media type.
                         media["schema"] = {"format": "binary", "type": "string"}
 

@@ -1,3 +1,4 @@
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
@@ -36,13 +37,17 @@ function detail(canEdit: boolean, docForm: ChunkingMode = ChunkingMode.text) {
       context={DocumentContext}
       value={{ canEdit, docForm, parentMode: 'paragraph' }}
     >
-      <SegmentDetail
-        segInfo={{ id: 'segment-1', content, sign_content: signContent, word_count: 40 }}
-        onUpdate={onUpdate}
-        onCancel={vi.fn()}
-        isEditMode
-        docForm={docForm}
-      />
+      <Sheet open>
+        <SheetContent>
+          <SegmentDetail
+            segInfo={{ id: 'segment-1', content, sign_content: signContent, word_count: 40 }}
+            onUpdate={onUpdate}
+            onCancel={vi.fn()}
+            isEditMode
+            docForm={docForm}
+          />
+        </SheetContent>
+      </Sheet>
     </ContextSelectorProvider>
   )
 }
