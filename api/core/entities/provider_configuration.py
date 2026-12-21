@@ -33,7 +33,6 @@ from core.helper.model_provider_cache import (
     ProviderCredentialsCacheType,
 )
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_assembly
-from domain.plugins.model_credentials import configured_provider_names, secret_variables
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
@@ -57,6 +56,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from plugins.model_credentials import configured_provider_names, secret_variables
 
 logger = logging.getLogger(__name__)
 

@@ -4,7 +4,7 @@ from typing import override
 
 from werkzeug.exceptions import NotFound
 
-from domain.plugins.provider_id import normalize_model_provider_id, normalize_provider_id, normalize_tool_provider_id
+from plugins.provider_id import normalize_model_provider_id, normalize_provider_id, normalize_tool_provider_id
 
 
 class GenericProviderID:

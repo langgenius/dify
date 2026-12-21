@@ -13,6 +13,7 @@ root_packages =
     libs
     machinery
     models
+    plugins
     repositories
     tasks
     services
@@ -82,10 +83,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:domain-boundary]
-name = Domain code depends on no application, persistence, framework, configuration, queue, transport, or legacy kernel code
+name = Domain and plugin rules are independent of application, infrastructure, transport and legacy kernel code
 type = forbidden
 source_modules =
     domain
+    plugins
 forbidden_modules =
     adapters
     celery

@@ -34,7 +34,6 @@ from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderC
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
-from domain.plugins.model_credentials import secret_variables
 from enums import DeploymentEdition
 from extensions import ext_hosting_provider
 from extensions.ext_redis import redis_client
@@ -57,6 +56,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from plugins.model_credentials import secret_variables
 from services.feature_service import ProviderCatalogBilling
 
 if TYPE_CHECKING:

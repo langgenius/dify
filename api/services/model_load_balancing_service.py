@@ -21,7 +21,6 @@ from core.plugin.impl.model_runtime_factory import (
     create_plugin_provider_manager,
 )
 from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
-from domain.plugins.model_credentials import secret_variables
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import (
     CredentialFormSchema,
@@ -32,6 +31,7 @@ from graphon.model_runtime.model_providers.model_provider_factory import ModelPr
 from libs.datetime_utils import naive_utc_now
 from models.enums import CredentialSourceType
 from models.provider import LoadBalancingModelConfig, ProviderCredential, ProviderModelCredential
+from plugins.model_credentials import secret_variables
 
 logger = logging.getLogger(__name__)
 

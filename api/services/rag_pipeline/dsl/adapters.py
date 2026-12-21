@@ -24,13 +24,13 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.datasource.entities import DatasourceNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
-from domain.plugins.provider_id import InvalidProviderIdError
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData
 from machinery.context import RequestContext
+from plugins.provider_id import InvalidProviderIdError
 from services.dsl_source import YamlUrlFetchError
 from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration

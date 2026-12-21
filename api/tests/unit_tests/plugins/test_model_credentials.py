@@ -2,9 +2,9 @@
 
 import pytest
 
-from domain.plugins.model_credentials import configured_provider_names, secret_variables
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema, FormType
+from plugins.model_credentials import configured_provider_names, secret_variables
 
 
 @pytest.mark.parametrize(

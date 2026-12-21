@@ -8,7 +8,6 @@ from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
-from domain.plugins.model_credentials import configured_provider_names
 from libs.datetime_utils import naive_utc_now
 from models.credential_permission import CredentialPermission, CredentialType
 from models.enums import PermissionEnum
@@ -17,6 +16,7 @@ from models.provider import ProviderCredential, ProviderModelCredential
 from models.provider_ids import ModelProviderID
 from models.tools import BuiltinToolProvider
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
+from plugins.model_credentials import configured_provider_names
 from services.credentials.query import (
     CredentialQuery,
     DatasourceCredentialListItem,

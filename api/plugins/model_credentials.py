@@ -2,8 +2,8 @@
 
 from collections.abc import Sequence
 
-from domain.plugins.provider_id import normalize_model_provider_id, normalize_provider_id
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema, FormType
+from plugins.provider_id import normalize_model_provider_id, normalize_provider_id
 
 
 def configured_provider_names(provider: str) -> tuple[str, ...]:
