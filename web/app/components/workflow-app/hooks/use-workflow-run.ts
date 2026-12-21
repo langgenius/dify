@@ -4,6 +4,7 @@ import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
 import type { WorkflowRunCallbacks } from '@/app/components/workflow/hooks-store/store'
 import type { Node } from '@/app/components/workflow/types'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
@@ -24,6 +25,7 @@ import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import {
   toEnvironmentVariables,
   toGraphEdges,
@@ -31,7 +33,7 @@ import {
 } from '@/app/components/workflow/utils/published-workflow'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { streamEvents } from '@/service/event-stream'
+import { abortStoppedStream, streamEvents } from '@/service/event-stream'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { useExternalWaitRun } from './use-external-wait-run'
@@ -42,7 +44,6 @@ import {
 } from './use-workflow-run-callbacks'
 import {
   applyRunningStateForMode,
-  applyStoppedState,
   buildTTSConfig,
   buildWorkflowRunRequestBody,
   clearListeningState,
@@ -169,11 +170,13 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
     (runId) => resumeAfterExternalWaitRef.current?.(runId),
   )
 
+  const stopCheck = useTimeout()
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const {
     handleWorkflowStarted,
     handleWorkflowFinished,
+    handleWorkflowStopped,
     handleWorkflowFailed,
     handleWorkflowNodeStarted,
     handleWorkflowNodeFinished,
@@ -248,6 +251,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       })
       collaborativeWorkflow.setNodes(newNodes, false)
       await doSyncWorkflowDraft()
+      if (options?.signal?.aborted) return
 
       const {
         onWorkflowStarted,
@@ -288,7 +292,8 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         return
       }
 
-      abortControllerRef.current?.abort()
+      stopCheck.clear()
+      abortStoppedStream(abortControllerRef.current)
       abortControllerRef.current = null
 
       const {
@@ -516,36 +521,64 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       handleWorkflowNodeHumanInputFormFilled,
       handleWorkflowNodeHumanInputFormTimeout,
       discardExternalWaitRun,
+      stopCheck,
     ],
   )
 
   const { mutate: stopRun } = useMutation(
-    consoleQuery.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions(),
+    consoleQuery.apps.byAppId.workflowRuns.tasks.byTaskId.stop.post.mutationOptions({
+      onSuccess: (_, { params }) => {
+        const getActiveRun = () => {
+          const run = workflowStore.getState().workflowRunningData
+          if (
+            run?.task_id !== params.task_id ||
+            run.result.status !== WorkflowRunningStatus.Running
+          )
+            return
+          return run
+        }
+        // A stop receipt only confirms dispatch. Prefer workflow_finished, then check
+        // the persisted run if the stream has not supplied a terminal frame.
+        if (!getActiveRun()) return
+        stopCheck.start(1500, async () => {
+          const active = getActiveRun()
+          if (!active) return
+          const runId = active.result.id
+          if (!runId) {
+            handleWorkflowStopped(false)
+            return
+          }
+          const run = await queryClient
+            .query(
+              consoleQuery.apps.byAppId.workflowRuns.byRunId.get.queryOptions({
+                input: { params: { app_id: appId, run_id: runId } },
+                staleTime: 0,
+                retry: false,
+                meta: { errorToast: false },
+              }),
+            )
+            .catch(() => undefined)
+          if (getActiveRun()?.result.id !== runId) return
+          if (run?.status === WorkflowRunningStatus.Failed)
+            handleWorkflowFailed(run.error ?? undefined)
+          else if (
+            run?.status === WorkflowRunningStatus.Succeeded ||
+            run?.status === 'partial-succeeded'
+          )
+            handleWorkflowFinished({
+              data: { id: runId, status: run.status, outputs: run.outputs },
+            })
+          else handleWorkflowStopped(run?.status === WorkflowRunningStatus.Stopped)
+          void invalidateRunHistory()
+        })
+      },
+    }),
   )
 
   const handleStopRun = useCallback(
     (taskId: string) => {
-      const setStoppedState = () => {
-        const {
-          setWorkflowRunningData,
-          setIsListening,
-          setShowVariableInspectPanel,
-          setListeningTriggerType,
-          setListeningTriggerNodeId,
-        } = workflowStore.getState()
-
-        applyStoppedState({
-          setWorkflowRunningData,
-          setIsListening,
-          setShowVariableInspectPanel,
-          setListeningTriggerType,
-          setListeningTriggerNodeId,
-        })
-      }
-
       if (taskId) {
         stopRun({ params: { app_id: appId, task_id: taskId } })
-        setStoppedState()
         return
       }
 
@@ -565,12 +598,15 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       if (allTriggerController) allTriggerController.abort()
 
       // Also try the ref
-      if (abortControllerRef.current) abortControllerRef.current.abort()
+      abortStoppedStream(abortControllerRef.current)
 
       abortControllerRef.current = null
-      setStoppedState()
+      const state = workflowStore.getState()
+      clearListeningState(state)
+      state.setShowVariableInspectPanel(true)
+      handleWorkflowStopped(!state.workflowRunningData?.result.id)
     },
-    [appId, stopRun, workflowStore],
+    [appId, stopRun, workflowStore, handleWorkflowStopped],
   )
 
   const handleRestoreFromPublishedWorkflow = useCallback(

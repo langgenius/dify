@@ -1,10 +1,12 @@
 import type {
   AgentCallCandidateRef,
   CallTargetIdentity,
+  CallTargetReferenceStatus,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 
 export type CallAgentDetailsTarget = CallTargetIdentity & {
+  state?: CallTargetReferenceStatus['state']
   icon?: AppIconProps['icon']
   role?: string | null
 }

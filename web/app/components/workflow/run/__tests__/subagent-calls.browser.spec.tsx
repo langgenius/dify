@@ -2,7 +2,7 @@ import type {
   CallLogSummary,
   ConsoleCallLogDetail,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { ComponentProps, PropsWithChildren } from 'react'
+import type { ComponentProps, PropsWithChildren, ReactNode } from 'react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -20,7 +20,8 @@ import workflowLogic from '@/i18n/locales/en-US/workflow-logic.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, setupFakeApi } from '@/test/fake-api'
+import { SubagentCallDetail } from '../subagent-calls/call-detail'
 import TracingPanel from '../tracing-panel'
 import {
   analyst,
@@ -136,7 +137,11 @@ const fake = setupFakeApi({
   },
 })
 
-async function renderTracing(props: ComponentProps<typeof TracingPanel>) {
+function renderTracing(props: ComponentProps<typeof TracingPanel>) {
+  return renderWithProviders(<TracingPanel {...props} />)
+}
+
+async function renderWithProviders(ui: ReactNode) {
   await page.viewport(1000, 800)
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
   onTestFinished(() => queryClient.clear())
@@ -167,7 +172,7 @@ async function renderTracing(props: ComponentProps<typeof TracingPanel>) {
     )
   }
 
-  return await render(<TracingPanel {...props} />, { wrapper: Wrapper })
+  return await render(ui, { wrapper: Wrapper })
 }
 
 // spec: agent-v2-conversation-runtime/show-only-the-selected-call-failure
@@ -289,11 +294,23 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
   await expect.element(screen.getByText(timeoutMessage)).not.toBeInTheDocument()
   await expect
     .element(screen.getByRole('link', { name: 'Open agent logs' }))
-    .toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+    .toHaveAttribute(
+      'href',
+      `/agents/${analyst.id}/logs?conversation_id=${successfulCall.target_execution!.conversation_id}&message_id=${successfulCall.target_execution!.message_id}`,
+    )
   expect(calls).toHaveBeenNthCalledWith(3, {
     params: callParams,
     query: expect.objectContaining({ call_id: successfulCall.call_id }),
   })
+  await successful.click()
+  calls.mockImplementationOnce(() => {
+    throw apiError({ status: 403, message: 'Access revoked' })
+  })
+  await successful.click()
+  await expect.element(screen.getByText('Failed to load logs')).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: 'Open agent logs' }))
+    .not.toBeInTheDocument()
 })
 
 it('opens nested calls under their own source execution and hides empty child lists', async () => {
@@ -423,7 +440,10 @@ it('updates a subagent call in place during editor preview and enriches it after
   )
   await expect
     .element(screen.getByRole('link', { name: 'Open agent logs' }))
-    .toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+    .toHaveAttribute(
+      'href',
+      `/agents/${analyst.id}/logs?conversation_id=${successfulCall.target_execution!.conversation_id}&message_id=${successfulCall.target_execution!.message_id}`,
+    )
   const draftParams = {
     app_id: TEST_APP_ID,
     node_id: draftAgent.node_id,
@@ -442,4 +462,137 @@ it('updates a subagent call in place during editor preview and enriches it after
   expect(draft.byCallId.files.byFileId.get).toHaveBeenCalledExactlyOnceWith({
     params: { ...draftParams, call_id: streamedResult.call_id, file_id: draftFileId },
   })
+})
+
+it('opens only the matching Chatflow preview execution without querying published or Workflow draft logs', async () => {
+  const previewCall = {
+    ...successfulCall,
+    target_execution: undefined,
+    status: 'stopped' as const,
+    status_details: { lifecycle_status: 'stopped' as const },
+    status_message: 'Stopped because the parent run ended.',
+  }
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_execution_id: graphAttemptId,
+    node_id: 'agent-node',
+    title: 'Research agent',
+    node_type: BlockEnum.Agent,
+    status: NodeRunningStatus.Stopped,
+  })
+  const screen = await renderTracing({
+    previewTracing: [
+      createNodeTracing({ ...agent, id: graphAttemptId, subagentCalls: [previewCall] }),
+    ],
+    list: [
+      {
+        ...agent,
+        title: 'Earlier execution',
+        id: otherExecutionId,
+        node_execution_id: otherExecutionId,
+      },
+      agent,
+    ],
+  })
+  await screen.getByRole('button', { name: /Earlier execution/i }).click()
+  await expect
+    .element(screen.getByRole('button', { name: /Subagent calls/i }))
+    .not.toBeInTheDocument()
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await screen.getByRole('button', { name: /Schedule analyst.*Stopped/i }).click()
+  await expect.element(screen.getByText(previewCall.status_message)).toBeVisible()
+  await expect
+    .element(screen.getByRole('code').first())
+    .toMatchTextContent(/Check\s+the\s+available\s+supply/)
+  expect(
+    fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.agentCallNodeExecutions.get,
+  ).not.toHaveBeenCalled()
+  expect(
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+      .get,
+  ).not.toHaveBeenCalled()
+})
+
+it('uses the persisted draft execution for a stopped Agent with no binding metadata', async () => {
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_execution_id: graphAttemptId,
+    node_id: 'agent-node',
+    title: 'Stopped agent',
+    node_type: BlockEnum.Agent,
+    status: NodeRunningStatus.Stopped,
+    process_data: null,
+  })
+  const screen = await renderTracing({ workflowDraftAppId: TEST_APP_ID, list: [agent] })
+  await screen.getByRole('button', { name: /Stopped agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*1/i }).click()
+  await screen.getByRole('button', { name: /Schedule analyst.*Success/i }).click()
+  const draft =
+    fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.byNodeExecutionId.agentCalls
+  expect(draft.get).toHaveBeenCalledWith({
+    params: { app_id: TEST_APP_ID, node_id: agent.node_id, node_execution_id: nodeExecutionId },
+    query: expect.objectContaining({ historical: false }),
+  })
+  await expect.element(screen.getByRole('code').nth(1)).toMatchTextContent(/Stock\s+confirmed/)
+})
+
+// spec: agent-v2-conversation-runtime/explain-external-authorization
+it('shows the external reply and authorization instructions in Messages without raw metadata', async () => {
+  const path = 'https://provider.example/help'
+  const question = 'Ask the administrator'
+  const detail: ConsoleCallLogDetail = {
+    call_id: successfulCall.call_id,
+    target_kind: 'external',
+    target_id: 'provider',
+    created_at: successfulCall.created_at,
+    status: 'stopped',
+    status_details: {
+      lifecycle_status: 'stopped',
+      authorization: { reason: question, path_available: true, path },
+    },
+    reply_state: 'received',
+    messages: [
+      {
+        sequence: 1,
+        created_at: successfulCall.created_at,
+        role: 'subagent',
+        type: 'authorization_required',
+        payload: {
+          kind: 'authorization_required',
+          path_available: true,
+          authorization_url: path,
+          question,
+        },
+      },
+    ],
+  }
+  const screen = await renderWithProviders(<SubagentCallDetail detail={detail} />)
+  await screen.getByRole('button', { name: /Messages/ }).click()
+  await expect.element(screen.getByText(question, { exact: true })).toBeVisible()
+  await expect.element(screen.getByText(/Authorize, then try again/)).toBeVisible()
+  await expect.element(screen.getByText(/This call has ended/)).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: /Authorize/ }))
+    .toHaveAttribute('href', path)
+  await expect.element(screen.getByText(/authorization_url/)).not.toBeInTheDocument()
+  await screen.rerender(<SubagentCallDetail detail={{ ...detail, messages: [] }} />)
+  await expect
+    .element(screen.getByRole('link', { name: /Authorize/ }))
+    .toHaveAttribute('target', '_blank')
+})
+
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it('preserves the original Workflow output of a call with an input gap', async () => {
+  const gap = {
+    reason: 'parent_input_timeout',
+    completed_work: 'Checked stock',
+    missing_input: 'Batch',
+    artifacts: [],
+  } satisfies NonNullable<ConsoleCallLogDetail['input_gap']>
+  const detail = { ...successfulCall, input_gap: gap, output: [gap] }
+  const screen = await renderWithProviders(<SubagentCallDetail detail={detail} />)
+  await expect
+    .element(screen.getByRole('code').filter({ hasText: 'parent_input_timeout' }))
+    .toBeVisible()
 })

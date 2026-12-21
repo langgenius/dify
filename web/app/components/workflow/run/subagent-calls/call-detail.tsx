@@ -6,10 +6,12 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
+import { AgentCallAuthorization } from '@/app/components/base/chat/chat/answer/agent-call-authorization'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+import { getAgentLogHref } from '@/features/logs/agent-log-location'
 import useTimestamp from '@/hooks/use-timestamp'
 import { MetaDataRow } from '../meta'
 import StatusContainer from '../status-container'
@@ -69,7 +71,13 @@ function CallDetailSection({
   )
 }
 
-function CallMessage({ message }: { message: CallLogMessage }) {
+function CallMessage({
+  message,
+  detail,
+}: {
+  message: CallLogMessage
+  detail: ConsoleCallLogDetail
+}) {
   const { t } = useTranslation(['agentV2', 'workflow'])
   const labels = {
     authorization_required: () =>
@@ -84,10 +92,14 @@ function CallMessage({ message }: { message: CallLogMessage }) {
   return (
     <li className="flex flex-col gap-1 border-t border-divider-subtle px-3 py-2 system-xs-regular">
       <span className="system-xs-medium text-text-tertiary">{labels[message.type]()}</span>
-      {message.payload != null && (
-        <p className="wrap-break-word whitespace-pre-wrap text-text-secondary">
-          {serializeCallValue(message.payload)}
-        </p>
+      {message.type === 'authorization_required' ? (
+        <AgentCallAuthorization message={message} call={detail} />
+      ) : (
+        message.payload != null && (
+          <p className="wrap-break-word whitespace-pre-wrap text-text-secondary">
+            {serializeCallValue(message.payload)}
+          </p>
+        )
       )}
     </li>
   )
@@ -132,7 +144,12 @@ export function SubagentCallDetail({
   isLoadingMoreMessages?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'workflow', 'runLog'])
+  const agentLogHref = getAgentLogHref(detail.target_execution)
   const { status, status_details: statusDetails } = detail
+  const statusMessage =
+    'status_message' in detail && typeof detail.status_message === 'string'
+      ? detail.status_message.trim()
+      : undefined
   const messages = detail.messages ?? []
   const messageCount = detail.last_sequence ?? messages.length
   const files = detail.files ?? []
@@ -140,14 +157,21 @@ export function SubagentCallDetail({
 
   return (
     <div className="flex flex-col gap-1 px-1 pb-1">
+      {status !== 'succeeded' && status !== 'failed' && statusMessage && (
+        <StatusContainer status="stopped" announceChanges={false}>
+          {statusMessage}
+        </StatusContainer>
+      )}
       {status === 'failed' && (
         <StatusContainer status="failed" announceChanges={false}>
-          {detail.error_message?.trim() ||
+          {statusMessage ||
+            detail.error_message?.trim() ||
             (statusDetails.reason === 'native_agent_run_limit_exceeded'
               ? t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
               : t(($) => $['tracing.status.failed'], { ns: 'workflow' }))}
         </StatusContainer>
       )}
+      <AgentCallAuthorization call={detail} className="px-3 py-2" />
       <CallValue title={t(($) => $['common.input'], { ns: 'workflow' })} value={detail.input} />
       <CallValue
         title={t(($) => $['common.output'], { ns: 'workflow' })}
@@ -158,7 +182,7 @@ export function SubagentCallDetail({
         <CallDetailSection label={t(($) => $['subagentCalls.messages'])} count={messageCount}>
           <ol>
             {messages.map((message) => (
-              <CallMessage key={message.sequence} message={message} />
+              <CallMessage key={message.sequence} message={message} detail={detail} />
             ))}
           </ol>
           {detail.has_more && onLoadMoreMessages && (
@@ -179,11 +203,9 @@ export function SubagentCallDetail({
       <CallDetailSection label={t(($) => $['meta.title'], { ns: 'runLog' })}>
         <CallMetadata detail={detail} />
       </CallDetailSection>
-      {detail.target_execution && (
+      {agentLogHref && (
         <div className="px-3 py-1 system-xs-medium">
-          <TextLink href={`/agents/${encodeURIComponent(detail.target_execution.agent_id)}/logs`}>
-            {t(($) => $['subagentCalls.openAgentLogs'])}
-          </TextLink>
+          <TextLink href={agentLogHref}>{t(($) => $['subagentCalls.openAgentLogs'])}</TextLink>
         </div>
       )}
     </div>

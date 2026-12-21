@@ -57,8 +57,6 @@ import {
   zPaidPlanRequiredError,
   zPlaintextSecretNotAllowedError,
   zProviderNotInitializeError,
-  zProviderNotSupportSpeechToTextError,
-  zProviderNotSupportTextToSpeechError,
   zProviderQuotaExceededError,
   zRateLimitError,
   zRecommendedAppNotFoundError,
@@ -658,12 +656,23 @@ import {
   zPutAppsByAppIdWorkflowsDraftVariablesByVariableIdResetResponse,
 } from './zod.gen.ts'
 
+/**
+ * Return missing plugin dependencies for an admitted plain App or Roster Agent App
+ *
+ * Preconditions: ``context`` identifies an authenticated workspace member admitted for
+ * ``app_id`` (as a plain App or a Roster Agent's backing App).
+ * Postconditions: returns serialized ``CheckDependenciesResult`` with HTTP 200, or raises
+ * ``AppNotFoundError`` when the App is not visible in the active workspace.
+ */
 export const get = oc
   .route({
+    description:
+      "Preconditions: ``context`` identifies an authenticated workspace member admitted for\n``app_id`` (as a plain App or a Roster Agent's backing App).\nPostconditions: returns serialized ``CheckDependenciesResult`` with HTTP 200, or raises\n``AppNotFoundError`` when the App is not visible in the active workspace.",
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAppsImportsByAppIdCheckDependencies',
     path: '/apps/imports/{app_id}/check-dependencies',
+    summary: 'Return missing plugin dependencies for an admitted plain App or Roster Agent App',
     tags: ['console'],
   })
   .input(z.object({ params: zGetAppsImportsByAppIdCheckDependenciesPath }))
@@ -1935,6 +1944,8 @@ export const apiEnable = {
 }
 
 /**
+ * Transcribe multipart audio for a visible chat App
+ *
  * Transcript audio to text for chat messages
  */
 export const post20 = oc
@@ -1944,6 +1955,7 @@ export const post20 = oc
     method: 'POST',
     operationId: 'postAppsByAppIdAudioToText',
     path: '/apps/{app_id}/audio-to-text',
+    summary: 'Transcribe multipart audio for a visible chat App',
     tags: ['console'],
   })
   .input(
@@ -1959,10 +1971,6 @@ export const post20 = oc
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_speech_to_text: {
-      status: 400,
-      data: zProviderNotSupportSpeechToTextError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
@@ -3292,6 +3300,8 @@ export const statistics = {
 }
 
 /**
+ * List available voices for a visible App and requested language
+ *
  * Get available TTS voices for a specific language
  */
 export const get51 = oc
@@ -3301,6 +3311,7 @@ export const get51 = oc
     method: 'GET',
     operationId: 'getAppsByAppIdTextToAudioVoices',
     path: '/apps/{app_id}/text-to-audio/voices',
+    summary: 'List available voices for a visible App and requested language',
     tags: ['console'],
   })
   .input(
@@ -3323,6 +3334,8 @@ export const voices = {
 }
 
 /**
+ * Serialize provider audio or the existing null response for an unavailable message
+ *
  * Convert text to speech for chat messages
  */
 export const post39 = oc
@@ -3332,6 +3345,7 @@ export const post39 = oc
     method: 'POST',
     operationId: 'postAppsByAppIdTextToAudio',
     path: '/apps/{app_id}/text-to-audio',
+    summary: 'Serialize provider audio or the existing null response for an unavailable message',
     tags: ['console'],
   })
   .input(
@@ -3344,10 +3358,6 @@ export const post39 = oc
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_text_to_speech: {
-      status: 400,
-      data: zProviderNotSupportTextToSpeechError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   })
 

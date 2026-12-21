@@ -286,6 +286,7 @@
   "env.modal.valueRequired": "مقدار نمی‌تواند خالی باشد",
   "errorMsg.authRequired": "احراز هویت الزامی است",
   "errorMsg.configureModel": "یک مدل پیکربندی کنید",
+  "errorMsg.configureTestRunConnection": "یک اتصال برای اجرای آزمایشی پیکربندی کنید.",
   "errorMsg.duplicateOutputVariable": "متغیر گره خروجی «{{variable}}» تکراری است. نام متغیرهای گره خروجی باید یکتا باشند.",
   "errorMsg.endUserAuthWithTrigger": "مجوزدهی به کاربران برنامه در گردش‌های کاری دارای محرک پشتیبانی نمی‌شود.",
   "errorMsg.fieldRequired": "{{field}} الزامی است",

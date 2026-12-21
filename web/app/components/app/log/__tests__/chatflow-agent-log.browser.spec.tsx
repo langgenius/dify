@@ -13,6 +13,7 @@ import {
   chatItem,
   renderChatOwner,
 } from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
+import { WorkflowCallerSheet } from '@/features/logs/workflow-caller-sheet'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
@@ -20,6 +21,7 @@ import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createChatThoughtFixture } from '@/test/fixtures/chat'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ChatflowAgentLog } from '../chatflow-agent-log'
 
 vi.unmock('react-i18next')
@@ -137,7 +139,7 @@ function conversation(item: typeof answer) {
     <Chat
       chatList={[item]}
       noChatInput
-      renderWorkflowAnswer={(message) => <ChatflowAgentLog appId={TEST_APP_ID} item={message} />}
+      renderLogAnswer={(message) => <ChatflowAgentLog appId={TEST_APP_ID} item={message} />}
     />
   )
 }
@@ -202,7 +204,12 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
   await expect.element(page.getByText('Task')).toBeVisible()
   await expect.element(page.getByText(task)).toBeVisible()
   await expect.element(page.getByText(result)).toBeVisible()
-  await expect.element(link).toHaveAttribute('href', `/agents/${analyst.id}/logs`)
+  await expect
+    .element(link)
+    .toHaveAttribute(
+      'href',
+      `/agents/${analyst.id}/logs?conversation_id=${target.conversation_id}&message_id=${target.message_id}`,
+    )
   expect(calls).toHaveBeenLastCalledWith({
     params: { app_id: TEST_APP_ID, workflow_run_id: workflowRunId, node_execution_id: executionId },
     query: expect.objectContaining({ call_id: call.call_id }),
@@ -213,6 +220,7 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
 })
 
 // spec: agent-v2-workflow-execution/keep-chatflow-answers-readable-without-call-access
+// spec: agent-v2-conversation-runtime/keep-target-access-separate
 it('shows a recorded handoff without linking to an unauthorized target log', async () => {
   fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get.mockImplementation(() => {
     throw apiError({ status: 403, message: 'Run details unavailable' })
@@ -244,4 +252,30 @@ it('keeps a later answer without recorded activity free of the previous run’s 
     })
   await expect.element(page.getByRole('button', { name: /Thinking/ })).not.toBeInTheDocument()
   await expect.element(agent).not.toBeInTheDocument()
+})
+
+// spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
+it('opens the exact caller exchange without reading the full workflow run', async () => {
+  const { wrapper: Location } = createNuqsTestWrapper({
+    searchParams: {
+      workflow_run_id: workflowRunId,
+      node_execution_id: executionId,
+      call_id: call.call_id,
+    },
+    hasMemory: true,
+  })
+  await renderChatOwner(
+    <Location>
+      <WorkflowCallerSheet appId={TEST_APP_ID} />
+    </Location>,
+  )
+  await expect.element(page.getByText(task)).toBeVisible()
+  await expect.element(page.getByText(result)).toBeVisible()
+  expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).toHaveBeenCalledWith({
+    params: { app_id: TEST_APP_ID, workflow_run_id: workflowRunId, node_execution_id: executionId },
+    query: expect.objectContaining({ call_id: call.call_id, view: 'handoff' }),
+  })
+  expect(fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get).not.toHaveBeenCalled()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
 })

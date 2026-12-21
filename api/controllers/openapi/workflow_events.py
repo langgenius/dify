@@ -52,6 +52,7 @@ class WorkflowEventsQuery(BaseModel):
 class OpenApiWorkflowEventsApi(Resource):
     @endpoint(
         op="get.run.event",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.SSE,
         summary="Stream the events of a workflow run",

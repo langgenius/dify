@@ -9,10 +9,14 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useQuery } from '@tanstack/react-query'
+import { isEqual } from 'es-toolkit/predicate'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { consoleQuery } from '@/service/console'
+import { AgentCallAuthorization } from './agent-call-authorization'
+import { AgentCallInputGap } from './agent-call-input-gap'
+import { callIcon, readTextField } from './agent-call-presentation'
 
 type AgentMessageSource =
   GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData['path']
@@ -31,12 +35,6 @@ function exchangeText(value: unknown) {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2)
 }
 
-function readTextField(value: unknown, key: string) {
-  if (!value || typeof value !== 'object' || !(key in value)) return undefined
-  const field = (value as Record<string, unknown>)[key]
-  return typeof field === 'string' ? field : undefined
-}
-
 function fieldOrText(value: unknown, key: string) {
   const text = readTextField(value, key)
   return text !== undefined && Object.keys(value as object).length === 1
@@ -44,7 +42,18 @@ function fieldOrText(value: unknown, key: string) {
     : exchangeText(value)
 }
 
-function getExchangeMessages(call: ConsoleCallLogDetail, output: string) {
+// A streamed JSON reply may have different formatting from the final structured output.
+// Only the explicit gap marker allows replacing that reply with the gap explanation.
+function repeatsGap(text: string, gap: object) {
+  try {
+    const value: unknown = JSON.parse(text)
+    return isEqual(Array.isArray(value) && value.length === 1 ? value[0] : value, gap)
+  } catch {
+    return false
+  }
+}
+
+function getExchangeMessages(call: ConsoleCallLogDetail, output: string, gap?: object) {
   const messages = call.messages ?? []
   if (call.target_kind === 'external') return messages
 
@@ -68,7 +77,7 @@ function getExchangeMessages(call: ConsoleCallLogDetail, output: string) {
   if (
     last?.type === 'progress' &&
     typeof last.payload === 'string' &&
-    output.trim() === last.payload.trim()
+    (output.trim() === last.payload.trim() || (gap && repeatsGap(last.payload, gap)))
   )
     entries.pop()
 
@@ -104,8 +113,17 @@ function ExchangeText({
   )
 }
 
-function AgentCallMessage({ message }: { message: CallLogMessage }) {
-  const { t } = useTranslation(['agentV2', 'workflow'])
+function AgentCallMessage({
+  message,
+  call,
+}: {
+  message: CallLogMessage
+  call: ConsoleCallLogDetail
+}) {
+  const { t } = useTranslation(['agentV2'])
+  if (message.type === 'authorization_required')
+    return <AgentCallAuthorization message={message} call={call} />
+
   if (message.role === 'parent') {
     return (
       <ExchangeText
@@ -116,13 +134,11 @@ function AgentCallMessage({ message }: { message: CallLogMessage }) {
   }
 
   const label =
-    message.type === 'authorization_required'
-      ? t(($) => $['nodes.tool.authorizationRequired'], { ns: 'workflow' })
-      : message.type === 'input_unavailable'
-        ? t(($) => $['agentDetail.configure.answer.call.inputUnavailable'])
-        : message.type === 'input_required' || message.type === 'needs_input'
-          ? t(($) => $['agentDetail.configure.answer.call.inputRequired'])
-          : undefined
+    message.type === 'input_unavailable'
+      ? t(($) => $['agentDetail.configure.answer.call.inputUnavailable'])
+      : message.type === 'input_required' || message.type === 'needs_input'
+        ? t(($) => $['agentDetail.configure.answer.call.inputRequired'])
+        : undefined
 
   return (
     <ExchangeText
@@ -168,13 +184,26 @@ export function AgentCallExchange({
   messageSource?: AgentMessageSource
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
+  const statusMessage =
+    call.status === 'succeeded'
+      ? undefined
+      : readTextField(call, 'status_message')?.trim() ||
+        (call.status === 'failed' ? call.error_message : undefined)
+  const gap =
+    'input_gap' in call && call.input_gap && typeof call.input_gap === 'object'
+      ? call.input_gap
+      : undefined
   const input = fieldOrText(call.input, 'task')
   const output = recorded ? fieldOrText(call.output, 'text') : exchangeText(call.output)
 
+  const messages = getExchangeMessages(call, output, gap)
   return (
     <div className="flex flex-col gap-1">
-      {call.status === 'failed' && !!call.error_message?.trim() && (
-        <ExchangeText text={call.error_message} className="text-text-destructive" />
+      {!!statusMessage && (
+        <ExchangeText
+          text={statusMessage}
+          className={call.status === 'failed' ? 'text-text-destructive' : undefined}
+        />
       )}
       {!!input?.trim() && (
         <ExchangeText
@@ -187,15 +216,16 @@ export function AgentCallExchange({
           text={input}
         />
       )}
-      {getExchangeMessages(call, output).map((message) => (
+      {messages.map((message) => (
         <div
           key={message.sequence}
           className={cn(message.role === 'parent' && 'mt-1.5 border-t border-divider-subtle pt-2')}
         >
-          <AgentCallMessage message={message} />
+          <AgentCallMessage message={message} call={call} />
         </div>
       ))}
-      <ExchangeText text={output} />
+      <AgentCallAuthorization call={call} />
+      {gap ? <AgentCallInputGap gap={gap} /> : <ExchangeText text={output} />}
       {!!call.files?.length &&
         (messageSource ? (
           <AgentMessageFiles source={messageSource} call={call} />
@@ -222,9 +252,11 @@ export function AgentCallActivity({
 
   const isTemporary = firstCall.target_kind === 'temporary'
   const isExternal = firstCall.target_kind === 'external'
+  const targetName =
+    firstCall.target_kind === 'dify' && readTextField(firstCall, 'target_name')?.trim()
   const displayName = isTemporary
-    ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
-    : name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
+    ? firstCall.task_name?.trim() || t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
+    : targetName || name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
   const isRunning = status === 'queued' || status === 'dispatching' || status === 'running'
   const runningLabel = () => t(($) => $['common.running'], { ns: 'workflow' })
@@ -242,7 +274,7 @@ export function AgentCallActivity({
     running: runningLabel,
     succeeded: undefined,
   } satisfies Record<ConsoleCallLogDetail['status'], (() => string) | undefined>
-  const statusLabel = responding ? statusLabels[status]?.() : undefined
+  const statusLabel = !isRunning || responding ? statusLabels[status]?.() : undefined
 
   return (
     <Collapsible className="w-full items-start gap-1">
@@ -253,7 +285,7 @@ export function AgentCallActivity({
               <span aria-hidden className="i-ri-robot-2-line size-4 shrink-0" />
             ) : (
               <AppIcon
-                icon={icon}
+                icon={isExternal ? icon : (callIcon(firstCall) ?? icon)}
                 shape="circle"
                 size="xs"
                 className="shrink-0"
@@ -265,7 +297,9 @@ export function AgentCallActivity({
               />
             )}
             <span className="min-w-0 wrap-break-word">{displayName}</span>
-            {!name && <span className="sr-only">{firstCall.target_id}</span>}
+            {!targetName && !name && !isTemporary && (
+              <span className="sr-only">{firstCall.target_id}</span>
+            )}
             {isExternal && (
               <Badge>
                 <span className="uppercase">

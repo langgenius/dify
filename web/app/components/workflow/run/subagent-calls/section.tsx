@@ -21,9 +21,13 @@ import { SubagentCallDetail } from './call-detail'
 import { CallLogLoadError, CallLogLoading } from './load-state'
 import { useCallAgent, useCallDetail, useCallList } from './use-call-logs'
 
-function CallStatus({ call }: { call: CallLogSummary }) {
+function CallStatus({ call, stopRequested }: { call: CallLogSummary; stopRequested?: boolean }) {
   const { t, i18n } = useTranslation(['workflow', 'agentV2', 'agentRoster', 'difyBuilder'])
-  const { status } = call
+  const status =
+    stopRequested &&
+    (call.status === 'queued' || call.status === 'dispatching' || call.status === 'running')
+      ? 'stop_unconfirmed'
+      : call.status
   const running = status === 'queued' || status === 'dispatching' || status === 'running'
   const iconStatus = running
     ? 'running'
@@ -69,11 +73,13 @@ function CallStatus({ call }: { call: CallLogSummary }) {
 function SubagentCallRow({
   call,
   liveDetail,
+  stopRequested,
   source,
   open,
   onOpenChange,
 }: {
   call: CallLogSummary
+  stopRequested?: boolean
   liveDetail?: ConsoleCallLogDetail
   source?: CallLogSource
   open: boolean
@@ -84,6 +90,7 @@ function SubagentCallRow({
   const agent = useCallAgent(call)
   const { detailPages, detail: savedDetail } = useCallDetail(source, call.call_id, open)
   const detail = savedDetail ?? liveDetail
+  const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const agentName =
     kind === 'temporary'
       ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
@@ -128,11 +135,11 @@ function SubagentCallRow({
             </Badge>
           )}
         </span>
-        <CallStatus call={detail ?? call} />
+        <CallStatus call={savedDetail ?? call} stopRequested={stopRequested} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div>
-          {source && detailPages.isPending && !detail && <CallLogLoading />}
+          {source && loadingDetail && !detail && <CallLogLoading />}
           {detail && (
             <SubagentCallDetail
               detail={detail}
@@ -155,7 +162,7 @@ function SubagentCallRow({
               isLoadingMoreMessages={detailPages.isFetchingNextPage}
             />
           )}
-          {source && !detailPages.isPending && !detail && (
+          {source && !loadingDetail && !detail && (
             <CallLogLoadError onRetry={() => void detailPages.refetch()} />
           )}
         </div>
@@ -167,9 +174,11 @@ function SubagentCallRow({
 export function SubagentCallsSection({
   source,
   liveCalls,
+  stopRequested,
 }: {
   source?: CallLogSource
   liveCalls?: ConsoleCallLogDetail[]
+  stopRequested?: boolean
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const [expandedCallId, setExpandedCallId] = useState<string>()
@@ -251,6 +260,7 @@ export function SubagentCallsSection({
               call={call}
               source={source}
               liveDetail={liveById.get(call.call_id)}
+              stopRequested={stopRequested}
               open={expandedCallId === call.call_id}
               onOpenChange={(open) => setExpandedCallId(open ? call.call_id : undefined)}
             />

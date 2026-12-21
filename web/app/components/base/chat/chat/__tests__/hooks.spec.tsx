@@ -27,7 +27,10 @@ const streams = await vi.hoisted(async () => {
   return createStreamRecorder({ post: ssePost, get: sseGet })
 })
 
-vi.mock('@/service/event-stream', () => ({ streamEvents: streams.streamEvents }))
+vi.mock('@/service/event-stream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/event-stream')>()),
+  streamEvents: streams.streamEvents,
+}))
 vi.mock('@/service/workflow-events', () => ({
   workflowRunEventsRequest: streams.workflowRunEventsRequest,
 }))
@@ -749,12 +752,21 @@ describe('useChat', () => {
       })
       act(() => {
         resumedCallbacks.onThought({ id: 'th-a', tool: 'tool_a', observation: '' })
+        resumedCallbacks.onFile({ id: 'file-a', type: 'document', url: 'result-a.pdf' })
         resumedCallbacks.onThought({ id: 'th-b', tool: 'tool_b', observation: '' })
-        resumedCallbacks.onThought({ id: 'th-a', tool: 'tool_a', observation: 'result a' })
+        resumedCallbacks.onThought({
+          id: 'th-a',
+          tool: 'tool_a',
+          observation: 'result a',
+          message_files: ['file-a'],
+        })
         resumedCallbacks.onThought({ id: 'th-b', tool: 'tool_b', observation: 'result b' })
       })
 
       const response = result.current.chatList[result.current.chatList.length - 1]
+      expect(response!.agent_thoughts![0]!.message_files).toEqual([
+        expect.objectContaining({ id: 'file-a', url: 'result-a.pdf' }),
+      ])
       expect(response!.agent_thoughts!.map((thought) => [thought.id, thought.observation])).toEqual(
         [
           ['th-a', 'result a'],
@@ -1048,7 +1060,8 @@ describe('useChat', () => {
       expect(result.current.isResponding).toBe(false)
     })
 
-    it('should handle file uploads in onFile', () => {
+    // spec: webapp-runtime-and-conversations/legacy-agent-tool-attachments-remain-available-when-the-tool-step-completes
+    it('keeps the tool attachment and answer when a thought update carries file IDs', () => {
       let callbacks: HookCallbacks
 
       vi.mocked(ssePost).mockImplementation(async (url, params, options) => {
@@ -1073,14 +1086,33 @@ describe('useChat', () => {
           url: 'doc.pdf',
           transferMethod: 'local_file',
         })
+        callbacks.onThought({
+          id: 'th-1',
+          message_id: 'm-4',
+          observation: 'Generated a file',
+          message_files: ['missing-file', 'f-2'],
+        })
+        callbacks.onThought({
+          id: 'th-2',
+          message_id: 'm-4',
+          thought: 'Here is your file.',
+          message_files: ['unresolved-file'],
+        })
       })
 
       const lastResponse = result.current.chatList[1]
       expect(lastResponse!.message_files).toEqual([
         expect.objectContaining({ id: 'f-1', url: 'img.png' }),
       ])
-      expect(lastResponse!.agent_thoughts![0]!.message_files).toEqual([
-        expect.objectContaining({ id: 'f-2', url: 'doc.pdf' }),
+      expect(lastResponse!.agent_thoughts).toEqual([
+        expect.objectContaining({
+          observation: 'Generated a file',
+          message_files: [expect.objectContaining({ id: 'f-2', url: 'doc.pdf' })],
+        }),
+        expect.objectContaining({
+          thought: 'Here is your file.',
+          message_files: [],
+        }),
       ])
     })
 
@@ -1224,6 +1256,131 @@ describe('useChat', () => {
       expect(result.current.chatList.at(-1)?.isError).toBe(true)
       expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
     })
+
+    it('keeps the WebApp stream and task id available when a Chatflow stop fails', async () => {
+      const stop = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Stop rejected'))
+        .mockResolvedValue({ result: 'success' })
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, stop),
+      )
+      act(() => {
+        void result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'translate' },
+          { isPublicAPI: true },
+        )
+      })
+      const callbacks = ssePost.mock.calls[0]![2] as HookCallbacks
+      const controller = new AbortController()
+      act(() => {
+        callbacks.getAbortController(controller)
+        callbacks.onWorkflowStarted({
+          workflow_run_id: 'run',
+          task_id: 'task',
+          message_id: 'answer',
+        })
+        callbacks.onData('Partial', true, { messageId: 'answer' })
+      })
+      await act(async () => {
+        await result.current.handleStop()
+      })
+      expect(toast.error).toHaveBeenCalledOnce()
+      expect(controller.signal.aborted).toBe(false)
+      expect(result.current.isResponding).toBe(true)
+      act(() => callbacks.onData(' answer', false, { messageId: 'answer' }))
+      expect(result.current.chatList.at(-1)).toMatchObject({
+        content: 'Partial answer',
+        workflowProcess: { status: 'running' },
+      })
+      await act(async () => {
+        await result.current.handleStop()
+      })
+      expect(stop).toHaveBeenNthCalledWith(2, 'task')
+      expect(result.current.chatList.at(-1)?.workflowProcess?.status).toBe('stop_unconfirmed')
+      act(() => callbacks.onWorkflowFinished({ data: { status: 'stopped' } }))
+      expect(result.current.chatList.at(-1)?.workflowProcess?.status).toBe('stopped')
+    })
+
+    it.each([false, true])(
+      'retains Chatflow output and traces until the server confirms a stop (replay=%s)',
+      async (replay) => {
+        vi.useFakeTimers()
+        try {
+          const stop = vi.fn().mockResolvedValue({ result: 'success' })
+          const { result } = renderHookWithConsoleQuery(() =>
+            useChat(undefined, undefined, undefined, stop),
+          )
+          act(() => {
+            void result.current.handleSend(
+              streams.sender('chat-messages'),
+              { query: 'translate' },
+              { isPublicAPI: true },
+            )
+          })
+          const callbacks = ssePost.mock.calls[0]![2] as HookCallbacks
+          const controller = new AbortController()
+          act(() => {
+            callbacks.getAbortController(controller)
+            callbacks.onWorkflowStarted({
+              workflow_run_id: 'run',
+              task_id: 'task',
+              message_id: 'answer',
+            })
+            callbacks.onNodeStarted({
+              data: { id: 'execution', node_id: 'agent', node_type: 'agent' },
+            })
+            callbacks.onData('Partial', true, {
+              messageId: 'answer',
+              conversationId: 'conversation',
+            })
+          })
+          await act(async () => {
+            await result.current.handleStop()
+          })
+          expect(stop).toHaveBeenCalledExactlyOnceWith('task')
+          expect(result.current.isResponding).toBe(false)
+          expect(result.current.chatList.at(-1)?.workflowProcess).toMatchObject({
+            status: 'stop_unconfirmed',
+            tracing: [{ id: 'execution', status: 'stop_unconfirmed' }],
+          })
+          expect(controller.signal.aborted).toBe(false)
+          if (replay) {
+            await act(async () => {
+              await callbacks.onCompleted()
+              await vi.advanceTimersByTimeAsync(1500)
+            })
+          }
+          const replayRequest = [
+            '/workflow/run/events?include_state_snapshot=true&continue_on_pause=true',
+            expect.any(Object),
+            expect.objectContaining({ isPublicAPI: true }),
+          ]
+          expect(sseGet.mock.calls).toEqual(replay ? [replayRequest] : [])
+          const terminal = replay ? (sseGet.mock.calls[0]![2] as HookCallbacks) : callbacks
+          await act(async () => {
+            terminal.onWorkflowFinished({
+              workflow_run_id: 'run',
+              data: { id: 'run', status: 'stopped', error: 'User requested stop' },
+            })
+            if (!replay) await callbacks.onCompleted()
+            await vi.advanceTimersByTimeAsync(5000)
+          })
+          expect(sseGet).toHaveBeenCalledTimes(replay ? 1 : 0)
+          expect(controller.signal.aborted).toBe(true)
+          expect(result.current.chatList.at(-1)).toMatchObject({
+            content: 'Partial',
+            workflowProcess: {
+              status: 'stopped',
+              tracing: [{ id: 'execution', status: 'stopped' }],
+            },
+          })
+        } finally {
+          vi.useRealTimers()
+        }
+      },
+    )
 
     it('does not mark a stopped answer as failed', async () => {
       const { result } = renderHookWithConsoleQuery(() => useChat({} as ChatConfig))
@@ -2785,6 +2942,148 @@ describe('useChat', () => {
   })
 
   describe('handleStop and handleRestart', () => {
+    const activeCall = {
+      call_id: 'child',
+      target_id: 'target',
+      target_kind: 'dify',
+      created_at: '2026-12-10T00:00:00Z',
+      status: 'running',
+      status_details: { lifecycle_status: 'running' },
+      reply_state: 'pending',
+    } as const
+
+    function startAgentCall(onGetConversationMessages?: () => Promise<unknown>) {
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(
+          undefined,
+          undefined,
+          undefined,
+          vi.fn().mockResolvedValue(undefined),
+          undefined,
+          undefined,
+          undefined,
+          {
+            isNewAgent: true,
+          },
+        ),
+      )
+      act(() => {
+        void result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'Delegate' },
+          { onGetConversationMessages },
+        )
+      })
+      const callbacks = vi.mocked(ssePost).mock.calls[0]![2] as HookCallbacks
+      act(() => {
+        callbacks.onData('Partial answer', true, {
+          event: 'agent_message',
+          messageId: 'answer',
+          conversationId: 'conversation',
+        })
+        callbacks.onAgentCall({
+          task_id: 'task',
+          conversation_id: 'conversation',
+          message_id: 'answer',
+          data: {
+            ...activeCall,
+            messages: [
+              {
+                sequence: 1,
+                role: 'subagent',
+                type: 'progress',
+                payload: 'First update',
+                created_at: activeCall.created_at,
+              },
+            ],
+          },
+        })
+      })
+      return result
+    }
+
+    it('retains the streamed answer and exchanges while waiting for the recorded child outcome', async () => {
+      vi.useFakeTimers()
+      try {
+        const stopped = {
+          ...activeCall,
+          status: 'stopped',
+          status_details: { lifecycle_status: 'stopped' },
+          status_message: 'Stopped because the parent run ended.',
+          reply_state: 'no_reply',
+          messages: [
+            {
+              sequence: 2,
+              role: 'subagent',
+              type: 'progress',
+              payload: 'Last update',
+              created_at: activeCall.created_at,
+            },
+          ],
+        }
+        const failed = {
+          ...activeCall,
+          call_id: 'other',
+          status: 'failed',
+          status_details: { lifecycle_status: 'failed' },
+          status_message: 'The Agent execution failed.',
+          reply_state: 'no_reply',
+        }
+        const history = vi
+          .fn()
+          .mockResolvedValueOnce({ data: [{ id: 'answer', agent_calls: [activeCall, failed] }] })
+          .mockResolvedValue({ data: [{ id: 'answer', answer: '', agent_calls: [stopped] }] })
+        const result = startAgentCall(history)
+        let stop: Promise<unknown>
+        await act(async () => {
+          stop = result.current.handleStop()
+        })
+        expect(result.current.chatList.at(-1)?.agent_calls).toMatchObject([
+          { status: 'stop_unconfirmed', status_details: { lifecycle_status: 'running' } },
+          failed,
+        ])
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(500)
+          await stop!
+        })
+        expect(result.current.chatList.at(-1)).toMatchObject({
+          isError: false,
+          agent_response_parts: [
+            { type: 'message', content: 'Partial answer' },
+            { type: 'agent_call', callId: 'child' },
+            { type: 'agent_call', callId: 'other' },
+          ],
+          agent_calls: [
+            {
+              status: 'stopped',
+              status_message: stopped.status_message,
+              messages: [{ payload: 'First update' }, { payload: 'Last update' }],
+            },
+            failed,
+          ],
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(['missing', 'failed'])(
+      'leaves an active call unconfirmed when history is %s',
+      async (state) => {
+        const result = startAgentCall(
+          state === 'failed' ? vi.fn().mockRejectedValue(new Error('offline')) : undefined,
+        )
+        await act(async () => {
+          await result.current.handleStop()
+        })
+        expect(result.current.chatList.at(-1)?.agent_calls?.[0]).toMatchObject({
+          status: 'stop_unconfirmed',
+          status_details: { lifecycle_status: 'running' },
+          messages: [{ payload: 'First update' }],
+        })
+      },
+    )
+
     it('reloads authoritative Agent activity after stopping the live SSE consumer', async () => {
       const stopChat = vi.fn().mockResolvedValue(undefined)
       const toolActivity = {

@@ -23,6 +23,7 @@ import {
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { setupFakeApi } from '@/test/fake-api'
 import { AgentCallAgents } from '../configuration/call-agents'
+import { AgentConfigApiContextProvider } from '../configuration/config-context'
 import { AgentPromptEditor } from '../configuration/prompt-editor'
 import { createAgentPromptEnvironment } from './agent-prompt-editor-test-env'
 
@@ -48,8 +49,33 @@ const promptReference = (agent: CallTargetListItem) => `[§agent:${agent.target.
 let savedCandidates: AgentCallCandidateRef[]
 let canConnectExternal: boolean
 
+const workflow = { appId: TEST_AGENT_ID, nodeId: 'agent-node' }
 const fake = setupFakeApi({
   console: {
+    apps: {
+      byAppId: {
+        workflows: {
+          draft: {
+            nodes: {
+              byNodeId: {
+                agentComposer: {
+                  callAgents: {
+                    get: () => ({
+                      items: [externalAgent],
+                      has_more: false,
+                      can_connect_external: false,
+                    }),
+                    references: {
+                      get: () => ({ items: [{ ...externalAgent, state: 'available' }] }),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
     agent: {
       inviteOptions: {
         get: () => ({
@@ -116,7 +142,13 @@ async function setup({
   prompt = '',
   existing = [],
   canConnect = false,
-}: { prompt?: string; existing?: CallTargetListItem[]; canConnect?: boolean } = {}) {
+  inWorkflow = false,
+}: {
+  inWorkflow?: boolean
+  prompt?: string
+  existing?: CallTargetListItem[]
+  canConnect?: boolean
+} = {}) {
   await page.viewport(1315, 873)
   savedCandidates = existing.map(({ target }) => toCandidate(target))
   canConnectExternal = canConnect
@@ -136,9 +168,15 @@ async function setup({
 
   function refreshReferences() {
     return queryClient.invalidateQueries({
-      queryKey: consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
-        input: { params: { agent_id: TEST_AGENT_ID } },
-      }),
+      queryKey: inWorkflow
+        ? consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.references.get.queryKey(
+            {
+              input: { params: { app_id: workflow.appId, node_id: workflow.nodeId } },
+            },
+          )
+        : consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+            input: { params: { agent_id: TEST_AGENT_ID } },
+          }),
     })
   }
 
@@ -190,7 +228,13 @@ async function setup({
   await render(
     wrap(
       <I18nextProvider i18n={i18n}>
-        <ConfigurePanel />
+        {inWorkflow ? (
+          <AgentConfigApiContextProvider value={{ agentId: 'agent-prompt', workflow }}>
+            <ConfigurePanel />
+          </AgentConfigApiContextProvider>
+        ) : (
+          <ConfigurePanel />
+        )}
       </I18nextProvider>,
     ),
   )
@@ -226,6 +270,23 @@ it.each(availableAgents)(
     await expect.element(roster.getByText(agent.name, { exact: true })).toBeVisible()
   },
 )
+
+// spec: agent-v2-authoring/mention-a-callable-agent-in-a-workflow
+it('uses the node catalog and reference status for a Workflow @ mention', async () => {
+  const { editor, picker, roster, readPrompt, onAdd } = await setup({ inWorkflow: true })
+  await editor.click()
+  await userEvent.keyboard('@')
+  await picker.getByRole('button', { name: new RegExp(externalAgent.name) }).click()
+  await expect.poll(readPrompt).toContain(promptReference(externalAgent))
+  await expect.element(roster.getByText(externalAgent.name, { exact: true })).toBeVisible()
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(externalAgent.target)
+  const calls = fake.console.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents
+  const params = { app_id: workflow.appId, node_id: workflow.nodeId }
+  expect(calls.get).toHaveBeenCalledWith(expect.objectContaining({ params }))
+  expect(calls.references.get).toHaveBeenCalledWith({ params })
+  expect(fake.console.agent.byAgentId.composer.callAgents.get).not.toHaveBeenCalled()
+  expect(fake.console.agent.byAgentId.composer.callAgents.references.get).not.toHaveBeenCalled()
+})
 
 it('opens the picker from Mention and inserts the chosen Agent at the end of Prompt', async () => {
   const { editor, picker, roster, readPrompt, onAdd } = await setup()

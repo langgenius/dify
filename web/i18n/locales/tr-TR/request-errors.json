@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "Planınızın bilgi tabanı istek hızı sınırına ulaşıldı. Daha sonra tekrar deneyin veya planınızı yükseltin.",
   "planLimit.members": "Planınızın üye sınırına ulaşıldı. Daha fazla eklemek için planınızı yükseltin.",
   "planLimit.paidPlan": "Bu özellik ücretli bir plan gerektirir. Kullanmak için planınızı yükseltin.",
-  "planLimit.vectorSpace": "Planınızın bilgi depolama alanı dolu. Planınızı yükseltin veya yer açın.",
+  "planLimit.vectorSpace": "Planınızın bilgi tabanı vektör depolama alanı dolu. Planınızı yükseltin veya yer açın.",
   "planLimit.workspaceCustom": "Çalışma alanı özelleştirme planınıza dahil değil. Kullanmak için planınızı yükseltin.",
   "template.dataset_name_duplicate": "“{{name}}” adlı bir bilgi tabanı zaten var. Başka bir ad seçin.",
   "template.email_change_rate_limit_exceeded": "Çok fazla e-posta değiştirme e-postası gönderildi. {{minutes}} dakika sonra tekrar deneyin.",

@@ -46,10 +46,9 @@ describe('Builder initial Chatflow routing', () => {
     const canvas = initialCanvas()
     const data = canvas.nodes[1]!.data!
     data.model = {
+      ...llmDefault.defaultValue.model,
       provider: 'openai',
       name: 'gpt-4o',
-      mode: 'chat',
-      completion_params: { temperature: 0.7 },
     }
     data.memory = { ...(data.memory as object), role_prefix: { user: '', assistant: '' } }
     data.model_selector = undefined
@@ -75,6 +74,11 @@ describe('Builder initial Chatflow routing', () => {
     ],
     ['context', 1, { context: { enabled: true, variable_selector: ['knowledge', 'result'] } }],
     ['model parameters', 1, { model: { mode: 'chat', completion_params: { temperature: 0.3 } } }],
+    [
+      'temperature at the former default',
+      1,
+      { model: { mode: 'chat', completion_params: { temperature: 0.7 } } },
+    ],
     ['model selector', 1, { model_selector: ['env', 'model'] }],
     [
       'memory',

@@ -13,8 +13,8 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { consoleQuery } from '@/service/console'
-import { fetchPipelineWorkflowDraft } from '@/service/workflow'
 import { getErrorMessage } from '@/utils/error-message'
+import { prepareImportedPipelineDraft } from '../utils/imported-draft'
 
 type VersionInfo = {
   importedVersion: string
@@ -74,7 +74,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
   )
   const updateWorkflow = useCallback(
     async (pipelineId: string) => {
-      const { graph, hash, rag_pipeline_variables } = await fetchPipelineWorkflowDraft(pipelineId)
+      const { graph, hash, rag_pipeline_variables } = await prepareImportedPipelineDraft(pipelineId)
       const { nodes, edges, viewport } = graph
       eventEmitter?.emit({
         type: WORKFLOW_DATA_UPDATE,
@@ -98,8 +98,11 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
         notifyError()
         return
       }
-      // The import is saved; a failed canvas reload leaves the old graph on screen.
-      void updateWorkflow(pipelineId).catch(reportRequestError)
+      // The import is already saved. Check plugins while the canvas reloads.
+      const dependencyCheck = handleCheckPluginDependencies(pipelineId, true).catch(
+        reportRequestError,
+      )
+      await updateWorkflow(pipelineId).catch(reportRequestError)
       onImport?.()
       const isWarning = status === DSLImportStatus.COMPLETED_WITH_WARNINGS
       toast(
@@ -111,7 +114,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
           description: isWarning && t(($) => $['common.importWarningDetails'], { ns: 'workflow' }),
         },
       )
-      await handleCheckPluginDependencies(pipelineId, true)
+      await dependencyCheck
       setLoading(false)
       onCancel()
     },
@@ -167,8 +170,8 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
       const { status, pipeline_id, error } = await importDSLConfirm({
         params: { import_id: importId },
       })
-      if (status === DSLImportStatus.COMPLETED) {
-        await completeImport(pipeline_id)
+      if (isCompletedStatus(status)) {
+        await completeImport(pipeline_id, status)
         return
       }
       if (status === DSLImportStatus.FAILED) notifyError(error)

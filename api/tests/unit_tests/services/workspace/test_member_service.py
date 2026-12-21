@@ -130,6 +130,21 @@ class RecordedRoleAssignments:
 
 class TestMemberServiceCases:
     @staticmethod
+    def test_active_role_rechecks_account_status(
+        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
+    ) -> None:
+        workspace_id, _, member_id = members
+        member = sqlite_session.get_one(Account, member_id)
+        member.status = AccountStatus.ACTIVE
+        sqlite_session.commit()
+        assert account_domain.members.require_active_role(workspace_id, member_id) == TenantAccountRole.NORMAL
+
+        member.status = AccountStatus.BANNED
+        sqlite_session.commit()
+        with pytest.raises(AccountNotFoundError):
+            account_domain.members.require_active_role(workspace_id, member_id)
+
+    @staticmethod
     @pytest.mark.parametrize("existing_member", [True, False])
     def test_join_rejects_a_second_owner_without_changing_membership(
         account_domain: AccountDomain, members: tuple[str, str, str], existing_member: bool

@@ -125,11 +125,13 @@ const NodePanel = ({
     'workflowHumanInput',
     'runLog',
     'agentRoster',
+    'agentV2',
   ])
   const docLink = useDocLink()
   const detailsId = useId()
   const Header = hideProcessDetail ? 'div' : 'button'
   const statusLabels: Record<string, string> = {
+    stop_unconfirmed: t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' }),
     succeeded: t(($) => $['tracing.status.succeeded'], { ns: 'workflow' }),
     failed: t(($) => $['tracing.status.failed'], { ns: 'workflow' }),
     stopped: t(($) => $['tracing.status.stopped'], { ns: 'workflow' }),
@@ -158,7 +160,21 @@ const NodePanel = ({
   const isAgentNode = nodeInfo.node_type === BlockEnum.Agent && !!nodeInfo.agentLog?.length
   const isToolNode = nodeInfo.node_type === BlockEnum.Tool && !!nodeInfo.agentLog?.length
   const toolCalls = getToolCalls(nodeInfo)
-  const liveSubagentCalls = subagentCalls?.kind === 'draft' ? nodeInfo.subagentCalls : undefined
+  const previewNode =
+    subagentCalls?.kind === 'preview'
+      ? subagentCalls.executions.get(nodeInfo.node_execution_id ?? nodeInfo.id)
+      : undefined
+  const liveSubagentCalls =
+    subagentCalls?.kind === 'draft'
+      ? nodeInfo.subagentCalls
+      : previewNode?.node_id === nodeInfo.node_id
+        ? previewNode?.subagentCalls
+        : undefined
+  const stopRequested = displayStatus === 'stopped' || displayStatus === 'stop_unconfirmed'
+  // Aborted executions can lack the binding in process_data.
+  const stoppedAgent =
+    stopRequested &&
+    (nodeInfo.node_type === BlockEnum.Agent || nodeInfo.node_type === BlockEnum.AgentV2)
   const subagentCallSource =
     subagentCalls?.kind === 'workflow' && subagentCalls.nodeExecutionIds.has(nodeInfo.id)
       ? {
@@ -172,7 +188,7 @@ const NodePanel = ({
       : subagentCalls?.kind === 'draft' &&
           nodeInfo.status !== 'running' &&
           nodeInfo.status !== 'paused' &&
-          (liveSubagentCalls?.length || isBoundAgentV2Execution(nodeInfo))
+          (liveSubagentCalls?.length || stoppedAgent || isBoundAgentV2Execution(nodeInfo))
         ? {
             kind: 'draft' as const,
             params: {
@@ -257,6 +273,11 @@ const NodePanel = ({
             {!collapseState && (
               <div className="flex flex-col gap-1">
                 <div className={cn('empty:hidden', hideInfo && 'px-2! py-0.5!')}>
+                  {displayStatus === 'stop_unconfirmed' && (
+                    <StatusContainer status="stopped">
+                      {statusLabels.stop_unconfirmed}
+                    </StatusContainer>
+                  )}
                   {displayStatus === 'stopped' && (
                     <StatusContainer status="stopped">
                       {t(($) => $['tracing.stopBy'], {
@@ -308,7 +329,11 @@ const NodePanel = ({
                   <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
                 )}
                 {(subagentCallSource || !!liveSubagentCalls?.length) && (
-                  <SubagentCallsSection source={subagentCallSource} liveCalls={liveSubagentCalls} />
+                  <SubagentCallsSection
+                    source={subagentCallSource}
+                    liveCalls={liveSubagentCalls}
+                    stopRequested={stopRequested}
+                  />
                 )}
                 {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
                   <AgentLogTrigger

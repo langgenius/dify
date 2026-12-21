@@ -1,11 +1,12 @@
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ExtraContent } from '../chat/type'
-import type { Callback, ChatConfig, ChatItem, OnFeedback } from '../types'
+import type { Callback, ChatConfig, ChatItem, ChatItemInTree, OnFeedback } from '../types'
 import type { AppData, ConversationItem } from '@/models/share'
 import type { HumanInputFilledFormData, HumanInputFormData } from '@/types/workflow'
 import {
   hashKey,
+  queryOptions,
   useIsMutating,
   useMutation,
   useQuery,
@@ -42,13 +43,14 @@ import {
 } from '@/service/share'
 import {
   EnvironmentConversationNotFoundError,
-  shareChatListQueryOptions,
+  shareChatListQuery,
   shareConversationNameQueryOptions,
   shareConversationsQueryOptions,
   shareQueryKeys,
 } from '@/service/share-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
+import { readHistoryAgentCalls } from '../chat/agent-call-history'
 import { enrichSubmittedHumanInputFormData } from '../chat/answer/human-input-content/submitted-utils'
 import {
   buildChatItemTree,
@@ -430,6 +432,7 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
     newChatList.push({
       id: item.id,
       content: item.answer,
+      agent_calls: isNewAgent ? readHistoryAgentCalls(item) : undefined,
       agent_thoughts: addFileInfos(
         item.agent_thoughts ? sortAgentSorts(item.agent_thoughts) : item.agent_thoughts,
         item.message_files,
@@ -456,6 +459,33 @@ function getFormattedChatList(messages: any[], { isNewAgent }: { isNewAgent: boo
   })
   return newChatList
 }
+
+type ChatHistory = {
+  tree: ChatItemInTree[]
+  inputs?: Record<string, unknown>
+}
+
+export function chatHistoryQueryOptions(
+  params: Parameters<typeof shareChatListQuery>[0],
+  isNewAgent: boolean,
+) {
+  const query = shareChatListQuery(params, {
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  return queryOptions({
+    ...query,
+    queryKey: [...query.queryKey, 'history', isNewAgent] as const,
+    queryFn: async (): Promise<ChatHistory> => {
+      const { data } = await query.queryFn()
+      return {
+        tree: buildChatItemTree(getFormattedChatList(data, { isNewAgent })),
+        inputs: data.at(-1)?.inputs,
+      }
+    },
+  })
+}
+
 export const useChatWithHistory = (
   installedAppInfo?: InstalledAppResponse,
   { isNewAgent = false }: { isNewAgent?: boolean } = {},
@@ -562,17 +592,9 @@ export const useChatWithHistory = (
     error: appChatListError,
     isLoading: appChatListDataLoading,
   } = useQuery(
-    shareChatListQueryOptions(
-      {
-        conversationId: chatShouldReloadKey,
-        appSourceType,
-        appId,
-      },
-      {
-        enabled: !!chatShouldReloadKey,
-        refetchOnWindowFocus: false,
-        refetchOnReconnect: false,
-      },
+    chatHistoryQueryOptions(
+      { conversationId: chatShouldReloadKey, appSourceType, appId },
+      isNewAgent,
     ),
   )
   const queryClient = useQueryClient()
@@ -601,13 +623,7 @@ export const useChatWithHistory = (
     if (appChatListError instanceof EnvironmentConversationNotFoundError)
       handleConversationIdInfoChange('')
   }, [appChatListError, handleConversationIdInfoChange])
-  const appPrevChatTree = useMemo(
-    () =>
-      currentConversationId && appChatListData?.data.length
-        ? buildChatItemTree(getFormattedChatList(appChatListData.data, { isNewAgent }))
-        : [],
-    [appChatListData, currentConversationId, isNewAgent],
-  )
+  const appPrevChatTree = useMemo(() => appChatListData?.tree ?? [], [appChatListData])
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
     return appPinnedConversationData?.data || []
@@ -745,9 +761,9 @@ export const useChatWithHistory = (
     return conversationItem
   }, [conversationList, currentConversationId, pinnedConversationList])
   const currentConversationLatestInputs = useMemo(() => {
-    if (!currentConversationId || !appChatListData?.data.length)
+    if (!currentConversationId || !appChatListData?.tree.length)
       return newConversationInputsRef.current || {}
-    return appChatListData.data.slice().pop().inputs || {}
+    return appChatListData.inputs ?? {}
   }, [appChatListData, currentConversationId])
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},

@@ -45,17 +45,10 @@ from services.entities.dsl_entities import (
     dsl_app_mode,
     ensure_import_listed,
 )
+from services.errors.app import ConsoleAppNotFoundError, ConsoleResourceLookupError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
 logger = logging.getLogger(__name__)
-
-
-class ConsoleResourceLookupError(Exception):
-    """A scoped resource lookup failed before the requested operation could proceed."""
-
-
-class ConsoleAppNotFoundError(ConsoleResourceLookupError):
-    """The App is absent or not visible to the caller."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -150,7 +150,11 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         session: Session,
     ) -> None:
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
-            vector = Vector(dataset, session=session)
+            vector = (
+                self._load_vector_factory(dataset, session)
+                if self._load_vector_factory is not None
+                else Vector(dataset, session=session)
+            )
             for document in documents:
                 child_documents = document.children
                 if child_documents:

@@ -3,6 +3,7 @@
 import type { ToolSettingTarget } from './types'
 import type { ToolValue } from '@/app/components/workflow/block-selector/types'
 import type { AgentCliTool, AgentTool } from '@/features/agent-v2/agent-composer/form-state'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import {
@@ -76,40 +77,32 @@ export function useProviderToolSettingsSurface() {
 export function useCliToolDialogSurface() {
   const saveCliTool = useSetAtom(saveCliToolAtom)
   const removeCliTool = useSetAtom(removeCliToolAtom)
-  const [isCliToolDialogOpen, setIsCliToolDialogOpen] = useState(false)
-  const [editingCliTool, setEditingCliTool] = useState<AgentCliTool | null>(null)
+  const [cliToolDialog] = useState(() => createDialogHandle<AgentCliTool | null>())
 
   const openCliToolDialog = useCallback(() => {
-    setEditingCliTool(null)
-    setIsCliToolDialogOpen(true)
-  }, [])
+    cliToolDialog.openWithPayload(null)
+  }, [cliToolDialog])
 
-  const editCliTool = useCallback((tool: AgentCliTool) => {
-    setEditingCliTool(tool)
-    setIsCliToolDialogOpen(true)
-  }, [])
+  const editCliTool = useCallback(
+    (tool: AgentCliTool) => {
+      cliToolDialog.openWithPayload(tool)
+    },
+    [cliToolDialog],
+  )
 
   const handleCliDialogSave = useCallback(
     (tool: AgentCliTool) => {
       saveCliTool(tool)
-      setEditingCliTool(null)
+      cliToolDialog.close()
     },
-    [saveCliTool],
+    [cliToolDialog, saveCliTool],
   )
 
-  const handleCliDialogOpenChange = useCallback((open: boolean) => {
-    if (!open) setEditingCliTool(null)
-
-    setIsCliToolDialogOpen(open)
-  }, [])
-
   return {
-    isCliToolDialogOpen,
-    editingCliTool,
+    cliToolDialog,
     deleteCliTool: removeCliTool,
     openCliToolDialog,
     editCliTool,
     handleCliDialogSave,
-    handleCliDialogOpenChange,
   }
 }

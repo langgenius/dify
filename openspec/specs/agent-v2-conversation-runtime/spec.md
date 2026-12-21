@@ -87,6 +87,33 @@ An authorized reader SHALL be able to distinguish conversations delegated to the
 - **WHEN** a message lacks a source and cannot be linked to a delegation to the selected Agent in the current workspace and conversation
 - **THEN** neither the log list nor message history admits it as a delegated message
 
+### Requirement: Inspect delegated activity in Agent logs
+
+Agent logs SHALL show each answer's recorded thoughts, tools and direct Agent Calls in chronological order in a collapsed Thinking section above the answer. Access to the target execution SHALL be checked independently of access to the parent exchange.
+
+#### Scenario: Inspect calls across turns
+
+- **WHEN** a reader expands Thinking on one turn of a conversation
+- **THEN** the reader can inspect each recorded call for that turn, including repeated calls to the same Agent
+- **AND** a call alone is sufficient to show Thinking, while an answer without activity has no empty section
+
+#### Scenario: Locate an authorized target message
+
+- **WHEN** a reader opens a delegated execution from Workflow or Chatflow logs or revisits its link
+- **THEN** the target conversation opens at that message even if the conversation or message is outside the first page
+- **AND** a missing or inaccessible message is not replaced by a different turn
+
+#### Scenario: Keep target access separate
+
+- **WHEN** a reader can inspect a parent exchange but no target execution is available to that reader
+- **THEN** the exchange has no link to target logs
+
+#### Scenario: Return to the immediate caller
+
+- **WHEN** the reader opens an incoming delegation
+- **THEN** the detail identifies the immediate caller by its available name or a generic delegation label
+- **AND** only an authorized caller location enables navigation to the originating Agent message or workflow call
+
 ### Requirement: Read Agent Calls from published Chatflow conversations
 
 An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.
@@ -158,6 +185,29 @@ An authorized reader SHALL receive a safe explanation of a known failure on the 
 
 - **WHEN** the Parent stops waiting or the child is cancelled without a confirmed failure
 - **THEN** the Call does not show a failure explanation
+
+### Requirement: Explain individual calls in Thinking
+
+Console Preview and the published Web App SHALL show each direct call using the target information supplied for that call. They SHALL keep unsuccessful outcomes and available explanations visible when the parent finishes, without labeling a successful call as a failure.
+
+#### Scenario: Keep the called Agent visible
+
+- **WHEN** a Dify Agent is removed from the draft after a call
+- **THEN** its supplied name and icon remain visible in the current conversation
+- **AND** a published Web App reader can see the supplied identity without access to the candidate directory
+
+#### Scenario: Distinguish a missing input from business output
+
+- **WHEN** a child ends with a confirmed input gap
+- **THEN** Thinking shows the reason, missing information, completed work and any artifacts once
+- **AND** a continuation without a gap displays its own output even if it resembles a gap
+- **AND** Workflow logs retain the original output
+
+#### Scenario: Explain external authorization
+
+- **WHEN** an External Agent requests authorization
+- **THEN** Thinking and log messages preserve the provider's question and explain that the call ended and must be started again after authorization
+- **AND** only a confirmed available, valid authorization destination is offered in a new tab
 
 ## Verification References
 

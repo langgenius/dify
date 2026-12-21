@@ -21,10 +21,7 @@ import { v4 as uuid } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
-import {
-  agentSoulConfigToFormState,
-  formStateToAgentSoulConfig,
-} from '@/features/agent-v2/agent-composer/conversions'
+import { formStateToAgentSoulConfig } from '@/features/agent-v2/agent-composer/conversions'
 import {
   useKnowledgeValidationMessage,
   validateKnowledgeRetrievals,
@@ -39,6 +36,7 @@ import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { canAdvanceComposerBaseline, SERVER_OWNED_DRAFT_FIELDS } from './composer-baseline'
 import {
   checkPromptAgentReferences,
   getCallAgentPublishIssues,
@@ -51,8 +49,6 @@ import {
 } from './tool-provider-catalog'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
-const SERVER_OWNED_DRAFT_FIELDS = ['config_files', 'call_agents', 'allow_temporary_agents'] as const
-const COMPOSER_BASELINE_FIELDS_TO_IGNORE = [...SERVER_OWNED_DRAFT_FIELDS, 'config_skills'] as const
 
 type AgentCallCommand =
   | { type: 'add'; target: CallTargetIdentity }
@@ -75,26 +71,6 @@ type ComposerSaveCommand = DraftSave | AgentCallCommand | SetAllowTemporaryAgent
 function isUncertainComposerSave(status: number | undefined) {
   // A missing response or a server failure can follow a committed mutation.
   return status === undefined || status >= 500 || status === 408
-}
-
-function canAdvanceComposerBaseline(
-  previous: AgentSoulConfig,
-  latest: AgentSoulConfig,
-  intended: AgentSoulConfig,
-) {
-  if (
-    !isEqual(
-      omit(previous, COMPOSER_BASELINE_FIELDS_TO_IGNORE),
-      omit(latest, COMPOSER_BASELINE_FIELDS_TO_IGNORE),
-    )
-  )
-    return false
-
-  // Skill upload and removal can write the server draft before the form commits those edits.
-  return (
-    isEqual(previous.config_skills, latest.config_skills) ||
-    isEqual(agentSoulConfigToFormState(latest).skills, agentSoulConfigToFormState(intended).skills)
-  )
 }
 
 export type AgentConfigurePublishResult = {

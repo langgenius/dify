@@ -1,11 +1,12 @@
 """Application service for resolving web-app access."""
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Protocol
 
 from enums import WebAppAccessMode
-
-_PERMISSION_CHECK_MODES = frozenset({WebAppAccessMode.PRIVATE, WebAppAccessMode.PRIVATE_ALL})
+from services.entities.passport_entities import WebAppGrant
+from services.web_passport_service import WebAppAuthType, WebPassportAccessDeniedError, resolve_web_app_auth_type
 
 
 class WebAppAccessQuery(Protocol):
@@ -16,6 +17,8 @@ class WebAppAccessQuery(Protocol):
 
 class WebAppAccessPolicyGateway(Protocol):
     def get_access_mode(self, app_id: str) -> WebAppAccessMode: ...
+
+    def sso_updated_at(self, *, external: bool) -> datetime: ...
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool: ...
 
@@ -60,11 +63,9 @@ class WebAppAccessQueryService:
         self._get_access_modes: WebAppAccessModesQuery = get_access_modes
         self._get_user_permissions: WebAppUserPermissionsQuery = get_user_permissions
 
-    def get_app_id_by_code(self, app_code: str) -> str:
-        app_id = self._access.find_app_id_by_code(app_code)
-        if app_id is None:
-            raise WebAppAccessAppNotFoundError(f"App with code {app_code} not found")
-        return app_id
+    def is_webapp_auth_enabled(self) -> bool:
+        """Use the same deployment policy for issuance and verification."""
+        return self._webapp_auth_enabled
 
     def resolve_app_id(self, *, app_id: str | None = None, app_code: str | None = None) -> str:
         """Resolve a published public App identity without tokens or user writes."""
@@ -87,10 +88,10 @@ class WebAppAccessQueryService:
         return self.get_configured_access_mode(app_id=app_id)
 
     def get_configured_access_mode(self, *, app_id: str) -> WebAppAccessMode:
-        """Read policy for an App already authorized by a management context.
+        """Read policy for an App already resolved by management or live passport admission.
 
-        Management must be able to configure unpublished or disabled sites.
-        Public callers must use get_access_mode to retain publication admission.
+        Management can configure unpublished sites. Callers without prior publication
+        admission must use get_access_mode. Unavailable Enterprise policy fails closed.
         """
         if not self._webapp_auth_enabled:
             return WebAppAccessMode.PUBLIC
@@ -100,20 +101,37 @@ class WebAppAccessQueryService:
         return self._access.find_app_id_by_code(app_code)
 
     def requires_permission_check(self, app_id: str) -> bool:
-        return self.is_permission_check_required(self._policy.get_access_mode(app_id))
-
-    def requires_authentication(self, app_id: str) -> bool:
-        return self._webapp_auth_enabled and self._policy.get_access_mode(app_id) != WebAppAccessMode.PUBLIC
-
-    @staticmethod
-    def is_permission_check_required(access_mode: str) -> bool:
-        return access_mode in _PERMISSION_CHECK_MODES
+        return resolve_web_app_auth_type(self._policy.get_access_mode(app_id)) == WebAppAuthType.INTERNAL
 
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool:
         if not self._webapp_auth_enabled:
             return True
 
         return self._policy.is_user_allowed(user_id=user_id, app_id=app_id)
+
+    def require_passport_access(self, *, app_id: str, grant: WebAppGrant | None) -> None:
+        """An omitted grant is valid only when Enterprise access checks are disabled."""
+        if grant is None:
+            if self._webapp_auth_enabled:
+                raise WebPassportAccessDeniedError()
+            return
+        if self._policy.get_access_mode(app_id) != grant.access_mode:
+            raise WebPassportAccessDeniedError()
+        self.require_passport_user(app_id=app_id, grant=grant)
+
+    def require_passport_user(self, *, app_id: str, grant: WebAppGrant) -> None:
+        """Apply the same user and SSO policy at admission and after reading runtime configuration."""
+        mode = grant.access_mode
+        if mode == WebAppAccessMode.PUBLIC:
+            return
+        if not grant.user_id or not grant.granted_at:
+            raise WebPassportAccessDeniedError()
+        if resolve_web_app_auth_type(mode) == WebAppAuthType.INTERNAL and not self._policy.is_user_allowed(
+            user_id=grant.user_id, app_id=app_id
+        ):
+            raise WebPassportAccessDeniedError()
+        if grant.granted_at < self._policy.sso_updated_at(external=mode == WebAppAccessMode.SSO_VERIFIED):
+            raise WebPassportAccessDeniedError("SSO settings have been updated. Please re-login.")
 
     def batch_get_access_modes(self, *, app_ids: Sequence[str]) -> Mapping[str, WebAppAccessMode]:
         """Return successfully parsed modes; missing IDs do not grant access."""

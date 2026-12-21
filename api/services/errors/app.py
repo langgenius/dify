@@ -1,6 +1,14 @@
 from services.entities.app_list_entities import AppListMode
 
 
+class ConsoleResourceLookupError(Exception):
+    """A scoped resource lookup failed before the requested operation could proceed."""
+
+
+class ConsoleAppNotFoundError(ConsoleResourceLookupError):
+    """The App is absent or not visible to the caller."""
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
@@ -48,6 +56,16 @@ class IsDraftWorkflowError(Exception):
 
 class WorkflowNotFoundError(Exception):
     pass
+
+
+class WorkflowNotPublishedError(ValueError):
+    """The app has no published workflow to run.
+
+    A ValueError so surfaces that still map any ValueError keep their response.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Workflow not published")
 
 
 class WorkflowIdFormatError(Exception):

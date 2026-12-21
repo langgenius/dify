@@ -1,4 +1,5 @@
 import type { AgentInlineBinding } from '../../block-selector/types'
+import type { AgentDetailError } from './types'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
@@ -9,6 +10,7 @@ import { editorResourceAtom } from '@/app/components/workflow/editor-resource/st
 import { toast } from '@/app/notifications'
 import { useInlineAgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getDefaultAgentSoul } from './agent-soul-config'
 
@@ -28,6 +30,8 @@ const INLINE_AGENT_CREATION_RETRY_COUNT = 5
 export function useAgentRosterDetail(agentId?: string) {
   return useQuery(
     consoleQuery.agent.byAgentId.get.queryOptions({
+      retry: false,
+      meta: { errorToast: false },
       input: agentId
         ? {
             params: {
@@ -37,6 +41,16 @@ export function useAgentRosterDetail(agentId?: string) {
         : skipToken,
     }),
   )
+}
+
+export function useRosterAgentError(error: unknown): AgentDetailError | undefined {
+  const { t } = useTranslation(['workflowAgent'])
+  if (!error) return
+  const status = getHttpErrorStatus(error)
+  // A missing response does not distinguish removal from restricted access.
+  return status === 401 || status === 403 || status === 404 || status === 410
+    ? { kind: 'unavailable', message: t(($) => $['nodes.agent.roster.unavailable']) }
+    : { kind: 'loadFailed', message: t(($) => $['nodes.agent.roster.loadFailed']) }
 }
 
 export function useWorkflowInlineAgentDetail(

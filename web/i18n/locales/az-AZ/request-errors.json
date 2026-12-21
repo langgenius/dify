@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "Planınızın bilik bazası sorğu limiti dolub. Sonra yenidən cəhd edin və ya planınızı yüksəldin.",
   "planLimit.members": "Planınızın üzv limiti dolub. Daha çox əlavə etmək üçün planınızı yüksəldin.",
   "planLimit.paidPlan": "Bu funksiya ödənişli plan tələb edir. İstifadə etmək üçün planınızı yüksəldin.",
-  "planLimit.vectorSpace": "Planınızın bilik saxlama sahəsi doludur. Planınızı yüksəldin və ya yer boşaldın.",
+  "planLimit.vectorSpace": "Planınızın bilik bazası vektor yaddaşı doludur. Planınızı yeniləyin və ya yer boşaldın.",
   "planLimit.workspaceCustom": "İş sahəsinin fərdiləşdirilməsi planınıza daxil deyil. İstifadə etmək üçün planınızı yüksəldin.",
   "template.dataset_name_duplicate": "«{{name}}» adlı bilik bazası artıq mövcuddur. Başqa ad seçin.",
   "template.email_change_rate_limit_exceeded": "Həddindən artıq çox e-poçt dəyişmə məktubu göndərilib. {{minutes}} dəqiqə sonra yenidən cəhd edin.",

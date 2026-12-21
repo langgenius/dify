@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { consoleClient } from '@/service/console'
 import { sendCompletionMessage } from '@/service/debug'
-import { streamEvents, streamGeneratorEvents } from '@/service/event-stream'
+import { abortStoppedStream, streamEvents, streamGeneratorEvents } from '@/service/event-stream'
 import { webAppClient } from '@/service/webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
 import { generateWorkflowStream } from '@/service/workflow-generator'
@@ -510,6 +510,34 @@ describe('generated client streams', () => {
     expect(request.method).toBe('POST')
     expect(request.url.pathname).toBe('/console/api/apps/app-1/completion-messages')
     expect(JSON.parse(request.body)).toEqual({ inputs: { name: 'x' }, response_mode: 'streaming' })
+  })
+
+  it('retires a locally stopped stream without delivering late frames or a synthetic failure', async () => {
+    const onError = vi.fn()
+    const onCompleted = vi.fn()
+    const onData = vi.fn()
+    let controller: AbortController
+    let retired = false
+    async function* frames() {
+      try {
+        yield { event: 'message', answer: 'partial' }
+        abortStoppedStream(controller)
+        yield { event: 'message', answer: 'late' }
+      } finally {
+        retired = true
+      }
+    }
+    streamEvents(async () => frames(), {
+      getAbortController: (value) => (controller = value),
+      onData,
+      onError,
+      onCompleted,
+    })
+    await vi.waitFor(() => expect(retired).toBe(true))
+    expect(onData).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
   })
 
   it('aborts an open stream without a toast', async () => {

@@ -197,7 +197,7 @@
   "planLimit.knowledgeRateLimit": "已達到方案的知識庫請求速率上限。請稍後再試或升級方案。",
   "planLimit.members": "已達到方案的成員數量上限。升級方案以新增更多成員。",
   "planLimit.paidPlan": "此功能需要付費方案。升級方案後即可使用。",
-  "planLimit.vectorSpace": "方案的知識庫儲存空間已滿。升級方案或釋放空間。",
+  "planLimit.vectorSpace": "方案的知識庫向量儲存空間已滿。請升級方案或釋放空間。",
   "planLimit.workspaceCustom": "目前方案不包含工作空間自訂。升級方案後即可使用。",
   "template.dataset_name_duplicate": "名為「{{name}}」的知識庫已存在，請改用其他名稱。",
   "template.email_change_rate_limit_exceeded": "變更電子郵件郵件傳送次數過多，請於 {{minutes}} 分鐘後再試。",

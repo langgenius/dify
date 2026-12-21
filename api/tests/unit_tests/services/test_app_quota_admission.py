@@ -16,6 +16,7 @@ from werkzeug.exceptions import Forbidden
 from constants.oauth_bearer import TokenType
 from controllers.console.wraps import cloud_edition_billing_resource_check
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.requirements import CheckAppQuota
 from controllers.openapi.auth.subjects import AccountSubject
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
@@ -23,7 +24,6 @@ from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import build_roster_agent_package_importer
 from extensions.ext_storage import storage
-from libs.oauth_bearer import AuthContext
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -789,7 +789,7 @@ def test_openapi_check_app_quota_counts_apps_and_roster_agents(
     # Stale-high Billing size=10 with 0 DB rows passes.
     _patch_features(monkeypatch, size=10, limit=1)
     with sqlite_session_factory() as session:
-        ctx = Context(subject=subject, session=session, view_args={"workspace_id": tenant_id})
+        ctx = Context(subject=subject, session=session, view_args={"workspace_id": tenant_id}, grant_scopes=frozenset())
         ctx._workspace = tenant
         CheckAppQuota().run(subject, ctx, session)
 
@@ -798,7 +798,7 @@ def test_openapi_check_app_quota_counts_apps_and_roster_agents(
         _add_roster_agent(session, tenant_id=tenant_id, account_id=account.id, name="Roster Slot")
     _patch_features(monkeypatch, size=0, limit=1)
     with sqlite_session_factory() as session:
-        ctx = Context(subject=subject, session=session, view_args={"workspace_id": tenant_id})
+        ctx = Context(subject=subject, session=session, view_args={"workspace_id": tenant_id}, grant_scopes=frozenset())
         ctx._workspace = tenant
         with pytest.raises(Forbidden, match="limit"):
             CheckAppQuota().run(subject, ctx, session)
@@ -806,7 +806,7 @@ def test_openapi_check_app_quota_counts_apps_and_roster_agents(
     # Unlimited plan passes.
     _patch_features(monkeypatch, size=99, limit=0)
     with sqlite_session_factory() as session:
-        ctx = Context(subject=subject, session=session, view_args={"workspace_id": tenant_id})
+        ctx = Context(subject=subject, session=session, view_args={"workspace_id": tenant_id}, grant_scopes=frozenset())
         ctx._workspace = tenant
         CheckAppQuota().run(subject, ctx, session)
 

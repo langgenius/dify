@@ -124,6 +124,23 @@ def _backfill_removed_member_seat(session: Session, *, workspace_id: str) -> Non
         raise StaleDataError("The disabled membership changed during member seat backfill")
 
 
+def active_member_query(workspace_id: str, account_id: str) -> Select[tuple[TenantAccountRole]]:
+    """Return a role only for a live account with an active seat in this open workspace."""
+    return (
+        select(TenantAccountJoin.role)
+        .select_from(TenantAccountJoin)
+        .join(Account, Account.id == TenantAccountJoin.account_id)
+        .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+        .where(
+            TenantAccountJoin.tenant_id == workspace_id,
+            TenantAccountJoin.account_id == account_id,
+            TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
+            Account.status == AccountStatus.ACTIVE,
+            Tenant.status == TenantStatus.NORMAL,
+        )
+    )
+
+
 class WorkspaceRepository(
     WorkspaceStore,
     WorkspaceQuery,
@@ -147,8 +164,7 @@ class WorkspaceRepository(
 
     @override
     def member_workspace_ids(self, account_id: str) -> list[str]:
-        """The workspaces where the membership check admits the account: it is active, it has a role there and the
-        workspace is not archived. Oldest first, the order the workspace list uses; the id breaks a tie."""
+        """List an active account's open workspaces with active seats, oldest first, breaking ties by id."""
         with self._session_factory() as session:
             return list(
                 session.scalars(
@@ -157,6 +173,7 @@ class WorkspaceRepository(
                     .join(Account, Account.id == TenantAccountJoin.account_id)
                     .where(
                         TenantAccountJoin.account_id == account_id,
+                        TenantAccountJoin.status == TenantAccountJoinStatus.ACTIVE,
                         Account.status == AccountStatus.ACTIVE,
                         Tenant.status != TenantStatus.ARCHIVE,
                     )
@@ -169,19 +186,8 @@ class WorkspaceRepository(
         return self.get_legacy_role(workspace_id=tenant_id, account_id=account_id)
 
     def get_active_account_role(self, *, account_id: str, tenant_id: str) -> TenantAccountRole | None:
-        """Resolve live membership for a queued runtime operation in its original tenant."""
-        with self._session_factory() as session:
-            return session.scalar(
-                select(TenantAccountJoin.role)
-                .join(Account, Account.id == TenantAccountJoin.account_id)
-                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
-                .where(
-                    TenantAccountJoin.tenant_id == tenant_id,
-                    TenantAccountJoin.account_id == account_id,
-                    Account.status == AccountStatus.ACTIVE,
-                    Tenant.status != TenantStatus.ARCHIVE,
-                )
-            )
+        """Return a queued operation's current role only while its original workspace seat remains active."""
+        return self.active_member_role(tenant_id, account_id)
 
     def provision(
         self,
@@ -675,19 +681,9 @@ class WorkspaceRepository(
             ).scalar_one_or_none()
 
     def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None:
-        """Return the current role only for an active account in an open workspace."""
+        """Return the current role only for an active account with an active seat in an open workspace."""
         with self._session_factory() as session:
-            return session.scalar(
-                select(TenantAccountJoin.role)
-                .join(Account, Account.id == TenantAccountJoin.account_id)
-                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
-                .where(
-                    TenantAccountJoin.tenant_id == workspace_id,
-                    TenantAccountJoin.account_id == account_id,
-                    Account.status == AccountStatus.ACTIVE,
-                    Tenant.status == TenantStatus.NORMAL,
-                )
-            )
+            return session.scalar(active_member_query(workspace_id, account_id))
 
     def get_legacy_role(self, *, workspace_id: str, account_id: str) -> str | None:
         """Return one member's role without loading the whole workspace roster."""

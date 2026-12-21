@@ -96,7 +96,7 @@ export function CallAgentRow({
       {canOpenDetails ? (
         <DialogTrigger
           handle={detailsDialog}
-          payload={{ id: target.agent_id, kind: target.kind, icon, role }}
+          payload={{ id: target.agent_id, kind: target.kind, icon, role, state }}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch rounded-sm text-start"
         >
           {content}

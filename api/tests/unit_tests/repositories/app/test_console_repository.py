@@ -100,6 +100,22 @@ def test_console_lookup_hides_backing_only_roster_agent_apps(sqlite_session: Ses
     assert find_console_app(sqlite_session, workspace_id=WORKSPACE, app_id=ordinary.id) is ordinary
 
 
+def test_runtime_app_tracks_its_roster_agent_quota(sqlite_session: Session, repository: ConsoleAppRepository) -> None:
+    tenant = Tenant(name="Workspace")
+    tenant.id = WORKSPACE
+    sqlite_session.add(tenant)
+    app = persist_app(sqlite_session, mode=AppMode.AGENT)
+    agent = make_test_agent(tenant_id=WORKSPACE, app_id=app.id, source=AgentSource.AGENT_APP)
+    sqlite_session.add(agent)
+    sqlite_session.commit()
+    assert repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
+
+    agent.status = AgentStatus.DISABLED
+    sqlite_session.commit()
+    assert app.status == AppStatus.NORMAL
+    assert not repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
+
+
 def test_runtime_app_requires_an_unarchived_tenant_without_requiring_the_api_surface(
     sqlite_session: Session, repository: ConsoleAppRepository
 ) -> None:

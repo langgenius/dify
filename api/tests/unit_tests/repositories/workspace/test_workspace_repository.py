@@ -543,6 +543,27 @@ class TestWorkspaceRepositoryCases:
         assert repository.active_member_role("w-other", "member") is None
 
     @staticmethod
+    def test_disabled_seat_preserves_role_but_blocks_discovery_and_execution(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        repository = TestWorkspaceRepositoryCases._memberships(sqlite_session_factory, AccountStatus.ACTIVE)
+        with sqlite_session_factory.begin() as session:
+            seat = session.scalars(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.account_id == "member", TenantAccountJoin.tenant_id == "w-old"
+                )
+            ).one()
+            seat.status = TenantAccountJoinStatus.DISABLED
+
+        assert repository.member_access("w-old", "member") == (
+            TenantAccountRole.EDITOR,
+            TenantAccountJoinStatus.DISABLED,
+        )
+        assert repository.member_workspace_ids("member") == ["w-tie-a", "w-tie-b"]
+        assert repository.active_member_role("w-old", "member") is None
+        assert repository.get_active_account_role(account_id="member", tenant_id="w-old") is None
+
+    @staticmethod
     def test_member_workspace_ids_are_the_admitted_workspaces_oldest_first(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:

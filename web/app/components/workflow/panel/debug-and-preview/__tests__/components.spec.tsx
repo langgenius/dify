@@ -508,6 +508,7 @@ describe('debug-and-preview components', () => {
           inputs: { existing: 'value', name: 'Ada' },
         }),
         expect.any(Object),
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
       )
       expect(onHide).toHaveBeenCalledOnce()
       expect(screen.getByLabelText('Response state')).toHaveTextContent('Responding')

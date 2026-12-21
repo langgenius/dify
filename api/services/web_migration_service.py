@@ -24,7 +24,7 @@ from services.web_passport_service import (
     WebPassportTokenGateway,
     WebPassportUnauthorizedError,
 )
-from services.webapp_access_query_service import WebAppQuotaDisabledError
+from services.webapp_access_query_service import WebAppAccessUnavailableError, WebAppQuotaDisabledError
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +216,8 @@ class WebMigrationService:
                 WebPassportAccessDeniedError,
             ) as exc:
                 failures.append(ConnectionClaimFailure(index, exc))
+            except WebAppAccessUnavailableError:
+                raise ConnectionClaimUnavailableError() from None
             except Exception as exc:
                 logger.exception("Connection Claim preflight failed for candidate %s", index)
                 raise ConnectionClaimUnavailableError() from exc
@@ -260,6 +262,8 @@ class WebMigrationService:
                 WebPassportAccessDeniedError,
             ) as exc:
                 results.append(ConnectionClaimFailure(index, exc))
+            except WebAppAccessUnavailableError:
+                results.append(ConnectionClaimFailure(index, ConnectionClaimUnavailableError()))
             except Exception:
                 # A failed item must not discard results of independently committed items.
                 logger.exception("Connection Claim failed for candidate %s", index)

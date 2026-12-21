@@ -1,0 +1,213 @@
+import type {
+  CallInputGap,
+  ConsoleCallLogDetail,
+} from '@dify/contracts/api/console/agent/types.gen'
+import { page } from 'vite-plus/test/browser'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { chatItem, renderChatOwner } from '../../__tests__/chat-owner-preset'
+import Chat from '../../index'
+import { AgentCallActivity } from '../agent-call-activity'
+import { AgentRosterResponseContent } from '../agent-roster-response-content'
+
+vi.unmock('react-i18next')
+
+const call = {
+  call_id: 'call-1',
+  target_id: 'child',
+  target_kind: 'dify',
+  created_at: '2026-12-10T06:00:00Z',
+  reply_state: 'received',
+  status: 'succeeded',
+  status_details: { lifecycle_status: 'succeeded' },
+} satisfies ConsoleCallLogDetail
+
+const snapshot = {
+  ...call,
+  target_name: 'Stock checker',
+  target_icon: { icon_type: 'emoji', icon: '📦', icon_background: '#FFEDD5' },
+} satisfies ConsoleCallLogDetail
+
+// spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
+it('keeps the called Agent across preview candidate changes and a confirmed stop', async () => {
+  const running = {
+    ...snapshot,
+    status: 'running',
+    status_details: { lifecycle_status: 'running' },
+    reply_state: 'pending',
+  } as const
+  const stopped = {
+    ...snapshot,
+    status: 'stopped',
+    status_details: { lifecycle_status: 'stopped' },
+    status_message: 'Stopped because the parent run ended.',
+    output: 'Stock counted so far',
+  } as const
+  const screen = await renderChatOwner(
+    <AgentCallActivity
+      calls={[running]}
+      name="Renamed candidate"
+      icon={{ icon_type: 'emoji', icon: '🌲' }}
+      responding
+    />,
+  )
+  const trigger = page.getByRole('button', { name: /Stock checker/ })
+  await expect.element(trigger.getByText('Running')).toBeVisible()
+  await expect.element(trigger.getByText('📦')).toBeVisible()
+  await trigger.click()
+  await screen.rerender(<AgentCallActivity calls={[stopped]} />)
+  await expect.element(trigger.getByText('Stopped')).toBeVisible()
+  await expect.element(trigger.getByText('📦')).toBeVisible()
+  await expect.element(page.getByText(stopped.status_message)).toBeVisible()
+  await expect.element(page.getByText(stopped.output)).toBeVisible()
+})
+
+// spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it('reopens WebApp history with each direct call’s snapshot and gap, without a candidate lookup', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const gap = {
+    reason: 'parent_input_unavailable',
+    missing_input: 'Delivery address',
+    completed_work: 'Confirmed that all items are in stock.',
+    artifacts: [],
+  } satisfies CallInputGap
+  const stock = {
+    ...snapshot,
+    input: { task: 'Check stock for order PO-2048.' },
+    output: '42 boxes in stock.',
+  }
+  const shipping = {
+    ...call,
+    call_id: 'call-2',
+    target_id: 'courier',
+    target_name: 'Shipping assistant',
+    target_icon: { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
+    input: { task: 'Estimate shipping time.' },
+    input_gap: gap,
+    output: JSON.stringify(gap),
+  } satisfies ConsoleCallLogDetail
+  const item = chatItem({ agent_calls: [stock, shipping], agent_thoughts: [] })
+  await renderChatOwner(
+    <Chat chatList={[item]} noChatInput renderAgentContent={AgentRosterResponseContent} />,
+  )
+  await page.getByRole('button', { name: 'Thinking' }).click()
+  const stockTrigger = page.getByRole('button', { name: stock.target_name, exact: true })
+  const shippingTrigger = page.getByRole('button', { name: shipping.target_name, exact: true })
+  await expect.element(stockTrigger.getByText('📦')).toBeVisible()
+  await expect.element(shippingTrigger.getByText('🚚')).toBeVisible()
+  await stockTrigger.click()
+  await expect.element(page.getByText(stock.output)).toBeVisible()
+  await expect.element(page.getByText(/Missing information/)).not.toBeInTheDocument()
+  await shippingTrigger.click()
+  await expect.element(page.getByText('Missing information: Delivery address')).toBeVisible()
+  await expect
+    .element(page.getByText('Completed: Confirmed that all items are in stock.'))
+    .toBeVisible()
+  await expect.element(page.getByText(/parent_input_unavailable/)).not.toBeInTheDocument()
+})
+
+// spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
+it.each<[CallInputGap['reason'], string]>([
+  [
+    'parent_input_unavailable',
+    'Not completed: the parent agent couldn’t provide the required information',
+  ],
+  ['parent_input_timeout', 'Not completed: timed out waiting for the parent agent'],
+  ['parent_input_unconfirmed', 'Not completed: couldn’t confirm a reply from the parent agent'],
+])('shows %s once and preserves identical business JSON on continuation', async (reason, label) => {
+  const gap = {
+    reason,
+    missing_input: 'Which batch?',
+    completed_work: 'Checked stock',
+    artifacts: reason === 'parent_input_timeout' ? [{ name: 'report.csv' }] : [],
+  }
+  const output = JSON.stringify(gap)
+  const first = {
+    ...call,
+    target_kind: 'temporary' as const,
+    task_name: 'Batch check',
+    input_gap: gap,
+    output:
+      reason === 'parent_input_timeout'
+        ? [gap]
+        : reason === 'parent_input_unconfirmed'
+          ? gap
+          : output,
+    messages: [
+      {
+        sequence: 1,
+        created_at: call.created_at,
+        role: 'subagent' as const,
+        type: 'progress' as const,
+        payload: { text: output },
+      },
+    ],
+  }
+  const next = {
+    ...call,
+    target_kind: first.target_kind,
+    task_name: first.task_name,
+    previous_call_id: first.call_id,
+    call_id: 'call-2',
+    output,
+  }
+  const item = chatItem({ agent_calls: [first, next] })
+  await renderChatOwner(<AgentRosterResponseContent item={item} />)
+  await page.getByRole('button', { name: 'Thinking' }).click()
+  await page.getByRole('button', { name: 'Batch check' }).click()
+  await expect.element(page.getByText(label)).toBeVisible()
+  await expect.element(page.getByText('Missing information: Which batch?')).toBeVisible()
+  await expect.element(page.getByText('Completed: Checked stock')).toBeVisible()
+  expect(page.getByText('Artifacts', { exact: true }).elements()).toHaveLength(gap.artifacts.length)
+  expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
+  await expect.element(page.getByText(output, { exact: true })).toBeVisible()
+})
+
+// spec: agent-v2-conversation-runtime/explain-external-authorization
+it('keeps the provider reply and offers only confirmed authorization paths after a stop', async () => {
+  const question = 'Allow access to invoices.'
+  const renderCall = (available: boolean, url: string) => {
+    const external: ConsoleCallLogDetail = {
+      ...call,
+      target_kind: 'external',
+      status: 'stop_unconfirmed',
+      status_details: { lifecycle_status: 'stop_unconfirmed' },
+      messages: [
+        {
+          sequence: 1,
+          created_at: call.created_at,
+          role: 'subagent',
+          type: 'authorization_required',
+          payload: {
+            kind: 'authorization_required',
+            question,
+            path_available: available,
+            authorization_url: url,
+          },
+        },
+      ],
+    }
+    return <AgentCallActivity calls={[external]} name="Billing" />
+  }
+  const url = 'https://billing.example/authorize'
+  const screen = await renderChatOwner(renderCall(true, url))
+  await page.getByRole('button', { name: /Billing/ }).click()
+  const link = page.getByRole('link', { name: /Authorize/ })
+  await expect.element(page.getByText(question)).toBeVisible()
+  await expect.element(page.getByText(/Authorize, then try again/)).toBeVisible()
+  await expect.element(link).toHaveAttribute('href', url)
+  await expect.element(link).toHaveAttribute('target', '_blank')
+  await expect.element(link).toHaveAttribute('rel', 'noopener noreferrer')
+  for (const [available, path] of [
+    [false, url],
+    [true, 'javascript:void(0)'],
+    [true, 'https://user@billing.example/'],
+  ] as const) {
+    await screen.rerender(renderCall(available, path))
+    await expect.element(page.getByText('Try again once access is granted')).toBeVisible()
+    await expect
+      .element(page.getByText('This call has ended. Start a new call after authorization.'))
+      .toBeVisible()
+    await expect.element(link).not.toBeInTheDocument()
+  }
+})

@@ -170,7 +170,7 @@ it('exposes response metadata on real pointer hover', async () => {
   await expect.element(page.getByText('Token spent 1,200')).toBeVisible()
 })
 
-it('updates an expanded delegated Agent call while the turn runs and hides its status afterward', async () => {
+it('updates an expanded delegated Agent call while the turn runs and keeps an unconfirmed stop afterward', async () => {
   const conversationId = '019a0000-0000-7000-8000-000000000002'
   const messageId = '019a0000-0000-7000-8000-000000000003'
   const fileId = '019a0000-0000-7000-8000-000000000004'
@@ -311,9 +311,7 @@ it('updates an expanded delegated Agent call while the turn runs and hides its s
   await expect.element(page.getByText('The revised order is ready.')).toBeVisible()
   await page.getByRole('button', { name: 'Thinking' }).click()
   await expect.element(trigger).toBeVisible()
-  await expect
-    .element(trigger.getByText('Stop unconfirmed', { exact: true }))
-    .not.toBeInTheDocument()
+  await expect.element(trigger.getByText('Stop unconfirmed', { exact: true })).toBeVisible()
   await trigger.click()
   await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
 })

@@ -10,6 +10,7 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
+from controllers.common.wraps import bearer_feature_required
 from controllers.console.admin import admin_required
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
@@ -31,7 +32,6 @@ from libs.login import (
     login_required,
     login_required_allowing_disabled_member,
 )
-from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus

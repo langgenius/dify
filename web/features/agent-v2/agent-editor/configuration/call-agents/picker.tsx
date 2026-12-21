@@ -1,8 +1,11 @@
-import type { CallTargetListItem } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  CallTargetListItem,
+  CallTargetListResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import type { Ref } from 'react'
 import type { AgentSelectorSource } from '@/app/components/workflow/block-selector/agent-selector-content'
 import { Button } from '@langgenius/dify-ui/button'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +13,7 @@ import { SearchInput } from '@/app/components/base/search-input'
 import { AgentSelectorContent } from '@/app/components/workflow/block-selector/agent-selector-content'
 import { WorkflowAgentSelectorSkeleton } from '@/app/components/workflow/block-selector/workflow-agent-selector-skeleton'
 import { consoleQuery } from '@/service/console'
+import { useWorkflowConfig } from '../config-context'
 import { CallAgentAvatar, ExternalCallAgentBadge } from './agent-presentation'
 import { useCallAgentPresentation } from './use-agent-presentation'
 
@@ -91,24 +95,41 @@ export function CallAgentPicker({
   const [search, setSearch] = useState(initialSearch)
   const keyword = useDebouncedValue(search.trim(), 300)
   const isSearching = search.trim() !== keyword
+  const workflow = useWorkflowConfig()
+  const getQuery = (page: number) => ({
+    page,
+    limit: PAGE_SIZE,
+    ...(source === 'all' ? {} : { kind: source }),
+    ...(keyword ? { keyword } : {}),
+  })
+  const pagination = {
+    initialPageParam: 1,
+    getNextPageParam: (
+      page: CallTargetListResponse,
+      _pages: CallTargetListResponse[],
+      pageNumber: number,
+    ) => (page.has_more ? pageNumber + 1 : undefined),
+    meta: { errorToast: false as const },
+  }
   const available = useInfiniteQuery(
-    consoleQuery.agent.byAgentId.composer.callAgents.get.infiniteOptions({
-      input: (page: number) => ({
-        params: { agent_id: agentId },
-        query: {
-          page,
-          limit: PAGE_SIZE,
-          ...(source === 'all' ? {} : { kind: source }),
-          ...(keyword ? { keyword } : {}),
-        },
-      }),
-      initialPageParam: 1,
-      getNextPageParam: (page, _pages, pageNumber) => (page.has_more ? pageNumber + 1 : undefined),
-      meta: { errorToast: false },
-    }),
+    workflow
+      ? consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.get.infiniteOptions(
+          {
+            ...pagination,
+            input: (page: number) => ({
+              params: { app_id: workflow.appId, node_id: workflow.nodeId },
+              query: getQuery(page),
+            }),
+          },
+        )
+      : consoleQuery.agent.byAgentId.composer.callAgents.get.infiniteOptions({
+          ...pagination,
+          input: (page: number) => ({ params: { agent_id: agentId }, query: getQuery(page) }),
+        }),
   )
   const items = available.data?.pages.flatMap((page) => page.items) ?? []
-  const showConnect = available.data?.pages[0]?.can_connect_external === true
+  const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
+  const showConnect = capabilities.data?.enabled && available.data?.pages[0]?.can_connect_external
 
   return (
     <AgentSelectorContent
