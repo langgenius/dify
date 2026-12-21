@@ -141,9 +141,7 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
               // expanded and fading cleanly to 0 on enter/exit (Base UI sets swipe-progress to 1
               // at the lower snap stop).
               'opacity-[calc(1-0.4*var(--drawer-swipe-progress,0))]',
-              'duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
               'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)]',
-              'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out',
             )}
           />
           <DrawerViewport className="flex items-end justify-center">
@@ -152,64 +150,55 @@ function MobileNav({ renderNavigation }: MobileNavProps) {
               initialFocus={popupRef}
               finalFocus={() => !skipFinalFocusRef.current}
               className={cn(
-                'relative overflow-visible will-change-transform',
+                'relative [--drawer-bleed:4rem]',
                 'data-[swipe-direction=down]:inset-x-auto data-[swipe-direction=down]:bottom-auto',
                 'data-[swipe-direction=down]:w-full sm:data-[swipe-direction=down]:mx-auto sm:data-[swipe-direction=down]:w-[calc(100%-4rem)] sm:data-[swipe-direction=down]:max-w-160',
                 'data-[swipe-direction=down]:h-[calc(100dvh-0.5rem)] data-[swipe-direction=down]:max-h-none [@media(min-height:27rem)]:data-[swipe-direction=down]:h-[calc(100dvh-var(--docs-header-height))]',
                 // Keep the sheet content aligned to the viewport bottom across peek <-> full
                 // transitions without squishing header and footer while swiping down past peek.
-                'pb-[clamp(0px,calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)),var(--drawer-snap-point-offset,0px))]',
-                'transition-[transform,padding-bottom,opacity,box-shadow] duration-340 ease-[cubic-bezier(0.32,0.72,0,1)]',
-                'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)] data-swiping:duration-0',
-                'data-ending-style:shadow-none data-starting-style:shadow-none',
-                'data-starting-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+2px))]',
+                'data-[swipe-direction=down]:pb-[clamp(0px,calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y,0px)),var(--drawer-snap-point-offset,0px))]',
+                'transition-[transform,padding-bottom,opacity,box-shadow] duration-340',
+                'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*360ms)]',
                 'data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(100%+4rem))]',
-                "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-16 after:bg-components-panel-bg after:content-['']",
-                'motion-reduce:transition-opacity motion-reduce:duration-150 motion-reduce:ease-out',
-                'motion-reduce:data-ending-style:opacity-0 motion-reduce:data-starting-style:opacity-0',
-                'motion-reduce:data-starting-style:data-[swipe-direction=down]:transform-[translateY(var(--drawer-snap-point-offset,0px))]',
-                'motion-reduce:data-ending-style:data-[swipe-direction=down]:transform-[translateY(var(--drawer-snap-point-offset,0px))]',
               )}
             >
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-[inherit]">
-                <DrawerTitle className="sr-only">Dify UI navigation</DrawerTitle>
-                <DrawerClose
-                  className={cn(
-                    'sr-only rounded-lg bg-components-button-primary-bg system-sm-medium text-components-button-primary-text shadow-xs',
-                    'focus:not-sr-only focus:absolute focus:inset-e-5 focus:top-8 focus:z-10 focus:px-3 focus:py-1.5 [@media(max-height:27rem)]:focus:top-6',
-                    focusRingClassName,
-                  )}
-                >
-                  Close navigation
-                </DrawerClose>
-                {mounted && (
-                  <React.Suspense
-                    fallback={
-                      <div className="flex shrink-0 flex-col border-b border-divider-subtle px-4 pt-2.5 pb-3">
-                        <div
-                          aria-hidden="true"
-                          className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
-                        />
-                        <div className="flex h-11 items-center gap-2.5 rounded-xl bg-components-input-bg-normal px-3.5 system-sm-regular text-text-tertiary">
-                          <span
-                            aria-hidden="true"
-                            className="i-ri-loader-4-line size-4.5 shrink-0 motion-safe:animate-spin"
-                          />
-                          Loading navigation…
-                        </div>
-                      </div>
-                    }
-                  >
-                    <LazyMobileNavPanel
-                      renderNavigation={renderNavigation}
-                      onNavLinkClick={handleNavLinkClick}
-                      onSearchNavigate={handleSearchNavigate}
-                      onExpand={handleExpand}
-                      onClose={() => mobileNavHandle.close()}
-                    />
-                  </React.Suspense>
+              <DrawerTitle className="sr-only">Dify UI navigation</DrawerTitle>
+              <DrawerClose
+                className={cn(
+                  'sr-only rounded-lg bg-components-button-primary-bg system-sm-medium text-components-button-primary-text shadow-xs',
+                  'focus:not-sr-only focus:absolute focus:inset-e-5 focus:top-8 focus:z-10 focus:px-3 focus:py-1.5 [@media(max-height:27rem)]:focus:top-6',
+                  focusRingClassName,
                 )}
-              </div>
+              >
+                Close navigation
+              </DrawerClose>
+              {mounted && (
+                <React.Suspense
+                  fallback={
+                    <div className="flex shrink-0 flex-col border-b border-divider-subtle px-4 pt-2.5 pb-3">
+                      <div
+                        aria-hidden="true"
+                        className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle"
+                      />
+                      <div className="flex h-11 items-center gap-2.5 rounded-xl bg-components-input-bg-normal px-3.5 system-sm-regular text-text-tertiary">
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-loader-4-line size-4.5 shrink-0 motion-safe:animate-spin"
+                        />
+                        Loading navigation…
+                      </div>
+                    </div>
+                  }
+                >
+                  <LazyMobileNavPanel
+                    renderNavigation={renderNavigation}
+                    onNavLinkClick={handleNavLinkClick}
+                    onSearchNavigate={handleSearchNavigate}
+                    onExpand={handleExpand}
+                    onClose={() => mobileNavHandle.close()}
+                  />
+                </React.Suspense>
+              )}
             </DrawerPopup>
           </DrawerViewport>
         </DrawerPortal>

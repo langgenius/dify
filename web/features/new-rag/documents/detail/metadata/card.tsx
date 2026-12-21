@@ -268,8 +268,9 @@ function DocumentMetadataCardContent() {
               {editing ? (
                 <div className="flex items-center gap-0.5">
                   <Input
+                    size="sm"
                     aria-label={item.name}
-                    className="h-6 min-w-0 flex-1"
+                    className="min-w-0 flex-1"
                     disabled={saving}
                     type={
                       item.type === 'number'

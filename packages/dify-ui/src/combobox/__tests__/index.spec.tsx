@@ -388,6 +388,77 @@ describe('Combobox wrappers', () => {
       await expect.element(trigger).toHaveAttribute('aria-label', 'Open combobox options')
       await expect.element(trigger).not.toHaveAttribute('type')
     })
+
+    it.each([
+      { size: 'sm', fontOrder: -1, controlOrder: 0 },
+      { size: 'lg', fontOrder: 1, controlOrder: 1 },
+    ] as const)(
+      'should size the input and controls from a $size input group',
+      async ({ size, fontOrder, controlOrder }) => {
+        const screen = await render(
+          <React.Fragment>
+            <Combobox items={['workflow']} defaultValue="workflow">
+              <ComboboxInputGroup>
+                <ComboboxInput aria-label="Medium combobox" />
+                <ComboboxClear aria-label="Clear medium combobox" />
+                <ComboboxInputTrigger aria-label="Open medium combobox" />
+              </ComboboxInputGroup>
+            </Combobox>
+            <Combobox items={['workflow']} defaultValue="workflow">
+              <ComboboxInputGroup size={size} data-testid="sized-group">
+                <ComboboxInput aria-label="Sized combobox" />
+                <ComboboxClear aria-label="Clear sized combobox" />
+                <ComboboxInputTrigger aria-label="Open sized combobox" />
+              </ComboboxInputGroup>
+            </Combobox>
+          </React.Fragment>,
+        )
+        const group = screen.getByTestId('sized-group').element()
+        const fontSize = (name: string) =>
+          Number.parseFloat(
+            getComputedStyle(screen.getByRole('combobox', { name }).element()).fontSize,
+          )
+        const width = (name: string) =>
+          screen.getByRole('button', { name }).element().getBoundingClientRect().width
+
+        expect(group.getBoundingClientRect().height).toBe(
+          Number.parseFloat(getComputedStyle(group).minHeight),
+        )
+        expect(Math.sign(fontSize('Sized combobox') - fontSize('Medium combobox'))).toBe(fontOrder)
+        expect(Math.sign(width('Clear sized combobox') - width('Clear medium combobox'))).toBe(
+          controlOrder,
+        )
+        expect(Math.sign(width('Open sized combobox') - width('Open medium combobox'))).toBe(
+          controlOrder,
+        )
+      },
+    )
+
+    it('should render a clear button outside the input group at the md size', async () => {
+      const screen = await render(
+        <React.Fragment>
+          <Combobox items={['workflow']} defaultValue="workflow">
+            <ComboboxInputGroup>
+              <ComboboxInput aria-label="Grouped combobox" />
+              <ComboboxClear aria-label="Clear grouped combobox" />
+            </ComboboxInputGroup>
+          </Combobox>
+          <Combobox items={['workflow']} defaultValue="workflow">
+            <ComboboxTrigger aria-label="Standalone combobox">
+              <ComboboxValue />
+            </ComboboxTrigger>
+            <ComboboxClear aria-label="Clear standalone combobox" />
+          </Combobox>
+        </React.Fragment>,
+      )
+      const rectOf = (name: string) =>
+        screen.getByRole('button', { name }).element().getBoundingClientRect()
+
+      expect(rectOf('Clear standalone combobox').width).toBe(rectOf('Clear grouped combobox').width)
+      expect(rectOf('Clear standalone combobox').height).toBe(
+        rectOf('Clear grouped combobox').height,
+      )
+    })
   })
 
   describe('Popup anatomy and options', () => {

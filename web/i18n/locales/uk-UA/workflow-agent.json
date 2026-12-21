@@ -51,7 +51,6 @@
   "nodes.agent.roster.inlineSetup.name": "Вбудоване налаштування",
   "nodes.agent.roster.inlineSetup.type": "Лише в цьому вузлі",
   "nodes.agent.roster.makeCopy": "Зробити копію",
-  "nodes.agent.roster.more": "Більше дій з агентом",
   "nodes.agent.roster.openPanel": "Відкрити деталі {{name}}",
   "nodes.agent.roster.panelLabel": "Деталі {{name}}",
   "nodes.agent.sessionContinuity.description": "Якщо увімкнено, агент зберігає історію в межах цього чату. Якщо вимкнено, для кожного повідомлення користувача починається новий сеанс.",

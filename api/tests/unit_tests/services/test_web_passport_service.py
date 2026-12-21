@@ -3,10 +3,13 @@ from datetime import UTC, datetime
 
 import pytest
 
+from enums import WebAppAccessMode
 from services.entities.passport_entities import (
     EndUserRecord,
+    WebAppGrant,
     WebAppRecord,
     WebPassportEndUserResolution,
+    WebPassportIdentity,
     WebPassportRequest,
 )
 from services.web_passport_service import (
@@ -27,7 +30,7 @@ APP = WebAppRecord(site_id="site-1", app_id="app-1", tenant_id="tenant-1", app_c
 NOW = datetime(2026, 8, 13, 12, 0, tzinfo=UTC)
 
 
-class PassportRepository(WebPassportRepository):
+class PassportRepository(WebPassportRepository[str]):
     def __init__(self) -> None:
         self.app: WebAppRecord | None = APP
         self.active = True
@@ -36,6 +39,11 @@ class PassportRepository(WebPassportRepository):
         self.standard_calls: list[tuple[WebAppRecord, str | None]] = []
         self.authenticated_calls: list[tuple[WebAppRecord, str | None, str | None]] = []
         self.events: list[str] = []
+
+    def get_identity(self, app_id: str, app_code: str, end_user_id: str | None) -> WebPassportIdentity[str] | None:
+        if (app_id, app_code) != (APP.app_id, APP.app_code) or not end_user_id:
+            return None
+        return WebPassportIdentity(app_id, app_code, "session", None, end_user_id)
 
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None:
         assert app_code == "app-code"
@@ -70,19 +78,32 @@ class PassportAuth(WebPassportAuthGateway):
         self.auth_type_calls: list[str] = []
         self.events: list[str] = []
 
-    def is_account_allowed(self, app_id: str, account_id: str) -> bool:
+    def get_access_mode(self, *, app_id: str | None, app_code: str | None) -> WebAppAccessMode:
+        assert app_code == APP.app_code
+        return self.get_configured_access_mode(app_id=app_id or APP.app_id)
+
+    def require_passport_user(self, *, app_id: str, grant: WebAppGrant) -> None:
         assert app_id == APP.app_id
-        assert account_id == ACCOUNT_ID
+        if not self.allowed and grant.access_mode != WebAppAccessMode.PUBLIC:
+            raise WebPassportAccessDeniedError()
+
+    def is_user_allowed(self, *, app_id: str, user_id: str) -> bool:
+        assert app_id == APP.app_id
+        assert user_id == ACCOUNT_ID
         return self.allowed
 
     def is_webapp_auth_enabled(self) -> bool:
         self.enabled_calls += 1
         return self.enabled
 
-    def get_app_auth_type(self, app_id: str) -> WebAppAuthType:
+    def get_configured_access_mode(self, *, app_id: str) -> WebAppAccessMode:
         self.auth_type_calls.append(app_id)
         self.events.append("auth_type")
-        return self.auth_type
+        return {
+            WebAppAuthType.INTERNAL: WebAppAccessMode.PRIVATE,
+            WebAppAuthType.EXTERNAL: WebAppAccessMode.SSO_VERIFIED,
+            WebAppAuthType.PUBLIC: WebAppAccessMode.PUBLIC,
+        }[self.auth_type]
 
 
 class PassportTokens(WebPassportTokenGateway):
@@ -110,7 +131,7 @@ def _service(
     auth: PassportAuth | None = None,
     tokens: PassportTokens | None = None,
     account_passports_enabled: bool = True,
-) -> tuple[WebPassportService, PassportRepository, PassportAuth, PassportTokens]:
+) -> tuple[WebPassportService[str], PassportRepository, PassportAuth, PassportTokens]:
     if repository is None:
         repository = PassportRepository()
     if auth is None:
@@ -463,8 +484,73 @@ def test_enterprise_login_keeps_legacy_session_mapping(auth_type: WebAppAuthType
     assert tokens.issue_calls[0]["token_source"] == "webapp"
 
 
+def test_internal_enterprise_login_requires_explicit_permission_before_resolving_user() -> None:
+    auth = PassportAuth()
+    auth.enabled = True
+    auth.allowed = False
+    service, repository, _, tokens = _service(auth=auth)
+    tokens.claims = {
+        "sub": "Web API Passport",
+        "token_source": "webapp_login_token",
+        "user_id": ACCOUNT_ID,
+        "auth_type": WebAppAuthType.INTERNAL.value,
+        "session_id": "existing-session",
+        "exp": 2_000_000_000,
+    }
+
+    with pytest.raises(WebPassportAccessDeniedError):
+        service.issue(_request(access_token="ee-login"))
+    assert repository.authenticated_calls == tokens.issue_calls == []
+
+
 def test_internal_account_issuance_requires_login() -> None:
     service, repository, _, _ = _service()
     with pytest.raises(WebPassportAuthenticationRequiredError):
         service.issue_for_account(app_code=APP.app_code, access_token="")
     assert repository.standard_calls == repository.account_calls == []
+
+
+@pytest.mark.parametrize("missing", [None, "user_id", "auth_type", "granted_at"])
+def test_private_passport_requires_complete_grant(missing: str | None) -> None:
+    service, _, auth, tokens = _service()
+    auth.enabled = True
+    tokens.claims = {
+        "sub": "Web API Passport",
+        "app_id": APP.app_id,
+        "app_code": APP.app_code,
+        "end_user_id": "actor",
+        "token_source": "webapp",
+        "auth_type": "internal",
+        "user_id": ACCOUNT_ID,
+        "granted_at": 1,
+    }
+    if missing is None:
+        identity = service.resolve_identity(app_code=APP.app_code, passport="token", login_token=None, user_id=None)
+        assert identity.value == "actor"
+        assert identity.grant == WebAppGrant(WebAppAccessMode.PRIVATE, ACCOUNT_ID, datetime.fromtimestamp(1, UTC))
+        return
+
+    del tokens.claims[missing]
+    with pytest.raises(
+        WebPassportAccessDeniedError if missing == "granted_at" else WebPassportAuthenticationRequiredError
+    ):
+        service.resolve_identity(app_code=APP.app_code, passport="token", login_token=None, user_id=None)
+
+
+@pytest.mark.parametrize("mode", [WebAppAuthType.INTERNAL, WebAppAuthType.EXTERNAL])
+def test_passport_rejects_mismatched_login_type(mode: WebAppAuthType) -> None:
+    service, _, auth, tokens = _service()
+    auth.enabled = True
+    auth.auth_type = mode
+    tokens.claims = {
+        "sub": "Web API Passport",
+        "app_id": APP.app_id,
+        "app_code": APP.app_code,
+        "end_user_id": "actor",
+        "token_source": "webapp",
+        "auth_type": "external" if mode == WebAppAuthType.INTERNAL else "internal",
+        "user_id": ACCOUNT_ID,
+        "granted_at": 1,
+    }
+    with pytest.raises(WebPassportAuthenticationRequiredError):
+        service.resolve_identity(app_code=APP.app_code, passport="token", login_token=None, user_id=None)

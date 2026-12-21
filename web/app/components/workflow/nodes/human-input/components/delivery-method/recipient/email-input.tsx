@@ -18,7 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/utils/ime'
 import EmailItem from './email-item'
 import { memberMatches } from './filter-members'
-import { MemberOption } from './member-list'
+import { MemberOption } from './member-option'
 
 const i18nPrefix = 'nodes.humanInput'
 

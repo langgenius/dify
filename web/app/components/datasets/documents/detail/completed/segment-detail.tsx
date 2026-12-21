@@ -2,8 +2,9 @@ import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
@@ -142,18 +143,18 @@ export function SegmentDetail({
   const isECOIndexing = indexingTechnique === IndexingType.ECONOMICAL
 
   return (
-    <div ref={editorRef} className="flex h-full flex-col">
+    <div ref={editorRef} className="flex min-h-0 flex-1 flex-col">
       {eventEmitter && (
         <SegmentLoadingUpdates eventEmitter={eventEmitter} onLoadingChange={setLoading} />
       )}
       <div
         className={cn(
           'flex shrink-0 items-center justify-between',
-          fullScreen ? 'border border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
+          fullScreen ? 'border-b border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
         )}
       >
         <div className="flex flex-col">
-          <DrawerTitle className="system-xl-semibold text-text-primary">{titleText}</DrawerTitle>
+          <SheetTitle>{titleText}</SheetTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={segInfo?.position || ''}
@@ -178,39 +179,34 @@ export function SegmentDetail({
               <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
-          <button
-            type="button"
+          <IconButton
             aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
               ns: 'common',
             })}
-            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
+            size="lg"
+            className="me-1"
             onClick={toggleFullScreen}
           >
-            {fullScreen ? (
-              <span
-                aria-hidden="true"
-                className="i-ri-collapse-diagonal-line size-4 text-text-tertiary"
-              />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
-              />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
-            onClick={onCancel}
-          >
-            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
-          </button>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-4',
+                fullScreen ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+              )}
+            />
+          </IconButton>
+          <SheetClose
+            render={
+              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="lg">
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
+              </IconButton>
+            }
+          />
         </div>
       </div>
       <div
         className={cn(
-          'flex h-0 grow',
+          'flex min-h-0 flex-1',
           fullScreen
             ? 'w-full flex-row justify-center gap-x-8 px-6 pt-6'
             : 'flex-col gap-y-1 px-4 py-3',
@@ -218,8 +214,10 @@ export function SegmentDetail({
       >
         <div
           className={cn(
-            isEditMode ? 'overflow-hidden break-all whitespace-pre-line' : 'overflow-y-auto',
-            fullScreen ? 'w-1/2' : 'h-0 grow',
+            isEditMode
+              ? 'overflow-hidden break-all whitespace-pre-line'
+              : 'overflow-y-auto overscroll-contain',
+            fullScreen ? 'min-h-0 w-1/2' : 'min-h-0 flex-1',
           )}
         >
           <ChunkContent
@@ -233,10 +231,7 @@ export function SegmentDetail({
         </div>
 
         <div
-          className={cn(
-            'flex shrink-0 flex-col',
-            fullScreen ? 'w-[320px] gap-y-2' : 'w-full gap-y-1',
-          )}
+          className={cn('flex shrink-0 flex-col', fullScreen ? 'w-80 gap-y-2' : 'w-full gap-y-1')}
         >
           <ImageUploaderInChunk
             disabled={!isEditMode}
@@ -261,7 +256,7 @@ export function SegmentDetail({
         </div>
       </div>
       {isEditMode && !fullScreen && (
-        <div className="flex items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
+        <div className="flex shrink-0 items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
           <ActionButtons
             target={editorRef}
             handleCancel={handleCancel}
