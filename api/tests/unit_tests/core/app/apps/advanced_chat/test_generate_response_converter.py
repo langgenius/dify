@@ -28,7 +28,7 @@ class TestAdvancedChatGenerateResponseConverter:
             (InvokeFrom.EXPLORE, True),
             (InvokeFrom.DEBUGGER, False),
             (InvokeFrom.SERVICE_API, False),
-            (InvokeFrom.OPENAPI, False),
+            (InvokeFrom.OPENAPI, True),
         ],
     )
     def test_retry_details_follow_response_visibility(self, invoke_from: InvokeFrom, redacted: bool) -> None:

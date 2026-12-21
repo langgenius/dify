@@ -119,9 +119,16 @@ describe('request error codes', () => {
       path.resolve(process.cwd(), '../api/controllers/console/wraps.py'),
       'utf8',
     )
-    const backendMessages = [...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map(
-      (match) => match[1]!,
+    const knowledgeRateLimit = readFileSync(
+      path.resolve(process.cwd(), '../api/services/knowledge_rate_limit_service.py'),
+      'utf8',
     )
+    const backendMessages = [
+      ...[...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map((match) => match[1]!),
+      ...[...knowledgeRateLimit.matchAll(/KnowledgeRateLimitExceededError\(\s*"([^"]+)"/g)].map(
+        (match) => match[1]!,
+      ),
+    ]
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())
     expect(Object.values(planLimitMessages).sort()).toEqual(

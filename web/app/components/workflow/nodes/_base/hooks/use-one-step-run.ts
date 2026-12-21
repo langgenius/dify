@@ -24,11 +24,13 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
 import {
   getNodeInfoById,
+  toNodeOutputVars,
+} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import {
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
@@ -444,16 +446,15 @@ const useOneStepRun = <T>({
 
   const { handleNodeDataUpdate }: { handleNodeDataUpdate: (data: any) => void } =
     useNodeDataUpdate()
+  const isNativeAgent = isAgentV2NodeData(data)
   const setRunResult = useCallback(
     async (data: NodeTracing | null) => {
       if (isPausedRef.current) return
-      if (isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded) {
-        doSetRunResult(data)
-        return
-      }
-      await refreshInspectVars(data)
+      const showResult = isRunAfterSingleRun && runningStatus !== NodeRunningStatus.Succeeded
+      if (isNativeAgent || showResult) doSetRunResult(data)
+      if (isNativeAgent || !showResult) await refreshInspectVars(data)
     },
-    [isRunAfterSingleRun, runningStatus, refreshInspectVars],
+    [isNativeAgent, isRunAfterSingleRun, runningStatus, refreshInspectVars],
   )
   const externalRun = useExternalAgentSingleRun({
     resource,
@@ -830,6 +831,7 @@ const useOneStepRun = <T>({
 
   const handleRun = async (submitData: Record<string, any>) => {
     if (externalRun) return externalRun.run(submitData)
+    if (isNativeAgent) doSetRunResult(null)
     if (isWebhookTriggerNode) cancelWebhookSingleRun()
     if (isPluginTriggerNode) cancelPluginSingleRun()
 

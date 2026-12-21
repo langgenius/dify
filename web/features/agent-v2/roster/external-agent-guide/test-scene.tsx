@@ -10,7 +10,6 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useTranslation } from 'react-i18next'
 import { ExternalAgentIdentity } from '@/features/agent-v2/external-agent/overview/identity'
 import { TestAgentResults } from '@/features/agent-v2/external-agent/overview/test-run/results'
@@ -217,18 +216,24 @@ function TestDrawer() {
             <FieldLabel className="system-xs-medium">
               {t(($) => $['external.overview.testRequest'])}
             </FieldLabel>
-            <Textarea
-              key={filled ? 'filled' : 'empty'}
-              readOnly
-              defaultValue={filled ? sampleAgent.request : ''}
-              placeholder={t(($) => $['external.overview.testRequestPlaceholder'])}
+            {/* Render as static text instead of a native <textarea> so Chromium does not jitter subpixels during camera scale/pan transforms. */}
+            <div
               className={cn(
+                'w-full rounded-lg border border-transparent px-3 py-2 system-sm-regular whitespace-pre-wrap outline-offset-0 outline-state-accent-solid',
                 ran
-                  ? 'field-sizing-content h-auto min-h-0 resize-none bg-components-input-bg-disabled text-text-secondary'
-                  : 'h-30 min-h-30 resize-y',
+                  ? 'h-auto min-h-0 bg-components-input-bg-disabled text-text-secondary'
+                  : 'h-30 min-h-30 overflow-hidden bg-components-input-bg-normal',
+                !ran &&
+                  (filled
+                    ? 'text-components-input-text-filled'
+                    : 'text-components-input-text-placeholder'),
                 !ran && sceneFocusRingClassName,
               )}
-            />
+            >
+              {filled
+                ? sampleAgent.request
+                : t(($) => $['external.overview.testRequestPlaceholder'])}
+            </div>
           </Field>
           {!ran && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -237,7 +242,7 @@ function TestDrawer() {
               </span>
               <Button
                 ref={exampleRef}
-                size="small"
+                size="sm"
                 variant="secondary"
                 className={cn(
                   'h-auto min-h-6 max-w-full py-1 whitespace-normal',
@@ -257,7 +262,7 @@ function TestDrawer() {
             <div className="flex gap-1">
               <Button
                 variant="tertiary"
-                size="large"
+                size="lg"
                 className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
               >
                 <span aria-hidden className="i-ri-upload-cloud-2-line size-4 shrink-0" />
@@ -265,7 +270,7 @@ function TestDrawer() {
               </Button>
               <Button
                 variant="tertiary"
-                size="large"
+                size="lg"
                 className="h-auto min-h-9 min-w-0 flex-1 rounded-lg px-2 py-2 whitespace-normal"
               >
                 <span aria-hidden className="i-ri-link size-4 shrink-0" />
@@ -282,7 +287,7 @@ function TestDrawer() {
         <Button
           ref={runRef}
           variant={running ? 'secondary' : 'primary'}
-          size={running ? 'medium' : 'large'}
+          size={running ? 'md' : 'lg'}
           disabled={!filled}
           className={cn('w-full shrink-0 rounded-lg', !running && sceneHoverClassName.primary)}
         >

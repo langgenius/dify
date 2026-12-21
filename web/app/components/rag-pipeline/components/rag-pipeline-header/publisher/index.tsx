@@ -61,22 +61,25 @@ const Publisher = () => {
           params: { pipeline_id: pipelineId || '' },
           body: { name, icon_info: icon, description },
         })
+        const toastId = `publish-template:${pipelineId || ''}`
         toast.success(
           t(($) => $['publishTemplate.success.message'], { ns: 'datasetPipeline' }),
           {
+            id: toastId,
             description: (
-              <div className="flex flex-col gap-y-1">
-                <span className="system-xs-regular text-text-secondary">
+              <>
+                <span className="block">
                   {t(($) => $['publishTemplate.success.tip'], { ns: 'datasetPipeline' })}
                 </span>
                 <TextLink
                   href={docLink()}
                   target="_blank"
-                  className="inline-block system-xs-medium-uppercase"
+                  className="mt-1 inline-block system-xs-medium-uppercase"
+                  onClick={() => toast.dismiss(toastId)}
                 >
                   {t(($) => $['publishTemplate.success.learnMore'], { ns: 'datasetPipeline' })}
                 </TextLink>
-              </div>
+              </>
             ),
           },
         )

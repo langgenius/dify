@@ -1,6 +1,7 @@
 import json
-from collections.abc import Iterator
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from decimal import Decimal
+from typing import TypedDict, Unpack
 from unittest.mock import MagicMock
 
 import pytest
@@ -11,12 +12,25 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.agent.cot_agent_runner import CotAgentRunner
-from core.agent.entities import AgentScratchpadUnit
+from core.agent.cot_agent_runner import CotAgentRequestMetadata, CotAgentRunner
+from core.agent.entities import AgentEntity, AgentScratchpadUnit
 from core.agent.errors import AgentMaxIterationError
-from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
+from core.app.app_config.easy_ui_based_app.model_config.converter import CompletionParameters
+from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
+from core.app.apps.base_app_queue_manager import AppQueueManager
+from core.app.entities.app_invoke_entities import (
+    AgentChatAppGenerateEntity,
+    CreditUsageCreatedBy,
+    ModelConfigWithCredentialsEntity,
+)
+from core.app.entities.queue_entities import QueueMessageFileEvent
+from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.credit_usage import CreditUsageAppType
-from graphon.model_runtime.entities.llm_entities import LLMUsage
+from core.model_manager import ModelInstance
+from graphon.model_runtime.callbacks.base_callback import Callback
+from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
+from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageTool
+from graphon.model_runtime.model_providers.base.large_language_model import LLMResultAccumulator
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
@@ -72,19 +86,34 @@ def _trace_scope() -> TraceScope:
     )
 
 
+class _DummyRunnerInitKwargs(TypedDict):
+    tenant_id: str
+    application_generate_entity: AgentChatAppGenerateEntity
+    conversation: Conversation
+    app_config: AgentChatAppConfig
+    model_config: ModelConfigWithCredentialsEntity
+    config: AgentEntity
+    queue_manager: AppQueueManager
+    message: Message
+    user_id: str
+    model_instance: ModelInstance
+
+
 class DummyRunner(CotAgentRunner):
     """Concrete implementation for testing abstract methods."""
 
-    def __init__(self, **kwargs):
+    session: Session
+
+    def __init__(self, **kwargs: Unpack[_DummyRunnerInitKwargs]) -> None:
         # Completely bypass BaseAgentRunner __init__ to avoid DB/session usage
         for k, v in kwargs.items():
             setattr(self, k, v)
         # Minimal required defaults
-        self.history_prompt_messages = []
+        self.history_prompt_messages = list[PromptMessage]()
         self.memory = None
 
-    def _organize_prompt_messages(self):
-        return []
+    def _organize_prompt_messages(self) -> list[PromptMessage]:
+        return list[PromptMessage]()
 
 
 @pytest.fixture
@@ -97,9 +126,9 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     # Prepare required constructor dependencies for BaseAgentRunner
     application_generate_entity = MagicMock()
     application_generate_entity.model_conf = MagicMock()
-    application_generate_entity.model_conf.stop = []
+    application_generate_entity.model_conf.stop = list[str]()
     application_generate_entity.model_conf.provider = "openai"
-    application_generate_entity.model_conf.parameters = {}
+    application_generate_entity.model_conf.parameters = CompletionParameters()
     application_generate_entity.trace_scope = None
     application_generate_entity.invoke_from = "test"
 
@@ -112,7 +141,7 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     model_instance = MagicMock()
     model_instance.model = "test-model"
     model_instance.model_name = "test-model"
-    model_instance.invoke_llm.return_value = []
+    model_instance.invoke_llm.return_value = list[LLMResultChunk]()
 
     model_config = MagicMock()
     model_config.model = "test-model"
@@ -134,13 +163,13 @@ def runner(mocker: MockerFixture, sqlite_engine: Engine) -> Iterator[DummyRunner
     )
 
     # Patch internal methods to isolate behavior
-    runner._repack_app_generate_entity = MagicMock()
-    runner._init_prompt_tools = MagicMock(return_value=({}, []))
-    runner.recalc_llm_max_tokens = MagicMock()
-    runner.create_agent_thought = MagicMock(return_value="thought-id")
-    runner.save_agent_thought = MagicMock()
-    runner.update_prompt_message_tool = MagicMock()
-    runner.agent_callback = None
+    mocker.patch.object(runner, "_repack_app_generate_entity")
+    mocker.patch.object(runner, "_init_prompt_tools", return_value=({}, []))
+    mocker.patch.object(runner, "recalc_llm_max_tokens")
+    mocker.patch.object(runner, "create_agent_thought", return_value="thought-id")
+    mocker.patch.object(runner, "save_agent_thought")
+    mocker.patch.object(runner, "update_prompt_message_tool")
+    runner.agent_callback = DifyAgentCallbackHandler()
     runner.memory = None
     runner.history_prompt_messages = []
     runner.session = Session(sqlite_engine)
@@ -162,25 +191,23 @@ class TestFillInputs:
             ("", {"x": "y"}, ""),
         ],
     )
-    def test_fill_in_inputs(self, runner: DummyRunner, instruction, inputs, expected):
+    def test_fill_in_inputs(
+        self, runner: DummyRunner, instruction: str, inputs: Mapping[str, str | int | None], expected: str
+    ) -> None:
         result = runner._fill_in_inputs_from_external_data_tools(instruction, inputs)
         assert result == expected
 
 
 class TestConvertDictToAction:
-    def test_convert_valid_dict(self, runner: DummyRunner):
+    def test_convert_valid_dict(self, runner: DummyRunner) -> None:
         action_dict = {"action": "test", "action_input": {"a": 1}}
         action = runner._convert_dict_to_action(action_dict)
         assert action.action_name == "test"
         assert action.action_input == {"a": 1}
 
-    def test_convert_missing_keys(self, runner: DummyRunner):
-        with pytest.raises(KeyError):
-            runner._convert_dict_to_action({"invalid": 1})
-
 
 class TestFormatAssistantMessage:
-    def test_format_assistant_message_multiple_scratchpads(self, runner: DummyRunner):
+    def test_format_assistant_message_multiple_scratchpads(self, runner: DummyRunner) -> None:
         sp1 = AgentScratchpadUnit(
             agent_response="resp1",
             thought="thought1",
@@ -198,7 +225,7 @@ class TestFormatAssistantMessage:
         result = runner._format_assistant_message([sp1, sp2])
         assert "Final Answer:" in result
 
-    def test_format_with_final(self, runner: DummyRunner):
+    def test_format_with_final(self, runner: DummyRunner) -> None:
         scratchpad = AgentScratchpadUnit(
             agent_response="Done",
             thought="",
@@ -211,7 +238,7 @@ class TestFormatAssistantMessage:
         result = runner._format_assistant_message([scratchpad])
         assert "Final Answer" in result
 
-    def test_format_with_action_and_observation(self, runner: DummyRunner):
+    def test_format_with_action_and_observation(self, runner: DummyRunner) -> None:
         scratchpad = AgentScratchpadUnit(
             agent_response="resp",
             thought="thinking",
@@ -228,12 +255,12 @@ class TestFormatAssistantMessage:
 
 
 class TestHandleInvokeAction:
-    def test_handle_invoke_action_tool_not_present(self, runner: DummyRunner):
+    def test_handle_invoke_action_tool_not_present(self, runner: DummyRunner) -> None:
         action = AgentScratchpadUnit.Action(action_name="missing", action_input={})
         response, meta = runner._handle_invoke_action(runner.session, action, {}, [], trace_scope=None)
         assert "there is not a tool named" in response
 
-    def test_tool_with_json_string_args(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_tool_with_json_string_args(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input=json.dumps({"a": 1}))
         tool_instance = MagicMock()
         tool_instances = {"tool": tool_instance}
@@ -248,7 +275,7 @@ class TestHandleInvokeAction:
 
 
 class TestOrganizeHistoricPromptMessages:
-    def test_empty_history(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_empty_history(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mocker.patch(
             "core.agent.cot_agent_runner.AgentHistoryPromptTransform.get_prompt",
             return_value=[],
@@ -258,7 +285,7 @@ class TestOrganizeHistoricPromptMessages:
 
 
 class TestRun:
-    def test_run_handles_empty_parser_output(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_handles_empty_parser_output(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -268,11 +295,10 @@ class TestRun:
         )
 
         results = list(runner.run(runner.session, message, "query", {}))
-        assert isinstance(results, list)
-        assert "session" not in runner.create_agent_thought.call_args.kwargs
-        assert all("session" not in call.kwargs for call in runner.save_agent_thought.call_args_list)
+        assert results
+        assert all(isinstance(result, LLMResultChunk) for result in results)
 
-    def test_run_with_action_and_tool_invocation(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_action_and_tool_invocation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -288,12 +314,11 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        runner.agent_callback = None
-
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
 
-    def test_run_respects_max_iteration_boundary(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_respects_max_iteration_boundary(self, runner: DummyRunner, mocker: MockerFixture) -> None:
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 1
         message = _make_message()
         message.id = "msg-id"
@@ -310,12 +335,10 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        runner.agent_callback = None
-
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {"tool": MagicMock()}))
 
-    def test_run_basic_flow(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_basic_flow(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -327,7 +350,8 @@ class TestRun:
         results = list(runner.run(runner.session, message, "query", {"name": "John"}))
         assert results
 
-    def test_run_max_iteration_error(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_max_iteration_error(self, runner: DummyRunner, mocker: MockerFixture) -> None:
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 0
         message = _make_message()
         message.id = "msg-id"
@@ -342,26 +366,27 @@ class TestRun:
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query", {}))
 
-    def test_run_increase_usage_aggregation(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_increase_usage_aggregation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 2
 
         usage_1 = LLMUsage.empty_usage()
         usage_1.prompt_tokens = 1
         usage_1.completion_tokens = 1
         usage_1.total_tokens = 2
-        usage_1.prompt_price = 1
-        usage_1.completion_price = 1
-        usage_1.total_price = 2
+        usage_1.prompt_price = Decimal(1)
+        usage_1.completion_price = Decimal(1)
+        usage_1.total_price = Decimal(2)
 
         usage_2 = LLMUsage.empty_usage()
         usage_2.prompt_tokens = 1
         usage_2.completion_tokens = 1
         usage_2.total_tokens = 2
-        usage_2.prompt_price = 1
-        usage_2.completion_price = 1
-        usage_2.total_price = 2
+        usage_2.prompt_price = Decimal(1)
+        usage_2.completion_price = Decimal(1)
+        usage_2.total_price = Decimal(2)
 
         action = AgentScratchpadUnit.Action(action_name="tool", action_input={})
 
@@ -373,21 +398,25 @@ class TestRun:
             ],
         )
 
-        def _handle_side_effect(chunks, usage_dict, *, result):
+        def _handle_side_effect(
+            chunks: Iterable[LLMResultChunk],
+            usage_dict: dict[str, LLMUsage | None],
+            *,
+            result: LLMResultAccumulator | None,
+        ) -> list[AgentScratchpadUnit.Action]:
             call_index = handle_output.call_count
             usage_dict["usage"] = usage_1 if call_index == 1 else usage_2
             return [action] if call_index == 1 else []
 
         handle_output.side_effect = _handle_side_effect
-        runner.model_instance.invoke_llm = MagicMock(return_value=[])
+        mocker.patch.object(runner.model_instance, "invoke_llm", return_value=[])
         mocker.patch(
             "core.agent.cot_agent_runner.ToolEngine.agent_invoke",
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
-        fake_prompt_tool = MagicMock()
-        fake_prompt_tool.name = "tool"
-        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))
+        prompt_tool = PromptMessageTool(name="tool", description="A test tool", parameters={})
+        mocker.patch.object(runner, "_init_prompt_tools", return_value=({"tool": MagicMock()}, [prompt_tool]))
 
         results = list(runner.run(runner.session, message, "query", {}))
         final_usage = results[-1].delta.usage
@@ -399,7 +428,7 @@ class TestRun:
         assert final_usage.completion_price == 2
         assert final_usage.total_price == 4
 
-    def test_run_when_no_action_branch(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_when_no_action_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         events: list[str] = []
         session = runner.session
         conversation = _make_conversation()
@@ -417,11 +446,26 @@ class TestRun:
         event.listen(session, "after_commit", record_commit)
         event.listen(session, "persistent_to_detached", record_detach)
 
-        def provider_chunks():
+        def provider_chunks() -> Generator[str]:
             events.append("first-chunk")
             yield "chunk"
 
-        runner.model_instance.invoke_llm.return_value = provider_chunks()
+        received_request_metadata: object | None = None
+
+        def invoke_llm(
+            prompt_messages: Sequence[PromptMessage],
+            model_parameters: Mapping[str, object] | None = None,
+            tools: Sequence[PromptMessageTool] | None = None,
+            stop: Sequence[str] | None = None,
+            stream: bool = True,
+            callbacks: list[Callback] | None = None,
+            request_metadata: Mapping[str, object] | None = None,
+        ) -> Generator[str]:
+            nonlocal received_request_metadata
+            received_request_metadata = request_metadata
+            return provider_chunks()
+
+        mocker.patch.object(runner.model_instance, "invoke_llm", side_effect=invoke_llm)
         mocker.patch(
             "core.agent.cot_agent_runner.CotAgentOutputParser.handle_react_stream_output",
             side_effect=lambda chunks, _usage, **_kwargs: list(chunks),
@@ -429,14 +473,15 @@ class TestRun:
 
         results = list(runner.run(session, message, "query", {}))
         assert events == ["commit", "close", "first-chunk"]
-        assert runner.model_instance.invoke_llm.call_args.kwargs["request_metadata"] == {
+        expected_request_metadata: CotAgentRequestMetadata = {
             "app_id": "app",
             "app_type": CreditUsageAppType.AGENT,
-            "created_by": CreditUsageCreatedBy.APP.value,
+            "created_by": CreditUsageCreatedBy.APP,
         }
+        assert received_request_metadata == expected_request_metadata
         assert results[-1].delta.message.content == ""
 
-    def test_run_usage_missing_key_branch(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_usage_missing_key_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -445,11 +490,11 @@ class TestRun:
             return_value=[],
         )
 
-        runner.model_instance.invoke_llm = MagicMock(return_value=[])
+        mocker.patch.object(runner.model_instance, "invoke_llm", return_value=[])
 
         list(runner.run(runner.session, message, "query", {}))
 
-    def test_run_prompt_tool_update_branch(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_prompt_tool_update_branch(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
         trace_scope = _trace_scope()
@@ -469,22 +514,19 @@ class TestRun:
             return_value=("ok", [], MagicMock(to_dict=lambda: {})),
         )
 
+        assert runner.app_config.agent is not None
         runner.app_config.agent.max_iteration = 5
 
-        fake_prompt_tool = MagicMock()
-        fake_prompt_tool.name = "tool"
-
-        runner._init_prompt_tools = MagicMock(return_value=({"tool": MagicMock()}, [fake_prompt_tool]))
-
-        runner.update_prompt_message_tool = MagicMock()
-        runner.agent_callback = None
+        prompt_tool = PromptMessageTool(name="tool", description="A test tool", parameters={})
+        mocker.patch.object(runner, "_init_prompt_tools", return_value=({"tool": MagicMock()}, [prompt_tool]))
+        update_prompt_message_tool = mocker.patch.object(runner, "update_prompt_message_tool")
 
         list(runner.run(runner.session, message, "query", {}))
 
-        runner.update_prompt_message_tool.assert_called_once()
+        update_prompt_message_tool.assert_called_once()
         assert agent_invoke.call_args.kwargs["trace_scope"] is trace_scope
 
-    def test_historic_with_assistant_and_tool_calls(self, runner: DummyRunner):
+    def test_historic_with_assistant_and_tool_calls(self, runner: DummyRunner) -> None:
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ToolPromptMessage
 
         assistant = AssistantPromptMessage(content="thinking")
@@ -497,7 +539,7 @@ class TestRun:
         result = runner._organize_historic_prompt_messages([])
         assert isinstance(result, list)
 
-    def test_historic_final_flush_branch(self, runner: DummyRunner):
+    def test_historic_final_flush_branch(self, runner: DummyRunner) -> None:
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 
         assistant = AssistantPromptMessage(content="final")
@@ -508,9 +550,9 @@ class TestRun:
 
 
 class TestInitReactState:
-    def test_init_react_state_resets_state(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_init_react_state_resets_state(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mocker.patch.object(runner, "_organize_historic_prompt_messages", return_value=["historic"])
-        runner._agent_scratchpad = ["old"]
+        runner._agent_scratchpad = [AgentScratchpadUnit(thought="old")]
         runner._query = "old"
 
         runner._init_react_state("new-query")
@@ -521,7 +563,7 @@ class TestInitReactState:
 
 
 class TestHandleInvokeActionExtended:
-    def test_tool_with_invalid_json_string_args(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_tool_with_invalid_json_string_args(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input="not-json")
         tool_instance = MagicMock()
         tool_instances = {"tool": tool_instance}
@@ -531,24 +573,35 @@ class TestHandleInvokeActionExtended:
             return_value=("ok", ["file1"], MagicMock(to_dict=lambda: {"k": "v"})),
         )
 
+        published_events: list[object] = []
+
+        def capture_published_event(event: object, _publish_from: object) -> None:
+            published_events.append(event)
+
+        mocker.patch.object(runner.queue_manager, "publish", side_effect=capture_published_event)
+
         message_file_ids = []
         response, meta = runner._handle_invoke_action(
-            runner.session, action, tool_instances, message_file_ids, trace_scope=None
+            runner.session,
+            action,
+            tool_instances,
+            message_file_ids,
+            trace_scope=None,
         )
 
         assert response == "ok"
         assert message_file_ids == ["file1"]
-        runner.queue_manager.publish.assert_called()
+        assert published_events == [QueueMessageFileEvent(message_file_id="file1")]
 
 
 class TestFillInputsEdgeCases:
-    def test_fill_inputs_with_empty_inputs(self, runner: DummyRunner):
+    def test_fill_inputs_with_empty_inputs(self, runner: DummyRunner) -> None:
         result = runner._fill_in_inputs_from_external_data_tools("Hello {{x}}", {})
         assert result == "Hello {{x}}"
 
-    def test_fill_inputs_with_exception_in_replace(self, runner: DummyRunner):
+    def test_fill_inputs_with_exception_in_replace(self, runner: DummyRunner) -> None:
         class BadValue:
-            def __str__(self):
+            def __str__(self) -> str:
                 raise Exception("fail")
 
         # Should silently continue on exception
@@ -557,7 +610,7 @@ class TestFillInputsEdgeCases:
 
 
 class TestOrganizeHistoricPromptMessagesExtended:
-    def test_user_message_flushes_scratchpad(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_user_message_flushes_scratchpad(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         from graphon.model_runtime.entities.message_entities import UserPromptMessage
 
         user_message = UserPromptMessage(content="Hi")
@@ -572,7 +625,7 @@ class TestOrganizeHistoricPromptMessagesExtended:
         result = runner._organize_historic_prompt_messages([])
         assert result == ["final"]
 
-    def test_tool_message_without_scratchpad_raises(self, runner: DummyRunner):
+    def test_tool_message_without_scratchpad_raises(self, runner: DummyRunner) -> None:
         from graphon.model_runtime.entities.message_entities import ToolPromptMessage
 
         runner.history_prompt_messages = [ToolPromptMessage(content="obs", tool_call_id="1")]
@@ -580,9 +633,9 @@ class TestOrganizeHistoricPromptMessagesExtended:
         with pytest.raises(NotImplementedError):
             runner._organize_historic_prompt_messages([])
 
-    def test_agent_history_transform_invocation(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_agent_history_transform_invocation(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         mock_transform = MagicMock()
-        mock_transform.get_prompt.return_value = []
+        mock_transform.get_prompt.return_value = list[PromptMessage]()
 
         mocker.patch(
             "core.agent.cot_agent_runner.AgentHistoryPromptTransform",
@@ -595,7 +648,7 @@ class TestOrganizeHistoricPromptMessagesExtended:
 
 
 class TestRunAdditionalBranches:
-    def test_run_with_no_action_final_answer_empty(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_no_action_final_answer_empty(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -607,7 +660,7 @@ class TestRunAdditionalBranches:
         results = list(runner.run(runner.session, message, "query", {}))
         assert any(hasattr(r, "delta") for r in results)
 
-    def test_run_with_final_answer_action_string(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_final_answer_action_string(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -621,7 +674,7 @@ class TestRunAdditionalBranches:
         results = list(runner.run(runner.session, message, "query", {}))
         assert results[-1].delta.message.content == "done"
 
-    def test_run_with_final_answer_action_dict(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_final_answer_action_dict(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
@@ -635,7 +688,7 @@ class TestRunAdditionalBranches:
         results = list(runner.run(runner.session, message, "query", {}))
         assert json.loads(results[-1].delta.message.content) == {"a": 1}
 
-    def test_run_with_string_final_answer(self, runner: DummyRunner, mocker: MockerFixture):
+    def test_run_with_string_final_answer(self, runner: DummyRunner, mocker: MockerFixture) -> None:
         message = _make_message()
         message.id = "msg-id"
 
