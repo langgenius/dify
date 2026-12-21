@@ -949,16 +949,11 @@ def test_workflow_generate_stream_provider_error_emits_result_event(
         frames = _read_sse_frames(response)
 
     assert len(frames) == 1
-    result = frames[0]
-    assert result["event"] == "result"
-    errors = result["errors"]
-    assert isinstance(errors, list)
-    first_error = errors[0]
-    assert isinstance(first_error, dict)
-    assert first_error["code"] == "MODEL_ERROR"
-    graph = result["graph"]
-    assert isinstance(graph, dict)
-    assert graph["nodes"] == []
+    result = generator_module.WorkflowGenerateStreamEventResponse.model_validate(frames[0]).root
+    assert isinstance(result, generator_module.WorkflowGenerateResultEventResponse)
+    assert result.event == "result"
+    assert [error.code for error in result.errors] == ["MODEL_ERROR"]
+    assert result.graph.nodes == []
 
 
 def test_workflow_generate_stream_rejects_empty_instruction(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
