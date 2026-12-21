@@ -58,6 +58,11 @@ export const freshnessPolicies: ConsolePolicies = {
     byAppId: {
       workflows: {
         draft: {
+          callAgentChecklist: {
+            get: {
+              queryOptions: { staleTime: 0, gcTime: 0 },
+            },
+          },
           environmentVariables: {
             get: {
               queryOptions: { staleTime: 0 },

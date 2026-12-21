@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Свяжитесь с ответственным за поддержку агента.",
+  "nodes.agent.checklist.incomplete": "Не удалось завершить проверку ссылок на агентов. Повторите попытку перед публикацией.",
   "nodes.agent.clickToViewParameterSchema": "Нажмите, чтобы просмотреть схему параметров",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> содержит {{original}} симв. и превышает лимит в {{limit}} симв. на переменную. Агент получил только первые {{sent}} симв.",
   "nodes.agent.installPlugin.cancel": "Отмена",

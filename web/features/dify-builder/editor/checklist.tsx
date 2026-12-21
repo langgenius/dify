@@ -60,6 +60,7 @@ export function DifyBuilderChecklist(props: WorkflowChecklistProps) {
     <ChecklistView
       {...props}
       {...checklist}
+      nodes={nodes}
       renderActions={(close) =>
         available &&
         errors.length > 0 && (

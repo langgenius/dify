@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "تواصل مع المسؤول عن صيانة الوكيل.",
+  "nodes.agent.checklist.incomplete": "تعذّر إكمال التحقق من مراجع الوكلاء. أعد المحاولة قبل النشر.",
   "nodes.agent.clickToViewParameterSchema": "انقر لعرض مخطط المعلمة",
   "nodes.agent.inputTextTruncationWarning": "يحتوي <variable>{{variable}}</variable> على {{original}} حرفًا، متجاوزًا حد {{limit}} حرفًا لكل متغير. تلقى الوكيل أول {{sent}} حرفًا فقط.",
   "nodes.agent.installPlugin.cancel": "إلغاء",

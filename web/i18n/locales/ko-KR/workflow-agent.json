@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "에이전트 관리자에게 문의하세요.",
+  "nodes.agent.checklist.incomplete": "에이전트 참조 확인을 완료하지 못했습니다. 게시하기 전에 다시 시도하세요.",
   "nodes.agent.clickToViewParameterSchema": "매개변수 스키마 보려면 클릭하세요.",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable>의 길이는 {{original}}자로, 변수당 {{limit}}자 제한을 초과합니다. 에이전트는 처음 {{sent}}자만 받았습니다.",
   "nodes.agent.installPlugin.cancel": "취소",

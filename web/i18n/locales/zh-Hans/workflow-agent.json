@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "请联系 Agent 维护者。",
+  "nodes.agent.checklist.incomplete": "未能完成 Agent 引用检查。请在发布前重试。",
   "nodes.agent.clickToViewParameterSchema": "点击查看参数 schema",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> 共 {{original}} 个字符，超过单个变量 {{limit}} 个字符的上限。Agent 仅收到前 {{sent}} 个字符。",
   "nodes.agent.installPlugin.cancel": "取消",

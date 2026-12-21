@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Contactează persoana responsabilă de întreținerea agentului.",
+  "nodes.agent.checklist.incomplete": "Nu s-a putut finaliza verificarea referințelor la agenți. Încearcă din nou înainte de publicare.",
   "nodes.agent.clickToViewParameterSchema": "Click pentru a vizualiza schema parametrilor",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> conține {{original}} caractere și depășește limita de {{limit}} de caractere per variabilă. Agentul a primit doar primele {{sent}} de caractere.",
   "nodes.agent.installPlugin.cancel": "Anula",

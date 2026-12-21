@@ -8270,6 +8270,8 @@ export default interface Resources {
     'variableReference.noVarsForOperation': 'There are no variables available for assignment with the selected operation.'
   }
   workflowAgent: {
+    'nodes.agent.checklist.contactMaintainer': 'Contact the agent maintainer.'
+    'nodes.agent.checklist.incomplete': 'Could not finish checking agent references. Retry before publishing.'
     'nodes.agent.clickToViewParameterSchema': 'Click to view parameter schema'
     'nodes.agent.inputTextTruncationWarning': '<variable>{{variable}}</variable> has {{original}} characters, exceeding the {{limit}}-character limit per variable. The Agent received only the first {{sent}}.'
     'nodes.agent.installPlugin.cancel': 'Cancel'

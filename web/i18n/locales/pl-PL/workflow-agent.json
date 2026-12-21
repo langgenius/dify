@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Skontaktuj się z opiekunem agenta.",
+  "nodes.agent.checklist.incomplete": "Nie udało się zakończyć sprawdzania odwołań do agentów. Spróbuj ponownie przed opublikowaniem.",
   "nodes.agent.clickToViewParameterSchema": "Kliknij, aby zobaczyć schemat parametrów",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> zawiera {{original}} znaków i przekracza limit {{limit}} znaków na zmienną. Agent otrzymał tylko pierwsze {{sent}} znaków.",
   "nodes.agent.installPlugin.cancel": "Anuluj",

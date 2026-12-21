@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "エージェントの管理者に連絡してください。",
+  "nodes.agent.checklist.incomplete": "エージェントの参照チェックを完了できませんでした。公開前に再試行してください。",
   "nodes.agent.clickToViewParameterSchema": "パラメータースキーマを見るにはクリックしてください",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> は全{{original}}文字で、変数ごとの上限（{{limit}}文字）を超えています。Agent に渡されたのは先頭の{{sent}}文字のみです。",
   "nodes.agent.installPlugin.cancel": "キャンセル",

@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Neem contact op met de beheerder van de agent.",
+  "nodes.agent.checklist.incomplete": "De controle van verwijzingen naar agents kon niet worden voltooid. Probeer het opnieuw voordat je publiceert.",
   "nodes.agent.clickToViewParameterSchema": "Click to view parameter schema",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> telt {{original}} tekens en overschrijdt daarmee de limiet van {{limit}} tekens per variabele. De agent heeft alleen de eerste {{sent}} tekens ontvangen.",
   "nodes.agent.installPlugin.cancel": "Cancel",

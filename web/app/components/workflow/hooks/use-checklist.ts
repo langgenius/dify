@@ -94,6 +94,7 @@ export type ChecklistItem = ToolIconSources & {
   isPluginMissing?: boolean
   pluginUniqueIdentifier?: string
   openInlineAgentPanel?: boolean
+  editAgentId?: string
   missingTestConnection?: boolean
 }
 

@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Hãy liên hệ với người phụ trách bảo trì tác nhân.",
+  "nodes.agent.checklist.incomplete": "Không thể hoàn tất việc kiểm tra các tham chiếu đến tác nhân. Hãy thử lại trước khi xuất bản.",
   "nodes.agent.clickToViewParameterSchema": "Nhấp để xem sơ đồ tham số",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> có {{original}} ký tự, vượt quá giới hạn {{limit}} ký tự cho mỗi biến. Tác nhân chỉ nhận được {{sent}} ký tự đầu tiên.",
   "nodes.agent.installPlugin.cancel": "Hủy",

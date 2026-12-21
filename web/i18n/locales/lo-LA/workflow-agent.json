@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "ຕິດຕໍ່ຜູ້ດູແລຕົວແທນ.",
+  "nodes.agent.checklist.incomplete": "ບໍ່ສາມາດກວດສອບການອ້າງອີງເຖິງຕົວແທນໃຫ້ສຳເລັດໄດ້. ລອງອີກຄັ້ງກ່ອນເຜີຍແຜ່.",
   "nodes.agent.clickToViewParameterSchema": "ຄລິກເພື່ອເບິ່ງ Parameter Schema",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> ມີ {{original}} ຕົວອັກສອນ ເຊິ່ງເກີນຂີດຈຳກັດ {{limit}} ຕົວອັກສອນຕໍ່ຕົວແປ. Agent ໄດ້ຮັບພຽງ {{sent}} ຕົວອັກສອນທຳອິດເທົ່ານັ້ນ.",
   "nodes.agent.installPlugin.cancel": "ຍົກເລີກ",

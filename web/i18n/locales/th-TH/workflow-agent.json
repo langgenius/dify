@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "โปรดติดต่อผู้ดูแลเอเจนต์",
+  "nodes.agent.checklist.incomplete": "ตรวจสอบการอ้างอิงเอเจนต์ไม่สำเร็จ โปรดลองอีกครั้งก่อนเผยแพร่",
   "nodes.agent.clickToViewParameterSchema": "คลิกเพื่อดูโครงร่างพารามิเตอร์",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> มี {{original}} อักขระ ซึ่งเกินขีดจำกัด {{limit}} อักขระต่อตัวแปร Agent ได้รับเพียง {{sent}} อักขระแรกเท่านั้น",
   "nodes.agent.installPlugin.cancel": "ยกเลิก",

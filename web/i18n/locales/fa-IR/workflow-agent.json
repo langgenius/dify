@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "با مسئول نگهداری عامل تماس بگیرید.",
+  "nodes.agent.checklist.incomplete": "بررسی ارجاع‌ها به عامل‌ها کامل نشد. پیش از انتشار دوباره تلاش کنید.",
   "nodes.agent.clickToViewParameterSchema": "برای مشاهده طرح پارامتر کلیک کنید",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> دارای {{original}} نویسه است و از حد {{limit}} نویسه برای هر متغیر فراتر می‌رود. عامل فقط {{sent}} نویسهٔ اول را دریافت کرد.",
   "nodes.agent.installPlugin.cancel": "لغو",

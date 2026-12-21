@@ -752,16 +752,19 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
                     },
                     onSettled: (_data, error, { params }, _result, { client }) => {
                       const draft = consoleQuery.apps.byAppId.workflows.draft
-                      if (error && getHttpErrorStatus(error) !== 409) return
-                      void invalidateQueryKeys(
-                        client,
-                        [
+                      // A lost response may follow a saved write. Always recheck publication.
+                      const keys: QueryKey[] = [
+                        draft.callAgentChecklist.get.queryKey({
+                          input: { params: { app_id: params.app_id } },
+                        }),
+                      ]
+                      if (!error || getHttpErrorStatus(error) === 409)
+                        keys.push(
                           draft.nodes.byNodeId.agentComposer.callAgents.references.get.queryKey({
                             input: { params },
                           }),
-                        ],
-                        { exact: true },
-                      )
+                        )
+                      void invalidateQueryKeys(client, keys, { exact: true })
                     },
                   },
                 },

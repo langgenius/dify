@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Obrnite se na skrbnika agenta.",
+  "nodes.agent.checklist.incomplete": "Preverjanja sklicev na agente ni bilo mogoče dokončati. Pred objavo poskusite znova.",
   "nodes.agent.clickToViewParameterSchema": "Kliknite za prikaz sheme parametrov",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> vsebuje {{original}} znakov in presega omejitev {{limit}} znakov na spremenljivko. Agent je prejel samo prvih {{sent}} znakov.",
   "nodes.agent.installPlugin.cancel": "Prekliči",

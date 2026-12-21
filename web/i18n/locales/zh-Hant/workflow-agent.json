@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "請聯絡 Agent 維護者。",
+  "nodes.agent.checklist.incomplete": "未能完成 Agent 參照檢查。請在發佈前重試。",
   "nodes.agent.clickToViewParameterSchema": "點擊查看參數架構",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> 共 {{original}} 個字元，超過單一變數 {{limit}} 個字元的上限。Agent 僅收到前 {{sent}} 個字元。",
   "nodes.agent.installPlugin.cancel": "取消",

@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Entre em contato com a pessoa responsável pela manutenção do agente.",
+  "nodes.agent.checklist.incomplete": "Não foi possível concluir a verificação das referências a agentes. Tente novamente antes de publicar.",
   "nodes.agent.clickToViewParameterSchema": "Clique para ver o esquema de parâmetros",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> tem {{original}} caracteres e excede o limite de {{limit}} caracteres por variável. O agente recebeu apenas os primeiros {{sent}} caracteres.",
   "nodes.agent.installPlugin.cancel": "Cancelar",

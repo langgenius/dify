@@ -1,4 +1,6 @@
 {
+  "nodes.agent.checklist.contactMaintainer": "Hubungi pengelola agen.",
+  "nodes.agent.checklist.incomplete": "Pemeriksaan referensi agen tidak dapat diselesaikan. Coba lagi sebelum menerbitkan.",
   "nodes.agent.clickToViewParameterSchema": "Klik untuk melihat skema parameter",
   "nodes.agent.inputTextTruncationWarning": "<variable>{{variable}}</variable> berisi {{original}} karakter dan melebihi batas {{limit}} karakter per variabel. Agen hanya menerima {{sent}} karakter pertama.",
   "nodes.agent.installPlugin.cancel": "Membatalkan",
