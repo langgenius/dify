@@ -51,10 +51,10 @@ export const useGetPluginCredentialInfoHook = (
 }
 
 export const useDeletePluginCredentialHook = ({ category, provider }: PluginPayload) => {
-  const { mutateAsync: deleteToolCredential } = useMutation(
+  const { mutateAsync: deleteToolCredential, isPending: isToolPending } = useMutation(
     consoleQuery.workspaces.current.toolProvider.builtin.byProvider.delete.post.mutationOptions(),
   )
-  const { mutateAsync: deleteDatasourceCredential } = useMutation(
+  const { mutateAsync: deleteDatasourceCredential, isPending: isDatasourcePending } = useMutation(
     consoleQuery.auth.plugin.datasource.byProviderId.delete.post.mutationOptions(),
   )
   const mutateAsync = useCallback(
@@ -70,7 +70,7 @@ export const useDeletePluginCredentialHook = ({ category, provider }: PluginPayl
       ),
     [category, provider, deleteToolCredential, deleteDatasourceCredential],
   )
-  return { mutateAsync }
+  return { mutateAsync, isPending: isToolPending || isDatasourcePending }
 }
 
 export const useInvalidPluginCredentialInfoHook = (pluginPayload: PluginPayload) => {

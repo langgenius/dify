@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -10,7 +11,6 @@ import {
   renderWithConsoleQuery as render,
 } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
-import { CompletedDrawer } from '../common/drawer'
 import { SegmentDetail } from '../segment-detail'
 
 const upload = vi.hoisted(() =>
@@ -100,9 +100,11 @@ function setup(overrides: Partial<ComponentProps<typeof SegmentDetail>> = {}) {
   const rendered = render(
     <EventEmitterContextProvider>
       <CaptureEmitter />
-      <CompletedDrawer open onClose={vi.fn()}>
-        <SegmentDetail {...props} {...overrides} />
-      </CompletedDrawer>
+      <Sheet open>
+        <SheetContent>
+          <SegmentDetail {...props} {...overrides} />
+        </SheetContent>
+      </Sheet>
     </EventEmitterContextProvider>,
     { queryClient },
   )

@@ -1,5 +1,5 @@
 import type { VariantProps } from 'class-variance-authority'
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 
@@ -37,7 +37,7 @@ type PremiumBadgeProps = {
   children?: ReactNode
 } & VariantProps<typeof premiumBadgeVariants>
 
-type PremiumBadgeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> &
+type PremiumBadgeButtonProps = Omit<ComponentProps<'button'>, 'color'> &
   Omit<PremiumBadgeProps, 'styleCss'> & {
     style?: CSSProperties
   }

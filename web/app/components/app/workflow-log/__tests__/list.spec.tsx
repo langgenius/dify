@@ -284,7 +284,7 @@ describe('WorkflowAppLogList', () => {
     })
   })
 
-  describe('Drawer', () => {
+  describe('Sheet', () => {
     it.each(['keyboard', 'row'])(
       'restores focus to the selected log after %s opening and refresh',
       async (opening) => {
@@ -328,6 +328,32 @@ describe('WorkflowAppLogList', () => {
         expect(onRefresh).toHaveBeenCalledTimes(1)
       },
     )
+
+    it('focuses the header close button on open and refreshes on close', async () => {
+      const user = userEvent.setup()
+      const onRefresh = vi.fn()
+      const logs = createMockLogsResponse([createMockWorkflowLog({ id: 'log-1', created_at: 100 })])
+
+      render(<WorkflowAppLogList logs={logs} appDetail={createMockApp()} onRefresh={onRefresh} />)
+
+      const trigger = screen.getByRole('button', { name: 'formatted-100' })
+      await user.click(screen.getByRole('row', { name: /formatted-100/ }))
+      const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.workflowTitle' })
+      expect(
+        within(dialog).getByRole('button', { name: 'appLog.runDetail.testWithParams' }),
+      ).toBeInTheDocument()
+      const closeButton = within(dialog).getByRole('button', { name: 'common.operation.close' })
+      await waitFor(() => {
+        expect(closeButton).toHaveFocus()
+      })
+
+      await user.click(closeButton)
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(trigger).toHaveFocus()
+      })
+      expect(onRefresh).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('Replay Functionality', () => {

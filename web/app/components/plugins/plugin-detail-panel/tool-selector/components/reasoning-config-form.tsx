@@ -271,7 +271,7 @@ export function ReasoningConfigForm({
             {isNumber && isConstant && (
               <Input
                 aria-label={fieldTitle}
-                className="h-8 grow"
+                className="grow"
                 type="number"
                 value={(varInput?.value as string | number) || ''}
                 onChange={(e) => handleValueChange(variable, type)(e.target.value)}

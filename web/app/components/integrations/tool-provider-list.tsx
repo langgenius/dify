@@ -246,13 +246,11 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
           )}
         </div>
       </div>
-      {currentProvider && !currentProvider.plugin_id && (
-        <ProviderDetail
-          collection={currentProvider}
-          onHide={() => setCurrentProviderId(undefined)}
-          onRefreshData={refetch}
-        />
-      )}
+      <ProviderDetail
+        collection={currentProvider && !currentProvider.plugin_id ? currentProvider : undefined}
+        onHide={() => setCurrentProviderId(undefined)}
+        onRefreshData={refetch}
+      />
       <PluginDetailPanel
         detail={currentPluginDetail}
         onUpdate={() => {

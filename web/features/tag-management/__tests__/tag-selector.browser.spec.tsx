@@ -15,7 +15,7 @@ const tags: Tag[] = [
 ]
 const firstTag = tags[0]!
 const trigger = () => page.getByRole('combobox', { name: /Frontend/ })
-const search = () => page.getByRole('combobox', { name: 'common.tag.selectorPlaceholder' })
+const search = () => page.getByRole('searchbox', { name: 'common.tag.selectorPlaceholder' })
 function renderSelector(permissions = ['app.tag.manage'], canBindOrUnbindTags = false) {
   return renderWithTags(
     <TagSelector
@@ -125,7 +125,7 @@ it.each(['app', 'agent'] as const)(
     expect(frame.opacity).toBeGreaterThan(0)
     expect(frame.options).toEqual(['Frontend', 'Backend'])
     expect(frame.text).not.toContain('common.tag.noTagsYetCreateHint')
-    await expect.poll(() => popup.isConnected).toBe(false)
+    await expect.element(dialog).not.toBeInTheDocument()
   },
 )
 
@@ -427,7 +427,7 @@ it('allows existing tag bindings without management permission but never offers 
   await expect
     .element(page.getByRole('button', { name: 'common.tag.manageTags' }))
     .not.toBeInTheDocument()
-  const searchExistingTags = page.getByRole('combobox', { name: 'common.tag.searchTags' })
+  const searchExistingTags = page.getByRole('searchbox', { name: 'common.tag.searchTags' })
   await searchExistingTags.fill('BrandNewTag')
   await expect.element(page.getByRole('option', { name: /BrandNewTag/ })).not.toBeInTheDocument()
   await searchExistingTags.fill('Back')

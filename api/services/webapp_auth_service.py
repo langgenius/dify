@@ -10,7 +10,8 @@ class WebAppAuthService:
     """Service for web app authentication."""
 
     @classmethod
-    def create_end_user(cls, app_code, email, session: Session) -> EndUser:
+    def create_end_user(cls, app_code: str, email: str, session: Session) -> EndUser:
+        """Commit a browser user for the email or raise NotFound if the site or app is missing."""
         site = session.scalar(select(Site).where(Site.code == app_code).limit(1))
         if not site:
             raise NotFound("Site not found.")

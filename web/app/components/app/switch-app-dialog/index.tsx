@@ -174,13 +174,14 @@ function SwitchAppSession({
               }
             >
               <Input
+                size="lg"
                 aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
                 ref={nameInputRef}
                 required
                 readOnly={isPending}
                 defaultValue={`${sourceApp.name}(copy)`}
                 placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
-                className="h-10 grow"
+                className="grow"
               />
               <FieldError className="col-span-2" />
             </Field>
