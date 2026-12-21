@@ -78,12 +78,14 @@ function notFoundDocument(requestUrl: URL, requestHeaders: Headers, ip?: string)
   requestHeaders.set('x-dify-pathname', APP_UNAVAILABLE_PATH)
   requestHeaders.set('x-dify-search', '')
   if (ip) requestHeaders.set(APP_UNAVAILABLE_IP_HEADER, ip)
+  const nonce = requestHeaders.get('x-nonce')
 
   return new Response(null, {
     status: 404,
     headers: {
       'Cache-Control': 'no-store',
       'x-middleware-rewrite': destination.href,
+      ...(nonce ? { 'x-middleware-request-x-nonce': nonce } : {}),
       ...(ip ? { [`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`]: ip } : {}),
     },
   })

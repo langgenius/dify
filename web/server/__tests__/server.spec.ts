@@ -213,7 +213,9 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(protocolRelativeSlashRes.headers.get('location')).toBe('/evil.example?x=1')
   })
 
-  it('injects verified visitor IP into 404 preflight error HTML documents', async () => {
+  it('injects verified visitor IP and CSP nonces into 404 preflight error HTML documents', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    configuration.NEXT_PUBLIC_CSP_WHITELIST = 'https://cdn.example.com'
     configuration.WEBAPP_ACCESS_PREFLIGHT_URL =
       'http://gateway.internal:8080/api/webapp/access-mode'
     configuration.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET = 'unit-test-secret'
@@ -224,24 +226,36 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
       ),
     )
 
-    const { createWebServerApp } = await import('../app')
-    const app = createWebServerApp({
-      getIndexHtml: () => '<!doctype html><html><body><div id="root"></div></body></html>',
-    })
+    try {
+      const { createWebServerApp } = await import('../app')
+      const app = createWebServerApp({
+        getIndexHtml: () =>
+          '<!doctype html><html><head><script>var t=1</script></head><body><div id="root"></div></body></html>',
+      })
 
-    const res = await app.fetch(
-      new Request('https://apps.example/chat/missing-code', {
-        headers: {
-          'X-Dify-Webapp-Client-Ip': '203.0.113.42',
-          'X-Dify-Webapp-Proxy-Secret': 'unit-test-secret',
-        },
-      }),
-    )
+      const res = await app.fetch(
+        new Request('https://apps.example/chat/missing-code', {
+          headers: {
+            'X-Dify-Webapp-Client-Ip': '203.0.113.42',
+            'X-Dify-Webapp-Proxy-Secret': 'unit-test-secret',
+          },
+        }),
+      )
 
-    expect(res.status).toBe(404)
-    const html = await res.text()
-    expect(html).toContain('data-app-unavailable="1"')
-    expect(html).toContain('data-app-unavailable-ip="203.0.113.42"')
+      expect(res.status).toBe(404)
+      const csp = res.headers.get('content-security-policy') ?? ''
+      const nonceMatch = csp.match(/'nonce-([^']+)'/)
+      expect(nonceMatch).not.toBeNull()
+      const nonce = nonceMatch?.[1] ?? ''
+      const html = await res.text()
+      expect(html).toContain('data-app-unavailable="1"')
+      expect(html).toContain('data-app-unavailable-ip="203.0.113.42"')
+      expect(html).toContain(`data-csp-nonce="${nonce}"`)
+      expect(html).toContain(`<script nonce="${nonce}">var t=1</script>`)
+    } finally {
+      configuration.NEXT_PUBLIC_CSP_WHITELIST = ''
+      vi.unstubAllEnvs()
+    }
   })
 
   it('resolves dist/client from both direct dist/server and split dist/server/assets chunk directories', async () => {

@@ -87,6 +87,7 @@ export async function proxy(request: ProxyRequestLike) {
   const { search } = url
 
   const requestHeaders = new Headers(request.headers)
+  requestHeaders.delete('x-nonce')
   requestHeaders.set(CURRENT_PATHNAME_HEADER, pathname)
   requestHeaders.set(CURRENT_SEARCH_HEADER, search)
 
