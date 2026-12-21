@@ -56,7 +56,7 @@ function VoiceInput({
     canvasContextRef.current?.clearRect(0, 0, width, height)
   }, [])
 
-  const drawRecord = useCallback(() => {
+  const drawRecord = useCallback(function drawFrame() {
     const recorder = recorderRef.current
     const context = canvasContextRef.current
     const { height, width } = canvasSizeRef.current
@@ -78,7 +78,7 @@ function VoiceInput({
     }
     context.fill()
     context.closePath()
-    drawRecordIdRef.current = requestAnimationFrame(drawRecord)
+    drawRecordIdRef.current = requestAnimationFrame(drawFrame)
   }, [])
 
   const handleStopRecorder = useCallback(async () => {

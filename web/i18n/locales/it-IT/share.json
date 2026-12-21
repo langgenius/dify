@@ -55,7 +55,7 @@
   "connections.setup.required_other": "Sono richieste tutte le {{count}} connessioni.",
   "connections.setup.selectConnection": "Seleziona una connessione",
   "connections.setup.startUsingApp": "Inizia a usare l’app",
-  "connections.setup.title": "Collega i servizi per iniziare a chattare",
+  "connections.setup.title": "Collega i servizi per iniziare a usare questa app",
   "generation.batchFailed.info": "{{num}} esecuzioni fallite",
   "generation.batchFailed.outputPlaceholder": "Nessun contenuto di output",
   "generation.batchFailed.retry": "Riprova",

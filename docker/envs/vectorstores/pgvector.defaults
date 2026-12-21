@@ -17,6 +17,8 @@ PGVECTOR_PASSWORD=${PGVECTOR_PASSWORD-${PGVECTOR_POSTGRES_PASSWORD:-difyai123456
 PGVECTOR_DATABASE=${PGVECTOR_DATABASE-${PGVECTOR_POSTGRES_DB:-dify}}
 # PGVECTOR_MIN_CONNECTION=1
 # PGVECTOR_MAX_CONNECTION=5
+# KnowledgeFS direct client only. Set verify-full to validate the TLS certificate and hostname.
+# PGVECTOR_SSLMODE=disable
 
 # Container variable mappings; keep these expressions unchanged in the copy.
 PGDATA=${PGVECTOR_PGDATA:-/var/lib/postgresql/data/pgdata}

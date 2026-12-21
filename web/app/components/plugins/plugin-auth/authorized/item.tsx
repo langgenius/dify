@@ -17,7 +17,7 @@ import { CredentialTypeEnum } from '../types'
 type ItemProps = {
   credential: Credential
   onDelete?: (id: string) => void
-  onEdit?: (id: string, values: Record<string, unknown>) => void
+  onEdit?: (values: Record<string, unknown>) => void
   onSetDefault?: (id: string) => void
   onRename?: (payload: { credential_id: string; name: string }) => void
   disableRename?: boolean
@@ -106,15 +106,16 @@ const Item = ({
       {renaming && (
         <div className="flex w-full items-center space-x-1">
           <Input
+            size="sm"
             aria-label={t(($) => $['operation.rename'], { ns: 'common' })}
-            className="h-6 grow"
+            className="grow"
             value={renameValue}
             onValueChange={setRenameValue}
             placeholder={t(($) => $['placeholder.input'], { ns: 'common' })}
             onClick={(e) => e.stopPropagation()}
           />
           <Button
-            size="small"
+            size="sm"
             variant="primary"
             onClick={(e) => {
               e.stopPropagation()
@@ -128,7 +129,7 @@ const Item = ({
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
               setRenaming(false)
@@ -177,7 +178,7 @@ const Item = ({
             !credential.not_allowed_to_use &&
             !isBorrowed && (
               <Button
-                size="small"
+                size="sm"
                 disabled={disabled || !canUseCredential}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -226,7 +227,7 @@ const Item = ({
                       disabled={disabled || !canManageCredential}
                       onClick={(e) => {
                         e.stopPropagation()
-                        onEdit?.(credential.id, {
+                        onEdit?.({
                           ...credential.credentials,
                           __name__: credential.name,
                           __credential_id__: credential.id,

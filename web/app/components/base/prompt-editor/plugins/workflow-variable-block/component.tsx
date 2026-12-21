@@ -14,12 +14,12 @@ import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, use, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStoreApi } from 'reactflow'
+import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
 import {
   isRagVariableVar,
   isSpecialVar,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { isExceptionVariable } from '@/app/components/workflow/utils/variable'

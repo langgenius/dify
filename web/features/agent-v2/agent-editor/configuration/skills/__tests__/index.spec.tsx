@@ -1104,6 +1104,22 @@ describe('AgentSkills', () => {
     expect(screen.queryByRole('button', { name: 'common.tag.manageTags' })).not.toBeInTheDocument()
   })
 
+  it('should clear the workspace skill search and return focus to it', async () => {
+    const user = userEvent.setup()
+    renderAgentSkills({ initialDraft: defaultAgentSoulConfigFormState })
+
+    await openWorkspaceSkills(user)
+
+    const search = await screen.findByRole('searchbox', { name: 'common.operation.search' })
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+    await user.type(search, 'support')
+    await user.click(screen.getByRole('button', { name: 'common.operation.clear' }))
+
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'common.operation.clear' })).not.toBeInTheDocument()
+  })
+
   it('should open the library flow from the prompt and return the selected skill', async () => {
     const user = userEvent.setup()
     mocks.workspaceSkillsInfiniteOptions.mockImplementation((options) => {

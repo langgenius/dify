@@ -50,7 +50,7 @@ export const FormInteraction = ({
         <Button
           type="submit"
           form={formId}
-          size="small"
+          size="sm"
           variant="primary"
           loading={pending}
           disabled={pending ? false : busy}

@@ -77,6 +77,11 @@ export function toastTypeContracts() {
     promiseOptions,
   )
   expectTypeOf(promiseResult).toEqualTypeOf<Promise<ExportResult>>()
+  void toast.promise(Promise.resolve(), {
+    loading: { id: mainId, title: 'Exporting workflow' },
+    success: 'Exported',
+    error: 'Export failed',
+  })
 
   const fullLabels: ToastLabels = {
     notifications: 'Notifications',
@@ -107,6 +112,12 @@ export function toastTypeContracts() {
   toast.info('Working', { type: 'loading' })
   // @ts-expect-error Update options disallow reserved loading type.
   toast.update(mainId, { type: 'loading' })
+  void toast.promise(Promise.resolve(), {
+    // @ts-expect-error Promise loading options keep the reserved loading type.
+    loading: { title: 'Exporting workflow', type: 'info' },
+    success: 'Exported',
+    error: 'Export failed',
+  })
   // @ts-expect-error Toaster requires a toastManager instance.
   const missingManagerToaster = <Toaster timeout={3000} />
   // @ts-expect-error Toaster offset only supports the top viewport inset.

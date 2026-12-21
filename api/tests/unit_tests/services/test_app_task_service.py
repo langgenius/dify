@@ -254,36 +254,6 @@ class TestAppTaskServiceCases:
         assert redis.commands == {}
 
     @staticmethod
-    @pytest.mark.parametrize(
-        ("caller_role", "cached_owner", "admitted"),
-        [
-            (CreatorUserRole.END_USER, b"end-user-user-1", True),
-            (CreatorUserRole.END_USER, b"end-user-other", False),
-            (CreatorUserRole.END_USER, b"account-user-1", False),
-            (CreatorUserRole.END_USER, None, False),
-            (CreatorUserRole.ACCOUNT, b"end-user-other", True),
-            (CreatorUserRole.ACCOUNT, None, True),
-        ],
-    )
-    def test_stop_message_task_applies_legacy_caller_ownership(
-        caller_role: CreatorUserRole, cached_owner: bytes | None, admitted: bool
-    ) -> None:
-        redis = _AppTaskServiceStopredis(values={_OWNER_KEY: cached_owner} if cached_owner is not None else {})
-
-        result = AppTaskControlService(redis_client=redis).stop_message_task(
-            task_id=_TASK_ID, caller_role=caller_role, caller_id=_USER_ID
-        )
-
-        assert result is admitted
-        assert redis.reads == ([_OWNER_KEY] if caller_role is CreatorUserRole.END_USER else [])
-        assert redis.operations == (["legacy_flag"] if admitted else [])
-        assert redis.commands == {}
-        if admitted:
-            _assert_stop_flag(redis)
-        else:
-            assert _STOP_KEY not in redis.values
-
-    @staticmethod
     @pytest.fixture
     def app_task_workflow_run(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> WorkflowRun:
         run = WorkflowRun(

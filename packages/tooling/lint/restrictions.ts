@@ -80,6 +80,11 @@ export const handwrittenApiScope = {
 export const webBaseRestrictedImports: RestrictedImportOptions = {
   paths: [
     {
+      name: '@langgenius/dify-ui/drawer',
+      message:
+        'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
+    },
+    {
       name: 'next',
       message: 'Import Next APIs from the corresponding @/next module instead of next.',
     },
