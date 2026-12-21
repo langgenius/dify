@@ -149,3 +149,52 @@ it.each([
   expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
   await expect.element(page.getByText(output, { exact: true })).toBeVisible()
 })
+
+// spec: agent-v2-conversation-runtime/explain-external-authorization
+it('keeps the provider reply and offers only confirmed authorization paths after a stop', async () => {
+  const question = 'Allow access to invoices.'
+  const renderCall = (available: boolean, url: string) => {
+    const external: ConsoleCallLogDetail = {
+      ...call,
+      target_kind: 'external',
+      status: 'stop_unconfirmed',
+      status_details: { lifecycle_status: 'stop_unconfirmed' },
+      messages: [
+        {
+          sequence: 1,
+          created_at: call.created_at,
+          role: 'subagent',
+          type: 'authorization_required',
+          payload: {
+            kind: 'authorization_required',
+            question,
+            path_available: available,
+            authorization_url: url,
+          },
+        },
+      ],
+    }
+    return <AgentCallActivity calls={[external]} name="Billing" />
+  }
+  const url = 'https://billing.example/authorize'
+  const screen = await renderChatOwner(renderCall(true, url))
+  await page.getByRole('button', { name: /Billing/ }).click()
+  const link = page.getByRole('link', { name: /Authorize/ })
+  await expect.element(page.getByText(question)).toBeVisible()
+  await expect.element(page.getByText(/Authorize, then try again/)).toBeVisible()
+  await expect.element(link).toHaveAttribute('href', url)
+  await expect.element(link).toHaveAttribute('target', '_blank')
+  await expect.element(link).toHaveAttribute('rel', 'noopener noreferrer')
+  for (const [available, path] of [
+    [false, url],
+    [true, 'javascript:void(0)'],
+    [true, 'https://user@billing.example/'],
+  ] as const) {
+    await screen.rerender(renderCall(available, path))
+    await expect.element(page.getByText('Try again once access is granted')).toBeVisible()
+    await expect
+      .element(page.getByText('This call has ended. Start a new call after authorization.'))
+      .toBeVisible()
+    await expect.element(link).not.toBeInTheDocument()
+  }
+})

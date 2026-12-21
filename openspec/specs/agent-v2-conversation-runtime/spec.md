@@ -176,6 +176,12 @@ Console Preview and the published Web App SHALL show each direct call using the 
 - **AND** a continuation without a gap displays its own output even if it resembles a gap
 - **AND** Workflow logs retain the original output
 
+#### Scenario: Explain external authorization
+
+- **WHEN** an External Agent requests authorization
+- **THEN** Thinking and log messages preserve the provider's question and explain that the call ended and must be started again after authorization
+- **AND** only a confirmed available, valid authorization destination is offered in a new tab
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

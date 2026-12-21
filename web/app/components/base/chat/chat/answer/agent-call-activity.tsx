@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { consoleQuery } from '@/service/console'
+import { AgentCallAuthorization } from './agent-call-authorization'
 import { AgentCallInputGap } from './agent-call-input-gap'
 import { callIcon, readTextField } from './agent-call-presentation'
 
@@ -112,8 +113,17 @@ function ExchangeText({
   )
 }
 
-function AgentCallMessage({ message }: { message: CallLogMessage }) {
-  const { t } = useTranslation(['agentV2', 'workflow'])
+function AgentCallMessage({
+  message,
+  call,
+}: {
+  message: CallLogMessage
+  call: ConsoleCallLogDetail
+}) {
+  const { t } = useTranslation(['agentV2'])
+  if (message.type === 'authorization_required')
+    return <AgentCallAuthorization message={message} call={call} />
+
   if (message.role === 'parent') {
     return (
       <ExchangeText
@@ -124,13 +134,11 @@ function AgentCallMessage({ message }: { message: CallLogMessage }) {
   }
 
   const label =
-    message.type === 'authorization_required'
-      ? t(($) => $['nodes.tool.authorizationRequired'], { ns: 'workflow' })
-      : message.type === 'input_unavailable'
-        ? t(($) => $['agentDetail.configure.answer.call.inputUnavailable'])
-        : message.type === 'input_required' || message.type === 'needs_input'
-          ? t(($) => $['agentDetail.configure.answer.call.inputRequired'])
-          : undefined
+    message.type === 'input_unavailable'
+      ? t(($) => $['agentDetail.configure.answer.call.inputUnavailable'])
+      : message.type === 'input_required' || message.type === 'needs_input'
+        ? t(($) => $['agentDetail.configure.answer.call.inputRequired'])
+        : undefined
 
   return (
     <ExchangeText
@@ -205,9 +213,10 @@ export function AgentCallExchange({
           key={message.sequence}
           className={cn(message.role === 'parent' && 'mt-1.5 border-t border-divider-subtle pt-2')}
         >
-          <AgentCallMessage message={message} />
+          <AgentCallMessage message={message} call={call} />
         </div>
       ))}
+      <AgentCallAuthorization call={call} />
       {gap ? <AgentCallInputGap gap={gap} /> : <ExchangeText text={output} />}
       {!!call.files?.length &&
         (messageSource ? (

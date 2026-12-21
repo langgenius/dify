@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useTranslation } from 'react-i18next'
+import { AgentCallAuthorization } from '@/app/components/base/chat/chat/answer/agent-call-authorization'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -69,7 +70,13 @@ function CallDetailSection({
   )
 }
 
-function CallMessage({ message }: { message: CallLogMessage }) {
+function CallMessage({
+  message,
+  detail,
+}: {
+  message: CallLogMessage
+  detail: ConsoleCallLogDetail
+}) {
   const { t } = useTranslation(['agentV2', 'workflow'])
   const labels = {
     authorization_required: () =>
@@ -84,10 +91,14 @@ function CallMessage({ message }: { message: CallLogMessage }) {
   return (
     <li className="flex flex-col gap-1 border-t border-divider-subtle px-3 py-2 system-xs-regular">
       <span className="system-xs-medium text-text-tertiary">{labels[message.type]()}</span>
-      {message.payload != null && (
-        <p className="wrap-break-word whitespace-pre-wrap text-text-secondary">
-          {serializeCallValue(message.payload)}
-        </p>
+      {message.type === 'authorization_required' ? (
+        <AgentCallAuthorization message={message} call={detail} />
+      ) : (
+        message.payload != null && (
+          <p className="wrap-break-word whitespace-pre-wrap text-text-secondary">
+            {serializeCallValue(message.payload)}
+          </p>
+        )
       )}
     </li>
   )
@@ -148,6 +159,7 @@ export function SubagentCallDetail({
               : t(($) => $['tracing.status.failed'], { ns: 'workflow' }))}
         </StatusContainer>
       )}
+      <AgentCallAuthorization call={detail} className="px-3 py-2" />
       <CallValue title={t(($) => $['common.input'], { ns: 'workflow' })} value={detail.input} />
       <CallValue
         title={t(($) => $['common.output'], { ns: 'workflow' })}
@@ -158,7 +170,7 @@ export function SubagentCallDetail({
         <CallDetailSection label={t(($) => $['subagentCalls.messages'])} count={messageCount}>
           <ol>
             {messages.map((message) => (
-              <CallMessage key={message.sequence} message={message} />
+              <CallMessage key={message.sequence} message={message} detail={detail} />
             ))}
           </ol>
           {detail.has_more && onLoadMoreMessages && (

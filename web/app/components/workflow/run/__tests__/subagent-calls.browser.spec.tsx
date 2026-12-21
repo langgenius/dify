@@ -449,6 +449,51 @@ it('updates a subagent call in place during editor preview and enriches it after
   })
 })
 
+// spec: agent-v2-conversation-runtime/explain-external-authorization
+it('shows the external reply and authorization instructions in Messages without raw metadata', async () => {
+  const path = 'https://provider.example/help'
+  const question = 'Ask the administrator'
+  const detail: ConsoleCallLogDetail = {
+    call_id: successfulCall.call_id,
+    target_kind: 'external',
+    target_id: 'provider',
+    created_at: successfulCall.created_at,
+    status: 'stopped',
+    status_details: {
+      lifecycle_status: 'stopped',
+      authorization: { reason: question, path_available: true, path },
+    },
+    reply_state: 'received',
+    messages: [
+      {
+        sequence: 1,
+        created_at: successfulCall.created_at,
+        role: 'subagent',
+        type: 'authorization_required',
+        payload: {
+          kind: 'authorization_required',
+          path_available: true,
+          authorization_url: path,
+          question,
+        },
+      },
+    ],
+  }
+  const screen = await renderWithProviders(<SubagentCallDetail detail={detail} />)
+  await screen.getByRole('button', { name: /Messages/ }).click()
+  await expect.element(screen.getByText(question, { exact: true })).toBeVisible()
+  await expect.element(screen.getByText(/Authorize, then try again/)).toBeVisible()
+  await expect.element(screen.getByText(/This call has ended/)).toBeVisible()
+  await expect
+    .element(screen.getByRole('link', { name: /Authorize/ }))
+    .toHaveAttribute('href', path)
+  await expect.element(screen.getByText(/authorization_url/)).not.toBeInTheDocument()
+  await screen.rerender(<SubagentCallDetail detail={{ ...detail, messages: [] }} />)
+  await expect
+    .element(screen.getByRole('link', { name: /Authorize/ }))
+    .toHaveAttribute('target', '_blank')
+})
+
 // spec: agent-v2-conversation-runtime/distinguish-a-missing-input-from-business-output
 it('preserves the original Workflow output of a call with an input gap', async () => {
   const gap = {
