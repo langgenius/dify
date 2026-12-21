@@ -214,7 +214,7 @@ const MetricSelector = ({ resourceType, resourceId, triggerClassName }: MetricSe
             sideOffset={4}
             collisionAvoidance={METRIC_SELECTOR_COLLISION_AVOIDANCE}
           >
-            <MenuPopup className="w-90 max-w-(--available-width) overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-1 shadow-lg">
+            <MenuPopup className="w-90 max-w-(--available-width) overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
               <MenuInputGroup>
                 <span
                   aria-hidden="true"

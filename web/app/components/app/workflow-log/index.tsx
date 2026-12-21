@@ -2,24 +2,13 @@
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogQuery } from './log-filters'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { startTransition, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import EmptyElement from '@/app/components/app/log/empty-element'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import {
-  Pagination,
-  PaginationContent,
-  PaginationNavigation,
-  PaginationNext,
-  PaginationPageJump,
-  PaginationPageList,
-  PaginationPageSize,
-  PaginationPrevious,
-} from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
+import { useDocLink } from '@/context/i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useLogExportDownloadErrorNotice } from '@/features/log-export/use-log-export'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
@@ -29,10 +18,11 @@ import {
   resolveLogTimePeriod,
   TIME_PERIOD_MAPPING,
 } from '@/features/logs/filters/log-time-range'
+import { LogPageTitle } from '@/features/logs/log-page-title'
+import { LogPagination } from '@/features/logs/log-pagination'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
-import PageTitle from '../log-annotation/page-title'
 import { ArchivedLogsNotice } from '../log/archived-logs-notice'
 import { shouldShowArchivedLogsNotice } from '../log/archived-logs-notice-utils'
 import { RetentionUpgradeNotice } from '../log/retention-upgrade-notice'
@@ -49,25 +39,27 @@ export type ILogsProps = {
 const Logs = ({ appDetail }: ILogsProps) => {
   const { t } = useTranslation(['appLog', 'common'])
   useLogExportDownloadErrorNotice()
+  const docLink = useDocLink()
   const timezone = useDisplayTimezone()
   const [queryParams, setQueryParams] = useState<WorkflowLogQuery>(defaultWorkflowLogQueryParams)
-  const [currPage, setCurrPage] = useState<number>(0)
+  const [page, setPage] = useState(1)
   const cloudSandboxPlanState = useCloudSandboxPlanStatus()
   const filterOptions = useWorkflowLogFilterOptions(cloudSandboxPlanState)
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
   const effectivePeriod = resolveLogTimePeriod(queryParams.period, cloudSandboxPlanState)
   const effectiveQueryParams = { ...queryParams, period: effectivePeriod }
-  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
+  const applyQueryParamsTimeout = useTimeout()
+  const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
   const requestQueryParams = {
-    ...debouncedQueryParams,
-    period: resolveLogTimePeriod(debouncedQueryParams.period, cloudSandboxPlanState),
+    ...appliedQueryParams,
+    period: resolveLogTimePeriod(appliedQueryParams.period, cloudSandboxPlanState),
   }
-  const [limit, setLimit] = useState<number>(APP_PAGE_LIMIT)
+  const [limit, setLimit] = useState(APP_PAGE_LIMIT)
 
   const query = timezone
     ? buildWorkflowLogQuery({
         requestQueryParams,
-        page: currPage + 1,
+        page,
         limit,
         timezone,
         planState: cloudSandboxPlanState,
@@ -77,10 +69,13 @@ const Logs = ({ appDetail }: ILogsProps) => {
   const {
     data: workflowLogs,
     isPlaceholderData,
-    refetch: mutate,
+    isError,
+    isFetching,
+    refetch,
   } = useQuery(
     consoleQuery.apps.byAppId.workflowAppLogs.get.queryOptions({
       input: query ? { params: { app_id: appDetail.id }, query } : skipToken,
+      meta: { errorToast: false },
       placeholderData: keepPreviousDataForKey(
         consoleQuery.apps.byAppId.workflowAppLogs.get.key({
           input: { params: { app_id: appDetail.id } },
@@ -89,7 +84,6 @@ const Logs = ({ appDetail }: ILogsProps) => {
       ),
     }),
   )
-  const total = workflowLogs?.total
   const { options: identityOptions, captureSnapshotIfUnfiltered } = useLogIdentityOptions({
     listedIdentities: getWorkflowLogIdentities(workflowLogs?.data ?? []),
     hasSelectedIdentities: Boolean(
@@ -97,9 +91,6 @@ const Logs = ({ appDetail }: ILogsProps) => {
     ),
     isPlaceholderData,
   })
-  // An empty result kept from the previous filter says nothing about the next one.
-  const isWaitingForLogs = total === undefined || (isPlaceholderData && total === 0)
-  const totalPages = total ? Math.max(Math.ceil(total / limit), 1) : 1
   const customStart =
     effectivePeriod === 'custom' && timezone
       ? logDateRange('custom', cloudSandboxPlanState, timezone, queryParams.customRange)?.start
@@ -112,17 +103,24 @@ const Logs = ({ appDetail }: ILogsProps) => {
 
   function handleQueryParamsChange(next: WorkflowLogQuery) {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
-    setCurrPage(0)
     setQueryParams(next)
+    applyQueryParamsTimeout.start(500, () => {
+      startTransition(() => {
+        setPage(1)
+        setAppliedQueryParams(next)
+      })
+    })
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <PageTitle
-        title={t(($) => $.workflowTitle, { ns: 'appLog' })}
+    <div className="flex h-full flex-col overflow-y-auto px-3 pt-3 lg:px-6">
+      <LogPageTitle
+        title={t(($) => $.title, { ns: 'appLog' })}
         description={t(($) => $.workflowSubtitle, { ns: 'appLog' })}
+        learnMoreHref={docLink('/use-dify/monitor/logs')}
+        learnMoreLabel={t(($) => $['operation.learnMore'], { ns: 'common' })}
       />
-      <div className="flex max-h-[calc(100%-16px)] flex-1 flex-col py-4">
+      <div className="flex shrink-0 flex-col pt-4">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           {timezone && (
             <Filter
@@ -150,38 +148,22 @@ const Logs = ({ appDetail }: ILogsProps) => {
         </div>
         <RetentionUpgradeNotice />
         {showArchivedLogsNotice && <ArchivedLogsNotice />}
-        {/* workflow log */}
-        {isWaitingForLogs ? (
-          <LoadingPlaceholder className="h-full" />
-        ) : total > 0 ? (
-          <List
-            logs={workflowLogs}
-            appDetail={appDetail}
-            isPlaceholderData={isPlaceholderData}
-            onRefresh={mutate}
-          />
-        ) : (
-          <EmptyElement appDetail={appDetail} />
-        )}
-        {/* Show Pagination only if the total is more than the limit */}
-        {total && total > APP_PAGE_LIMIT ? (
-          <Pagination
-            page={currPage + 1}
-            totalPages={totalPages}
-            onPageChange={(page) => setCurrPage(page - 1)}
-          >
-            <PaginationContent>
-              <PaginationNavigation>
-                <PaginationPrevious />
-                <PaginationPageJump />
-                <PaginationNext />
-              </PaginationNavigation>
-              <PaginationPageList />
-              <PaginationPageSize value={limit} options={[10, 25, 50]} onValueChange={setLimit} />
-            </PaginationContent>
-          </Pagination>
-        ) : null}
       </div>
+      <List
+        logs={workflowLogs}
+        appDetail={appDetail}
+        isPlaceholderData={isPlaceholderData}
+        isError={isError && !isFetching}
+        onRefresh={() => void refetch()}
+      />
+      <LogPagination
+        page={page}
+        limit={limit}
+        total={workflowLogs?.total}
+        isPlaceholderData={isPlaceholderData}
+        onPageChange={setPage}
+        onLimitChange={setLimit}
+      />
     </div>
   )
 }

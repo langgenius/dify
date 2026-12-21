@@ -18,7 +18,12 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import dynamic from 'next/dynamic'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -259,6 +264,7 @@ function SampleAgentPopover() {
                   content={sampleAgent.endpoint}
                   copyLabel={t(($) => $['external.guide.sample.copy'])}
                   onClick={() => track({ action: 'sandbox_url_copied' })}
+                  render={(props) => <InputGroupButton {...props} />}
                 />
               </InputGroupAddon>
             </InputGroup>

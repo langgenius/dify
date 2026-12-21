@@ -196,7 +196,7 @@
   "planLimit.knowledgeRateLimit": "La limite de requêtes de base de connaissances de votre forfait est atteinte. Réessayez plus tard ou mettez à niveau votre forfait.",
   "planLimit.members": "La limite de membres de votre forfait est atteinte. Mettez à niveau votre forfait pour en ajouter.",
   "planLimit.paidPlan": "Cette fonctionnalité nécessite un forfait payant. Mettez à niveau votre forfait pour l'utiliser.",
-  "planLimit.vectorSpace": "L'espace de stockage des connaissances de votre forfait est plein. Mettez à niveau votre forfait ou libérez de l'espace.",
+  "planLimit.vectorSpace": "Le stockage vectoriel de la base de connaissances de votre forfait est plein. Mettez à niveau votre forfait ou libérez de l’espace.",
   "planLimit.workspaceCustom": "La personnalisation de l'espace de travail n'est pas incluse dans votre forfait. Mettez à niveau votre forfait pour l'utiliser.",
   "template.dataset_name_duplicate": "Une base de connaissances nommée « {{name}} » existe déjà. Choisissez un autre nom.",
   "template.email_change_rate_limit_exceeded": "Trop d'e-mails de changement d'adresse e-mail ont été envoyés. Réessayez dans {{minutes}} min.",
