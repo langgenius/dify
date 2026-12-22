@@ -6,8 +6,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { getRequestListener } from '@hono/node-server'
-import { loadEnv } from 'vite'
 import { buildServerBundle } from '../../scripts/build-server.ts'
+import { loadServerEnvFiles } from '../../server/load-env.ts'
 import { stripBasePath } from '../../utils/url-path.ts'
 
 /** URL namespaces that `server/routes.ts` owns; everything else is a client route. */
@@ -32,10 +32,7 @@ export function spaDevPlugin(projectRoot: string): Plugin {
     name: 'dify-spa-dev',
     apply: 'serve',
     config(_, { mode }) {
-      const loaded = loadEnv(mode, projectRoot, '')
-      for (const [key, value] of Object.entries(loaded)) {
-        if (process.env[key] === undefined) process.env[key] = value
-      }
+      loadServerEnvFiles({ envDir: projectRoot, nodeEnv: mode })
     },
     configureServer(server) {
       const configuredBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
