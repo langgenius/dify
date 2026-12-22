@@ -46,8 +46,8 @@ const MAYBE_AN_OP = 'may be a server operation; log in to load them'
 const OPS_UNAVAILABLE_PREFIX = 'could not list server operations: '
 const NO_MATCH_NOTICE = `nothing matched; ${helpHint()} for the map`
 const NO_REST: readonly string[] = []
-// Resolution walks every op the server publishes; `hidden` keeps the internal ones
-// out of listings, not out of the tree.
+// Resolution walks every op the server publishes; `hidden` keeps the internal
+// and deprecated ones out of listings, not out of the tree.
 const EVERY_OP: TreeOptions = { includeInternal: true, fresh: false }
 const EVERY_OP_FRESH: TreeOptions = { ...EVERY_OP, fresh: true }
 

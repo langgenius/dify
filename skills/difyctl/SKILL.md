@@ -31,7 +31,7 @@ Four views under `help`, covering local commands and server operations as one tr
 3. `difyctl help <words> --json`: search by plain words (`difyctl help upload file`), top 20 entries plus `total`. Widen the words when nothing fits.
 4. `difyctl help <id> --json`: one descriptor, dotted or spaced id. For an operation: `input` (JSON Schema), `bind`, `kind`, `effect`, `examples` and `pins` (values difyctl fills in, currently `workspace_id`). `<command> --help` prints the same.
 
-`--all` adds operations the server marks internal. `--full` on the bare `help` prints every descriptor; rarely needed.
+`--all` adds operations the server marks internal or retired; do not build with those. `--full` on the bare `help` prints every descriptor; rarely needed.
 
 Not logged in, or the server unreachable, gives the local commands plus one line on stderr.
 
