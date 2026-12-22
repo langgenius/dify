@@ -769,6 +769,14 @@ def get_or_create_dataset_collection_binding(
     return binding
 
 
+def require_annotation_collection_binding(session: Session, *, binding_id: str) -> DatasetCollectionBinding:
+    """Read only annotation bindings before an indexing task contacts the vector store."""
+    binding = get_dataset_collection_binding(session, binding_id=binding_id, collection_type="annotation")
+    if binding is None:
+        raise ValueError("Dataset collection binding not found")
+    return binding
+
+
 def get_dataset_collection_binding(
     session: Session,
     *,
