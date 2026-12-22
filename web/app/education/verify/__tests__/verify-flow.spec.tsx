@@ -8,7 +8,6 @@ import { render } from '@/test/console/render'
 import { EducationVerifyFlow } from '../verify-flow'
 
 const mockReplace = vi.hoisted(() => vi.fn())
-const mockRedirect = vi.hoisted(() => vi.fn(() => null as never))
 const mockRequestVerification = vi.hoisted(() => vi.fn())
 
 vi.mock('@/context/i18n', () => ({
@@ -16,7 +15,6 @@ vi.mock('@/context/i18n', () => ({
 }))
 
 vi.mock('@/next/navigation', () => ({
-  redirect: mockRedirect,
   useRouter: () => ({ replace: mockReplace }),
 }))
 

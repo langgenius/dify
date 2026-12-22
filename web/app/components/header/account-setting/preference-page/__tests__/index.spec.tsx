@@ -14,7 +14,6 @@ import PreferencePage from '../index'
 
 const mockGet = vi.hoisted(() => vi.fn())
 const mockRequest = vi.hoisted(() => vi.fn())
-const mockRefresh = vi.fn()
 let mockLocale: string | undefined = 'en-US'
 let mockUserProfile: GetAccountProfileResponse
 
@@ -24,10 +23,6 @@ vi.mock('@/service/base', () => ({
     url.endsWith('/account/profile') && options.request.method === 'GET'
       ? mockGet(url, init, options)
       : mockRequest(url, init, options),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ refresh: mockRefresh }),
 }))
 
 vi.mock('#i18n', async (importOriginal) => ({
@@ -255,13 +250,11 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() => expect(setLocaleOnClient).toHaveBeenCalledWith(chinese.value))
     expect(language).toHaveAttribute('aria-readonly', 'true')
     expect(timezone).toHaveAttribute('aria-readonly', 'true')
-    expect(mockRefresh).not.toHaveBeenCalled()
 
     await act(async () => {
       mockLocale = chinese.value
       changeLanguage.resolve()
     })
-    await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce())
     expect(language).toHaveAttribute('aria-readonly', 'true')
     expect(timezone).toHaveAttribute('aria-readonly', 'true')
 
@@ -269,7 +262,6 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() => expect(language).not.toHaveAttribute('aria-readonly'))
     expect(timezone).not.toHaveAttribute('aria-readonly')
     expect(language).toHaveTextContent(chinese.name)
-    expect(mockRefresh).toHaveBeenCalledOnce()
   })
 
   it('should show one cache-level error and restore controls when language saving fails', async () => {
@@ -290,7 +282,6 @@ describe('PreferencePage - Interactions', () => {
       'aria-readonly',
     )
     expect(setLocaleOnClient).not.toHaveBeenCalled()
-    expect(mockRefresh).not.toHaveBeenCalled()
   })
 
   it('should report client-side language failures without repeating the saved request', async () => {
@@ -306,7 +297,6 @@ describe('PreferencePage - Interactions', () => {
       ).not.toHaveAttribute('aria-readonly'),
     )
     expect(mockRequest).toHaveBeenCalledOnce()
-    expect(mockRefresh).not.toHaveBeenCalled()
   })
 
   it('should save a filtered timezone selected with the keyboard and display the saved value', async () => {

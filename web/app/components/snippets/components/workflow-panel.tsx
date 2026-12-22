@@ -4,12 +4,12 @@ import type { PanelProps } from '@/app/components/workflow/panel'
 import type { InputVar } from '@/models/pipeline'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { memo, useMemo } from 'react'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import Panel from '@/app/components/workflow/panel'
 import { useStore } from '@/app/components/workflow/store/workflow'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 
 const Record = dynamic(() => import('@/app/components/workflow/panel/record'), {

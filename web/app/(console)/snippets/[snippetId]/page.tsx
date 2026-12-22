@@ -1,9 +1,10 @@
-import { redirect } from '@/next/navigation'
+import { Navigate } from 'react-router'
+import { useParams } from '@/next/navigation'
 
-const Page = async (props: { params: Promise<{ snippetId: string }> }) => {
-  const { snippetId } = await props.params
+const Page = () => {
+  const { snippetId = '' } = useParams<{ snippetId: string }>()
 
-  redirect(`/snippets/${snippetId}/orchestrate`)
+  return <Navigate to={`/snippets/${snippetId}/orchestrate`} replace />
 }
 
 export default Page

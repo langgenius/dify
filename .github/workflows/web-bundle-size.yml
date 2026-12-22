@@ -28,7 +28,6 @@ jobs:
           - revision: merge
             sha: ${{ github.sha }}
     env:
-      NEXT_TELEMETRY_DISABLED: '1'
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       # Keep one collector for both revisions, including when it does not exist on base yet.
@@ -52,14 +51,18 @@ jobs:
       - name: Instrument selected revision
         run: node "$RUNNER_TEMP/bundle-analysis.ts" instrument web
 
-      - name: Full Vinext build with official Rolldown analysis
+      - name: Full Vite build with official Rolldown analysis
         working-directory: web
         shell: bash
         run: |
           set -o pipefail
           started=$SECONDS
-          pnpm run build:vinext 2>&1 | tee "$RUNNER_TEMP/vinext-build.log"
-          printf 'Full Vinext build: **%s seconds**.\n' "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.scripts["build:vinext"]' package.json >/dev/null; then
+            pnpm run build:vinext 2>&1 | tee "$RUNNER_TEMP/vinext-build.log"
+          else
+            pnpm exec vp build 2>&1 | tee "$RUNNER_TEMP/vinext-build.log"
+          fi
+          printf 'Full Vite build: **%s seconds**.\n' "$((SECONDS - started))" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect sizes
         env:
