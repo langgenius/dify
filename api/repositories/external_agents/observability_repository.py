@@ -24,12 +24,14 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, defer, sessionmaker
+from sqlalchemy.orm import Session, aliased, defer, sessionmaker
 
 from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import WorkflowAgentNodeBinding
+from models.agent_call import AgentCall, AgentCallParentRun
+from models.enums import InvokeFrom, WorkflowRunTriggeredFrom
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
@@ -56,9 +58,10 @@ from models.external_agent_trace import (
     ExternalAgentTraceStep as StepRow,
 )
 from models.model import App, Message, TraceAppConfig, UploadFile
+from models.workflow import Workflow, WorkflowRun
 from repositories.agent_calls.repository import _call, _matching_external_invocation
 from repositories.app.tracing_config_repository import trace_settings_from_column
-from services.agent_calls.contracts import CallNotFoundError, ParentScope
+from services.agent_calls.contracts import CallNotFoundError, ParentScope, ParentSurface, TargetKind
 from services.external_agents.agent_call_trace import (
     CALL_TRACE_CONTENT_KEY,
     CallTraceAnchor,
@@ -909,6 +912,101 @@ class ExternalObservabilityRepository:
             record.revision += 1
             record.updated_at = _db_time(now)
 
+    @staticmethod
+    def _production_invocation() -> sa.ColumnElement[bool]:
+        """Filter the scoped Invocation query by the original run, preserving one row per dispatch.
+
+        Delegation is an ownership marker, not an execution mode. A nested Parent
+        can have a different app and no Workflow ID. Require a matching root in
+        the same tenant and principal, and omit calls whose origin is lost.
+        """
+        invocation, call, parent = ExternalAgentInvocation, AgentCall, AgentCallParentRun
+        root = aliased(AgentCallParentRun)
+        # Match the production entry points of InvokeFrom.is_production_app_invoke.
+        app_run = (
+            select(Message.id)
+            .where(
+                Message.id == root.source_message_id,
+                Message.app_id == root.app_id,
+                Message.conversation_id == root.conversation_id,
+                Message.invoke_from.in_(
+                    (
+                        InvokeFrom.WEB_APP,
+                        InvokeFrom.SERVICE_API,
+                        InvokeFrom.OPENAPI,
+                        InvokeFrom.EXPLORE,
+                        InvokeFrom.TRIGGER,
+                    )
+                ),
+            )
+            .correlate(root)
+            .exists()
+        )
+        workflow_run = (
+            select(WorkflowRun.id)
+            .where(
+                WorkflowRun.id == root.workflow_run_id,
+                WorkflowRun.tenant_id == root.tenant_id,
+                WorkflowRun.app_id == root.app_id,
+                WorkflowRun.version != Workflow.VERSION_DRAFT,
+                WorkflowRun.triggered_from.in_(
+                    (
+                        WorkflowRunTriggeredFrom.APP_RUN,
+                        WorkflowRunTriggeredFrom.SCHEDULE,
+                        WorkflowRunTriggeredFrom.WEBHOOK,
+                        WorkflowRunTriggeredFrom.PLUGIN,
+                    )
+                ),
+            )
+            .correlate(root)
+            .exists()
+        )
+        # Multiple Agent nodes can share a Workflow root. EXISTS never multiplies dispatches.
+        delegated = (
+            select(call.id)
+            .join(
+                parent,
+                sa.and_(
+                    parent.id == call.parent_run_id,
+                    parent.tenant_id == call.tenant_id,
+                    parent.root_run_id == call.root_run_id,
+                ),
+            )
+            .join(
+                root,
+                sa.and_(
+                    root.tenant_id == parent.tenant_id,
+                    root.root_run_id == parent.root_run_id,
+                    root.principal_kind == parent.principal_kind,
+                    root.principal_id == parent.principal_id,
+                    root.parent_call_id.is_(None),
+                ),
+            )
+            .where(
+                call.id == invocation.id,
+                call.tenant_id == invocation.tenant_id,
+                call.target_kind == TargetKind.EXTERNAL,
+                call.target_id == invocation.agent_id,
+                parent.app_id == invocation.app_id,
+                parent.principal_id == invocation.initiator_id,
+                # The context and revision keys each have one UUID and one text representation.
+                sa.cast(call.context_id, sa.String) == invocation.binding_epoch,
+                sa.cast(invocation.connection_revision_id, sa.String) == call.snapshot_id,
+                or_(
+                    sa.and_(root.surface == ParentSurface.AGENT_APP, root.id == root.root_run_id, app_run),
+                    sa.and_(
+                        root.surface == ParentSurface.WORKFLOW, root.workflow_run_id == root.root_run_id, workflow_run
+                    ),
+                ),
+            )
+            .correlate(invocation)
+            .exists()
+        )
+        return or_(
+            invocation.origin == ExternalOrigin.PRODUCTION,
+            sa.and_(invocation.origin == ExternalOrigin.AGENT_CALL, delegated),
+        )
+
     def metrics(
         self, *, tenant_id: str, agent_id: str, scope: MonitoringScope, query: MonitoringQuery, now: datetime
     ) -> Sequence[InvocationMetric]:
@@ -919,7 +1017,7 @@ class ExternalObservabilityRepository:
             .where(
                 invocation.tenant_id == tenant_id,
                 invocation.agent_id == agent_id,
-                invocation.origin.in_(("production", ExternalOrigin.AGENT_CALL)),
+                self._production_invocation(),
                 invocation.dispatched_at >= _db_time(query.start),
                 invocation.dispatched_at < _db_time(query.end),
                 invocation.deleted_at.is_(None),
@@ -1026,7 +1124,7 @@ class ExternalObservabilityRepository:
                 .where(
                     invocation.tenant_id == tenant_id,
                     invocation.agent_id == agent_id,
-                    invocation.origin.in_(("production", ExternalOrigin.AGENT_CALL)),
+                    self._production_invocation(),
                     invocation.dispatched_at >= _db_time(query.start),
                     invocation.dispatched_at < _db_time(query.end),
                     invocation.deleted_at.is_(None),
