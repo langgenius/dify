@@ -53,7 +53,6 @@ def test_clear_orphaned_file_records_keeps_files_used_as_segment_attachments(
 
 def test_migrate_oss_updates_storage_type_with_an_owned_session(
     sqlite_session: Session,
-    sqlite_engine: Engine,
 ) -> None:
     upload = make_upload_file(
         file_id="migrate-upload",
@@ -65,7 +64,7 @@ def test_migrate_oss_updates_storage_type_with_an_owned_session(
     sqlite_session.commit()
 
     updated = storage._update_upload_file_storage_types(
-        sessionmaker(bind=sqlite_engine),
+        sessionmaker(bind=sqlite_session.get_bind()),
         source_storage_type=StorageType.LOCAL,
         target_storage_type=StorageType.S3,
         keys=[upload.key],
@@ -79,16 +78,29 @@ def test_migrate_oss_updates_storage_type_with_an_owned_session(
 
 
 def test_migrate_oss_reports_zero_when_no_upload_files_match(
-    sqlite_engine: Engine,
+    sqlite_session: Session,
 ) -> None:
+    upload = make_upload_file(
+        file_id="migrate-upload-unmatched",
+        tenant_id="tenant-1",
+        key="upload_files/tenant-1/existing.txt",
+        storage_type=StorageType.LOCAL,
+    )
+    sqlite_session.add(upload)
+    sqlite_session.commit()
+
     updated = storage._update_upload_file_storage_types(
-        sessionmaker(bind=sqlite_engine),
+        sessionmaker(bind=sqlite_session.get_bind()),
         source_storage_type=StorageType.LOCAL,
         target_storage_type=StorageType.S3,
-        keys=["upload_files/missing.txt"],
+        keys=["upload_files/tenant-1/missing.txt"],
     )
 
     assert updated == 0
+    sqlite_session.expire_all()
+    unchanged_upload = sqlite_session.get(UploadFile, upload.id)
+    assert unchanged_upload is not None
+    assert unchanged_upload.storage_type == StorageType.LOCAL
 
 
 def test_migrate_oss_rolls_back_when_storage_type_update_fails(
@@ -117,7 +129,7 @@ def test_migrate_oss_rolls_back_when_storage_type_update_fails(
 
     with pytest.raises(IntegrityError, match="forced update failure"):
         storage._update_upload_file_storage_types(
-            sessionmaker(bind=sqlite_engine),
+            sessionmaker(bind=sqlite_session.get_bind()),
             source_storage_type=StorageType.LOCAL,
             target_storage_type=StorageType.S3,
             keys=[upload.key],
