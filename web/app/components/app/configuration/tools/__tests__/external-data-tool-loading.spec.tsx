@@ -18,7 +18,7 @@ it('keeps focus inside the named dialog while the tool form loads', async () => 
         <DialogTrigger>Open tool</DialogTrigger>
         <ExternalDataToolDialogContent onSave={vi.fn()} isVariableUsed={() => false} />
       </Dialog>
-      <button>Background action</button>
+      <button type="button">Background action</button>
     </>,
   )
   await user.click(screen.getByRole('button', { name: 'Open tool' }))

@@ -13,9 +13,10 @@ import type {
 } from '@/features/agent-v2/agent-composer/form-state'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { useAgentBuildDraftRefresh } from '@/features/agent-v2/build-draft-refresh'
 import { consoleQuery } from '@/service/console'
@@ -160,7 +161,10 @@ export function useAgentConfigureBuildDraftData({
     input: {
       params: { agent_id: agentId },
     },
-    meta: { errorToast: false },
+    // The editor keeps the draft current: writes store their response, a build chat refetches it,
+    // and leaving Build mode removes it. Another agent write, such as the conversation reset
+    // that follows a discard, must not read the removed draft again.
+    meta: { errorToast: false, invalidateAfterWrites: false },
   })
   const buildDraftQuery = useQuery(
     queryOptions({
@@ -170,15 +174,6 @@ export function useAgentConfigureBuildDraftData({
         !isViewingVersion &&
         soulSourceOverride !== 'draft' &&
         soulSourceOverride !== 'view-version',
-      queryFn: async (context) => {
-        try {
-          return await buildDraftQueryOptions.queryFn(context)
-        } catch (error) {
-          if (isNotFoundError(error)) setSoulSourceOverride('draft')
-          else toast.error(getErrorMessage(error) ?? t(($) => $['api.actionFailed']))
-          throw error
-        }
-      },
       retry: false,
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
@@ -192,6 +187,17 @@ export function useAgentConfigureBuildDraftData({
     refetch: refetchBuildDraft,
   } = buildDraftQuery
   const buildDraftNotFound = isNotFoundError(buildDraftError)
+  // Handled here rather than in a `queryFn`, which also sees cancelled requests: those never
+  // become the query's error. A missing draft is expected and returns to the normal draft.
+  useEffect(() => {
+    if (!buildDraftError) return
+    if (buildDraftNotFound) setSoulSourceOverride('draft')
+    else
+      reportRequestError(
+        buildDraftError,
+        t(($) => $['api.actionFailed']),
+      )
+  }, [buildDraftError, buildDraftNotFound, setSoulSourceOverride, t])
   const resolvedSoulSource: AgentConfigureSoulSource = isViewingVersion
     ? 'view-version'
     : (soulSourceOverride ?? (!buildDraftNotFound && !!buildDraftData ? 'build-draft' : 'draft'))

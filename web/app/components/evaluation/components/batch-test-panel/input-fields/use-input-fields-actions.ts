@@ -33,7 +33,7 @@ export const useInputFieldsActions = ({
   isRunnable,
   templateFileName,
 }: UseInputFieldsActionsParams) => {
-  const { t } = useTranslation(['evaluation'])
+  const { t, i18n } = useTranslation(['evaluation'])
   const describeRequestError = useRequestErrorDescriber()
   const resource = useEvaluationResource(resourceType, resourceId)
   const setBatchTab = useEvaluationStore((state) => state.setBatchTab)
@@ -91,7 +91,7 @@ export const useInputFieldsActions = ({
 
   const handleDownloadTemplate = async () => {
     try {
-      const file = await evaluationActions.downloadTemplate(templateConfigPayload)
+      const file = await evaluationActions.downloadTemplate(i18n.language, templateConfigPayload)
       downloadBlob({ data: file, fileName: templateFileName })
     } catch (error) {
       toast.error(
@@ -142,13 +142,7 @@ export const useInputFieldsActions = ({
     }
   }
 
-  const handleUploadFile = (file: File | undefined) => {
-    if (!file) {
-      setUploadedFileMeta(null)
-      setUploadedFile(resourceType, resourceId, null)
-      return
-    }
-
+  const handleUploadFile = (file: File) => {
     setUploadedFileMeta({
       name: file.name,
       size: file.size,

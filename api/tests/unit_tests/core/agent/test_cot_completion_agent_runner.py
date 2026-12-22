@@ -67,14 +67,21 @@ def _working_unit(*, thought: str | None, action_str: str | None, observation: s
 # -----------------------------
 
 
-@pytest.fixture
-def runner(mocker: MockerFixture) -> CotCompletionAgentRunner:
-    runner = CotCompletionAgentRunner.__new__(CotCompletionAgentRunner)
+class DummyRunner(CotCompletionAgentRunner):
+    """Test double that avoids BaseAgentRunner's heavy DB/model constructor."""
 
-    runner._instruction = "Test instruction"
-    runner._prompt_messages_tools = [_tool("toolA"), _tool("toolB")]
-    runner._query = "What is Python?"
-    runner._agent_scratchpad = []
+    def __init__(self) -> None:
+        # Use a plain __init__ rather than bypassing via __new__,
+        # so the instance is fully initialised by the constructor.
+        self._instruction = "Test instruction"
+        self._prompt_messages_tools = [_tool("toolA"), _tool("toolB")]
+        self._query = "What is Python?"
+        self._agent_scratchpad = []
+
+
+@pytest.fixture
+def runner(mocker: MockerFixture) -> DummyRunner:
+    runner = DummyRunner()
 
     mocker.patch(
         "core.agent.cot_completion_agent_runner.jsonable_encoder",

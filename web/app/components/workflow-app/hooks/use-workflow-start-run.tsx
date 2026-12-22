@@ -5,18 +5,16 @@ import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { getTestCredentialNodes } from '@/app/components/workflow/nodes/tool/authorization'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
-import { useWorkflowRunByCanEdit } from './use-workflow-run'
 
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 type DoSyncWorkflowDraft = ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']
 
-const useWorkflowStartRunBase = (
+export const useWorkflowStartRun = (
   handleRun: HandleRun,
   doSyncWorkflowDraft: DoSyncWorkflowDraft,
 ) => {
@@ -267,12 +265,19 @@ const useWorkflowStartRunBase = (
   const handleWorkflowStartRunInChatflow = useCallback(async () => {
     const {
       showDebugAndPreviewPanel,
+      checklistItems,
+      setChecklistOpen,
       setShowDebugAndPreviewPanel,
       setHistoryWorkflowData,
       setShowEnvPanel,
       setShowChatVariablePanel,
       setShowGlobalVariablePanel,
     } = workflowStore.getState()
+
+    if (!showDebugAndPreviewPanel && checklistItems.length > 0) {
+      setChecklistOpen(true)
+      return
+    }
 
     setShowEnvPanel(false)
     setShowChatVariablePanel(false)
@@ -298,11 +303,4 @@ const useWorkflowStartRunBase = (
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
   }
-}
-
-export const useWorkflowStartRunByCanEdit = (canEdit: boolean) => {
-  const { handleRun } = useWorkflowRunByCanEdit(canEdit)
-  const { doSyncWorkflowDraft } = useNodesSyncDraftByCanEdit(canEdit)
-
-  return useWorkflowStartRunBase(handleRun, doSyncWorkflowDraft)
 }

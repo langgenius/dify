@@ -6,6 +6,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import common from '@/i18n/locales/en-US/common.json'
 import datasetDocuments from '@/i18n/locales/en-US/dataset-documents.json'
 import datasetMessages from '@/i18n/locales/en-US/dataset.json'
@@ -99,14 +100,13 @@ const renderDocumentDetail = async () => {
     <NavigationProvider>
       <Wrapper>
         <I18nextProvider i18n={i18n}>
-          {/* oxlint-disable-next-line eslint-react/no-context-provider -- This use-context-selector context requires its Provider. */}
-          <DatasetDetailContext.Provider value={{ dataset }}>
+          <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
             <EventEmitterContextProvider>
               <div className="isolate h-screen">
                 <DocumentDetail datasetId={TEST_DATASET_ID} documentId={DOCUMENT_ID} />
               </div>
             </EventEmitterContextProvider>
-          </DatasetDetailContext.Provider>
+          </ContextSelectorProvider>
         </I18nextProvider>
       </Wrapper>
     </NavigationProvider>,

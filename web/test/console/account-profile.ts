@@ -4,9 +4,9 @@ import type { RenderOptions } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { render } from '@testing-library/react'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createQueryClientWrapper } from '@/test/console/query-client'
 import { createTestQueryClient } from '@/test/query-client'
+import { consoleQueryKey } from './operation-hooks'
+import { createQueryClientWrapper } from './query-client'
 
 type AccountProfileMeta = UserProfileWithMeta['meta']
 
@@ -52,6 +52,7 @@ export const ensureAccountProfileQuery = (
   profile: Partial<GetAccountProfileResponse> = {},
   meta: Partial<AccountProfileMeta> = {},
 ) => {
+  // oxlint-disable-next-line dify/no-query-data-type-parameters -- consoleQueryKey builds an untagged key so partial console mocks cannot supply a DataTag
   const existingProfile = queryClient.getQueryData<UserProfileWithMeta>(accountProfileQueryKey)
   if (existingProfile === undefined) return seedAccountProfileQuery(queryClient, profile, meta)
 

@@ -152,7 +152,7 @@ export const MemberDetailsContent = memo(
                   render={
                     <Button
                       variant="ghost"
-                      size="small"
+                      size="sm"
                       className="ms-auto shrink-0"
                       disabled={!rolesOfMember}
                     />

@@ -1,8 +1,9 @@
 'use client'
 
-import type { ComponentProps, ReactElement } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRender } from '@langgenius/dify-ui/use-render'
+import { CardStatus } from '@/app/components/base/card-status'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 
 type KnowledgeCardProps = ComponentProps<'li'> & {
@@ -24,7 +25,7 @@ export function KnowledgeCard({
     <li
       data-dimmed={dimmed || undefined}
       className={cn(
-        "group/knowledge-card group relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-knowledge-card-entry]:focus-visible]:after:inset-ring-2 has-[>[data-knowledge-card-entry]:focus-visible]:after:inset-ring-state-accent-solid motion-reduce:transition-none",
+        "group/knowledge-card group relative isolate col-span-1 flex h-41.5 min-w-0 flex-col overflow-hidden rounded-xl bg-components-card-bg transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] has-[>[data-knowledge-card-entry]:focus-visible]:after:outline-2 has-[>[data-knowledge-card-entry]:focus-visible]:after:-outline-offset-2 has-[>[data-knowledge-card-entry]:focus-visible]:after:outline-state-accent-solid has-[>[data-knowledge-card-entry]:focus-visible]:after:outline-solid motion-reduce:transition-none",
         highlighted
           ? 'border-2 border-state-accent-solid shadow-[0_0_12px_4px_rgba(21,94,239,0.18)]'
           : 'border-[0.5px] border-solid border-components-card-border shadow-xs shadow-shadow-shadow-3',
@@ -85,7 +86,6 @@ export function KnowledgeCardHeading({ className, ...props }: ComponentProps<'di
 
 export function KnowledgeCardTitle({ className, children, ...props }: ComponentProps<'h2'>) {
   return (
-    // oxlint-disable-next-line dify/require-title-for-truncated-text -- Callers pass title only when no stretched entry covers the heading.
     <h2 className={cn('truncate system-md-semibold text-text-secondary', className)} {...props}>
       {children}
     </h2>
@@ -95,7 +95,6 @@ export function KnowledgeCardTitle({ className, children, ...props }: ComponentP
 export function KnowledgeCardDescription({ className, ...props }: ComponentProps<'p'>) {
   return (
     <div className={cn('px-4 py-1 system-xs-regular text-text-tertiary', dimmedContentClassName)}>
-      {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- Descriptions are unbounded user content under the stretched entry. */}
       <p className={cn('line-clamp-2 min-h-8 wrap-break-word', className)} {...props} />
     </div>
   )
@@ -151,10 +150,7 @@ export function KnowledgeCardFooterSeparator() {
 }
 
 export function KnowledgeCardFooterText({ className, ...props }: ComponentProps<'span'>) {
-  return (
-    // oxlint-disable-next-line dify/require-title-for-truncated-text -- The stretched entry covers the footer text, which is supplemental.
-    <span className={cn('min-w-0 truncate', className)} {...props} />
-  )
+  return <span className={cn('min-w-0 truncate', className)} {...props} />
 }
 
 type KnowledgeCardActionsProps = ComponentProps<'div'> & {
@@ -193,47 +189,9 @@ export function KnowledgeCardActions({
   )
 }
 
-const statusToneClassNames = {
-  neutral: 'bg-background-section-burn text-text-tertiary',
-  accent: 'bg-util-colors-indigo-indigo-200 text-util-colors-indigo-indigo-700',
-  destructive: 'bg-util-colors-red-red-100 text-util-colors-red-red-600',
-} as const
-
-type KnowledgeCardStatusProps = ComponentProps<'div'> & {
-  tone?: keyof typeof statusToneClassNames
-  icon?: ReactElement
-}
-
 /** Corner badge for the card status. Give it an id and point the entry's description at it. */
-export function KnowledgeCardStatus({
-  tone = 'neutral',
-  icon,
-  children,
-  className,
-  ...props
-}: KnowledgeCardStatusProps) {
-  const toneClassName = statusToneClassNames[tone]
-  return (
-    <div className="pointer-events-none absolute inset-e-0 top-[-0.5px] flex h-5 items-start overflow-hidden">
-      <div
-        className={cn(
-          'h-5 w-3 [clip-path:polygon(0_0,100%_0,100%_100%)] rtl:-scale-x-100',
-          toneClassName,
-        )}
-      />
-      <div
-        className={cn(
-          'flex h-5 items-center gap-0.5 ps-0.5 pe-2 system-2xs-medium-uppercase',
-          toneClassName,
-          className,
-        )}
-        {...props}
-      >
-        {icon}
-        {children}
-      </div>
-    </div>
-  )
+export function KnowledgeCardStatus(props: ComponentProps<typeof CardStatus>) {
+  return <CardStatus {...props} />
 }
 
 type KnowledgeCardSkeletonProps = {

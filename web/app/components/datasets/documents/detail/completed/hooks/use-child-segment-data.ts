@@ -10,6 +10,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../../context'
 
@@ -29,6 +31,7 @@ type UseChildSegmentDataOptions = {
 type UseChildSegmentDataReturn = {
   childSegments: ChildChunkResponse[]
   isLoadingChildSegmentList: boolean
+  isPlaceholderChildSegmentList: boolean
   childChunkListData: ChildChunkListResponse | undefined
   childSegmentListRef: React.RefObject<HTMLDivElement | null>
   needScrollToBottom: React.RefObject<boolean>
@@ -82,21 +85,33 @@ export const useChildSegmentData = (
           query: queryParams,
         },
         enabled: isFullDocMode && segments.length > 0,
+        placeholderData: keepPreviousDataForKey(
+          consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+            {
+              input: {
+                params: { dataset_id: datasetId, document_id: documentId, segment_id: segmentId },
+              },
+              type: 'query',
+            },
+          ),
+        ),
       },
     )
   // Query key for optimistic updates
   const currentQueryKey = childSegmentListQuery.queryKey
-  const { isLoading: isLoadingChildSegmentList, data: childChunkListData } =
-    useQuery(childSegmentListQuery)
+  const {
+    isLoading: isLoadingChildSegmentList,
+    isPlaceholderData: isPlaceholderChildSegmentList,
+    data: childChunkListData,
+  } = useQuery(childSegmentListQuery)
   // Derive child segments from query data
   const childSegments = useMemo(() => childChunkListData?.data || [], [childChunkListData])
   const invalidChildSegmentList = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey:
-        consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
-          { input: { params: { dataset_id: datasetId, document_id: documentId } } },
-        ),
-    })
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.bySegmentId.childChunks.get.key(
+        { input: { params: { dataset_id: datasetId, document_id: documentId } } },
+      ),
+    ])
   }, [queryClient, datasetId, documentId])
   // Scroll to bottom when child segments change
   useEffect(() => {
@@ -114,7 +129,7 @@ export const useChildSegmentData = (
   // Optimistic update helper for child segments
   const updateChildSegmentInCache = useCallback(
     (childChunkId: string, updater: (chunk: ChildChunkResponse) => ChildChunkResponse) => {
-      queryClient.setQueryData<ChildChunkListResponse>(currentQueryKey, (old) => {
+      queryClient.setQueryData(currentQueryKey, (old) => {
         if (!old) return old
         return {
           ...old,
@@ -257,6 +272,7 @@ export const useChildSegmentData = (
   return {
     childSegments,
     isLoadingChildSegmentList,
+    isPlaceholderChildSegmentList,
     childChunkListData,
     childSegmentListRef,
     needScrollToBottom,

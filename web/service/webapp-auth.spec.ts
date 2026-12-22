@@ -359,4 +359,16 @@ describe('legacy Webapp login status', () => {
     expect(url.searchParams.get('user_id')).toBe('user-1')
     expect(url.searchParams.has('mode')).toBe(false)
   })
+
+  it('uses the authoritative environment login state when logged out', async () => {
+    window.history.replaceState({}, '', '/environment/workflow/workflow-app')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ logged_in: false, app_logged_in: false }),
+    )
+
+    await expect(webAppLoginStatus('workflow-app')).resolves.toEqual({
+      userLoggedIn: false,
+      appLoggedIn: false,
+    })
+  })
 })

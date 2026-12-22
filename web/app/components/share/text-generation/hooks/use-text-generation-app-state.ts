@@ -52,8 +52,9 @@ const coerceWorkflowUrlDefault = (
 
   if (promptVariable.type === 'checkbox') {
     if (typeof rawValue === 'boolean') return rawValue
+    if (typeof rawValue !== 'string') return undefined
 
-    const normalized = String(rawValue).toLowerCase()
+    const normalized = rawValue.toLowerCase()
     if (normalized === 'true') return true
     if (normalized === 'false') return false
 
@@ -174,7 +175,7 @@ export const useTextGenerationAppState = ({
       setPromptConfig({
         prompt_template: '',
         prompt_variables: promptVariables,
-      } as PromptConfig)
+      })
       setMoreLikeThisConfig(more_like_this)
       setTextToSpeechConfig(text_to_speech)
       if (!isWorkflow) await fetchSavedMessages(nextAppId)

@@ -1,52 +1,31 @@
 'use client'
 
-import type { AppListUrlQuery } from '@/app/components/apps/query-params'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { parseAsStringLiteral, useQueryState, useQueryStates } from 'nuqs'
+import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppCardSkeleton } from '@/app/components/apps/app-card-skeleton'
 import { APP_LIST_GRID_CLASS_NAME } from '@/app/components/apps/constants'
-import { appListQueryParsers } from '@/app/components/apps/query-params'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import InstalledAppDialogContent from '@/app/components/explore/installed-app/dialog'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import PublishedAppCard from './app-card'
+import { publishedAppsInfiniteOptions, publishedAppsQueryParsers } from './queries'
 import PublishedAppsToolbar from './toolbar'
-
-const publishedAppSortParser = parseAsStringLiteral<AppListUrlQuery['sort_by']>([
-  'recently_created',
-  'earliest_created',
-]).withDefault('recently_created')
 
 function PublishedAppsList() {
   const { t } = useTranslation(['common', 'navigation'])
-  const [view, setView] = useQueryState(
-    'view',
-    parseAsStringLiteral(['all', 'starred']).withDefault('all'),
-  )
+  const [view, setView] = useQueryState('view', publishedAppsQueryParsers.view)
   const [filters, setFilters] = useQueryStates({
-    category: appListQueryParsers.category,
-    sort_by: publishedAppSortParser,
+    category: publishedAppsQueryParsers.category,
+    sort_by: publishedAppsQueryParsers.sort_by,
   })
   const { category, sort_by: sortBy } = filters
   const [dialog] = useState(() => createDialogHandle<string>())
-  const list = useInfiniteQuery(
-    consoleQuery.installedApps.get.infiniteOptions({
-      input: (cursor: string | undefined) => ({
-        query: { limit: 100, cursor, mode: category, sort_by: sortBy },
-      }),
-      initialPageParam: undefined as string | undefined,
-      getNextPageParam: (page, _pages, cursor, cursors) => {
-        const next = page.has_more ? page.next_cursor : null
-        return next && next !== cursor && !cursors.includes(next) ? next : undefined
-      },
-    }),
-  )
+  const list = useInfiniteQuery(publishedAppsInfiniteOptions({ category, sortBy }))
   const { hasNextPage, isFetching, isError, fetchNextPage } = list
   useEffect(() => {
     if (hasNextPage && !isFetching && !isError) void fetchNextPage().catch(() => {})

@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise command sources through the real compiler and adapters. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,14 +6,12 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { build, createServer } from 'vite'
-import loader from '../dist/tooling/loader.js'
 import { inspectSource, resolveDocument } from '../dist/tooling/source.js'
 import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from './rpc.mjs'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 function fixture(t) {
   const directory = mkdtempSync(join(root, 'test/.source-'))
@@ -144,8 +141,8 @@ const output: string = null! as Outputs['pets']['get'];`,
   assert.match(untracked.stdout + untracked.stderr, /options.sources/)
 })
 
-test('Node, Vite and the Next loader consume the same command source and track its inputs', async (t) => {
-  const { directory, file, schema } = fixture(t)
+test('Node and Vite consume the same command source', async (t) => {
+  const { directory } = fixture(t)
   const consumer = join(directory, 'consumer.mjs')
   writeFileSync(
     consumer,
@@ -182,28 +179,6 @@ if (await load(undefined, {client: (await import('@dify/openapi-content-mapper')
   assert(code.includes('/pets'))
   assert(!code.includes('/unused'))
   assert(!code.includes('export.mjs'))
-  const dependencies = new Set()
-  const run = () =>
-    new Promise((resolve, reject) =>
-      loader.call({
-        resourcePath: join(root, 'dist/tooling/openapi-namespace.js'),
-        resourceQuery: `?${new URLSearchParams({ 'openapi-document': file, 'openapi-router': '[]' })}`,
-        getOptions: () => ({}),
-        getResolve: () => async () => {
-          throw new Error('Unexpected resolution')
-        },
-        addDependency: (file) => dependencies.add(file),
-        async: () => (error, code) => (error ? reject(error) : resolve(code)),
-      }),
-    )
-  const before = await run()
-  assert(before.includes('pets'))
-  assert(dependencies.has(schema))
-  const exporter = join(directory, 'export.mjs')
-  writeFileSync(exporter, readFileSync(exporter, 'utf8').replace("'/pets'", "'/animals'"))
-  const after = await run()
-  assert(after.includes('animals'))
-  assert(!after.includes('"pets"'))
 })
 
 for (const external of [false, true]) {
@@ -231,7 +206,11 @@ for (const external of [false, true]) {
       root: frontend,
       logLevel: 'silent',
       plugins: [openapi()],
-      server: { port: 0, fs: { allow: [directory] } },
+      server: {
+        port: 0,
+        fs: { allow: [directory] },
+        watch: { useFsEvents: false, usePolling: false },
+      },
     })
     t.after(() => server.close())
     // New files created during the initial scan are ignored by Chokidar.
@@ -293,7 +272,8 @@ test('the language server refreshes command-source hover types after backend cha
   const uri = pathToFileURL(join(directory, 'index.ts')).href
   await rpc.request('initialize', {
     processId: process.pid,
-    rootUri: pathToFileURL(directory).href,
+    // TypeScript loads content mappers only from inside the editor's workspace folders.
+    rootUri: pathToFileURL(root).href,
     initializationOptions: { runExternalCode: true },
     capabilities: {
       general: { positionEncodings: ['utf-16'] },

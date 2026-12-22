@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise compiled Content Mapper aliases across native typing and runtime. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,7 +7,6 @@ import { pathToFileURL } from 'node:url'
 import { createClient } from '../dist/index.js'
 import { transformSpec } from '../dist/tooling/transform.js'
 import '../dist/tooling/register.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 const operation = {
@@ -114,7 +112,7 @@ api.environments.byId.get({ params: { id: 'a' } });
     )
     const result = spawnSync(
       process.execPath,
-      [join(root, 'node_modules/typescript/bin/tsc'), '--runExternalCode', '-p', directory],
+      [join(root, '../../node_modules/tsrs/bin/tsrs'), '--runExternalCode', '-p', directory],
       { encoding: 'utf8', timeout: 60000 },
     )
     assert.equal(result.status, 0, result.stdout + result.stderr)

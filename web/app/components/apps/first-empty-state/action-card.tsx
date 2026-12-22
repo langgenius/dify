@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import CornerLabel from '@/app/components/base/corner-label'
@@ -44,8 +45,6 @@ type FirstEmptyActionCardProps =
   | DisabledActionCardProps
   | LinkActionCardProps
 
-const baseCardClassName =
-  'relative flex rounded-xl bg-components-button-secondary-bg text-left shadow-xs transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden'
 const compactBadgeClassName = {
   basic: {
     corner: 'text-util-colors-orange-orange-50',
@@ -95,7 +94,7 @@ function ActionCardContent({
             label={badge}
             className="absolute inset-e-0 top-0 z-5"
             cornerClassName="text-util-colors-indigo-indigo-100"
-            labelClassName="-ml-px rounded-tr-xl bg-util-colors-indigo-indigo-100 pr-2"
+            labelClassName="-ms-px rounded-se-xl bg-util-colors-indigo-indigo-100 pe-2"
             textClassName="text-util-colors-indigo-indigo-700"
           />
         )}
@@ -141,9 +140,7 @@ function ActionCardContent({
     isCompact ? (
       <CompactBadge badge={badge} badgeVariant={badgeVariant} />
     ) : (
-      <span className="absolute inset-e-4 top-4 flex min-w-4.5 items-center justify-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary">
-        {badge}
-      </span>
+      <Badge className="absolute inset-e-4 top-4">{badge}</Badge>
     )
   ) : null
 
@@ -175,7 +172,7 @@ function FirstEmptyActionCard(props: FirstEmptyActionCardProps) {
   const descriptionId = useId()
   const isDisabled = props.disabled === true
   const className = cn(
-    baseCardClassName,
+    'relative flex rounded-xl bg-components-button-secondary-bg text-start shadow-xs outline-offset-0 outline-state-accent-solid transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid',
     props.visualStyle === 'list'
       ? 'w-full items-center gap-3 overflow-hidden px-3 py-2.5 backdrop-blur-md'
       : 'flex-col border border-components-panel-border bg-components-panel-on-panel-item-bg hover:shadow-sm',

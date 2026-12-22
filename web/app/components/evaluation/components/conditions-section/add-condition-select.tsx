@@ -2,8 +2,14 @@
 
 import type { ConditionMetricOptionGroup, EvaluationResourceProps } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useState } from 'react'
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
 import { useEvaluationStore } from '../../store'
 import {
@@ -24,17 +30,10 @@ const AddConditionSelect = ({
 }: AddConditionSelectProps) => {
   const { t } = useTranslation(['evaluation'])
   const addCondition = useEvaluationStore((state) => state.addCondition)
-  const [open, setOpen] = useState(false)
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (disabled) return
-
-    setOpen(nextOpen)
-  }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger
+    <Menu disabled={disabled}>
+      <MenuTrigger
         render={
           <Button
             variant="ghost-accent"
@@ -46,28 +45,18 @@ const AddConditionSelect = ({
           </Button>
         }
       />
-      <PopoverContent
-        side="bottom"
-        align="start"
-        className="w-[320px] overflow-hidden rounded-xl border-[0.5px] border-components-panel-border p-0 shadow-[0px_12px_16px_-4px_rgba(9,9,11,0.08),0px_4px_6px_-2px_rgba(9,9,11,0.03)]"
-      >
-        <div className="max-h-[360px] overflow-y-auto bg-components-panel-bg p-1" role="menu">
-          {metricOptionGroups.map((group) => (
-            <div key={group.label} role="group" aria-label={group.label}>
-              {shouldShowConditionGroupLabel(group) && (
-                <div className="px-3 pt-2 pb-1 system-xs-medium-uppercase text-text-tertiary">
-                  {group.label}
-                </div>
-              )}
+      <MenuContent side="bottom" align="start" className="max-h-90 w-80">
+        {metricOptionGroups.map((group) => {
+          const showGroupLabel = shouldShowConditionGroupLabel(group)
+          return (
+            <MenuGroup key={group.label} aria-label={showGroupLabel ? undefined : group.label}>
+              {showGroupLabel && <MenuGroupLabel>{group.label}</MenuGroupLabel>}
               {group.options.map((option) => (
-                <button
+                <MenuItem
                   key={option.id}
-                  type="button"
-                  role="menuitem"
-                  className="flex h-auto w-full items-center gap-3 overflow-hidden rounded-lg px-3 py-2 text-start hover:bg-components-panel-on-panel-item-bg-hover"
+                  className="gap-3"
                   onClick={() => {
                     addCondition(resourceType, resourceId, option.variableSelector)
-                    setOpen(false)
                   }}
                 >
                   <span className="min-w-0 flex-1 truncate system-sm-medium text-text-secondary">
@@ -76,13 +65,13 @@ const AddConditionSelect = ({
                   <span className="ms-auto shrink-0 system-xs-medium text-text-tertiary">
                     {t(($) => $[getConditionMetricValueTypeTranslationKey(option.valueType)])}
                   </span>
-                </button>
+                </MenuItem>
               ))}
-            </div>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
+            </MenuGroup>
+          )
+        })}
+      </MenuContent>
+    </Menu>
   )
 }
 

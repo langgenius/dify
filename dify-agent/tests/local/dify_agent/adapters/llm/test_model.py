@@ -16,8 +16,16 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UserError
+from pydantic_ai.exceptions import (
+    ContentFilterError,
+    ModelAPIError,
+    ModelHTTPError,
+    OutputTokenLimitExceeded,
+    UnexpectedModelBehavior,
+    UserError,
+)
 from pydantic_ai.messages import (
+    CompactionPart,
     InstructionPart,
     ImageUrl,
     ModelMessage,
@@ -637,6 +645,7 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
                         tool_call_id="tool-1",
                     ),
                     RetryPromptPart(content="try again", tool_name="lookup", tool_call_id="tool-1"),
+                    CompactionPart(content="Earlier turns established the city."),
                 ]
             ),
             ModelResponse(
@@ -704,7 +713,11 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["prompt_messages"][1]["content"], "hello")
             self.assertEqual(data["prompt_messages"][2]["role"], "tool")
             self.assertEqual(data["prompt_messages"][3]["role"], "tool")
-            self.assertEqual(data["prompt_messages"][4]["role"], "assistant")
+            summary = data["prompt_messages"][4]
+            self.assertEqual(summary["role"], "user")
+            self.assertIn("<pyai:conversation_summary>", summary["content"])
+            self.assertIn("Earlier turns established the city.", summary["content"])
+            self.assertEqual(data["prompt_messages"][5]["role"], "assistant")
             return build_stream_response(
                 LLMResultChunk(
                     model="demo-model",
@@ -1200,6 +1213,151 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.model_name, "demo-model")
         self.assertEqual(cast(TextPart, response.parts[0]).content, "adapter response")
+
+    async def test_tool_round_replays_original_signed_message(self) -> None:
+        tool = _tool_call("lookup", "{}", call_id="call-1")
+        block = TextPromptMessageContent(data="", opaque_body={"signature": "test-signature"})
+        reply = AssistantPromptMessage(content=[block], opaque_body=False, tool_calls=[tool])
+        chunks = [
+            *single_text_chunk("before"),
+            LLMResultChunk(model="demo-model", delta=LLMResultChunkDelta(index=1, message=reply)),
+            *single_text_chunk("after"),
+        ]
+        requests = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            return build_stream_response(*(chunks if len(requests) == 1 else single_text_chunk("done")))
+
+        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+            adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+            messages: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("look up")])]
+            response = await adapter.request(messages, None, ModelRequestParameters())
+            messages.extend([response, ModelRequest(parts=[ToolReturnPart("lookup", "result", "call-1")])])
+            await adapter.request(messages, None, ModelRequestParameters())
+            fresh_adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+            await fresh_adapter.request(messages, None, ModelRequestParameters())
+
+        replayed = AssistantPromptMessage.model_validate(requests[1][1])
+        self.assertIs(replayed.opaque_body, False)
+        self.assertEqual(
+            replayed.content, [TextPromptMessageContent(data="before"), block, TextPromptMessageContent(data="after")]
+        )
+        self.assertEqual(replayed.tool_calls, [tool])
+        self.assertEqual(requests[1][2]["tool_call_id"], "call-1")
+        self.assertNotIn("test-signature", json.dumps(requests[2]))
+
+    async def test_unsigned_text_blocks_in_a_tool_round_replay_as_plain_text(self) -> None:
+        requests = []
+        reply = AssistantPromptMessage(
+            content=[TextPromptMessageContent(data="checking")], tool_calls=[_tool_call("lookup", "{}")]
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            return build_stream_response(
+                LLMResultChunk(model="demo-model", delta=LLMResultChunkDelta(index=0, message=reply))
+            )
+
+        async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+            adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+            messages: list[ModelMessage] = [ModelRequest(parts=[UserPromptPart("look up")])]
+            async with adapter.request_stream(messages, None, ModelRequestParameters()) as stream:
+                async for _ in stream:
+                    pass
+                messages.append(stream.get())
+            messages.append(ModelRequest(parts=[ToolReturnPart("lookup", "result", "lookup")]))
+            await adapter.request(messages, None, ModelRequestParameters())
+        self.assertEqual(requests[1][1]["content"], "checking")
+
+    async def test_agent_runs_fragmented_tool_call_and_replays_signed_content(self) -> None:
+        for fragment_id in ("call-1", ""):
+            with self.subTest(fragment_id=fragment_id):
+                requests = []
+                seen_queries = []
+                block = TextPromptMessageContent(data="<think>checking", opaque_body={"signature": "signed"})
+                messages = [
+                    AssistantPromptMessage(
+                        content=[block],
+                        opaque_body=False,
+                        tool_calls=[_tool_call("lookup", '{"query":', call_id="call-1")],
+                    ),
+                    AssistantPromptMessage(
+                        content=" details</think>",
+                        tool_calls=[_tool_call("", '"first"', call_id=fragment_id)],
+                    ),
+                    AssistantPromptMessage(tool_calls=[_tool_call("", "}", call_id=fragment_id)]),
+                ]
+
+                def handler(request: httpx.Request) -> httpx.Response:
+                    requests.append(json.loads(request.content)["target"]["prompt_messages"])
+                    if len(requests) == 1:
+                        return build_stream_response(
+                            *[
+                                LLMResultChunk(
+                                    model="demo-model", delta=LLMResultChunkDelta(index=index, message=message)
+                                )
+                                for index, message in enumerate(messages)
+                            ]
+                        )
+                    return build_stream_response(*single_text_chunk("done"))
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="openai")
+                    agent = Agent(adapter)
+
+                    @agent.tool_plain
+                    async def lookup(query: str) -> str:
+                        seen_queries.append(query)
+                        return f"result for {query}"
+
+                    result = await agent.run("look up first")
+
+                self.assertEqual(seen_queries, ["first"])
+                self.assertEqual(result.output, "done")
+                self.assertEqual(len(requests), 2)
+                self.assertEqual(
+                    AssistantPromptMessage.model_validate(requests[1][1]),
+                    AssistantPromptMessage(
+                        content=[block, TextPromptMessageContent(data=" details</think>")],
+                        opaque_body=False,
+                        tool_calls=[_tool_call("lookup", '{"query":"first"}', call_id="call-1")],
+                    ),
+                )
+                self.assertEqual(requests[1][2]["tool_call_id"], "call-1")
+                self.assertEqual(requests[1][2]["content"], "result for first")
+
+    async def test_agent_runs_tool_when_its_name_arrives_in_a_later_chunk(self) -> None:
+        requests: list[list[dict[str, object]]] = []
+        queries: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(json.loads(request.content)["target"]["prompt_messages"])
+            if len(requests) == 1:
+                return build_stream_response(
+                    _tool_chunk(_tool_call("", "", call_id="call-1")),
+                    _tool_chunk(
+                        _tool_call("lookup", '{"query":"hello"}', call_id="call-1"), finish_reason="tool_calls"
+                    ),
+                )
+            return build_stream_response(*single_text_chunk("done"))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = self.make_provider(http_client=client)
+            agent = Agent(DifyLLMAdapterModel("demo-model", provider, model_provider="ollama"))
+
+            @agent.tool_plain
+            async def lookup(query: str) -> str:
+                queries.append(query)
+                return f"result for {query}"
+
+            result = await agent.run("look up hello")
+
+        self.assertEqual(queries, ["hello"])
+        self.assertEqual(len(requests), 2)
+        tool_results = [(m["tool_call_id"], m["content"]) for m in requests[1] if m["role"] == "tool"]
+        self.assertEqual(tool_results, [("call-1", "result for hello")])
+        self.assertEqual(result.output, "done")
 
     async def test_request_maps_tool_call_only_assistant_history_to_empty_string_content(self) -> None:
         messages = [
@@ -1787,6 +1945,178 @@ class DifyLLMAdapterModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cast(TextPart, response.parts[0]).content, "hello ")
         self.assertEqual(response.tool_calls[0].tool_name, "weather")
         self.assertEqual(cast(TextPart, response.parts[2]).content, "world")
+
+    async def test_request_stream_maps_provider_native_finish_reasons(self) -> None:
+        cases = {
+            # stop
+            "stop": "stop",
+            "end_turn": "stop",
+            "End_Turn": "stop",
+            " end_turn ": "stop",
+            "stop_sequence": "stop",
+            "compaction": "stop",
+            "completed": "stop",
+            "complete": "stop",
+            "eos_token": "stop",
+            # length
+            "length": "length",
+            "max_tokens": "length",
+            "MAX_TOKENS": "length",
+            "max_output_tokens": "length",
+            "model_context_window_exceeded": "length",
+            "model_length": "length",
+            "continuation": "length",
+            "CONTINUATION": "length",
+            # tool_call
+            "tool_call": "tool_call",
+            "tool_calls": "tool_call",
+            "function_call": "tool_call",
+            "function_calls": "tool_call",
+            "tool_use": "tool_call",
+            # content_filter
+            "content_filter": "content_filter",
+            "refusal": "content_filter",
+            "content_filtered": "content_filter",
+            "guardrail_intervened": "content_filter",
+            "safety": "content_filter",
+            "SAFETY": "content_filter",
+            "recitation": "content_filter",
+            "RECITATION": "content_filter",
+            "blocklist": "content_filter",
+            "BLOCKLIST": "content_filter",
+            "prohibited_content": "content_filter",
+            "PROHIBITED_CONTENT": "content_filter",
+            "spii": "content_filter",
+            "SPII": "content_filter",
+            "image_safety": "content_filter",
+            "IMAGE_SAFETY": "content_filter",
+            "image_prohibited_content": "content_filter",
+            "IMAGE_PROHIBITED_CONTENT": "content_filter",
+            "image_recitation": "content_filter",
+            "IMAGE_RECITATION": "content_filter",
+            "model_armor": "content_filter",
+            "MODEL_ARMOR": "content_filter",
+            "sensitive": "content_filter",
+            # error and unknown fallback
+            "error": "error",
+            "something_else": "error",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(finish_reason=raw):
+
+                def handler(_request: httpx.Request, raw: str = raw) -> httpx.Response:
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="hi", tool_calls=[]),
+                                finish_reason=raw,
+                            ),
+                        )
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    response = await self.invoke_adapter(
+                        [ModelRequest(parts=[UserPromptPart("hello")])],
+                        stream=True,
+                        model_provider="anthropic",
+                    )
+
+                self.assertEqual(response.finish_reason, expected)
+
+    async def test_request_stream_ignores_blank_and_trailing_empty_finish_reasons(self) -> None:
+        for blank in ("", "   "):
+            with self.subTest(standalone_blank=blank):
+
+                def handler(_request: httpx.Request, blank: str = blank) -> httpx.Response:
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="hi", tool_calls=[]),
+                                finish_reason=blank,
+                            ),
+                        )
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    response = await self.invoke_adapter(
+                        [ModelRequest(parts=[UserPromptPart("hello")])],
+                        stream=True,
+                        model_provider="anthropic",
+                    )
+
+                self.assertIsNone(response.finish_reason)
+
+        for trailing in (None, "", "   "):
+            with self.subTest(trailing_finish_reason=trailing):
+
+                def handler(_request: httpx.Request, trailing: str | None = trailing) -> httpx.Response:
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="hi", tool_calls=[]),
+                                finish_reason="end_turn",
+                            ),
+                        ),
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=1,
+                                message=AssistantPromptMessage(content="", tool_calls=[]),
+                                usage=make_usage(5, 3),
+                                finish_reason=trailing,
+                            ),
+                        ),
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    response = await self.invoke_adapter(
+                        [ModelRequest(parts=[UserPromptPart("hello")])],
+                        stream=True,
+                        model_provider="anthropic",
+                    )
+
+                self.assertEqual(response.finish_reason, "stop")
+                self.assertEqual(response.usage.input_tokens, 5)
+                self.assertEqual(response.usage.output_tokens, 3)
+
+    async def test_agent_does_not_retry_empty_terminal_finish_reasons(self) -> None:
+        cases: list[tuple[str, type[Exception]]] = [
+            ("max_tokens", OutputTokenLimitExceeded),
+            ("MAX_TOKENS", OutputTokenLimitExceeded),
+            ("refusal", ContentFilterError),
+            ("SAFETY", ContentFilterError),
+            ("PROHIBITED_CONTENT", ContentFilterError),
+            ("guardrail_intervened", ContentFilterError),
+        ]
+        for finish_reason, expected_error in cases:
+            with self.subTest(finish_reason=finish_reason):
+                requests: list[httpx.Request] = []
+
+                def handler(request: httpx.Request, finish_reason: str = finish_reason) -> httpx.Response:
+                    requests.append(request)
+                    return build_stream_response(
+                        LLMResultChunk(
+                            model="demo-model",
+                            delta=LLMResultChunkDelta(
+                                index=0,
+                                message=AssistantPromptMessage(content="", tool_calls=[]),
+                                finish_reason=finish_reason,
+                            ),
+                        )
+                    )
+
+                async with self.mock_gateway_stream(httpx.MockTransport(handler)):
+                    adapter = DifyLLMAdapterModel("demo-model", self.make_provider(), model_provider="anthropic")
+                    with self.assertRaises(expected_error):
+                        await Agent(adapter).run("hello")
+
+                self.assertEqual(len(requests), 1)
 
     async def test_request_stream_assigns_fallback_ids_to_tool_calls_without_ids(self) -> None:
         def handler(_request: httpx.Request) -> httpx.Response:

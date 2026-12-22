@@ -52,6 +52,7 @@ from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeChallengeStatus,
     EmailCodeLoginCommand,
+    EmailCodeSendCommand,
     LoginMode,
     PasswordLoginCommand,
     RefreshAccountStatus,
@@ -453,22 +454,18 @@ def test_workspace_provisioning_persists_owner_workspace(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_account(sqlite_session)
-    gateway = account_domain.provisioning
+    owner = account_domain.accounts.create_account("owner@example.com", "Owner", "en-US")
+    identity_query = select(HumanInputContactIdentity.id).where(HumanInputContactIdentity.account_id == owner.id)
+    original_contact_id = sqlite_session.scalars(identity_query).one()
 
-    gateway.ensure_owner_workspace("account-1")
+    account_domain.provisioning.ensure_owner_workspace(owner.id)
 
     with sqlite_session_factory() as session:
-        membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == "account-1"))
+        membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == owner.id))
         assert membership is not None
         assert membership.role == TenantAccountRole.OWNER
         assert session.get(Tenant, membership.tenant_id) is not None
-        assert (
-            session.scalar(
-                select(HumanInputContactIdentity.id).where(HumanInputContactIdentity.account_id == "account-1")
-            )
-            is not None
-        )
+        assert session.scalars(identity_query).one() == original_contact_id
 
 
 def test_workspace_provisioning_rejects_missing_account(
@@ -713,6 +710,23 @@ def test_email_code_gateway_sends_and_maps_shared_challenge_status(
         == EmailCodeChallengeStatus.EMAIL_MISMATCH
     )
     assert verified == [("user@example.com", "123456", "challenge-token")]
+
+
+def test_console_email_code_request_enqueues_the_requested_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+    task = FakeTask()
+    gateway = adapters.RedisEmailCodeGateway(rate_limiter=FakeRateLimiter())
+    dependencies = Dependencies()
+    monkeypatch.setattr(adapters.EmailCodeLoginChallengeStore, "create", lambda **_kwargs: "challenge-token")
+    monkeypatch.setattr(adapters, "send_email_code_login_mail_task", task)
+    monkeypatch.setattr(dependencies.email_codes, "send", gateway.send)
+
+    token = dependencies.service().send_email_code(
+        EmailCodeSendCommand(email="user@example.com", language="ja-JP", turnstile_token=None, ip_address="127.0.0.1")
+    )
+
+    assert token == "challenge-token"
+    assert len(task.calls) == 1
+    assert task.calls[0]["language"] == "ja-JP"
 
 
 def test_email_code_gateway_maps_challenge_store_outage(

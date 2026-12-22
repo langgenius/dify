@@ -5,7 +5,9 @@ import type { TagResponse as Tag } from '@dify/contracts/api/console/tags/types.
 import type { MutationFunctionContext, QueryFunctionContext } from '@tanstack/react-query'
 import type { consoleQuery as ConsoleQuery } from '@/service/console'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
@@ -213,6 +215,26 @@ const createWorkflowComposerState = (
 
 // Scenario: base URL selection and warnings.
 describe('consoleQuery transport context', () => {
+  it.each([undefined, 4000])(
+    'decodes workspace features with a Workflow Agent text limit of %s',
+    async (limit) => {
+      const { workflow_agent_text_variable_character_limit: _defaultLimit, ...legacyFeatures } =
+        createFeaturesFixture()
+      const response = {
+        ...legacyFeatures,
+        ...(limit === undefined ? {} : { workflow_agent_text_variable_character_limit: limit }),
+      }
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(response))
+      const consoleQuery = await loadConsoleQueryWithFetch()
+      const queryClient = createQueryClient()
+
+      await expect(queryClient.query(consoleQuery.features.get.queryOptions())).resolves.toEqual(
+        response,
+      )
+      expect(fetch).toHaveBeenCalledOnce()
+    },
+  )
+
   it('uploads icon files as multipart data and forwards progress through the Console transport', async () => {
     const file = new File(['GIF89a'], 'icon.gif', { type: 'image/gif' })
     const response = { id: 'uploaded-icon', name: file.name, size: file.size }
@@ -240,6 +262,46 @@ describe('consoleQuery transport context', () => {
     expect(uploaded.name).toBe(file.name)
     expect(uploaded.type).toBe(file.type)
     expect(await uploaded.text()).toBe('GIF89a')
+  })
+
+  it('uploads external agent test files with a page session as multipart data', async () => {
+    const file = new File(['test content'], 'notes.txt', { type: 'text/plain' })
+    const response = {
+      lease_id: 'lease-1',
+      filename: file.name,
+      media_type: file.type,
+      size: file.size,
+      expires_at: '2099-01-01T00:00:00Z',
+    }
+    const request = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(response), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const consoleQuery = await loadConsoleQueryWithRequest(request)
+    const mutation = new MutationObserver(
+      createQueryClient(),
+      consoleQuery.externalAgents.byAgentId.testFiles.post.mutationOptions(),
+    )
+    // The generated input omits the multipart body accepted by this existing endpoint.
+    await expect(
+      mutation.mutate({
+        params: { agent_id: 'agent-1' },
+        body: { file, page_session_id: 'page-1' },
+      }),
+    ).resolves.toEqual(response)
+    const outgoing = request.mock.calls[0]?.[2]?.request as Request
+    expect(outgoing.url).toContain('/external-agents/agent-1/test-files')
+    expect(outgoing.headers.get('content-type')).toContain('multipart/form-data; boundary=')
+    const form = await outgoing.formData()
+    expect(Array.from(form.keys()).sort()).toEqual(['file', 'page_session_id'])
+    expect(form.get('page_session_id')).toBe('page-1')
+    const uploaded = form.get('file')
+    if (!(uploaded instanceof File)) throw new TypeError('Expected an uploaded test file')
+    expect(uploaded.name).toBe(file.name)
+    expect(uploaded.type).toBe(file.type)
+    expect(await uploaded.text()).toBe('test content')
   })
 
   afterEach(() => {
@@ -323,7 +385,7 @@ describe('consoleQuery transport context', () => {
     expect(outgoing.url).toContain('/agent/agent-1/text-to-audio')
     expect(outgoing.method).toBe('POST')
     expect(await outgoing.json()).toEqual({ text: 'Preview this voice', voice: 'echo' })
-    expect(audio).toBeInstanceOf(Blob)
+    assert(audio instanceof Blob)
     expect(audio.type).toBe('audio/wav')
     expect(new Uint8Array(await audio.arrayBuffer())).toEqual(bytes)
   })
@@ -453,6 +515,39 @@ describe('consoleQuery transport context', () => {
     expect(url.searchParams.has('tag_ids[1]')).toBe(false)
     expect(url.searchParams.get('app_id')).toBe('workflow-1')
     expect(url.searchParams.get('keyword')).toBe('Research')
+  })
+
+  it('sends every External Agent tag as a repeated key together with the existing roster filters', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({
+        items: [],
+        total: 0,
+        enabled_count: 0,
+        disabled_count: 0,
+        limit: 20,
+        page: 1,
+      }),
+    )
+    const consoleQuery = await loadConsoleQueryWithFetch()
+    const options = consoleQuery.externalAgents.get.queryOptions({
+      input: {
+        query: {
+          keyword: 'Review',
+          connected_by_me: true,
+          enabled: false,
+          tag_ids: ['research', 'finance'],
+        },
+      },
+    })
+    await options.queryFn({ signal: new AbortController().signal } as QueryFunctionContext)
+    const resource = fetchSpy.mock.calls[0]![0]
+    const url = new URL(resource instanceof Request ? resource.url : resource.toString())
+    expect(url.pathname).toBe('/console/api/external-agents')
+    expect(url.searchParams.getAll('tag_ids')).toEqual(['research', 'finance'])
+    expect(url.searchParams.has('tag_ids[0]')).toBe(false)
+    expect(url.searchParams.get('keyword')).toBe('Review')
+    expect(url.searchParams.get('connected_by_me')).toBe('true')
+    expect(url.searchParams.get('enabled')).toBe('false')
   })
 
   it('should serialize KnowledgeFS creator ids as repeated query params', async () => {
@@ -674,6 +769,23 @@ describe('consoleQuery agent query retries', () => {
       ),
     ).rejects.toBe(error)
     expect(request).toHaveBeenCalledTimes(attempts)
+  })
+})
+
+describe('consoleQuery external agent capabilities', () => {
+  it('reads capabilities from the Console API', async () => {
+    const capabilities = createExternalAgentCapabilities({ enabled: false })
+    const request = vi.fn().mockResolvedValue(Response.json(capabilities))
+    const consoleQuery = await loadConsoleQueryWithRequest(request)
+    const queryClient = createQueryClient()
+
+    await expect(
+      queryClient.query(consoleQuery.externalAgents.capabilities.get.queryOptions()),
+    ).resolves.toEqual(capabilities)
+    expect(request).toHaveBeenCalledTimes(1)
+    const outgoing = request.mock.calls[0]?.[2]?.request as Request
+    expect(new URL(outgoing.url).pathname).toBe('/console/api/external-agents/capabilities')
+    expect(outgoing.method).toBe('GET')
   })
 })
 
@@ -997,33 +1109,36 @@ describe('consoleQuery app mutation defaults', () => {
     expect(synchronized).toBe(true)
   })
 
-  it.each(['success', 'failure'] as const)(
-    'settles the workflow deletion guard after the initiating observer leaves on %s',
-    async (outcome) => {
-      const query = await loadConsoleQuery()
-      const { isAppDeletingOrDeleted } = await import('@/service/app-deletion')
-      const client = createQueryClient()
-      const result = createDeferred<void>()
-      const mutation = new MutationObserver(client, {
-        ...query.apps.byAppId.delete.mutationOptions(),
-        mutationFn: () => result.promise,
-      })
-      const unsubscribe = mutation.subscribe(() => {})
-      const appId = 'deleted-from-another-surface'
-      const completion = mutation.mutate({ params: { app_id: appId } })
-      await vi.waitFor(() => expect(isAppDeletingOrDeleted(appId)).toBe(true))
-      unsubscribe()
-      if (outcome === 'success') {
-        result.resolve()
-        await completion
-        expect(isAppDeletingOrDeleted(appId)).toBe(true)
-      } else {
-        result.reject(new Error('Delete failed'))
-        await expect(completion).rejects.toThrow('Delete failed')
-        expect(isAppDeletingOrDeleted(appId)).toBe(false)
-      }
-    },
-  )
+  async function startWorkflowDeletionGuard() {
+    const query = await loadConsoleQuery()
+    const { isAppDeletingOrDeleted } = await import('@/service/app-deletion')
+    const client = createQueryClient()
+    const result = createDeferred<void>()
+    const mutation = new MutationObserver(client, {
+      ...query.apps.byAppId.delete.mutationOptions(),
+      mutationFn: () => result.promise,
+    })
+    const unsubscribe = mutation.subscribe(() => {})
+    const appId = 'deleted-from-another-surface'
+    const completion = mutation.mutate({ params: { app_id: appId } })
+    await vi.waitFor(() => expect(isAppDeletingOrDeleted(appId)).toBe(true))
+    unsubscribe()
+    return { appId, completion, isAppDeletingOrDeleted, result }
+  }
+
+  it('settles the workflow deletion guard after the initiating observer leaves on success', async () => {
+    const { appId, completion, isAppDeletingOrDeleted, result } = await startWorkflowDeletionGuard()
+    result.resolve()
+    await completion
+    expect(isAppDeletingOrDeleted(appId)).toBe(true)
+  })
+
+  it('clears the workflow deletion guard after the initiating observer leaves on failure', async () => {
+    const { appId, completion, isAppDeletingOrDeleted, result } = await startWorkflowDeletionGuard()
+    result.reject(new Error('Delete failed'))
+    await expect(completion).rejects.toThrow('Delete failed')
+    expect(isAppDeletingOrDeleted(appId)).toBe(false)
+  })
 
   it('should wait for deleted app lists to synchronize without waiting for quota', async () => {
     const consoleQuery = await loadConsoleQuery()
@@ -1060,9 +1175,12 @@ describe('consoleQuery app mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.starred.get.key(),
     })
-    // Recent apps and the quota refresh through the fallback, which is never awaited.
+    // Recent apps, quota, and log export results refresh through the fallback, which is never awaited.
     expect(invalidateQueries).toHaveBeenCalledTimes(2)
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['features'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual([
+      'features',
+      'workspaces.current.logExports',
+    ])
 
     invalidationResolvers.forEach((resolve) => resolve())
     await synchronization
@@ -1774,7 +1892,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(queryClient.getQueryData(composerQueryKey)).toEqual(savedComposerState)
   })
 
-  it('should clear deleted agent queries and declare tag catalogs for the fallback', async () => {
+  it('should clear deleted agent queries and declare tag catalogs and log export results for the fallback', async () => {
     const consoleQuery = await loadConsoleQuery()
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
@@ -1821,7 +1939,7 @@ describe('consoleQuery agent mutation defaults', () => {
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.inviteOptions.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags'])
+    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['tags', 'workspaces.current.logExports'])
     expect(queryClient.getQueryData(deletedAgentDetailQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(deletedAgentComposerQueryKey)).toBeUndefined()
     expect(queryClient.getQueryData(otherAgentDetailQueryKey)).toEqual(otherAgent)
@@ -1839,15 +1957,12 @@ describe('consoleQuery Web app access mutation defaults', () => {
     const queryClient = createQueryClient()
     const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
 
-    const mutationOptions =
-      consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions()
+    const mutationOptions = consoleQuery.apps.byAppId.webappAccess.put.mutationOptions()
     await mutationOptions.onSuccess!(
-      { message: 'updated' },
+      { result: 'success' },
       {
-        body: {
-          appId: 'app-1',
-          accessMode: 'private',
-        },
+        params: { app_id: 'app-1' },
+        body: { access_mode: 'private' },
       },
       undefined,
       createMutationContext(queryClient),
@@ -1857,7 +1972,7 @@ describe('consoleQuery Web app access mutation defaults', () => {
       queryKey: consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+      queryKey: consoleQuery.apps.byAppId.webappAccess.subjects.get.key(),
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.byAppId.get.key(),
@@ -1865,11 +1980,10 @@ describe('consoleQuery Web app access mutation defaults', () => {
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: consoleQuery.agent.byAgentId.get.key(),
     })
-    // App lists refresh through the fallback for the declared apps domain.
+    // App lists refresh through the fallback for the mutation's own domain.
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: consoleQuery.apps.get.key(),
     })
-    expect(mutationOptions.meta?.alsoInvalidate).toEqual(['apps'])
   })
 
   it('should wait for the app detail before finishing a Web app access update', async () => {
@@ -1887,9 +2001,9 @@ describe('consoleQuery Web app access mutation defaults', () => {
 
     let finished = false
     const update = Promise.resolve(
-      consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions().onSuccess!(
-        { message: 'updated' },
-        { body: { appId: 'app-1', accessMode: 'private' } },
+      consoleQuery.apps.byAppId.webappAccess.put.mutationOptions().onSuccess!(
+        { result: 'success' },
+        { params: { app_id: 'app-1' }, body: { access_mode: 'private' } },
         undefined,
         createMutationContext(queryClient),
       ),
@@ -1966,38 +2080,44 @@ describe('consoleQuery App Deploy cache behavior', () => {
 
       try {
         const access = consoleQuery.enterprise.appDeploy.accessService
-        if (accessPoint === 'api') {
-          const saved = { enabled: false, base_url: 'https://api.example.com/v1', api_key_count: 1 }
-          await new MutationObserver(
-            client,
-            access.updateEnvironmentApi.mutationOptions({
-              mutationFn: async () => saved,
-            }),
-          ).mutate({ params, body: { enabled: false } })
-          expect(
-            client.getQueryData(
-              access.getEnvironmentApi.queryOptions({ input: { params } }).queryKey,
-            ),
-          ).toEqual(saved)
-        } else {
-          const saved = {
-            enabled: false,
-            code: 'site-1',
-            app_base_url: 'https://app.example.com',
-            access_mode: 'public',
-          }
-          await new MutationObserver(
-            client,
-            access.updateEnvironmentSite.mutationOptions({
-              mutationFn: async () => saved,
-            }),
-          ).mutate({ params, body: { enabled: false } })
-          expect(
-            client.getQueryData(
-              access.getEnvironmentSite.queryOptions({ input: { params } }).queryKey,
-            ),
-          ).toEqual(saved)
+        const savedApi = {
+          enabled: false,
+          base_url: 'https://api.example.com/v1',
+          api_key_count: 1,
         }
+        const savedSite = {
+          enabled: false,
+          code: 'site-1',
+          app_base_url: 'https://app.example.com',
+          access_mode: 'public',
+        }
+        const accessTarget =
+          accessPoint === 'api'
+            ? {
+                saved: savedApi,
+                runMutation: () =>
+                  new MutationObserver(
+                    client,
+                    access.updateEnvironmentApi.mutationOptions({
+                      mutationFn: async () => savedApi,
+                    }),
+                  ).mutate({ params, body: { enabled: false } }),
+                queryKey: access.getEnvironmentApi.queryOptions({ input: { params } }).queryKey,
+              }
+            : {
+                saved: savedSite,
+                runMutation: () =>
+                  new MutationObserver(
+                    client,
+                    access.updateEnvironmentSite.mutationOptions({
+                      mutationFn: async () => savedSite,
+                    }),
+                  ).mutate({ params, body: { enabled: false } }),
+                queryKey: access.getEnvironmentSite.queryOptions({ input: { params } }).queryKey,
+              }
+
+        await accessTarget.runMutation()
+        expect(client.getQueryData(accessTarget.queryKey)).toEqual(accessTarget.saved)
 
         if (view === 'reopened') {
           unsubscribe.push(

@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_APP_ID } from '@/test/console/ids'
@@ -15,13 +16,19 @@ import 'reactflow/dist/style.css'
 
 export async function renderLayer({
   hideResolved = false,
-  controlMode = ControlMode.Pointer as ControlMode,
-  direction = 'ltr' as 'ltr' | 'rtl',
-  avatarUrl = null as string | null,
+  controlMode = ControlMode.Pointer,
+  direction = 'ltr',
+  avatarUrl = null,
   queryClient = createConsoleQueryWrapper({
     accountProfile: { id: author.id, name: author.name, avatar_url: avatarUrl },
     appDslVersion: '0.6.0',
   }).queryClient,
+}: {
+  hideResolved?: boolean
+  controlMode?: ControlMode
+  direction?: 'ltr' | 'rtl'
+  avatarUrl?: string | null
+  queryClient?: QueryClient
 } = {}) {
   await page.viewport(1200, 800)
   seedMentionableUsers(queryClient, [], TEST_APP_ID)

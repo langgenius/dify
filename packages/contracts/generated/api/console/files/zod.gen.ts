@@ -155,7 +155,7 @@ export const zGetFilesUploadResponse = zUploadConfig
 
 export const zPostFilesUploadBody = z.object({
   file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-  source: z.enum(['datasets']).optional(),
+  source: z.enum(['datasets', 'knowledge_pipeline']).optional(),
 })
 
 /**

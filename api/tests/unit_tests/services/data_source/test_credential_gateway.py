@@ -64,11 +64,16 @@ def _record(
     )
 
 
+class ExactCredentialReads:
+    def get_visible_preferred(self, **_scope: object) -> Never:
+        raise AssertionError("Refreshing an explicit credential must never select a default")
+
+
 @dataclass
-class ScriptedCredentialStore:
+class ScriptedCredentialStore(ExactCredentialReads):
     records: list[DatasourceCredentialRecord | None]
     update_result: bool = True
-    get_calls: list[tuple[str, str, str, str, str]] = field(default_factory=list)
+    get_calls: list[tuple[str, str | None, str, str, str]] = field(default_factory=list)
     updates: list[tuple[DatasourceCredentialRecord, Mapping[str, object], int]] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
 
@@ -76,7 +81,7 @@ class ScriptedCredentialStore:
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -283,6 +288,7 @@ def _gateway(
     refresh = refresher or RecordingCredentialRefresher()
     return (
         ActorAwareDatasourceCredentialGateway(
+            requires_credentials=lambda *_: True,
             credentials=store,
             codec=ReversibleCredentialCodec(),
             refresher=refresh,
@@ -440,7 +446,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
     class ReaderState(local):
         first = True
 
-    class SharedCatalog:
+    class SharedCatalog(ExactCredentialReads):
         record = _record(expires_at=1)
         barrier = Barrier(3)
         reader = ReaderState()
@@ -462,7 +468,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
             return record
 
         def get_visible(
-            self, *, workspace_id: str, actor_id: str, credential_id: str, provider: str, plugin_id: str
+            self, *, workspace_id: str, actor_id: str | None, credential_id: str, provider: str, plugin_id: str
         ) -> DatasourceCredentialRecord:
             assert actor_id == "actor-1"
             return self._read(workspace_id, credential_id, provider, plugin_id)
@@ -526,7 +532,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
         ThreadCredentialRefreshLock(),
     )
     actor = ActorAwareDatasourceCredentialGateway(
-        credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
+        requires_credentials=lambda *_: True, credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
     )
     stored = TrustedStoredDatasourceCredentialGateway(
         credentials=catalog, codec=codec, refresher=refresher, refresh_lock=lock
@@ -537,6 +543,7 @@ def test_actor_stored_and_provider_callers_share_one_refresh() -> None:
         refresher=refresher,
         refresh_lock=lock,
         provider_manager=PluginDatasourceManager(),
+        request_actor_id=lambda: "actor",
     )
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = [
@@ -588,7 +595,12 @@ def test_refresh_lease_failure_never_writes_or_returns_expired_data(failure: str
 
     store, refresher = ScriptedCredentialStore([_record(expires_at=1)]), LosingRefresher()
     gateway = ActorAwareDatasourceCredentialGateway(
-        credentials=store, codec=ReversibleCredentialCodec(), refresher=refresher, refresh_lock=lock, now=lambda: 100
+        requires_credentials=lambda *_: True,
+        credentials=store,
+        codec=ReversibleCredentialCodec(),
+        refresher=refresher,
+        refresh_lock=lock,
+        now=lambda: 100,
     )
     with pytest.raises(CredentialRefreshUnavailableError):
         _resolve(gateway)

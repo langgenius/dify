@@ -1,9 +1,11 @@
 import type { DemoNodeId } from './demo-graph'
 import type { DemoUserId } from './demo-users'
+import type { Waypoint } from '@/app/components/base/timeline/path'
+import { easeInOut, pathAt } from '@/app/components/base/timeline/path'
 
 type Point = { x: number; y: number }
 export type CursorAnchor = Point | 'reply'
-type Waypoint = readonly [seconds: number, anchor: CursorAnchor]
+type CursorWaypoint = Waypoint<CursorAnchor>
 
 export const demoCommentPosition: Point = { x: 1280, y: 300 }
 
@@ -23,7 +25,7 @@ export const demoDuration = 19.5
 
 const markerPlacedAt = 1
 
-const alexPath: Waypoint[] = [
+const alexPath: CursorWaypoint[] = [
   [0, { x: 1100, y: 600 }],
   [1, demoCommentPosition],
   [4.6, demoCommentPosition],
@@ -34,7 +36,7 @@ const alexPath: Waypoint[] = [
   [18.6, { x: 860, y: 620 }],
 ]
 
-const samPath: Waypoint[] = [
+const samPath: CursorWaypoint[] = [
   [0, { x: 1180, y: 110 }],
   [4.8, { x: 1180, y: 110 }],
   [5.6, { x: 470, y: 300 }],
@@ -51,46 +53,43 @@ const presence: { node: DemoNodeId; from: number; to: number }[] = [
   { node: 'generateReply', from: 8.2, to: 9.8 },
 ]
 
-const easeInOut = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2)
+const cursorPaths: Record<DemoUserId, CursorWaypoint[]> = { alex: alexPath, sam: samPath }
 
-function cursorAt(path: Waypoint[], seconds: number, reducedMotion: boolean) {
-  const next = path.findIndex(([at]) => at > seconds)
-  if (next <= 0) {
-    const [, anchor] = path[next === 0 ? 0 : path.length - 1]!
-    return { from: anchor, to: anchor, progress: 1 }
-  }
-  const [t0, from] = path[next - 1]!
-  const [t1, to] = path[next]!
-  return {
-    from,
-    to,
-    progress: reducedMotion ? 1 : easeInOut((seconds - t0) / (t1 - t0)),
-  }
+/** Where a collaborator's cursor is between two anchors; reduced motion jumps to the next one. */
+export function cursorAt(user: DemoUserId, seconds: number, reducedMotion: boolean) {
+  const at = pathAt(cursorPaths[user], seconds, easeInOut)
+  return reducedMotion ? { ...at, progress: 1 } : at
 }
 
-export function getPlaybackFrame(seconds: number, reducedMotion = false) {
-  const visibleMessages = demoMessages.filter(({ at }) => seconds >= at).length
-  const typing = demoMessages.find(({ typing: [from], at }) => seconds >= from && seconds < at)
-  const lastAuthor = demoMessages[Math.max(0, visibleMessages - 1)]!.author
+type DemoMessageId = (typeof demoMessages)[number]['id']
 
-  return {
-    alex: cursorAt(alexPath, seconds, reducedMotion),
-    sam: cursorAt(samPath, seconds, reducedMotion),
-    marker:
-      seconds < markerPlacedAt
-        ? undefined
-        : visibleMessages === 0
-          ? ('composing' as const)
-          : ('thread' as const),
-    draft: typing && {
-      message: typing.id,
-      author: typing.author,
-      progress: Math.min(1, (seconds - typing.typing[0]) / (typing.typing[1] - typing.typing[0])),
-    },
-    replyAuthor: typing?.author ?? lastAuthor,
-    visibleMessages,
-    samViewing: presence.find(({ from, to }) => seconds >= from && seconds < to)?.node,
-  }
+export const visibleMessagesAt = (seconds: number) =>
+  demoMessages.filter(({ at }) => seconds >= at).length
+
+export const markerAt = (seconds: number) =>
+  seconds < markerPlacedAt
+    ? undefined
+    : visibleMessagesAt(seconds) === 0
+      ? ('composing' as const)
+      : ('thread' as const)
+
+const typingAt = (seconds: number) =>
+  demoMessages.find(({ typing: [from], at }) => seconds >= from && seconds < at)
+
+/** The message being typed, from its first keystroke until it is sent. */
+export const typingMessageAt = (seconds: number): DemoMessageId | undefined => typingAt(seconds)?.id
+
+/** How many characters of `message` are typed: whole characters, so typing renders per keystroke. */
+export function typedLengthAt(seconds: number, message: DemoMessageId, length: number) {
+  const typing = typingAt(seconds)
+  if (typing?.id !== message) return 0
+  const [from, to] = typing.typing
+  return Math.round(length * Math.min(1, (seconds - from) / (to - from)))
 }
 
-export type PlaybackFrame = ReturnType<typeof getPlaybackFrame>
+/** Whoever is typing a reply, otherwise whoever sent the last message. */
+export const replyAuthorAt = (seconds: number): DemoUserId =>
+  typingAt(seconds)?.author ?? demoMessages[Math.max(0, visibleMessagesAt(seconds) - 1)]!.author
+
+export const samViewingAt = (seconds: number) =>
+  presence.find(({ from, to }) => seconds >= from && seconds < to)?.node

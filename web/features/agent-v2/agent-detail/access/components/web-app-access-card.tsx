@@ -7,7 +7,6 @@ import type { AppIconType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -22,6 +21,7 @@ import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { getAgentWebAppUrl } from '../../web-app-access'
@@ -279,10 +279,7 @@ export function WebAppAccessCard({
         <AccessControl
           app={accessControl.app}
           onClose={() => setShowAccessControl(false)}
-          onConfirm={async () => {
-            await accessControl.refetchUserCanAccessApp()
-            setShowAccessControl(false)
-          }}
+          onConfirm={() => setShowAccessControl(false)}
         />
       )}
     </>
@@ -301,8 +298,7 @@ function createSettingsAppInfo(agent: AgentAppDetailWithSite): SettingsAppInfo |
     site: {
       title: site.title ?? agent.name,
       description: site.description ?? '',
-      default_language: (site.default_language ??
-        'en-US') as SettingsAppInfo['site']['default_language'],
+      default_language: site.default_language ?? 'en-US',
       chat_color_theme: site.chat_color_theme ?? '',
       chat_color_theme_inverted: site.chat_color_theme_inverted ?? false,
       copyright: site.copyright ?? '',

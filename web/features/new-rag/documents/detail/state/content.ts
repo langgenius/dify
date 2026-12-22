@@ -26,9 +26,7 @@ const documentChunksQueryAtom = atomWithInfiniteQuery((get) => {
           document_id: get(documentDetailDocumentIdAtom),
           revision: effectiveRevision,
         },
-        query: {
-          ...(typeof pageParam === 'string' ? { cursor: pageParam } : {}),
-        },
+        query: typeof pageParam === 'string' ? { cursor: pageParam } : {},
       }),
       getNextPageParam: (lastPage) => lastPage.next_cursor,
       initialPageParam: null as string | null,

@@ -1,15 +1,15 @@
+import type { MouseEvent, TouchEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useResolvedTheme } from '@/features/theme/hooks'
 
-type AudioPlayerProps = Readonly<{
+type AudioPlayerProps = {
   src?: string // Keep backward compatibility
   srcs?: string[] // Support multiple sources
-}>
-const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
+}
+const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   const { t } = useTranslation(['common'])
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -45,6 +45,7 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
     const samples = 70
     try {
+      // oxlint-disable-next-line no-restricted-globals -- Fetch arbitrary http/https/blob/data audio media bytes for Web Audio API waveform decoding.
       const response = await fetch(audioSrc, { mode: 'cors' })
       if (!response || !response.ok) {
         if (isCurrent()) setIsAudioAvailable(false)
@@ -162,10 +163,10 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
     }
   }, [isAudioAvailable, isPlaying])
   const handleCanvasInteraction = useCallback(
-    (e: React.MouseEvent | React.TouchEvent) => {
+    (e: MouseEvent | TouchEvent) => {
       e.preventDefault()
       if (!isAudioAvailable || !Number.isFinite(duration) || duration <= 0) return
-      const getClientX = (event: React.MouseEvent | React.TouchEvent): number => {
+      const getClientX = (event: MouseEvent | TouchEvent): number => {
         if ('touches' in event) return event.touches[0]!.clientX
         return event.clientX
       }
@@ -237,7 +238,7 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
     drawWaveform()
   }, [drawWaveform, bufferedTime, hasStartedPlaying])
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    (e: MouseEvent<HTMLCanvasElement> | TouchEvent<HTMLCanvasElement>) => {
       const canvas = canvasRef.current
       const audio = audioRef.current
       if (!canvas || !audio) return
@@ -262,6 +263,7 @@ const AudioPlayer: React.FC<AudioPlayerProps> = ({ src, srcs }) => {
       <audio ref={audioRef} src={src} preload="auto" data-testid="audio-player">
         {/* If srcs array is provided, render multiple source elements */}
         {srcs && srcs.map((srcUrl, index) => <source key={index} src={srcUrl} />)}
+        <track kind="captions" />
       </audio>
       <button
         type="button"

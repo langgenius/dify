@@ -3,9 +3,9 @@ import { act, render, screen } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { StrictMode } from 'react'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import enCommon from '@/i18n/locales/en-US/common.json'
 import enShare from '@/i18n/locales/en-US/share.json'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import AppAccessBoundary from '../boundary'
 import { captureAppAccessScope, handleAppAccessError } from '../state'
 
@@ -61,7 +61,7 @@ describe('IP denial page boundary', () => {
     })
     const request = vi.fn(async () => {
       const scope = captureAppAccessScope()
-      const error = new Response('', { status: 403 })
+      const error = new Error('IP access denied')
       handleAppAccessError(
         403,
         { code: 'ip_access_denied', client_ip: '203.0.113.42' },
@@ -200,7 +200,7 @@ describe('IP denial page boundary', () => {
     })
     const request = vi.fn(async () => {
       const scope = captureAppAccessScope()
-      const error = new Response('', { status: 403 })
+      const error = new Error('IP access denied')
       handleAppAccessError(
         403,
         { code: 'ip_access_denied', client_ip: '203.0.113.42' },

@@ -1,6 +1,7 @@
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
+import { seedDatasetCardPrefetch } from '@/test/console/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -23,17 +24,16 @@ it('makes the whole card the entry while footer details and tags stay separate c
     consoleQuery.tags.get.queryOptions({ input: { query: { type: 'knowledge' } } }).queryKey,
     [],
   )
+  const dataset = createDatasetFixture({
+    permission_keys: [DatasetACLPermission.Edit],
+    document_count: 3,
+  })
+  seedDatasetCardPrefetch(queryClient, dataset)
   const screen = await render(
     <Providers>
       <button type="button">Before dataset</button>
       <ul className="mt-4 grid w-80 p-4">
-        <DatasetCard
-          onDelete={vi.fn()}
-          dataset={createDatasetFixture({
-            permission_keys: [DatasetACLPermission.Edit],
-            document_count: 3,
-          })}
-        />
+        <DatasetCard onDelete={vi.fn()} dataset={dataset} />
       </ul>
     </Providers>,
     { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },
@@ -44,12 +44,14 @@ it('makes the whole card the entry while footer details and tags stay separate c
   screen.getByRole('button', { name: 'Before dataset' }).element().focus()
   await userEvent.keyboard('{Tab}')
   await expect.element(link).toHaveFocus()
-  await expect.poll(() => getComputedStyle(card, '::after').boxShadow).toContain('inset')
+  await expect.poll(() => getComputedStyle(card, '::after').outlineStyle).toBe('solid')
+  expect(getComputedStyle(card, '::after').outlineWidth).toBe('2px')
+  expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
   const tags = screen.getByRole('combobox', { name: /^common.tag/ })
   await expect.element(tags).toHaveFocus()
-  expect(getComputedStyle(card, '::after').boxShadow).toBe('none')
+  expect(getComputedStyle(card, '::after').outlineStyle).toBe('none')
 
   const documents = screen.getByRole('button', { name: /common.datasetMenus.documents$/ })
   for (const control of [tags.element(), documents.element()]) {
@@ -163,13 +165,12 @@ it('returns focus after renaming is cancelled and resets the draft on reopening'
     consoleQuery.tags.get.queryOptions({ input: { query: { type: 'knowledge' } } }).queryKey,
     [],
   )
+  const dataset = createDatasetFixture({ permission_keys: [DatasetACLPermission.Edit] })
+  seedDatasetCardPrefetch(queryClient, dataset)
   const screen = await render(
     <Providers>
       <ul className="grid w-80 p-4">
-        <DatasetCard
-          onDelete={vi.fn()}
-          dataset={createDatasetFixture({ permission_keys: [DatasetACLPermission.Edit] })}
-        />
+        <DatasetCard onDelete={vi.fn()} dataset={dataset} />
       </ul>
     </Providers>,
     { wrapper: createTestNavigation({ url: '/datasets' }).NavigationProvider },

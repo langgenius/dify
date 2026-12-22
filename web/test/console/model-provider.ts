@@ -12,7 +12,7 @@ import {
   zProviderWithModelsResponse,
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { consoleQuery } from '@/service/console'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { TEST_WORKSPACE_ID } from './ids'
 
 type ProviderResponse = Awaited<
   ReturnType<ConsoleClient['workspaces']['current']['modelProviders']['get']>

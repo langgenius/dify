@@ -135,8 +135,9 @@ export function openapi(
       if (
         !groupErrors ||
         output.codeSplitting === false ||
-        output.manualChunks ||
-        output.advancedChunks
+        Object.entries(output).some(
+          ([key, value]) => (key === 'manualChunks' || key === 'advancedChunks') && Boolean(value),
+        )
       )
         return output
       const splitting = typeof output.codeSplitting === 'object' ? output.codeSplitting : {}

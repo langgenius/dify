@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { keepPreviousData, skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { marketplaceQuery } from '@/service/marketplace'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { marketplaceLinks } from './links'
 
 export const useMarketplace = () => {
@@ -54,9 +55,7 @@ export const useMarketplacePluginSearch = <TData>(
 // The legacy plugin search and collection hooks exclude installed plugins, so refetch them after
 // the workspace installs, updates or removes one.
 export const invalidateMarketplacePluginLists = (queryClient: QueryClient) =>
-  Promise.all([
-    queryClient.invalidateQueries({
-      queryKey: marketplaceQuery.searchAdvanced.key({ type: 'infinite' }),
-    }),
-    queryClient.invalidateQueries({ queryKey: marketplaceQuery.collectionPlugins.key() }),
+  invalidateQueryKeys(queryClient, [
+    marketplaceQuery.searchAdvanced.key({ type: 'infinite' }),
+    marketplaceQuery.collectionPlugins.key(),
   ])

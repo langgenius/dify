@@ -57,6 +57,9 @@ async function setup(ids: string[]) {
             has_more: false,
           }),
           byControlSpaceId: {
+            get: async ({ params }) =>
+              datasets.find((item) => item.control_space_id === params.control_space_id) ??
+              space(params.control_space_id, params.control_space_id),
             delete: async ({ params }) => {
               datasets = datasets.filter(
                 (item) => item.control_space_id !== params.control_space_id,

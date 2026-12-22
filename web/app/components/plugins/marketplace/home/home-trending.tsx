@@ -9,9 +9,10 @@ import type {
 import type { MarketplaceBannerPage } from './banners'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import TrendingNavigation from './home-trending-navigation'
 import { HomeBannerSlide } from './home-trending-slides'
@@ -99,7 +100,7 @@ function HomeTrending({
   const carouselRootRef = useRef<HTMLDivElement>(null)
   const swipeGestureRef = useRef<SwipeGesture | null>(null)
   const suppressClickRef = useRef(false)
-  const suppressClickTimerRef = useRef<number | null>(null)
+  const suppressClickTimeout = useTimeout()
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [trackIndex, setTrackIndex] = useState(0)
   const [loopPhase, setLoopPhase] = useState<LoopPhase>('idle')
@@ -167,13 +168,6 @@ function HomeTrending({
     }
   }, [loopPhase])
 
-  useEffect(
-    () => () => {
-      if (suppressClickTimerRef.current !== null) window.clearTimeout(suppressClickTimerRef.current)
-    },
-    [],
-  )
-
   const canStartSwipe = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) =>
       isMarketplacePlatform &&
@@ -189,10 +183,7 @@ function HomeTrending({
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (!canStartSwipe(event)) return
 
-      if (suppressClickTimerRef.current !== null) {
-        window.clearTimeout(suppressClickTimerRef.current)
-        suppressClickTimerRef.current = null
-      }
+      suppressClickTimeout.clear()
       suppressClickRef.current = false
       swipeGestureRef.current = {
         axis: 'pending',
@@ -203,7 +194,7 @@ function HomeTrending({
       }
       setIsGestureActive(true)
     },
-    [canStartSwipe, selectedIndex],
+    [canStartSwipe, selectedIndex, suppressClickTimeout],
   )
 
   const handlePointerMove = useCallback(
@@ -265,10 +256,9 @@ function HomeTrending({
       // Once the gesture locks to the horizontal axis, suppress the browser's
       // trailing click even if the finger returns near its starting point.
       suppressClickRef.current = true
-      suppressClickTimerRef.current = window.setTimeout(() => {
+      suppressClickTimeout.start(0, () => {
         suppressClickRef.current = false
-        suppressClickTimerRef.current = null
-      }, 0)
+      })
 
       if (wasCanceled) return
 
@@ -283,20 +273,20 @@ function HomeTrending({
       else if (deltaX * directionMultiplier > 0 && gesture.selectedIndex > 0)
         selectSlide(gesture.selectedIndex - 1)
     },
-    [banners.length, directionMultiplier, selectSlide],
+    [banners.length, directionMultiplier, selectSlide, suppressClickTimeout],
   )
 
-  const handleClickCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!suppressClickRef.current) return
+  const handleClickCapture = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (!suppressClickRef.current) return
 
-    event.preventDefault()
-    event.stopPropagation()
-    suppressClickRef.current = false
-    if (suppressClickTimerRef.current !== null) {
-      window.clearTimeout(suppressClickTimerRef.current)
-      suppressClickTimerRef.current = null
-    }
-  }, [])
+      event.preventDefault()
+      event.stopPropagation()
+      suppressClickRef.current = false
+      suppressClickTimeout.clear()
+    },
+    [suppressClickTimeout],
+  )
 
   if (banners.length === 0) return null
 
@@ -329,6 +319,7 @@ function HomeTrending({
           )}
           data-home-trending-carousel-root
         >
+          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Swipe gesture viewport delegates keyboard navigation to inner slide links and carousel region controls. */}
           <div
             className={cn(
               'h-full overflow-hidden rounded-2xl',

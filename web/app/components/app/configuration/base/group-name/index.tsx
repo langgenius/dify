@@ -1,12 +1,11 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 
 type IGroupNameProps = {
   name: string
 }
 
-const GroupName: FC<IGroupNameProps> = ({ name }) => {
+const GroupName = ({ name }: IGroupNameProps) => {
   return (
     <div className="mb-1 flex items-center">
       <div className="me-3 text-xs leading-4.5 font-semibold text-text-tertiary uppercase">
@@ -21,4 +20,4 @@ const GroupName: FC<IGroupNameProps> = ({ name }) => {
     </div>
   )
 }
-export default React.memo(GroupName)
+export default memo(GroupName)

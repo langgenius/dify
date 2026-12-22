@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "हम इस ईमेल पर पुनः प्रमाणन के लिए एक अस्थायी सत्यापन कोड भेजेंगे।",
   "members.transferModal.verifyEmail": "अपने वर्तमान ईमेल की पुष्टि करें",
   "members.transferModal.warning": "आप \"{{workspace}}\" की स्वामित्व स्थानांतरित करने वाले हैं। यह तुरंत प्रभावी होता है और इसे पूर्ववत नहीं किया जा सकता।",
-  "members.transferModal.warningTip": "आप एक प्रशासनिक सदस्य बन जाएंगे, और नए मालिक के पास पूरी नियंत्रण होगा।",
+  "members.transferModal.warningTip": "स्वामित्व हस्तांतरित होने के बाद आपके पास इस वर्कस्पेस के स्वामी के अधिकार नहीं रहेंगे। जिस सदस्य को आप स्वामित्व सौंपेंगे, वह नया स्वामी बन जाएगा।",
   "members.transferOwnership": "स्वामित्व हस्तांतरित करें",
   "members.you": "(आप)"
 }

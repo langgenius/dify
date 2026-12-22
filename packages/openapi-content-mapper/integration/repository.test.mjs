@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Native compiler and built SDK integration against unchanged repository documents. */
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
@@ -18,7 +17,6 @@ import { transformSpec } from '../dist/tooling/transform.js'
 import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from '../test/rpc.mjs'
 import '../dist/tooling/register.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 const specDir = process.env.DIFY_OPENAPI_DIR ?? resolve(root, '../contracts/openapi')
@@ -36,7 +34,7 @@ const files = names.map((name) =>
     ? resolve(root, '../../api/knowledge-fs-contract/knowledge-fs.openapi.json')
     : join(specDir, `${name}-openapi.json`),
 )
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 function routes(node, path = []) {
   return [...node.methods]
@@ -179,7 +177,8 @@ const stream: Extract<Chat, ReadableStream<Uint8Array>> = new ReadableStream<Uin
       try {
         await rpc.request('initialize', {
           processId: process.pid,
-          rootUri: pathToFileURL(dir).href,
+          // TypeScript loads content mappers only from inside the editor's workspace folders.
+          rootUri: pathToFileURL(root).href,
           capabilities: {},
           initializationOptions: { runExternalCode: true },
         })

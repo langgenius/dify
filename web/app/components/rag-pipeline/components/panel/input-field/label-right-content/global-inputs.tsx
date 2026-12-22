@@ -1,9 +1,9 @@
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const GlobalInputs = () => {
-  const titleId = React.useId()
+  const titleId = useId()
 
   const { t } = useTranslation(['datasetPipeline'])
 
@@ -22,4 +22,4 @@ const GlobalInputs = () => {
   )
 }
 
-export default React.memo(GlobalInputs)
+export default memo(GlobalInputs)

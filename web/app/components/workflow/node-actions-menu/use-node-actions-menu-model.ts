@@ -4,10 +4,10 @@ import { useCallback, useMemo } from 'react'
 import { useEdges } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
-import { canRunBySingle } from '@/app/components/workflow/utils'
+import { canRunBySingle } from '@/app/components/workflow/utils/workflow'
 import { consoleQuery } from '@/service/console'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
@@ -65,7 +65,7 @@ export function useNodeActionsMenuModel({
   }, [data.provider_id, data.provider_type, data.type, workflowTools])
 
   const handleRun = useCallback(() => {
-    if (singleRunDisabledReason) return
+    if (!canRun || singleRunDisabledReason) return
     const store = workflowStore.getState()
     store.setInitShowLastRunTab(true)
     store.setPendingSingleRun({
@@ -74,7 +74,15 @@ export function useNodeActionsMenuModel({
     })
     handleNodeSelect(id)
     onClose()
-  }, [handleNodeSelect, id, isSingleRunning, onClose, workflowStore, singleRunDisabledReason])
+  }, [
+    canRun,
+    handleNodeSelect,
+    id,
+    isSingleRunning,
+    onClose,
+    singleRunDisabledReason,
+    workflowStore,
+  ])
 
   const handleCopy = useCallback(() => {
     onClose()

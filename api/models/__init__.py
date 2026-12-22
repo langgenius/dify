@@ -58,6 +58,17 @@ from .dataset import (
     TidbAuthBinding,
     Whitelist,
 )
+from .dify_builder import (
+    DifyBuilderCheckpoint,
+    DifyBuilderConversationItem,
+    DifyBuilderRun,
+    DifyBuilderSession,
+    DifyBuilderSessionCommit,
+    DifyBuilderSnapshot,
+    DifyBuilderTestInput,
+)
+from .dify_builder_cognition_policy import DifyBuilderCognitionPolicy
+from .dify_builder_material import DifyBuilderMaterial
 from .end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from .enums import (
     AppTriggerStatus,
@@ -75,6 +86,27 @@ from .evaluation import (
     EvaluationTargetType,
 )
 from .execution_extra_content import ExecutionExtraContent, HumanInputContent
+from .external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentConnectionRevision,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentHead,
+    ExternalAgentInvocation,
+    ExternalAgentOperation,
+    ExternalAgentVerification,
+    ExternalWorkflowBudget,
+)
+from .external_agent_trace import (
+    ExternalAgentDataTombstone,
+    ExternalAgentTraceDelivery,
+    ExternalAgentTraceReceipt,
+    ExternalAgentTraceRecord,
+    ExternalAgentTraceStep,
+    ExternalAgentTraceTarget,
+    ExternalAgentTraceUsageSummary,
+    ExternalAgentTracingConfig,
+)
 from .file_scan import (
     FileScanFallbackAction,
     FileScanPolicy,
@@ -83,6 +115,7 @@ from .file_scan import (
     FileScanRecord,
     FileScanRecordStatus,
 )
+from .file_transfer import FileTransfer
 from .human_input import HumanInputForm, HumanInputFormUploadFile, HumanInputFormUploadToken
 from .human_input_v2 import (
     ContactSubjectType,
@@ -105,13 +138,7 @@ from .human_input_v2 import (
     IMSyncIdentitySnapshot,
 )
 from .installed_app_connection import InstalledAppConnectionConfiguration
-from .knowledge_agent import (
-    KnowledgeAgentClient,
-    KnowledgeAgentGrant,
-    KnowledgeAgentGrantSpace,
-    KnowledgeAgentRefreshToken,
-    KnowledgeAgentWorkspaceSetting,
-)
+from .knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from .knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSApiCredential,
@@ -196,7 +223,14 @@ from .model import (
     TrialApp,
     UploadFile,
 )
-from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
+from .oauth import (
+    DatasourceOauthParamConfig,
+    DatasourceProvider,
+    OAuthAccessToken,
+    OAuthClient,
+    OAuthGrant,
+    OAuthRefreshToken,
+)
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .provider import (
@@ -325,6 +359,15 @@ __all__ = [
     "DatasetRetrieverResource",
     "DatasourceOauthParamConfig",
     "DatasourceProvider",
+    "DifyBuilderCheckpoint",
+    "DifyBuilderCognitionPolicy",
+    "DifyBuilderConversationItem",
+    "DifyBuilderMaterial",
+    "DifyBuilderRun",
+    "DifyBuilderSession",
+    "DifyBuilderSessionCommit",
+    "DifyBuilderSnapshot",
+    "DifyBuilderTestInput",
     "DifySetup",
     "Document",
     "DocumentSegment",
@@ -339,14 +382,32 @@ __all__ = [
     "EvaluationTargetType",
     "ExecutionExtraContent",
     "ExporleBanner",
+    "ExternalAgentCommand",
+    "ExternalAgentConnectionRevision",
+    "ExternalAgentContextSlot",
+    "ExternalAgentDataTombstone",
+    "ExternalAgentFileLease",
+    "ExternalAgentHead",
+    "ExternalAgentInvocation",
+    "ExternalAgentOperation",
+    "ExternalAgentTraceDelivery",
+    "ExternalAgentTraceReceipt",
+    "ExternalAgentTraceRecord",
+    "ExternalAgentTraceStep",
+    "ExternalAgentTraceTarget",
+    "ExternalAgentTraceUsageSummary",
+    "ExternalAgentTracingConfig",
+    "ExternalAgentVerification",
     "ExternalKnowledgeApis",
     "ExternalKnowledgeBindings",
+    "ExternalWorkflowBudget",
     "FileScanFallbackAction",
     "FileScanPolicy",
     "FileScanProvider",
     "FileScanProviderStatus",
     "FileScanRecord",
     "FileScanRecordStatus",
+    "FileTransfer",
     "HumanInputContactIdentity",
     "HumanInputContent",
     "HumanInputEmailProvider",
@@ -372,10 +433,7 @@ __all__ = [
     "InstalledApp",
     "InstalledAppConnectionConfiguration",
     "InvitationCode",
-    "KnowledgeAgentClient",
-    "KnowledgeAgentGrant",
     "KnowledgeAgentGrantSpace",
-    "KnowledgeAgentRefreshToken",
     "KnowledgeAgentWorkspaceSetting",
     "KnowledgeFSApiCredential",
     "KnowledgeFSApiCredentialStatus",
@@ -428,6 +486,9 @@ __all__ = [
     "MessageFeedback",
     "MessageFile",
     "OAuthAccessToken",
+    "OAuthClient",
+    "OAuthGrant",
+    "OAuthRefreshToken",
     "OperationLog",
     "PermissionEnum",
     "PersonalAccessToken",

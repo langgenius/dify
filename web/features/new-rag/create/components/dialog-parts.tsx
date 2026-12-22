@@ -49,7 +49,7 @@ export function StartMode({
         className={cn(
           'relative flex w-full items-center gap-3 px-4 text-start outline-hidden',
           value === 'empty' || !selected ? 'min-h-15.5 py-3' : 'min-h-16 py-3.5',
-          'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:ring-inset',
+          'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           'data-disabled:cursor-not-allowed data-disabled:opacity-50 data-disabled:hover:bg-transparent',
         )}
       >

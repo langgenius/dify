@@ -4,7 +4,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
-from typing import override
+from typing import Any, override
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
@@ -20,7 +20,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError
-from enums import DeploymentEdition, QuotaType
+from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
 from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
@@ -31,11 +31,15 @@ from models.workflow import Workflow, WorkflowType
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
+    PinnedWorkflowVersionNotAllowedError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
+    WorkflowNotPublishedError,
 )
+from services.feature_service import FeatureService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.quota_service import QuotaService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -57,6 +61,26 @@ Covers:
 # ---------------------------------------------------------------------------
 # Helpers / Fakes
 # ---------------------------------------------------------------------------
+# What a run job passes for a streamed graph run: the run id it chose and its wait as the stream's idle timeout.
+CHOSEN_RUN: dict[str, Any] = {"streamed_run_id": "chosen-run", "stream_idle_timeout": 7}
+
+
+def _assert_run_id_and_idle_timeout(
+    new_spy: MagicMock, retrieve_spy: MagicMock, mode: AppMode, run_id: str, given: Mapping[str, Any]
+) -> None:
+    """Without the run job's arguments the calls are the ones made before them: a fresh uuid4 for the run and core's
+    own idle timeout. With them, the run takes the chosen id and the stream the given idle timeout."""
+    chosen = new_spy.call_args.kwargs["workflow_run_id"]
+    retrieved = retrieve_spy.call_args
+    if not given:
+        assert uuid.UUID(chosen).version == 4
+        assert retrieved.args == (mode, run_id)
+        assert set(retrieved.kwargs) == {"on_subscribe"}
+        return
+    assert chosen == given["streamed_run_id"]
+    assert retrieved.kwargs["idle_timeout"] == given["stream_idle_timeout"]
+
+
 class _DummyRateLimit:
     """Minimal stand-in for RateLimit that never touches Redis.
 
@@ -550,11 +574,14 @@ class TestAppGenerateServiceCases:
             assert constructor.call_args.kwargs["knowledge_retrieval"] is self.knowledge_retrieval
 
         # -- ADVANCED_CHAT streaming --------------------------------------------
-        def test_advanced_chat_streaming(self, mocker: MockerFixture, config_overrides: Callable[..., None]) -> None:
+        @pytest.mark.parametrize("given", [{}, CHOSEN_RUN], ids=["as before", "run id and idle timeout given"])
+        def test_advanced_chat_streaming(
+            self, mocker: MockerFixture, config_overrides: Callable[..., None], given: dict[str, Any]
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
             workflow = _make_workflow()
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
+            new_spy = mocker.patch(
                 "services.app_generate_service.AppExecutionParams.new",
                 return_value=MagicMock(workflow_run_id="wfr-1", model_dump_json=MagicMock(return_value="{}")),
             )
@@ -571,9 +598,11 @@ class TestAppGenerateServiceCases:
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=True,
                 session=self.session,
+                **given,
             )
             # In streaming mode it should go through retrieve_events, not generate
             retrieve_spy.assert_called_once()
+            _assert_run_id_and_idle_timeout(new_spy, retrieve_spy, AppMode.ADVANCED_CHAT, "wfr-1", given)
             # Dispatch is gated on subscribe; simulate the SSE layer entering the
             # subscription, which is what actually invokes on_subscribe.
             on_subscribe = retrieve_spy.call_args.kwargs["on_subscribe"]
@@ -687,8 +716,15 @@ class TestAppGenerateServiceCases:
 
             generate.assert_not_called()
 
-        def test_trigger_workflow_allows_trigger_execution(self, mocker: MockerFixture) -> None:
-            workflow = _make_workflow(node_types=("trigger-webhook",))
+        @pytest.mark.parametrize("invoke_from", [InvokeFrom.TRIGGER, InvokeFrom.DEBUGGER])
+        @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
+        def test_trigger_workflow_allows_trigger_execution_and_draft_tests(
+            self,
+            invoke_from: InvokeFrom,
+            node_type: str,
+            mocker: MockerFixture,
+        ) -> None:
+            workflow = _make_workflow(node_types=(node_type,))
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
             generate = mocker.patch(
                 "services.app_generate_service.WorkflowAppGenerator.generate",
@@ -703,7 +739,7 @@ class TestAppGenerateServiceCases:
                 app_model=_make_app(AppMode.WORKFLOW),
                 user=_make_user(),
                 args={"inputs": {}},
-                invoke_from=InvokeFrom.TRIGGER,
+                invoke_from=invoke_from,
                 streaming=False,
                 session=self.session,
             )
@@ -739,11 +775,14 @@ class TestAppGenerateServiceCases:
             get_workflow.assert_called_once_with(app, InvokeFrom.SERVICE_API, workflow_id, session=session)
 
         # -- WORKFLOW streaming -------------------------------------------------
-        def test_workflow_streaming(self, mocker: MockerFixture, config_overrides: Callable[..., None]) -> None:
+        @pytest.mark.parametrize("given", [{}, CHOSEN_RUN], ids=["as before", "run id and idle timeout given"])
+        def test_workflow_streaming(
+            self, mocker: MockerFixture, config_overrides: Callable[..., None], given: dict[str, Any]
+        ) -> None:
             config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="streams")
             workflow = _make_workflow()
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
-            mocker.patch(
+            new_spy = mocker.patch(
                 "services.app_generate_service.AppExecutionParams.new",
                 return_value=MagicMock(workflow_run_id="wfr-2", model_dump_json=MagicMock(return_value="{}")),
             )
@@ -764,8 +803,10 @@ class TestAppGenerateServiceCases:
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=True,
                 session=self.session,
+                **given,
             )
             retrieve_spy.assert_called_once()
+            _assert_run_id_and_idle_timeout(new_spy, retrieve_spy, AppMode.WORKFLOW, "wfr-2", given)
             # Dispatch is gated on subscribe; simulate the SSE layer entering the
             # subscription, which is what actually invokes on_subscribe.
             on_subscribe = retrieve_spy.call_args.kwargs["on_subscribe"]
@@ -927,6 +968,70 @@ class TestAppGenerateServiceCases:
             )
             reserve_mock.assert_called_once_with(QuotaType.WORKFLOW, "tenant-id")
             quota_charge.commit.assert_called_once()
+
+        @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+        @pytest.mark.parametrize("invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI])
+        @pytest.mark.parametrize(
+            ("plan", "refusal"),
+            [(CloudPlan.SANDBOX, PinnedWorkflowVersionNotAllowedError), (None, RuntimeError)],
+            ids=["sandbox", "unreadable plan"],
+        )
+        def test_a_refused_version_uses_no_quota(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            config_overrides: Callable[..., None],
+            mode: AppMode,
+            invoke_from: InvokeFrom,
+            plan: CloudPlan | None,
+            refusal: type[Exception],
+        ) -> None:
+            config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+
+            def read_plan(tenant_id: str) -> CloudPlan:
+                assert tenant_id == "tenant-id"
+                if plan is None:
+                    raise RuntimeError("billing is down")
+                return plan
+
+            def reserve(*_args: object) -> None:
+                pytest.fail("A refused run must not reserve quota")
+
+            monkeypatch.setattr(FeatureService, "get_workspace_plan", read_plan)
+            monkeypatch.setattr(QuotaService, "reserve", reserve)
+
+            with pytest.raises(refusal):
+                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                    app_model=_make_app(mode),
+                    user=_make_user(),
+                    args={"inputs": {}, "workflow_id": str(uuid.uuid4())},
+                    invoke_from=invoke_from,
+                    streaming=True,
+                    session=self.session,
+                )
+
+        @pytest.mark.parametrize("plan", [None, CloudPlan.PROFESSIONAL, CloudPlan.TEAM])
+        def test_other_plans_and_self_hosted_run_a_chosen_version(
+            self, monkeypatch: pytest.MonkeyPatch, plan: CloudPlan | None
+        ) -> None:
+            monkeypatch.setattr(FeatureService, "get_workspace_plan", {"tenant-id": plan}.__getitem__)
+            AppGenerateService._require_pinned_version_allowed("tenant-id")
+
+        @pytest.mark.parametrize(
+            ("mode", "invoke_from", "pinned"),
+            [
+                (AppMode.WORKFLOW, InvokeFrom.OPENAPI, "version"),
+                (AppMode.ADVANCED_CHAT, InvokeFrom.SERVICE_API, "version"),
+                (AppMode.WORKFLOW, InvokeFrom.WEB_APP, None),
+                (AppMode.ADVANCED_CHAT, InvokeFrom.EXPLORE, None),
+                (AppMode.CHAT, InvokeFrom.SERVICE_API, None),
+            ],
+        )
+        def test_only_graph_apps_called_outside_the_web_app_take_a_version(
+            self, mode: AppMode, invoke_from: InvokeFrom, pinned: str | None
+        ) -> None:
+            assert AppGenerateService._pinned_workflow_id(_make_app(mode), {"workflow_id": "version"}, invoke_from) == (
+                pinned
+            )
 
         def test_billing_quota_exceeded_raises_rate_limit_error(
             self, mocker: MockerFixture, config_overrides: Callable[..., None]
@@ -1124,7 +1229,7 @@ class TestAppGenerateServiceCases:
             ws.get_published_workflow.return_value = None
             mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
 
-            with pytest.raises(ValueError, match="Workflow not published"):
+            with pytest.raises(WorkflowNotPublishedError, match="Workflow not published"):
                 AppGenerateService._get_workflow(
                     _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session
                 )

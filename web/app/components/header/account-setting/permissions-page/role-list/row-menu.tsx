@@ -115,14 +115,13 @@ const RowMenu = ({ roleCategory, role, onView, onEdit, onDelete }: RowMenuProps)
           )}
         </MenuContent>
       </Menu>
-      {showCopyMembersConfirm && (
-        <CopyMembersConfirmDialog
-          role={role}
-          isCopyingRole={isCopyingRole}
-          onOpenChange={setShowCopyMembersConfirm}
-          onDuplicate={handleDuplicate}
-        />
-      )}
+      <CopyMembersConfirmDialog
+        open={showCopyMembersConfirm}
+        role={role}
+        isCopyingRole={isCopyingRole}
+        onOpenChange={setShowCopyMembersConfirm}
+        onDuplicate={handleDuplicate}
+      />
     </>
   )
 }

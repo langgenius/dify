@@ -4,6 +4,7 @@ import json
 from collections.abc import Generator, Mapping
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
 from typing import Protocol, override, runtime_checkable
@@ -16,6 +17,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
 from configs import dify_config
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
@@ -23,7 +25,7 @@ from core.app.apps.common import workflow_response_converter
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
-from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner
+from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner, _WorkflowGraphConfig
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
@@ -46,12 +48,14 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
+from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
 from core.repositories.human_input_repository import HumanInputFormRepositoryImpl, HumanInputFormSubmissionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
+from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyFileReferenceFactory
 from core.workflow.nodes.human_input.boundary import human_input_container_selector
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
@@ -68,8 +72,9 @@ from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import default_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from extensions.storage.storage_type import StorageType
+from graphon.engine import Engine
+from graphon.engine.command import PauseCommand
 from graphon.engine.layer import Layer
-from graphon.engine.ready_queue import StartTask
 from graphon.engine_events import (
     EngineEvent,
     GraphRunAbortedEvent,
@@ -95,6 +100,7 @@ from graphon.entities.pause_reason import HitlRequired
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowType
 from graphon.file.helpers import verify_file_signature
 from graphon.graph import Graph
+from graphon.graph.validation import GraphValidationError
 from graphon.node_events import NodeRunResult
 from graphon.nodes.human_input.entities import HumanInputNodeData as GraphonHumanInputNodeData
 from graphon.nodes.human_input.human_input_node import HumanInputNode
@@ -103,24 +109,36 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import StringVariable
 from models import Account, UploadFile
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import CreatorUserRole, MessageStatus, WorkflowRunTriggeredFrom
 from models.execution_extra_content import HumanInputContent
 from models.human_input import HumanInputForm
 from models.model import AppMode
-from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom
+from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
+from repositories.external_agents.observability_repository import ExternalObservabilityRepository
+from services.external_agents.io_contracts import JsonObject
+from services.external_agents.traceability import TraceLimits
 from services.file_adapters import build_file_service
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.model_factories import make_workflow
 from tests.unit_tests.core.app.apps.advanced_chat.test_generate_task_pipeline import (
     _build_generate_entity,
-    _build_pipeline,
+    _build_message_pipeline,
 )
 from tests.unit_tests.core.app.apps.common.test_workflow_response_converter import (
     _workflow_response_converter_human_input_build_converter as _build_converter,
 )
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.unit_tests.repositories.external_agents import test_runtime_repository as external_runtime_fixtures
+from tests.unit_tests.repositories.external_agents.test_runtime_repository import (
+    RemoteAgent,
+    WorkflowDomain,
+    command,
+    present,
+    required_id,
+    service,
+)
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_run_context
 
 
@@ -349,6 +367,40 @@ class TestWorkflowAppRunnerCoreCases:
                     invoke_from=InvokeFrom.DEBUGGER,
                     call_depth=0,
                 )
+
+        @pytest.mark.parametrize("source_handle", ["true", "false", "fail-branch", None, 0, False])
+        def test_init_graph_preserves_named_handles_and_rejects_invalid_handles(
+            self, source_handle: str | None | int | bool
+        ) -> None:
+            queue = WorkflowAppQueueManager(
+                task_id="edge-contract", user_id="account", invoke_from=InvokeFrom.DEBUGGER, app_mode="workflow"
+            )
+            runner = WorkflowBasedAppRunner(
+                queue_manager=queue, app_id="app", knowledge_retrieval=make_knowledge_retriever()
+            )
+            state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
+            graph_config: JsonObject = {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}},
+                ],
+                "edges": [{"id": "edge", "source": "start", "target": "end", "sourceHandle": source_handle}],
+            }
+
+            def graph() -> Graph:
+                return runner._init_graph(
+                    graph_config=graph_config,
+                    graph_runtime_state=state,
+                    user_from=UserFrom.ACCOUNT,
+                    invoke_from=InvokeFrom.DEBUGGER,
+                    call_depth=0,
+                )
+
+            if isinstance(source_handle, str):
+                assert graph().edges["edge"].source_handle == source_handle
+            else:
+                with pytest.raises(GraphValidationError, match="sourceHandle must be a string"):
+                    graph()
 
         def test_init_graph_includes_trace_session_id_in_run_context(self, monkeypatch: pytest.MonkeyPatch):
             runner = _workflow_app_runner(queue_manager=SimpleNamespace(), app_id="app")
@@ -918,37 +970,77 @@ class TestWorkflowAppRunnerCoreCases:
                         event.node_id
                     ]
 
-        def test_handle_nested_answer_success_publishes_text_chunk(self):
-            published: list[object] = []
-
-            class _QueueManager:
-                def publish(self, event, publish_from):
-                    published.append(event)
-
-            runner = _workflow_app_runner(queue_manager=_QueueManager(), app_id="app")
-            workflow_entry = _workflow_entry(runner)
-
-            runner.handle_event(
-                workflow_entry,
-                NodeRunSucceededEvent(
-                    id="exec",
-                    node_id="answer-in-iteration",
-                    node_type=BuiltinNodeTypes.ANSWER,
-                    start_at=datetime.now(UTC),
-                    finished_at=datetime.now(UTC),
-                    node_run_result=NodeRunResult(
-                        outputs={"answer": "inside iteration"}, metadata={"iteration_id": "iteration"}
-                    ),
-                    container_id="iteration",
-                ),
+        @pytest.mark.parametrize("container_type", [BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION])
+        def test_nested_answers_stream_once_per_container_item(self, container_type: str) -> None:
+            """Run a real container and publish each child reply once before the root reply."""
+            queue = WorkflowAppQueueManager(
+                task_id="nested-answer", user_id="account", invoke_from=InvokeFrom.DEBUGGER, app_mode=AppMode.WORKFLOW
             )
+            runner = WorkflowBasedAppRunner(
+                queue_manager=queue, app_id="app", knowledge_retrieval=make_knowledge_retriever()
+            )
+            pool = VariablePool()
+            pool.add(("start", "items"), ["one", "two"])
+            state = RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0.0)
+            container_settings = (
+                {"loop_count": 2, "break_conditions": [], "logical_operator": "and"}
+                if container_type == BuiltinNodeTypes.LOOP
+                else {"iterator_selector": ["start", "items"], "output_selector": ["answer", "answer"]}
+            )
+            config = {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {
+                        "id": "container",
+                        "data": {
+                            "type": container_type,
+                            "title": "Container",
+                            "start_node_id": "container-start",
+                            **container_settings,
+                        },
+                    },
+                    {
+                        "id": "container-start",
+                        "data": {
+                            "type": f"{container_type}-start",
+                            "title": "Container start",
+                            "container_id": "container",
+                        },
+                    },
+                    {
+                        "id": "answer",
+                        "data": {
+                            "type": "answer",
+                            "title": "Nested Answer",
+                            "answer": "inside|",
+                            "container_id": "container",
+                        },
+                    },
+                    {"id": "after", "data": {"type": "answer", "title": "Root Answer", "answer": "after"}},
+                ],
+                "edges": [
+                    {"source": "start", "target": "container"},
+                    {"source": "container-start", "target": "answer"},
+                    {"source": "container", "target": "after"},
+                ],
+            }
+            graph = runner._init_graph(
+                graph_config=config,
+                graph_runtime_state=state,
+                user_from=UserFrom.ACCOUNT,
+                invoke_from=InvokeFrom.DEBUGGER,
+                call_depth=0,
+            )
+            entry = WorkflowEntry(graph_config=graph.graph_config, graph=graph, call_depth=0, graph_runtime_state=state)
+            events = list(entry.run())
+            assert isinstance(events[-1], GraphRunSucceededEvent)
+            for event in events:
+                runner.handle_event(entry, event)
+            published = [message.event for message in queue.listen()]
 
-            text_chunk = published[0]
-            assert isinstance(text_chunk, QueueTextChunkEvent)
-            assert text_chunk.text == "inside iteration"
-            assert text_chunk.from_variable_selector == ["answer-in-iteration", "answer"]
-            assert text_chunk.in_iteration_id == "iteration"
-            assert any(isinstance(event, QueueNodeSucceededEvent) for event in published)
+            assert "".join(event.text for event in published if isinstance(event, QueueTextChunkEvent)) == (
+                "inside|inside|after"
+            )
 
         def test_handle_root_answer_success_does_not_publish_extra_text_chunk(self):
             published: list[object] = []
@@ -1403,13 +1495,25 @@ def _save_form(session: Session, *, status: HumanInputFormStatus) -> HumanInputF
 def _make_paused_workflow(
     runner: WorkflowBasedAppRunner, forms: list[HumanInputForm], *, human_input_form: HumanInputForm | None = None
 ) -> WorkflowEntry:
+    """Run to a real pause before arranging the supplied form-completion cases.
+
+    The initial execution advances the response filter together with the runtime.
+    A successor keeps resumable node work even if Start finishes before the pause
+    command is consumed. The drained entry retains both states for resumption.
+    """
     state = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=perf_counter())
     state.variable_pool.add(("sys", "workflow_run_id"), "run-1")
     state.variable_pool.add(("sys", "app_id"), "app")
     graph = runner._init_graph(
         graph_config={
-            "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
-            "edges": [],
+            "nodes": [
+                {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "after-pause",
+                    "data": {"type": "end", "title": "After pause", "outputs": []},
+                },
+            ],
+            "edges": [{"source": "start", "target": "after-pause"}],
         },
         graph_runtime_state=state,
         tenant_id="tenant",
@@ -1451,22 +1555,27 @@ def _make_paused_workflow(
         state.graph_execution.get_or_create_node_execution(
             frame_id=ROOT_FRAME_ID, node_id=human_input_form.node_id
         ).execution_id = human_input_form.id
-    state.graph_execution.start()
-    for form in forms:
-        state.graph_execution.pause(HitlRequired(session_id=form.id, node_id=form.node_id, node_title="Approval"))
-        state.variable_pool.add(human_input_container_selector(form.id), "outer-tool")
-    state.defer_ready_task(StartTask(frame_id=ROOT_FRAME_ID, node_id=graph.root_node.id))
-    return WorkflowEntry(
+    entry = WorkflowEntry(
         graph=graph,
         graph_config=graph.graph_config or {},
         call_depth=0,
         graph_runtime_state=state,
     )
+    entry.command_channel.send_command(PauseCommand(reason="Prepare form-completion cases"))
+    initial_events = list(entry.run())
+    assert isinstance(initial_events[-1], GraphRunPausedEvent), initial_events
+    state.graph_execution.pause_reasons = []
+    for form in forms:
+        state.graph_execution.pause(HitlRequired(session_id=form.id, node_id=form.node_id, node_title="Approval"))
+        state.variable_pool.add(human_input_container_selector(form.id), "outer-tool")
+    return entry
 
 
-def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Generator[EngineEvent]:
+def _resume_events(
+    runner: WorkflowBasedAppRunner, entry: WorkflowEntry, entity: WorkflowAppGenerateEntity | None = None
+) -> Generator[EngineEvent]:
     """Resume through orchestration with actual repositories and the real Engine."""
-    entity = WorkflowAppGenerateEntity(
+    entity = entity or WorkflowAppGenerateEntity(
         user_from=UserFrom.ACCOUNT,
         task_id="task",
         app_config=WorkflowUIBasedAppConfig(
@@ -1508,6 +1617,53 @@ def _resume_events(runner: WorkflowBasedAppRunner, entry: WorkflowEntry) -> Gene
         workflow_execution_repository=runs,
         workflow_node_execution_repository=nodes,
     ).iter_events()
+
+
+def test_pre_filter_pause_finishes_the_original_run(sqlite_session: Session) -> None:
+    # Dify 1.15.0 wrote this envelope after Start, with only the Answer left to run.
+    fixture = Path(__file__).with_name("fixtures") / "dify_1_15_scheduling_pause.json"
+    saved = WorkflowResumptionContext.loads(fixture.read_text())
+    entity = saved.get_generate_entity()
+    assert isinstance(entity, WorkflowAppGenerateEntity)
+    state = RuntimeState.from_snapshot(saved.serialized_graph_runtime_state)
+    queue = WorkflowAppQueueManager(entity.task_id, entity.user_id, entity.invoke_from, AppMode.WORKFLOW)
+    runner = _workflow_app_runner(queue_manager=queue, app_id=entity.app_config.app_id)
+    graph_config = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "start", "variables": []}},
+            {"id": "done", "data": {"type": "answer", "title": "done", "answer": "done"}},
+        ],
+        "edges": [{"source": "start", "target": "done"}],
+    }
+    root_node_id = saved.legacy_workflow_root_node_id(graph_config)
+    assert root_node_id == "start"
+    graph = runner._init_graph(
+        graph_config=graph_config,
+        root_node_id=root_node_id,
+        graph_runtime_state=state,
+        workflow_id=entity.app_config.workflow_id,
+        tenant_id=entity.app_config.tenant_id,
+        user_id=entity.user_id,
+        user_from=entity.user_from,
+        invoke_from=entity.invoke_from,
+        call_depth=entity.call_depth,
+    )
+    entry = WorkflowEntry(
+        graph=graph,
+        graph_config=graph.graph_config or {},
+        graph_runtime_state=state,
+        call_depth=entity.call_depth,
+        response_stream_filter=saved.get_response_stream_filter(),
+    )
+    for event in _resume_events(runner, entry, entity):
+        runner.handle_event(entry, event)
+    events = [message.event for message in queue.listen()]
+    assert isinstance(events[-1], QueueWorkflowSucceededEvent), events[-1]
+    assert [event.node_id for event in events if isinstance(event, QueueNodeStartedEvent)] == ["done"]
+    assert "".join(event.text for event in events if isinstance(event, QueueTextChunkEvent)) == "done"
+    run = sqlite_session.get(WorkflowRun, entity.workflow_execution_id)
+    assert run is not None
+    assert run.status == "succeeded"
 
 
 class TestWorkflowHumanInputCompletionCases:
@@ -1662,6 +1818,7 @@ class TestWorkflowHumanInputCompletionCases:
         for event in _resume_events(runner, entry):
             runner.handle_event(entry, event)
 
+        assert isinstance(publish_spy.call_args_list[-1].args[0], QueueWorkflowSucceededEvent)
         completions = [
             call.args[0]
             for call in publish_spy.call_args_list
@@ -1695,12 +1852,16 @@ class TestWorkflowHumanInputCompletionCases:
         runner = _workflow_app_runner(queue_manager=queue, app_id="app")
         entry = _make_paused_workflow(runner, [first, second])
 
+        late_completed = False
+
         def complete_second_form_during_execution(event: AppQueueEvent, publish_from: PublishFrom) -> None:
+            nonlocal late_completed
             WorkflowAppQueueManager.publish(queue, event, publish_from)
             # The second submission arrives after the initial completion query,
             # while this real Engine attempt is already processing node events.
-            if not isinstance(event, QueueNodeStartedEvent):
+            if late_completed or not isinstance(event, QueueNodeStartedEvent):
                 return
+            late_completed = True
             repository = HumanInputFormSubmissionRepository()
             if late_status == HumanInputFormStatus.SUBMITTED:
                 repository.mark_submitted(
@@ -1754,9 +1915,8 @@ class TestWorkflowHumanInputCompletionCases:
 
     @staticmethod
     def test_chat_history_keeps_repeated_forms_by_form_id(sqlite_session: Session) -> None:
-        pipeline = _build_pipeline()
-        pipeline._workflow_tenant_id = "tenant"
-        pipeline._application_generate_entity = _build_generate_entity()
+        pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+        pipeline._workflow_run_id = "run-1"
         pipeline._workflow_response_converter = _build_converter()
         pipeline._workflow_response_converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="workflow-1", reason=WorkflowStartReason.INITIAL
@@ -1779,3 +1939,106 @@ class TestWorkflowHumanInputCompletionCases:
             ("second-form", "message-1"),
         }
         assert len(contents) == 2
+
+
+domain = external_runtime_fixtures.domain
+workflow_domain = external_runtime_fixtures.workflow_domain
+
+
+@pytest.mark.parametrize("edge_fields", [{}, {"sourceHandle": "source"}, {"sourceHandle": ""}])
+def test_editor_default_edge_reaches_end_after_external_pause_and_resume(
+    workflow_domain: WorkflowDomain, edge_fields: dict[str, str]
+) -> None:
+    """An editor default edge remains the success path after the SQL-backed wait."""
+    db_domain, identity, workflow_id, job = workflow_domain
+    repo, sessions, scope, _, _ = db_domain
+    remote = RemoteAgent(direct=True)
+    runtime, clock, *_ = service(db_domain, remote)
+    dependencies = ExternalAgentNodeDependencies(
+        service=runtime,
+        store=repo,
+        bindings=repo,
+        usage=ExternalObservabilityRepository(sessions=sessions, limits=TraceLimits()),
+        now=clock.now,
+        enqueue=lambda: None,
+        enabled=True,
+        root_app_id=required_id(scope.app_id),
+    )
+    graph_config: JsonObject = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+            {
+                "id": "external",
+                "data": {
+                    "type": "agent",
+                    "version": "2",
+                    "agent_node_kind": "external_a2a",
+                    "title": "External",
+                    "error_strategy": "fail-branch",
+                    **job.model_dump(exclude_unset=True),
+                },
+            },
+            {
+                "id": "end",
+                "data": {
+                    "type": "end",
+                    "title": "End",
+                    "outputs": [{"variable": "text", "value_selector": ["external", "text"]}],
+                },
+            },
+            {"id": "failure-end", "data": {"type": "end", "title": "Failure", "outputs": []}},
+        ],
+        "edges": [
+            {"id": "start-external", "source": "start", "target": "external", **edge_fields},
+            {"id": "external-end", "source": "external", "target": "end", **edge_fields},
+            {
+                "id": "external-failure",
+                "source": "external",
+                "target": "failure-end",
+                "sourceHandle": "fail-branch",
+            },
+        ],
+    }
+    original_graph = deepcopy(graph_config)
+
+    def graph(state: RuntimeState) -> Graph:
+        config = _WorkflowGraphConfig.model_validate(graph_config).to_graph_config()
+        factory = DifyNodeFactory(
+            init_params=build_test_graph_init_params(
+                graph_config=config,
+                tenant_id=scope.tenant_id,
+                app_id=required_id(scope.app_id),
+                user_id=scope.initiator_id,
+                invoke_from=InvokeFrom.SERVICE_API,
+                workflow_id=workflow_id,
+            ),
+            runtime_state=state,
+            knowledge_retrieval=make_knowledge_retriever(),
+            knowledge_index_files=build_file_service(session_factory=sessions),
+            external_agent_dependencies=dependencies,
+        )
+        return Graph.init(graph_config=config, node_factory=factory, root_node_id="start")
+
+    pool = VariablePool()
+    pool.add(("sys", "workflow_run_id"), identity.workflow_run_id)
+    state = RuntimeState(variable_pool=pool, start_at=0, workflow_id=workflow_id)
+    state.graph_execution.get_or_create_node_execution(
+        frame_id="root", node_id="external"
+    ).execution_id = identity.execution_id
+    initial = list(Engine(graph=graph(state), runtime_state=state, workers=1).run())
+    assert isinstance(initial[-1], GraphRunPausedEvent)
+    snapshot = state.dumps()
+    invocation = present(repo.for_execution(scope, identity))
+    command(db_domain, runtime, clock, "dispatch")
+    restored = RuntimeState.from_snapshot(snapshot)
+    results = list(Engine(graph=graph(restored), runtime_state=restored, workers=1).run())
+
+    assert isinstance(results[-1], GraphRunSucceededEvent)
+    succeeded = {event.node_id: event for event in results if isinstance(event, NodeRunSucceededEvent)}
+    assert set(succeeded) == {"external", "end"}
+    assert succeeded["external"].id == identity.execution_id
+    assert succeeded["end"].node_run_result.outputs == {"text": "result"}
+    assert restored.outputs == {"text": "result"}
+    assert len(remote.sent) == 1
+    assert present(repo.for_execution(scope, identity)).id == invocation.id
+    assert graph_config == original_graph

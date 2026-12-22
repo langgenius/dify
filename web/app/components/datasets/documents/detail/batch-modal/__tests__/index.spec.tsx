@@ -48,7 +48,7 @@ it('allows running the batch only after CSV upload completes and passes the uplo
   const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
   expect(run).toBeDisabled()
   // This browser file-picker input is intentionally hidden.
-  await user.upload(document.getElementById('fileUploader') as HTMLInputElement, file)
+  await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file)
   expect(run).toBeDisabled()
   await act(async () => pending.resolve(uploaded))
   await waitFor(() => expect(run).toBeEnabled())
@@ -66,7 +66,7 @@ it('disables running again after removing the selected CSV', async () => {
   const user = userEvent.setup()
   upload.mockResolvedValue(uploaded)
   render(defaults)
-  await user.upload(document.getElementById('fileUploader') as HTMLInputElement, file)
+  await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file)
   const run = screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' })
   await waitFor(() => expect(run).toBeEnabled())
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
@@ -79,7 +79,7 @@ it('drops the selected CSV when the batch dialog is closed and reopened', async 
   const user = userEvent.setup()
   upload.mockResolvedValue(uploaded)
   const { rerender } = render(defaults)
-  await user.upload(document.getElementById('fileUploader') as HTMLInputElement, file)
+  await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file)
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'datasetDocuments.list.batchModal.run' }),

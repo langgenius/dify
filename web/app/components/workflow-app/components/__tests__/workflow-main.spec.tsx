@@ -1,24 +1,24 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import {
+  baseRunningData,
+  renderWorkflowComponent,
+} from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
-import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { BlockEnum } from '@/app/components/workflow/types'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -44,6 +44,7 @@ const api = vi.hoisted(() => ({
   exportDSL: vi.fn(),
   importDSL: vi.fn(),
   webhook: vi.fn(),
+  environmentVariables: vi.fn(),
   fetchDraft: vi.fn<typeof import('@/service/workflow').fetchAppWorkflowDraft>(),
   saveDraft:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.post>(),
@@ -76,7 +77,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.imports.byAppId.checkDependencies.get': async () => ({ leaked_dependencies: [] }),
       'apps.byAppId.export.get': api.exportDSL,
       'apps.byAppId.workflows.triggers.webhook.get': api.webhook,
-      'apps.byAppId.workflows.draft.environmentVariables.get': async () => ({ items: [] }),
+      'apps.byAppId.workflows.draft.environmentVariables.get': api.environmentVariables,
       'apps.byAppId.workflows.draft.conversationVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.publish.get': async () => createWorkflowResponseFixture(),
@@ -172,6 +173,7 @@ beforeEach(() => {
     }
   })
   api.fetchDraft.mockReset().mockResolvedValue(draft())
+  api.environmentVariables.mockReset().mockResolvedValue({ items: [] })
   api.exportDSL.mockReset().mockResolvedValue({ data: 'kind: app' })
   api.importDSL
     .mockReset()
@@ -373,23 +375,27 @@ it('clears a join error after a successful reconnect even when status precedes t
   expect(screen.queryByText('workflow.collaboration.joinUnavailable')).not.toBeInTheDocument()
 })
 
-it('shows synchronization status until the collaborative graph is ready', async () => {
+it('blocks editor interaction but keeps the status accessible until the graph is ready', async () => {
   await renderMain()
   expect(screen.queryByText('workflow.common.syncingData')).not.toBeInTheDocument()
   await act(async () => {
     events.ready.forEach((handler) => handler(false))
   })
-  expect(screen.getByText('workflow.common.syncingData')).toBeVisible()
+  const status = screen.getByText('workflow.common.syncingData')
+  expect(status).toBeVisible()
+  expect(status.closest('[inert]')).toBeNull()
+  expect(screen.getByText('Workflow entry').closest('[inert]')).not.toBeNull()
   await act(async () => {
     events.ready.forEach((handler) => handler(true))
   })
   expect(screen.queryByText('workflow.common.syncingData')).not.toBeInTheDocument()
+  expect(screen.getByText('Workflow entry').closest('[inert]')).toBeNull()
 })
 
 // These are incoming collaboration-service events, not callbacks captured from UI components.
 function updateVars(syncWorkflowDraft = false) {
   return Promise.all(
-    [...events.vars].map((handler) =>
+    [...events.vars].map(async (handler) =>
       handler({
         type: 'vars_and_features_update',
         userId: 'peer',
@@ -401,7 +407,7 @@ function updateVars(syncWorkflowDraft = false) {
 }
 function updateWorkflow() {
   return Promise.all(
-    [...events.workflow].map((handler) => handler({ appId: 'app-1', timestamp: 1 })),
+    [...events.workflow].map(async (handler) => handler({ appId: 'app-1', timestamp: 1 })),
   )
 }
 const modelSnapshot = (name: string) =>
@@ -419,7 +425,7 @@ const modelSnapshot = (name: string) =>
   })
 const graphRequest = { generation: 2, token: 1, attempt: 0 }
 function reloadGraph() {
-  return Promise.all([...events.reload].map((handler) => handler(graphRequest)))
+  return Promise.all([...events.reload].map(async (handler) => handler(graphRequest)))
 }
 
 it('does not connect collaboration for a view-only app', async () => {
@@ -497,6 +503,34 @@ it('saves the trusted graph on a directed request and acknowledges the persisted
   expect(collaborationManager.refreshGraphSynchronously).toHaveBeenCalled()
 })
 
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves simultaneous directed requests in order while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.saveDraft.mockResolvedValueOnce({ result: 'success', hash: 'first-hash', updated_at: 1 })
+    const firstAck = vi.fn()
+    const secondAck = vi.fn()
+
+    act(() => {
+      events.sync.forEach((handler) => {
+        handler({ requestId: 'save-1', acknowledge: firstAck })
+        handler({ requestId: 'save-2', acknowledge: secondAck })
+      })
+    })
+
+    await waitFor(() =>
+      expect(secondAck).toHaveBeenCalledWith({ success: true, hash: 'saved-hash', updatedAt: 2 }),
+    )
+    expect(firstAck).toHaveBeenCalledWith({ success: true, hash: 'first-hash', updatedAt: 1 })
+    expect(api.saveDraft.mock.calls[1]?.[0].body).toMatchObject({
+      _is_collaborative: true,
+      hash: 'first-hash',
+    })
+  },
+)
+
 it('replaces the canvas from a workflow update and records its revision', async () => {
   const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: true } })
   api.fetchDraft.mockResolvedValue(
@@ -552,6 +586,48 @@ it('saves newly applied features when a follower requests synchronization', asyn
   )
 })
 
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves the merged graph after a follower updates a variable while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    vi.mocked(collaborationManager.refreshGraphSynchronously).mockRestore()
+    vi.spyOn(collaborationManager, 'getNodes').mockReturnValue([
+      createStartNode({ id: 'start', data: { title: 'Updated by peer', variables: [] } }),
+    ])
+
+    await act(async () => {
+      await updateVars(true)
+    })
+
+    expect(api.saveDraft).toHaveBeenCalledOnce()
+    expect(api.saveDraft.mock.calls[0]?.[0].body).toMatchObject({
+      graph: { nodes: [{ data: { title: 'Updated by peer' } }] },
+      features: { opening_statement: 'latest-model' },
+    })
+  },
+)
+
+it.each([
+  { leader: false, trusted: true },
+  { leader: true, trusted: false },
+])(
+  'skips a requested variable save with leader=$leader and trusted=$trusted',
+  async ({ leader, trusted }) => {
+    await renderMain()
+    vi.mocked(collaborationManager.getIsLeader).mockReturnValue(leader)
+    vi.mocked(collaborationManager.canPersistLocalGraph).mockReturnValue(trusted)
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    await act(async () => {
+      await updateVars(true)
+    })
+    expect(collaborationManager.refreshGraphSynchronously).not.toHaveBeenCalled()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  },
+)
+
 it('ignores an older environment refresh that resolves after the latest update', async () => {
   const first = createDeferred<FetchWorkflowDraftResponse>()
   const second = createDeferred<FetchWorkflowDraftResponse>()
@@ -573,41 +649,52 @@ it('ignores an older environment refresh that resolves after the latest update',
   expect(api.saveDraft).toHaveBeenCalledOnce()
 })
 
-it.each(['before', 'after'] as const)(
-  'recovers the latest successful snapshot when it resolves %s a newer refresh fails',
-  async (order) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const first = createDeferred<FetchWorkflowDraftResponse>()
-    const second = createDeferred<FetchWorkflowDraftResponse>()
-    api.fetchDraft
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise)
-      .mockRejectedValueOnce(new Error('Retry failed'))
-    const { store } = await renderMain()
-    const older = updateVars(true)
-    const newer = updateVars()
-    if (order === 'before') {
-      await act(async () => {
-        first.resolve(modelSnapshot('recovered-model'))
-        await older
-      })
-      expect(store.getState().environmentVariables).toEqual([])
-    }
-    await act(async () => {
-      second.reject(new Error('Latest refresh failed'))
-      await newer
-    })
-    if (order === 'after')
-      await act(async () => {
-        first.resolve(modelSnapshot('recovered-model'))
-        await older
-      })
-    expect(store.getState().environmentVariables).toMatchObject([
-      { value: { name: 'recovered-model' } },
-    ])
-    expect(api.saveDraft).toHaveBeenCalledOnce()
-  },
-)
+async function startTwoEnvironmentRefreshes() {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = createDeferred<FetchWorkflowDraftResponse>()
+  const second = createDeferred<FetchWorkflowDraftResponse>()
+  api.fetchDraft
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockRejectedValueOnce(new Error('Retry failed'))
+  const { store } = await renderMain()
+  const older = updateVars(true)
+  const newer = updateVars()
+  return { store, first, second, older, newer }
+}
+
+it('recovers the latest successful snapshot when it resolves before a newer refresh fails', async () => {
+  const { store, first, second, older, newer } = await startTwoEnvironmentRefreshes()
+  await act(async () => {
+    first.resolve(modelSnapshot('recovered-model'))
+    await older
+  })
+  expect(store.getState().environmentVariables).toEqual([])
+  await act(async () => {
+    second.reject(new Error('Latest refresh failed'))
+    await newer
+  })
+  expect(store.getState().environmentVariables).toMatchObject([
+    { value: { name: 'recovered-model' } },
+  ])
+  expect(api.saveDraft).toHaveBeenCalledOnce()
+})
+
+it('recovers the latest successful snapshot when it resolves after a newer refresh fails', async () => {
+  const { store, first, second, older, newer } = await startTwoEnvironmentRefreshes()
+  await act(async () => {
+    second.reject(new Error('Latest refresh failed'))
+    await newer
+  })
+  await act(async () => {
+    first.resolve(modelSnapshot('recovered-model'))
+    await older
+  })
+  expect(store.getState().environmentVariables).toMatchObject([
+    { value: { name: 'recovered-model' } },
+  ])
+  expect(api.saveDraft).toHaveBeenCalledOnce()
+})
 
 it('applies an older slow retry after newer refresh attempts fail', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -772,12 +859,19 @@ it('dismisses onboarding without creating a start node', async () => {
 })
 
 it('keeps onboarding and import actions unavailable to a view-only user', async () => {
+  const user = userEvent.setup()
   await renderMain({
     collaboration: false,
     permission_keys: [AppACLPermission.ViewLayout],
-    initialStoreState: { showOnboarding: true, showImportDSLModal: true },
+    initialStoreState: { showOnboarding: true },
   })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  expect(screen.queryByRole('menuitem', { name: 'app.importApp' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
   expect(api.saveDraft).not.toHaveBeenCalled()
 })
 
@@ -889,7 +983,12 @@ it('generates webhook URLs only after saving the trigger chosen in onboarding', 
 it('backs up the current draft from the import dialog and closes it', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  await renderMain({ collaboration: false, initialStoreState: { showImportDSLModal: true } })
+  await renderMain({ collaboration: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   await user.click(
     within(dialog).getByRole('button', { name: /workflow.common.backupCurrentDraft/ }),
@@ -904,20 +1003,15 @@ it('backs up the current draft from the import dialog and closes it', async () =
 it('exports secrets only after confirmation through the real export dialog', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  const { eventEmitter } = await renderMain({ collaboration: false })
-  act(() =>
-    eventEmitter.emit({
-      type: 'UNRELATED_EVENT',
-      payload: { data: [{ name: 'IGNORED', value: 'secret' }] },
-    }),
-  )
-  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-  act(() =>
-    eventEmitter.emit({
-      type: DSL_EXPORT_CHECK,
-      payload: { data: [{ name: 'API_KEY', value: 'masked' }] },
-    }),
-  )
+  api.environmentVariables.mockResolvedValue({
+    items: [{ id: 'env-1', name: 'API_KEY', value: 'masked', value_type: 'secret' }],
+  })
+  await renderMain({ collaboration: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('API_KEY')
   expect(api.exportDSL).not.toHaveBeenCalled()
@@ -1021,8 +1115,13 @@ it('imports a DSL file and replaces the graph through the real update event', as
   )
   const { store } = await renderMain({
     collaboration: false,
-    initialStoreState: { showImportDSLModal: true, syncWorkflowDraftIsEmpty: true },
+    initialStoreState: { syncWorkflowDraftIsEmpty: true },
   })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   // The native file picker is hidden behind the uploader's Browse action.
   const input = dialog.querySelector<HTMLInputElement>('input[type="file"]')!

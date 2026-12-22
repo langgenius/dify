@@ -1,7 +1,7 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { isNotFoundError } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { installedAppConnectionConfigurationKey } from '../installed-app-connection-key'
-import { invalidateQueryKeys } from './shared'
 
 export function installedAppPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['installedApps'] {
   return {

@@ -1,3 +1,4 @@
+import type { PopoverActions, PopoverProps } from '@langgenius/dify-ui/popover'
 import type {
   ConfigurationMethodEnum,
   CustomConfigurationModelFixedFields,
@@ -7,7 +8,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useCallback, useState } from 'react'
+import { memo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelModalModeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
@@ -15,12 +16,10 @@ import ModelIcon from '../model-icon'
 import { getCanAddedModels } from './hooks/get-custom-models'
 import { useAuth } from './hooks/use-auth'
 
-type AddCustomModelProps = {
+type AddCustomModelProps = Pick<PopoverProps, 'open' | 'onOpenChange'> & {
   provider: ModelProvider
   configurationMethod: ConfigurationMethodEnum
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
 }
 const AddCustomModel = ({
   provider,
@@ -30,12 +29,7 @@ const AddCustomModel = ({
   onOpenChange,
 }: AddCustomModelProps) => {
   const { t } = useTranslation(['common', 'plugin', 'modelProvider'])
-  const [localOpen, setLocalOpen] = useState(false)
-  const open = controlledOpen ?? localOpen
-  const setOpen = (nextOpen: boolean) => {
-    setLocalOpen(nextOpen)
-    onOpenChange?.(nextOpen)
-  }
+  const actionsRef = useRef<PopoverActions>(null)
   const canAddedModels = getCanAddedModels(provider)
   const noModels = !canAddedModels.length
   const { canUseCredential, canCreateCredential } = useCredentialPermissions()
@@ -64,7 +58,7 @@ const AddCustomModel = ({
       const item = (
         <Button
           variant="ghost"
-          size="small"
+          size="sm"
           onClick={onClick}
           className={cn(
             'text-text-tertiary',
@@ -102,7 +96,7 @@ const AddCustomModel = ({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={controlledOpen} onOpenChange={onOpenChange} actionsRef={actionsRef}>
       <PopoverTrigger
         nativeButton={false}
         render={(props, state) => (
@@ -130,13 +124,12 @@ const AddCustomModel = ({
                 onClick={() => {
                   if (!canUseCredential) return
 
-                  setOpen(false)
+                  actionsRef.current?.close()
                   handleOpenModalForAddCustomModelToModelList(undefined, model)
                 }}
               >
                 <ModelIcon
                   className="me-1 size-5 shrink-0"
-                  iconClassName="h-5 w-5"
                   provider={provider}
                   modelName={model.model}
                 />
@@ -154,7 +147,7 @@ const AddCustomModel = ({
               type="button"
               className="flex w-full items-center border-t border-t-divider-subtle p-3 system-xs-medium text-text-accent-light-mode-only"
               onClick={() => {
-                setOpen(false)
+                actionsRef.current?.close()
                 handleOpenModalForAddNewCustomModel()
               }}
             >

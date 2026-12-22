@@ -23,46 +23,55 @@ function collectClassLiterals(
   conditional = false,
 ) {
   if (!node) return
-  switch (node.type) {
-    case 'Literal':
-      if (typeof node.value === 'string')
-        literals.push({ node, tokens: node.value.split(/\s+/u), conditional })
-      return
-    case 'TemplateLiteral':
-      for (const quasi of node.quasis)
-        literals.push({
-          node: quasi,
-          tokens: (quasi.value.cooked ?? quasi.value.raw).split(/\s+/u),
-          conditional,
-        })
-      for (const expression of node.expressions)
-        collectClassLiterals(expression, literals, conditional)
-      return
-    case 'JSXExpressionContainer':
-      if (node.expression.type !== 'JSXEmptyExpression')
-        collectClassLiterals(node.expression, literals, conditional)
-      return
-    case 'CallExpression':
-      for (const argument of node.arguments) collectClassLiterals(argument, literals, conditional)
-      return
-    case 'ConditionalExpression':
-      collectClassLiterals(node.consequent, literals, true)
-      collectClassLiterals(node.alternate, literals, true)
-      return
-    case 'LogicalExpression':
-      collectClassLiterals(node.right, literals, true)
-      return
-    case 'ArrayExpression':
-      for (const element of node.elements) collectClassLiterals(element, literals, conditional)
-      return
-    case 'ObjectExpression':
-      for (const property of node.properties)
-        if (property.type === 'Property') collectClassLiterals(property.key, literals, true)
-      return
-    case 'TSAsExpression':
-    case 'TSSatisfiesExpression':
-    case 'TSNonNullExpression':
+  if (node.type === 'Literal') {
+    if (typeof node.value === 'string')
+      literals.push({ node, tokens: node.value.split(/\s+/u), conditional })
+    return
+  }
+  if (node.type === 'TemplateLiteral') {
+    for (const quasi of node.quasis)
+      literals.push({
+        node: quasi,
+        tokens: (quasi.value.cooked ?? quasi.value.raw).split(/\s+/u),
+        conditional,
+      })
+    for (const expression of node.expressions)
+      collectClassLiterals(expression, literals, conditional)
+    return
+  }
+  if (node.type === 'JSXExpressionContainer') {
+    if (node.expression.type !== 'JSXEmptyExpression')
       collectClassLiterals(node.expression, literals, conditional)
+    return
+  }
+  if (node.type === 'CallExpression') {
+    for (const argument of node.arguments) collectClassLiterals(argument, literals, conditional)
+    return
+  }
+  if (node.type === 'ConditionalExpression') {
+    collectClassLiterals(node.consequent, literals, true)
+    collectClassLiterals(node.alternate, literals, true)
+    return
+  }
+  if (node.type === 'LogicalExpression') {
+    collectClassLiterals(node.right, literals, true)
+    return
+  }
+  if (node.type === 'ArrayExpression') {
+    for (const element of node.elements) collectClassLiterals(element, literals, conditional)
+    return
+  }
+  if (node.type === 'ObjectExpression') {
+    for (const property of node.properties)
+      if (property.type === 'Property') collectClassLiterals(property.key, literals, true)
+    return
+  }
+  if (
+    node.type === 'TSAsExpression' ||
+    node.type === 'TSSatisfiesExpression' ||
+    node.type === 'TSNonNullExpression'
+  ) {
+    collectClassLiterals(node.expression, literals, conditional)
   }
 }
 
@@ -84,8 +93,8 @@ const rule: TSESLint.RuleModule<'redundantCursorPointer', []> = {
         '`cursor-pointer` is redundant on {{element}}: preflight gives buttons a pointer cursor and links have one by default.',
     },
     schema: [],
+    defaultOptions: [],
   },
-  defaultOptions: [],
   create(context) {
     const buttonNames = new Map<string, string>()
 

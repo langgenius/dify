@@ -26,7 +26,7 @@ from tests.helpers.unit.tasks.task_options import task_options
 @pytest.fixture(autouse=True)
 def _stub_application_services() -> Iterator[None]:
     with patch("tasks.knowledge_fs_upgrade_tasks.application_services") as services:
-        services.return_value.files = "files-1"
+        services.return_value.knowledge_fs.uploads = "uploads-1"
         yield
 
 
@@ -83,10 +83,12 @@ def test_worker_enqueues_only_the_expected_follow_up(has_more: bool) -> None:
         patch("services.knowledge.datasets.upgrades.enqueue_upgrade_job") as continue_upgrade,
         patch("tasks.knowledge_fs_upgrade_tasks._dispatch_reconciliations") as reconcile,
     ):
-        services.return_value.files = "files-1"
+        services.return_value.knowledge_fs.uploads = "uploads-1"
+        services.return_value.knowledge_fs.documents = "documents-1"
+        services.return_value.knowledge_fs.spaces = "spaces-1"
         run_knowledge_fs_upgrade.run(job_id="job-1")
 
-    runner_type.assert_called_once_with("maker", files="files-1")
+    runner_type.assert_called_once_with("maker", uploads="uploads-1", documents="documents-1", spaces="spaces-1")
     assert len(runner.runs) == 1
     assert runner.runs[0]["job_id"] == "job-1"
     if has_more:

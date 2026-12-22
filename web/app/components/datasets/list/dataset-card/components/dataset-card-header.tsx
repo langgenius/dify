@@ -1,8 +1,7 @@
 import type { DatasetCardItem } from '../types'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import {
@@ -57,7 +56,7 @@ const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocMode
 
   const indexingText = dataset.indexing_technique
     ? formatIndexingTechniqueAndMethod(
-        dataset.indexing_technique as 'economy' | 'high_quality',
+        dataset.indexing_technique,
         retrievalSearchMethod as Parameters<typeof formatIndexingTechniqueAndMethod>[1],
       )
     : ''
@@ -130,7 +129,7 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
       <div className="relative shrink-0">
         <AppIcon size="large" icon={iconInfo} />
         {(isShowChunkingModeIcon || isExternalProvider) && (
-          <div className="absolute -inset-e-1 -bottom-1 z-5">
+          <div className="absolute -inset-e-1 -bottom-1">
             <span aria-hidden className={cn(iconClassName, 'size-4')} />
           </div>
         )}
@@ -149,4 +148,4 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
   )
 }
 
-export default React.memo(DatasetCardHeader)
+export default memo(DatasetCardHeader)

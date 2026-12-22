@@ -4,6 +4,7 @@ import type { RerankingModelSelectorProps } from './reranking-model-selector'
 import type { TopKFieldProps, VisibleScoreThresholdFieldProps } from './top-k-and-score-threshold'
 import type { HybridSearchModeOption, Option } from './type'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -13,9 +14,11 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import WeightedScoreComponent from '@/app/components/app/configuration/dataset-config/params-config/weighted-score'
-import Badge from '@/app/components/base/badge'
-import { DEFAULT_WEIGHTED_SCORE } from '@/models/datasets'
-import { HybridSearchModeEnum, RetrievalSearchMethodEnum } from '../../types'
+import {
+  DEFAULT_WEIGHTED_SCORE,
+  RerankingModeEnum as HybridSearchModeEnum,
+} from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 import RerankingModelSelector from './reranking-model-selector'
 import { TopKAndScoreThreshold } from './top-k-and-score-threshold'
 
@@ -162,7 +165,7 @@ function SearchMethodRadioCard({
         render={<button type="button" />}
         disabled={readonly}
         className={cn(
-          'relative flex w-full rounded-t-xl p-2 text-start outline-hidden focus-visible:ring-1 focus-visible:ring-components-input-border-active',
+          'relative flex w-full rounded-t-xl p-2 text-start outline-hidden focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid',
           'data-disabled:cursor-not-allowed',
         )}
       >
@@ -175,7 +178,7 @@ function SearchMethodRadioCard({
             <div className="flex grow items-center system-sm-medium text-text-secondary">
               {option.title}
               {isRecommended ? (
-                <Badge className="ms-1 h-4 border-text-accent-secondary text-text-accent-secondary">
+                <Badge tone="accent" size="xs" className="ms-1">
                   {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                 </Badge>
               ) : null}
@@ -213,7 +216,7 @@ function HybridSearchModeRadioCard({
         className={cn(
           'w-full rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start outline-hidden',
           'data-checked:border-[1.5px] data-checked:bg-components-option-card-option-selected-bg',
-          'focus-visible:ring-1 focus-visible:ring-components-input-border-active',
+          'focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid',
           'hover:shadow-xs data-disabled:cursor-not-allowed data-disabled:hover:shadow-none',
         )}
       >

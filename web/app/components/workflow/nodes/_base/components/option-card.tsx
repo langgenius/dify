@@ -1,11 +1,9 @@
 'use client'
 import type { VariantProps } from 'class-variance-authority'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId } from 'react'
 
 const variants = cva([], {
   variants: {
@@ -20,7 +18,7 @@ const variants = cva([], {
   },
 })
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: string
   onSelect: () => void
@@ -28,10 +26,9 @@ type Props = Readonly<{
   disabled?: boolean
   align?: 'left' | 'center' | 'right'
   tooltip?: string
-}> &
-  VariantProps<typeof variants>
+} & VariantProps<typeof variants>
 
-const OptionCard: FC<Props> = ({
+const OptionCard = ({
   className,
   title,
   onSelect,
@@ -39,8 +36,8 @@ const OptionCard: FC<Props> = ({
   disabled,
   align = 'center',
   tooltip,
-}) => {
-  const titleId = React.useId()
+}: Props) => {
+  const titleId = useId()
 
   const handleSelect = useCallback(() => {
     if (selected || disabled) return
@@ -68,7 +65,7 @@ const OptionCard: FC<Props> = ({
         aria-pressed={selected}
         onClick={handleSelect}
         className={cn(
-          'flex min-w-0 flex-1 items-center self-stretch rounded-sm focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+          'flex min-w-0 flex-1 items-center self-stretch rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
           variants({ align }),
         )}
       >
@@ -86,4 +83,4 @@ const OptionCard: FC<Props> = ({
   )
 }
 
-export default React.memo(OptionCard)
+export default memo(OptionCard)

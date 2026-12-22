@@ -13,11 +13,14 @@ import {
   KnowledgeCardStatus,
   KnowledgeCardTags,
 } from '@/app/components/base/knowledge-card'
+import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { TagSelector } from '@/features/tag-management/tag-selector'
+import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
+import { consoleQuery } from '@/service/console'
 import {
   getDatasetACLCapabilities,
   hasOnlyDatasetPreviewPermission,
@@ -84,8 +87,6 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
-  const describedBy = dataset.embedding_available ? undefined : statusId
-
   const href = isExternalProvider
     ? datasetACLCapabilities.canRetrievalRecall
       ? `/datasets/${dataset.id}/hitTesting`
@@ -93,6 +94,35 @@ const DatasetCard = ({
     : isPipelineUnpublished
       ? `/datasets/${dataset.id}/pipeline`
       : `/datasets/${dataset.id}/documents`
+
+  const intentHandlers = usePrefetchOnIntent({
+    href,
+    enabled: !isPreviewOnly && Boolean(dataset.id),
+    getQueries: () => [
+      consoleQuery.datasets.byDatasetId.get.queryOptions({
+        input: { params: { dataset_id: dataset.id } },
+      }),
+      ...(isExternalProvider && datasetACLCapabilities.canRetrievalRecall
+        ? [
+            consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
+              input: { params: { dataset_id: dataset.id }, query: { limit: 10, page: 1 } },
+            }),
+          ]
+        : []),
+      ...(!isExternalProvider && !isPipelineUnpublished
+        ? [
+            consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
+              input: {
+                params: { dataset_id: dataset.id },
+                query: getDefaultDocumentListQuery(),
+              },
+            }),
+          ]
+        : []),
+    ],
+  })
+
+  const describedBy = dataset.embedding_available ? undefined : statusId
 
   const content = (
     <>
@@ -129,6 +159,7 @@ const DatasetCard = ({
           render={<Link href={href} />}
           aria-labelledby={nameId}
           aria-describedby={describedBy}
+          {...intentHandlers}
         >
           {content}
         </KnowledgeCardLink>

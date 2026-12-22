@@ -26,9 +26,9 @@ export function SkillPublishBottomActions({ children }: { children: ReactNode })
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center justify-end px-4 pt-4 pb-2">
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-0 bg-linear-to-t from-components-panel-bg to-components-panel-bg-transparent mask-[linear-gradient(to_top,black,transparent)] backdrop-blur-[2px] [-webkit-mask-image:linear-gradient(to_top,black,transparent)]"
+        className="pointer-events-none absolute inset-0 bg-linear-to-t from-components-panel-bg to-components-panel-bg-transparent mask-[linear-gradient(to_top,black,transparent)] backdrop-blur-[2px] [-webkit-mask-image:linear-gradient(to_top,black,transparent)]"
       />
-      <div className="relative z-10 flex w-full flex-col items-center justify-end">{children}</div>
+      <div className="relative flex w-full flex-col items-center justify-end">{children}</div>
     </div>
   )
 }
@@ -122,7 +122,7 @@ export function SkillPublishBar({
         className="flex min-w-0 flex-1 items-center gap-1 px-2 system-xs-regular text-text-tertiary"
       >
         <span className="flex size-4 shrink-0 items-center justify-center">
-          <StatusDot size="small" status={currentState.dotStatus} />
+          <StatusDot size="sm" status={currentState.dotStatus} />
         </span>
         <span className="min-w-0 truncate leading-4">
           <span>{currentState.statusLabel}</span>
@@ -133,7 +133,7 @@ export function SkillPublishBar({
       <button
         type="button"
         aria-label={t(($) => $['skillManagement.detail.versionHistory'])}
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={onOpenVersions}
       >
         <span aria-hidden className="i-ri-history-line size-4" />

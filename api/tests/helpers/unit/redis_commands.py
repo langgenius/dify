@@ -1,5 +1,6 @@
 """In-memory Redis command handling for tests that patch the client's ``execute_command``."""
 
+from fnmatch import fnmatchcase
 from hashlib import sha1
 from operator import itemgetter
 
@@ -12,10 +13,11 @@ def _as_bytes(value: object) -> bytes:
 
 
 class RedisCommandEmulator:
-    """Serve the string and sorted-set commands the invitation token store sends."""
+    """Serve the string, list and sorted-set commands the tested stores send."""
 
     def __init__(self) -> None:
         self.values: dict[str, bytes] = {}
+        self.lists: dict[str, list[bytes]] = {}
         self.sorted_sets: dict[str, dict[str, float]] = {}
         self.failing: set[str] = set()
 
@@ -53,7 +55,25 @@ class RedisCommandEmulator:
             self.values[key] = _as_bytes(value)
             return b"OK"
         if command == "DEL":
-            return int(self.values.pop(key, None) is not None)
+            return sum(int(self.values.pop(str(name), None) is not None) for name in args)
+        if command == "SCAN":
+            pattern = "*"
+            for index, arg in enumerate(args):
+                token = arg.decode() if isinstance(arg, bytes) else str(arg)
+                if token.upper() == "MATCH" and index + 1 < len(args):
+                    raw_pattern = args[index + 1]
+                    pattern = raw_pattern.decode() if isinstance(raw_pattern, bytes) else str(raw_pattern)
+                    break
+            matched = [name.encode() for name in self.values if fnmatchcase(name, pattern)]
+            return 0, matched
+        if command == "LPUSH":
+            entries = self.lists.setdefault(key, [])
+            for value in args[1:]:
+                entries.insert(0, _as_bytes(value))
+            return len(entries)
+        if command == "RPOP":
+            entries = self.lists.get(key, [])
+            return entries.pop() if entries else None
         if command == "PTTL":
             return 3_600_000 if key in self.values else -2
         if command == "ZADD":

@@ -1,3 +1,4 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -5,6 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -12,7 +14,6 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiArrowRightSFill } from '@remixicon/react'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop, unionBy } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
@@ -22,12 +23,12 @@ import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-edi
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { formatValue } from '@/app/components/workflow/nodes/_base/components/before-run-form/helpers'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
-  getNodeInfoById,
   isConversationVar,
   isENV,
   isSystemVar,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import { InputVarType, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
@@ -38,11 +39,9 @@ import EmailInput from './recipient/email-input'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type EmailSenderModalProps = {
+type EmailSenderModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   nodeId: string
   deliveryId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
   jumpToEmailConfigModal: () => void
   config?: EmailConfig
   formContent?: string
@@ -51,7 +50,7 @@ type EmailSenderModalProps = {
   availableNodes?: Node[]
 }
 
-type EmailSenderContentProps = Omit<EmailSenderModalProps, 'open'>
+type EmailSenderContentProps = Omit<EmailSenderModalProps, 'open' | 'onOpenChange'>
 
 const getOriginVar = (valueSelector: string[], list: NodeOutPutVar[]) => {
   const targetVar = list.find((item) => item.nodeId === valueSelector[0])
@@ -127,7 +126,6 @@ const formatEmailSenderInputs = (
 const EmailSenderContent = ({
   nodeId,
   deliveryId,
-  onOpenChange,
   jumpToEmailConfigModal,
   config,
   formContent,
@@ -329,9 +327,9 @@ const EmailSenderContent = ({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="primary" className="w-18" onClick={() => onOpenChange(false)}>
+          <DialogClose render={<Button variant="primary" className="w-18" />}>
             {t(($) => $['operation.ok'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       </>
     )
@@ -445,12 +443,12 @@ const EmailSenderContent = ({
                       ns: 'workflowHumanInput',
                     })}
                   </div>
-                  <RiArrowRightSFill
+                  <span
+                    aria-hidden="true"
                     className={cn(
-                      'size-4 text-text-quaternary group-hover:text-text-primary',
+                      'i-ri-arrow-right-s-fill size-4 text-text-quaternary group-hover:text-text-primary',
                       !collapsed && 'rotate-90',
                     )}
-                    aria-hidden
                   />
                 </button>
                 <div className="system-xs-regular text-text-tertiary">
@@ -463,7 +461,7 @@ const EmailSenderContent = ({
                     {generatedInputs.map((variable, index) => (
                       <div key={variable.variable} className="mb-4 last-of-type:mb-0">
                         <FormItem
-                          autoFocus={index === 0}
+                          focusOnMount={index === 0}
                           payload={variable}
                           value={inputs[variable.variable]}
                           onChange={(v) => handleValueChange(variable.variable, v)}
@@ -478,9 +476,9 @@ const EmailSenderContent = ({
         </DialogBody>
       )}
       <DialogFooter>
-        <Button className="w-18" onClick={() => onOpenChange(false)}>
+        <DialogClose render={<Button className="w-18" />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!confirmChecked}
           loading={sendingEmail}
@@ -500,7 +498,7 @@ const EmailSenderModal = ({ open, onOpenChange, ...props }: EmailSenderModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       <DialogContent>
-        <EmailSenderContent {...props} onOpenChange={onOpenChange} />
+        <EmailSenderContent {...props} />
       </DialogContent>
     </Dialog>
   )

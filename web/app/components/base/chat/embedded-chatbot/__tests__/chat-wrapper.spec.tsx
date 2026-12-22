@@ -197,28 +197,32 @@ describe('Embedded chatbot orchestration', () => {
   })
 
   it.each([
-    [InputVarType.textInput, '', true],
-    [InputVarType.textInput, 'Ada', false],
-    [InputVarType.number, 0, false],
-    [InputVarType.checkbox, false, false],
-    [InputVarType.multiFiles, [], true],
-    [
-      InputVarType.multiFiles,
-      [createChatFileFixture({ uploadedId: undefined, progress: 0 })],
-      true,
-    ],
-    [InputVarType.multiFiles, [createChatFileFixture()], false],
-    [InputVarType.singleFile, createChatFileFixture({ uploadedId: undefined, progress: 0 }), true],
-    [InputVarType.singleFile, createChatFileFixture(), false],
-  ])('enforces required %s input readiness for %j', (type, value, disabled) => {
+    [InputVarType.textInput, ''],
+    [InputVarType.multiFiles, []],
+    [InputVarType.multiFiles, [createChatFileFixture({ uploadedId: undefined, progress: 0 })]],
+    [InputVarType.singleFile, createChatFileFixture({ uploadedId: undefined, progress: 0 })],
+  ])('disables composer for incomplete required %s input (%j)', (type, value) => {
     renderSubject({
       inputsForms: [{ variable: 'value', label: 'Value', required: true, type }],
       newConversationInputs: { value },
       newConversationInputsRef: { current: { value } },
     })
-    const input = screen.getByPlaceholderText('Ask the assistant')
-    if (disabled) expect(input).toBeDisabled()
-    else expect(input).toBeEnabled()
+    expect(screen.getByPlaceholderText('Ask the assistant')).toBeDisabled()
+  })
+
+  it.each([
+    [InputVarType.textInput, 'Ada'],
+    [InputVarType.number, 0],
+    [InputVarType.checkbox, false],
+    [InputVarType.multiFiles, [createChatFileFixture()]],
+    [InputVarType.singleFile, createChatFileFixture()],
+  ])('enables composer for satisfied required %s input (%j)', (type, value) => {
+    renderSubject({
+      inputsForms: [{ variable: 'value', label: 'Value', required: true, type }],
+      newConversationInputs: { value },
+      newConversationInputsRef: { current: { value } },
+    })
+    expect(screen.getByPlaceholderText('Ask the assistant')).toBeEnabled()
   })
 
   it('uses saved conversation inputs and the last answer when sending', async () => {

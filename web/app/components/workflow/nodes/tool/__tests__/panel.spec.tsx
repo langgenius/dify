@@ -41,7 +41,7 @@ const createTool = (output_schema: ToolApiEntity['output_schema'] = {}): ToolApi
 const renderPanel = ({
   tool = createTool(),
   authorized = true,
-  nodeData = {} as Partial<ToolNodeType>,
+  nodeData = {},
   definitions = [] as { name: string; schema: Record<string, unknown> }[],
 } = {}) => {
   const queryClient = createConsoleQueryClient()

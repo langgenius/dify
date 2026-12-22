@@ -525,3 +525,30 @@ def test_adapt_node_data_for_graph_preserves_nodes_without_mapping_tool_configur
     )
 
     assert normalized["tool_configurations"] == "raw-tool-configurations"
+
+
+@pytest.mark.parametrize("empty_selector", ["", []])
+def test_adapt_node_data_for_graph_drops_variable_tool_inputs_without_a_variable(
+    empty_selector: str | list[str],
+) -> None:
+    normalized = adapt_node_data_for_graph(
+        {
+            "type": BuiltinNodeTypes.TOOL,
+            "tool_configurations": {
+                "top_k": {"type": "variable", "value": empty_selector},
+                "timezone": {"type": "constant", "value": "UTC"},
+            },
+            "tool_parameters": {
+                "filters": {"type": "variable", "value": empty_selector},
+                "query": {"type": "variable", "value": ["sys", "query"]},
+                "note": {"type": "mixed", "value": ""},
+            },
+        }
+    )
+
+    assert normalized["tool_configurations"] == {"timezone": "UTC"}
+    assert normalized["tool_parameters"] == {
+        "query": {"type": "variable", "value": ["sys", "query"]},
+        "note": {"type": "mixed", "value": ""},
+        "timezone": {"type": "constant", "value": "UTC"},
+    }

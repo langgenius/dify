@@ -149,45 +149,44 @@ beforeEach(() => {
   mocks.openOAuthPopup.mockReset()
 })
 
-it.each([true, false])(
-  'refreshes the available API keys before using the created identity (includes ID: %s)',
-  async (includesId) => {
-    creationIncludesId = includesId
-    const refresh = createDeferred()
-    refreshRequest = refresh
-    const onSelect = vi.fn()
-    const screen = await showSelector(onSelect)
-    await screen.getByRole('button', { name: /Existing connection/ }).click()
-    await screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }).click()
-    const modal = screen.getByRole('dialog', { name: 'plugin.auth.useApiAuth' })
-    await modal.getByLabelText(/API Key/).fill('new-secret')
-    await modal
-      .getByRole('textbox', { name: 'plugin.auth.authorizationName' })
-      .fill(createdApi.name)
-    await modal.getByRole('button', { name: 'common.operation.save' }).click()
+async function createApiKeyAfterPendingRefresh(includesId: boolean) {
+  creationIncludesId = includesId
+  const refresh = createDeferred()
+  refreshRequest = refresh
+  const onSelect = vi.fn()
+  const screen = await showSelector(onSelect)
+  await screen.getByRole('button', { name: /Existing connection/ }).click()
+  await screen.getByRole('button', { name: 'plugin.auth.common.addApiKey' }).click()
+  const modal = screen.getByRole('dialog', { name: 'plugin.auth.useApiAuth' })
+  await modal.getByLabelText(/API Key/).fill('new-secret')
+  await modal.getByRole('textbox', { name: 'plugin.auth.authorizationName' }).fill(createdApi.name)
+  await modal.getByRole('button', { name: 'common.operation.save' }).click()
 
-    try {
-      await expect.poll(() => refreshStarted.mock.calls.length).toBe(1)
-      expect(onSelect).not.toHaveBeenCalled()
-      await expect.element(modal).toBeVisible()
-      await expect.element(screen.getByText('plugin.auth.authRemoved')).not.toBeInTheDocument()
-      await expect.element(screen.getByText('plugin.auth.unavailable')).not.toBeInTheDocument()
-    } finally {
-      refresh.resolve()
-    }
+  try {
+    await expect.poll(() => refreshStarted.mock.calls.length).toBe(1)
+    expect(onSelect).not.toHaveBeenCalled()
+    await expect.element(modal).toBeVisible()
+    await expect.element(screen.getByText('plugin.auth.authRemoved')).not.toBeInTheDocument()
+    await expect.element(screen.getByText('plugin.auth.unavailable')).not.toBeInTheDocument()
+  } finally {
+    refresh.resolve()
+  }
 
-    await expect.element(modal).not.toBeInTheDocument()
-    if (includesId) {
-      expect(onSelect).toHaveBeenCalledExactlyOnceWith(createdApi.id)
-      await expect.element(screen.getByRole('button', { name: /New API key/ })).toBeVisible()
-    } else {
-      expect(onSelect).not.toHaveBeenCalled()
-      await expect
-        .element(screen.getByRole('button', { name: /Existing connection/ }))
-        .toBeVisible()
-    }
-  },
-)
+  await expect.element(modal).not.toBeInTheDocument()
+  return { onSelect, screen }
+}
+
+it('refreshes the available API keys before selecting the created identity when an ID is returned', async () => {
+  const { onSelect, screen } = await createApiKeyAfterPendingRefresh(true)
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(createdApi.id)
+  await expect.element(screen.getByRole('button', { name: /New API key/ })).toBeVisible()
+})
+
+it('refreshes the available API keys and preserves the current selection when no ID is returned', async () => {
+  const { onSelect, screen } = await createApiKeyAfterPendingRefresh(false)
+  expect(onSelect).not.toHaveBeenCalled()
+  await expect.element(screen.getByRole('button', { name: /Existing connection/ })).toBeVisible()
+})
 
 it('refreshes the available OAuth accounts before selecting the completed authorization', async () => {
   const refresh = createDeferred()

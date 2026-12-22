@@ -8,6 +8,7 @@
   "operation.pickDate": "Выберите дату",
   "picker.chooseMonthAndYear": "Выберите месяц и год",
   "picker.endDate": "Дата окончания",
+  "picker.from": "С",
   "picker.hour": "Час",
   "picker.minute": "Минута",
   "picker.month": "Месяц",
@@ -17,6 +18,7 @@
   "picker.required": "Выберите значение.",
   "picker.requiredLabel": "Обязательное поле",
   "picker.startDate": "Дата начала",
+  "picker.to": "По",
   "picker.unavailable": "Эта дата или время недоступны.",
   "picker.year": "Год",
   "title.pickTime": "Выберите время"

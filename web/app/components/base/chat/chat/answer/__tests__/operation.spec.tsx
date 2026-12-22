@@ -71,7 +71,6 @@ const mockContextValue: ChatContextValue = {
   config: makeChatConfig({ supportFeedback: true }),
   onFeedback: vi.fn().mockResolvedValue(undefined),
   onRegenerate: vi.fn(),
-  showRegenerate: false,
   onAnnotationAdded: vi.fn(),
   onAnnotationEdited: vi.fn(),
   onAnnotationRemoved: vi.fn(),
@@ -138,7 +137,7 @@ describe('Operation', () => {
     mockContextValue.onAnnotationEdited = vi.fn()
     mockContextValue.onAnnotationRemoved = vi.fn()
     mockContextValue.readonly = false
-    mockContextValue.showRegenerate = false
+    mockContextValue.showRegenerate = undefined
     mockContextValue.onOpenLog = undefined
 
     mockAddAnnotation.mockReset().mockResolvedValue({ id: 'ann-new' })
@@ -259,6 +258,14 @@ describe('Operation', () => {
     mockContextValue.showRegenerate = true
     view.rerender(<Operation {...baseProps} noChatInput />)
     expect(screen.getByRole('button', { name: 'common.operation.regenerate' })).toBeInTheDocument()
+  })
+
+  it('hides regeneration on explicit opt-out even when the chat input is present', () => {
+    mockContextValue.showRegenerate = false
+    renderOperation()
+    expect(
+      screen.queryByRole('button', { name: 'common.operation.regenerate' }),
+    ).not.toBeInTheDocument()
   })
 
   it('offers no operations on opening statements', () => {

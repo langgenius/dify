@@ -1,8 +1,8 @@
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { createStore } from 'jotai'
 import { atom } from 'jotai'
-import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { TEST_WORKSPACE_ID } from './ids'
+import { createSystemFeaturesFixture } from './system-features'
 
 export type ConsoleStateFixture = {
   userProfile?: {

@@ -20,7 +20,7 @@ export const providerResponse = createProviderResponseFixture({
   configurate_methods: ['customizable-model'],
   custom_configuration: { custom_models: [] },
 })
-export const provider = modelProviderDetailsQueryOptions().select!({ data: [providerResponse] })
+export const provider = modelProviderDetailsQueryOptions().select({ data: [providerResponse] })
   .data[0]!
 export const summaryProvider = createProviderSummaryFixture({
   provider: provider.provider,

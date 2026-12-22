@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Verify actual package exports with the native compiler and language server. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -6,10 +5,9 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { rpcProcess } from './rpc.mjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 for (const moduleResolution of ['NodeNext', 'Bundler']) {
   test(`contract subpaths have typed LSP diagnostics without paths or sources options (${moduleResolution})`, async (t) => {
@@ -55,9 +53,10 @@ for (const moduleResolution of ['NodeNext', 'Bundler']) {
     try {
       await rpc.request('initialize', {
         processId: process.pid,
-        rootUri: pathToFileURL(dir).href,
+        // TypeScript loads content mappers only from inside the editor's workspace folders.
+        rootUri: pathToFileURL(root).href,
         initializationOptions: { runExternalCode: true },
-        workspaceFolders: [{ uri: pathToFileURL(dir).href, name: 'subpath-consumer' }],
+        workspaceFolders: [{ uri: pathToFileURL(root).href, name: 'subpath-consumer' }],
         capabilities: {
           general: { positionEncodings: ['utf-16'] },
           textDocument: {

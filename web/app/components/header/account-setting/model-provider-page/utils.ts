@@ -8,7 +8,6 @@ import type {
   ParameterRule,
   ProviderResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { StaticImageData } from 'next/image'
 import type {
   CredentialFormSchema,
   CredentialFormSchemaSelect,
@@ -18,6 +17,7 @@ import type {
   ModelProvider,
   TypeWithI18N,
 } from './declarations'
+import type { StaticImageData } from '@/next'
 import { skipToken } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
@@ -31,8 +31,6 @@ import {
   ModelStatusEnum,
   ModelTypeEnum,
 } from './declarations'
-
-export { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 
 export const MODEL_PROVIDER_QUOTA_GET_PAID = [
   ModelProviderQuotaGetPaid.OPENAI,

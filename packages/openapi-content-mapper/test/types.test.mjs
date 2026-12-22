@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Integration tests exercise the built package in native Node, including its module hooks. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -6,10 +5,9 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { parse, parseDocument } from 'yaml'
 import { mediaSpec } from './media.mjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 const yaml = readFileSync(join(root, 'examples/petstore/pets.openapi.yaml'), 'utf8')
 
 test('document configuration types context for both the API and query namespaces', () => {

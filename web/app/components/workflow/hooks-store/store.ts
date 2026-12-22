@@ -1,5 +1,10 @@
+import type {
+  WorkflowRunDetailResponse,
+  WorkflowRunNodeExecutionResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
-import type { FileUpload } from '../../base/features/types'
+import type { ReactNode } from 'react'
+import type { FileUpload } from '@/app/components/base/features/types'
 import type {
   BlockEnum,
   Node,
@@ -11,10 +16,16 @@ import type { StreamCallbacks } from '@/service/event-stream'
 import type { EnvironmentVariablePatch } from '@/service/workflow'
 import type { VarInInspect } from '@/types/workflow'
 import { noop } from 'es-toolkit/function'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { useStore as useZustandStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import { HooksStoreContext } from './provider'
+
+export type WorkflowRunCallbacks = StreamCallbacks & {
+  onExternalWorkflowSnapshot?: (
+    run: WorkflowRunDetailResponse,
+    executions: WorkflowRunNodeExecutionResponse[],
+  ) => void
+}
 
 export type AvailableNodesMetaData = {
   nodes: NodeDefault[]
@@ -51,6 +62,9 @@ export const fullWorkflowAccessControl: WorkflowAccessControl = {
 }
 
 type CommonHooksFnMap = {
+  onViewportInteraction: () => void
+  onWorkflowHistoryOpen: () => void
+  renderNodeDecoration?: (nodeId: string) => ReactNode
   doSyncWorkflowDraft: (
     notRefreshWhenSyncError?: boolean,
     callback?: SyncDraftCallback,
@@ -61,7 +75,7 @@ type CommonHooksFnMap = {
   handleBackupDraft: () => void
   handleLoadBackupDraft: () => void
   handleRestoreFromPublishedWorkflow: (...args: any[]) => void
-  handleRun: (params: any, callback?: StreamCallbacks, options?: any) => void
+  handleRun: (params: any, callback?: WorkflowRunCallbacks, options?: any) => void
   handleStopRun: (...args: any[]) => void
   handleStartWorkflowRun: () => void
   handleWorkflowStartRunInWorkflow: () => void
@@ -71,9 +85,6 @@ type CommonHooksFnMap = {
   handleWorkflowTriggerPluginRunInWorkflow: (nodeId?: string) => void
   handleWorkflowRunAllTriggersInWorkflow: (nodeIds: string[]) => void
   availableNodesMetaData?: AvailableNodesMetaData
-  exportCheck?: () => Promise<void>
-  handleExportDSL?: (include?: boolean, flowId?: string) => Promise<boolean>
-  isExporting: boolean
   fetchInspectVars: (params: {
     passInVars?: boolean
     vars?: VarInInspect[]
@@ -111,6 +122,9 @@ export type Shape = {
 } & CommonHooksFnMap
 
 export const createHooksStore = ({
+  onViewportInteraction = noop,
+  onWorkflowHistoryOpen = noop,
+  renderNodeDecoration,
   doSyncWorkflowDraft = async () => null,
   syncWorkflowDraftWhenPageClose = noop,
   handleRefreshWorkflowDraft = noop,
@@ -129,9 +143,6 @@ export const createHooksStore = ({
   availableNodesMetaData = {
     nodes: [],
   },
-  exportCheck = async () => noop(),
-  handleExportDSL = async () => false,
-  isExporting = false,
   fetchInspectVars = async () => noop(),
   hasNodeInspectVars = () => false,
   hasSetInspectVar = () => false,
@@ -152,6 +163,9 @@ export const createHooksStore = ({
 }: Partial<Shape>) => {
   return createStore<Shape>((set) => ({
     refreshAll: (props) => set((state) => ({ ...state, ...props })),
+    onViewportInteraction,
+    onWorkflowHistoryOpen,
+    renderNodeDecoration,
     doSyncWorkflowDraft,
     syncWorkflowDraftWhenPageClose,
     handleRefreshWorkflowDraft,
@@ -168,9 +182,6 @@ export const createHooksStore = ({
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
     fetchInspectVars,
     hasNodeInspectVars,
     hasSetInspectVar,
@@ -190,6 +201,10 @@ export const createHooksStore = ({
     accessControl,
   }))
 }
+
+type HooksStore = ReturnType<typeof createHooksStore>
+
+export const HooksStoreContext = createContext<HooksStore | null | undefined>(null)
 
 export function useHooksStore<T>(selector: (state: Shape) => T): T {
   const store = use(HooksStoreContext)

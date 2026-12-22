@@ -43,7 +43,7 @@ export function AccessPointIcon({
   const linkHref = active ? href : undefined
   const navigable = Boolean(linkHref)
   const triggerClassName = cn(
-    'flex size-6 shrink-0 items-center justify-center rounded-md border border-divider-regular text-text-secondary shadow-xs outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+    'flex size-6 shrink-0 items-center justify-center rounded-md border border-divider-regular text-text-secondary shadow-xs outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
     active ? 'opacity-100' : 'opacity-30',
     navigable ? 'hover:bg-state-base-hover' : 'cursor-not-allowed',
   )

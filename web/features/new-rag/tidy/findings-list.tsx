@@ -13,10 +13,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { KindSection } from './card-parts'
@@ -161,7 +163,7 @@ export function FindingsList({
               aria-pressed={queue.tab === tab}
               onClick={() => queue.selectTab(tab)}
               className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 system-sm-medium outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+                'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 system-sm-medium outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 queue.tab === tab
                   ? 'bg-components-panel-bg text-text-primary shadow-xs'
                   : 'text-text-tertiary hover:text-text-secondary',
@@ -185,7 +187,8 @@ export function FindingsList({
           }}
         >
           <SelectTrigger aria-label={t(($) => $['tidy.statusFilter'])} className="w-auto min-w-36">
-            {t(($) => $[FINDING_STATUSES[queue.status].label])}
+            <SelectValue>{t(($) => $[FINDING_STATUSES[queue.status].label])}</SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {FILTERABLE_STATUSES.map((status) => (

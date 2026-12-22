@@ -27,7 +27,7 @@ describe('workspace mutation cache policies', () => {
     seed(queryClient, [featuresKey, educationKey])
 
     await consoleQuery.account.education.post.mutationOptions().onSuccess!(
-      { message: 'failed' } as never,
+      { message: 'failed' },
       variables,
       undefined,
       context(),
@@ -35,7 +35,7 @@ describe('workspace mutation cache policies', () => {
     expect(isInvalidated(queryClient, educationKey)).toBe(false)
 
     await consoleQuery.account.education.post.mutationOptions().onSuccess!(
-      { message: 'success' } as never,
+      { message: 'success' },
       variables,
       undefined,
       context(),
@@ -156,7 +156,7 @@ describe('workspace mutation cache policies', () => {
     } as never
 
     await workspace.defaultModel.post.mutationOptions().onSuccess!(
-      { result: 'failed' } as never,
+      { result: 'failed' },
       variables,
       undefined,
       context(),
@@ -164,7 +164,7 @@ describe('workspace mutation cache policies', () => {
     expect(isInvalidated(queryClient, llmKey)).toBe(false)
 
     await workspace.defaultModel.post.mutationOptions().onSuccess!(
-      { result: 'success' } as never,
+      { result: 'success' },
       variables,
       undefined,
       context(),
@@ -180,13 +180,13 @@ describe('workspace mutation cache policies', () => {
 
     await options.onSuccess!(
       { group: { id: 'g-2' } } as never,
-      { body: { name: 'New', description: '', allowed_cidrs: [] } } as never,
+      { body: { name: 'New', description: '', allowed_cidrs: [] } },
       undefined,
       context(),
     )
     await options.onSuccess!(
       { group: { id: 'g-2' } } as never,
-      { body: { name: 'New', description: '', allowed_cidrs: [] } } as never,
+      { body: { name: 'New', description: '', allowed_cidrs: [] } },
       undefined,
       context(),
     )
@@ -232,7 +232,7 @@ describe('workspace mutation cache policies', () => {
       const options = consoleQuery.apps.byAppId.networkAccessGroup.put.mutationOptions()
 
       await options.onError!(
-        new ORPCError('BAD_REQUEST', { status: 400 }) as never,
+        new ORPCError<'BAD_REQUEST', unknown>('BAD_REQUEST', { status: 400 }),
         variables,
         undefined,
         context(),
@@ -240,7 +240,15 @@ describe('workspace mutation cache policies', () => {
       expect(isInvalidated(queryClient, bindingKey)).toBe(false)
 
       await options.onError!(
-        new ORPCError('network_access_version_conflict', { status: 409, defined: true }) as never,
+        new ORPCError('network_access_version_conflict', {
+          status: 409,
+          defined: true,
+          data: {
+            code: 'network_access_version_conflict',
+            message: 'conflict',
+            status: 409,
+          },
+        }),
         variables,
         undefined,
         context(),
@@ -249,5 +257,103 @@ describe('workspace mutation cache policies', () => {
       expect(isInvalidated(queryClient, groupsKey)).toBe(true)
       expect(isInvalidated(queryClient, otherBindingKey)).toBe(false)
     })
+  })
+
+  describe('resource access writes', () => {
+    const apps = workspace.rbac.apps.byAppId
+    const datasets = workspace.rbac.datasets.byDatasetId
+    const agents = workspace.rbac.agents.byAgentId
+    const appKeys = (appId: string) => {
+      const params = { app_id: appId }
+      return [
+        apps.accessPolicy.get.queryKey({ input: { params, query: { language: 'en' } } }),
+        apps.userAccessPolicies.get.queryKey({
+          input: { params, query: { language: 'en', page: 1, limit: 10, reverse: false } },
+        }),
+        apps.whitelist.get.queryKey({ input: { params } }),
+        apps.whitelistConfig.get.queryKey({ input: { params } }),
+      ]
+    }
+    const datasetKeys = (datasetId: string) => {
+      const params = { dataset_id: datasetId }
+      return [
+        datasets.accessPolicy.get.queryKey({ input: { params, query: { language: 'en' } } }),
+        datasets.userAccessPolicies.get.queryKey({
+          input: { params, query: { language: 'en', page: 1, limit: 10, reverse: false } },
+        }),
+        datasets.whitelist.get.queryKey({ input: { params } }),
+        datasets.whitelistConfig.get.queryKey({ input: { params } }),
+      ]
+    }
+    const agentKey = agents.whitelist.get.queryKey({ input: { params: { agent_id: 'agent-1' } } })
+    type Settled = (
+      data: unknown,
+      error: Error | null,
+      variables: unknown,
+      result: unknown,
+      context: unknown,
+    ) => unknown
+    type Case = [string, () => { onSettled?: unknown }, object]
+    const settle = (options: () => { onSettled?: unknown }, error: Error | null, params: object) =>
+      (options().onSettled as Settled)({}, error, { params, body: {} }, undefined, context())
+
+    const appCases: Case[] = [
+      ['scope change', () => apps.whitelist.put.mutationOptions(), { app_id: 'app-1' }],
+      [
+        'member policy update',
+        () => apps.users.byTargetAccountId.accessPolicies.put.mutationOptions(),
+        { app_id: 'app-1', target_account_id: 'account-1' },
+      ],
+      [
+        'member binding removal',
+        () => apps.accessPolicies.byPolicyId.memberBindings.delete.mutationOptions(),
+        { app_id: 'app-1', policy_id: 'policy-1' },
+      ],
+    ]
+    const datasetCases: Case[] = [
+      ['scope change', () => datasets.whitelist.put.mutationOptions(), { dataset_id: 'dataset-1' }],
+      [
+        'member policy update',
+        () => datasets.users.byTargetAccountId.accessPolicies.put.mutationOptions(),
+        { dataset_id: 'dataset-1', target_account_id: 'account-1' },
+      ],
+      [
+        'member binding removal',
+        () => datasets.accessPolicies.byPolicyId.memberBindings.delete.mutationOptions(),
+        { dataset_id: 'dataset-1', policy_id: 'policy-1' },
+      ],
+    ]
+
+    it.each(appCases)(
+      'refreshes only the written app access settings after an app %s',
+      async (_, options, params) => {
+        const written = appKeys('app-1')
+        const untouched = [...appKeys('app-2'), ...datasetKeys('dataset-1'), agentKey]
+        seed(queryClient, [...written, ...untouched])
+
+        await settle(options, new Error('rejected'), params)
+        for (const key of written) expect(isInvalidated(queryClient, key)).toBe(false)
+
+        await settle(options, null, params)
+        for (const key of written) expect(isInvalidated(queryClient, key)).toBe(true)
+        for (const key of untouched) expect(isInvalidated(queryClient, key)).toBe(false)
+      },
+    )
+
+    it.each(datasetCases)(
+      'refreshes only the written dataset access settings after a dataset %s',
+      async (_, options, params) => {
+        const written = datasetKeys('dataset-1')
+        const untouched = [...datasetKeys('dataset-2'), ...appKeys('app-1'), agentKey]
+        seed(queryClient, [...written, ...untouched])
+
+        await settle(options, new Error('rejected'), params)
+        for (const key of written) expect(isInvalidated(queryClient, key)).toBe(false)
+
+        await settle(options, null, params)
+        for (const key of written) expect(isInvalidated(queryClient, key)).toBe(true)
+        for (const key of untouched) expect(isInvalidated(queryClient, key)).toBe(false)
+      },
+    )
   })
 })

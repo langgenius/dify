@@ -4,11 +4,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.helper import to_timestamp
-from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigDraftType, AgentConfigSnapshot, AgentScope
+from libs.uuid_utils import filter_uuid_strings
+from models.agent import (
+    APP_BACKED_AGENT_SOURCES,
+    Agent,
+    AgentConfigDraftType,
+    AgentConfigSnapshot,
+    AgentKind,
+    AgentScope,
+)
+from models.dataset import Dataset
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
+    AgentComposerDatasetLabel,
     AgentComposerIdentity,
     AgentComposerSnapshot,
     AgentComposerSnapshotMissingError,
@@ -18,9 +28,62 @@ from services.agent.app_composer_store import (
 from services.entities.agent_entities import ComposerSaveStrategy
 
 
+def read_composer_dataset_labels(
+    session: Session, *, tenant_id: str, dataset_ids: list[str]
+) -> dict[str, AgentComposerDatasetLabel]:
+    """Read labels for valid dataset IDs in the admitted tenant without loading ORM entities."""
+    ids = filter_uuid_strings(dataset_ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Dataset.id, Dataset.name, Dataset.description).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(ids))
+    )
+    return {dataset_id: AgentComposerDatasetLabel(name, description) for dataset_id, name, description in rows}
+
+
 def require_composer_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent:
     """Find the requested tenant's Agent, including workflow-only and archived Agents."""
     agent = session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id))
+    if agent is None:
+        raise AgentComposerAgentMissingError
+    return agent
+
+
+def find_composer_agent(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_id: str | None,
+    agent_kind: AgentKind | None = None,
+    for_update: bool = False,
+) -> Agent | None:
+    """Load the tenant's Agent, or return None when the ID is absent or unavailable.
+
+    Native Composer mutations pass a kind to exclude external Agents.
+    Before a write the caller may lock and refresh the Agent without flushing
+    pending changes. The caller owns the session and its transaction.
+    """
+    if not agent_id:
+        return None
+    stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+    if agent_kind is not None:
+        stmt = stmt.where(Agent.agent_kind == agent_kind)
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
+    return session.scalar(stmt.limit(1))
+
+
+def require_native_composer_agent(
+    *, session: Session, tenant_id: str, agent_id: str | None, for_update: bool = False
+) -> Agent:
+    """Require the bound Dify Agent in the same tenant and lock it when staging a Soul change."""
+    agent = find_composer_agent(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent_id,
+        agent_kind=AgentKind.DIFY_AGENT,
+        for_update=for_update,
+    )
     if agent is None:
         raise AgentComposerAgentMissingError
     return agent

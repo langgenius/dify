@@ -6,6 +6,7 @@ import type {
   SerializedTextNode,
 } from 'lexical'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
@@ -23,7 +24,7 @@ import {
   KEY_DELETE_COMMAND,
   TextNode,
 } from 'lexical'
-import { useEffect } from 'react'
+import { createRef, useEffect, useState } from 'react'
 import { TestLexicalComposer } from '@/test/lexical'
 import {
   useBasicTypeaheadTriggerMatch,
@@ -31,12 +32,12 @@ import {
   useSelectOrDelete,
   useTrigger,
 } from '../hooks'
-import { DELETE_CONTEXT_BLOCK_COMMAND } from '../plugins/context-block'
+import { DELETE_CONTEXT_BLOCK_COMMAND } from '../plugins/context-block/commands'
 import { ContextBlockNode } from '../plugins/context-block/node'
 import { CustomTextNode } from '../plugins/custom-text/node'
-import { DELETE_HISTORY_BLOCK_COMMAND } from '../plugins/history-block'
+import { DELETE_HISTORY_BLOCK_COMMAND } from '../plugins/history-block/commands'
 import { HistoryBlockNode } from '../plugins/history-block/node'
-import { DELETE_QUERY_BLOCK_COMMAND } from '../plugins/query-block'
+import { DELETE_QUERY_BLOCK_COMMAND } from '../plugins/query-block/commands'
 import { QueryBlockNode } from '../plugins/query-block/node'
 
 class MentionNode extends TextNode {
@@ -68,11 +69,13 @@ function EntityPlugin() {
 function SelectionHarness({
   nodeKey,
   command,
+  notifyOnRangeDelete,
 }: {
   nodeKey: NodeKey
   command?: LexicalCommand<void>
+  notifyOnRangeDelete?: boolean
 }) {
-  const [ref, selected] = useSelectOrDelete(nodeKey, command)
+  const [ref, selected] = useSelectOrDelete(nodeKey, command, { notifyOnRangeDelete })
   return (
     <div ref={ref} data-testid="block" data-selected={selected}>
       block
@@ -95,19 +98,31 @@ function TriggerHarness({ onBubble }: { onBubble: () => void }) {
   )
 }
 
-function renderEditor(makeNode: () => LexicalNode, command?: LexicalCommand<void>) {
-  let editor: LexicalEditor
-  let nodeKey: NodeKey
+const $getInitialBlockKey = () => $getRoot().getFirstDescendant()!.getKey()
+
+function renderEditor(
+  makeNode: () => LexicalNode,
+  command?: LexicalCommand<void>,
+  notifyOnRangeDelete?: boolean,
+) {
+  const editorRef = createRef<LexicalEditor>()
   const deleted = vi.fn(() => false)
   function Harness({ showHook }: { showHook: boolean }) {
     const [instance] = useLexicalComposerContext()
-    editor = instance
+    // The composer's initial update may still be pending on the first render.
+    const [nodeKey] = useState(() => instance.read('pending', $getInitialBlockKey))
     useEffect(
       () =>
         command ? instance.registerCommand(command, deleted, COMMAND_PRIORITY_LOW) : undefined,
       [instance],
     )
-    return showHook ? <SelectionHarness nodeKey={nodeKey} command={command} /> : null
+    return showHook ? (
+      <SelectionHarness
+        nodeKey={nodeKey}
+        command={command}
+        notifyOnRangeDelete={notifyOnRangeDelete}
+      />
+    ) : null
   }
   const initialConfig = {
     namespace: 'hooks-test',
@@ -116,24 +131,25 @@ function renderEditor(makeNode: () => LexicalNode, command?: LexicalCommand<void
       throw error
     },
     editorState: () => {
-      const node = makeNode()
-      nodeKey = node.getKey()
-      $getRoot().append($createParagraphNode().append(node))
+      $getRoot().append($createParagraphNode().append(makeNode()))
     },
   }
   const view = render(
     <TestLexicalComposer initialConfig={initialConfig}>
+      <EditorRefPlugin editorRef={editorRef} />
       <Harness showHook />
     </TestLexicalComposer>,
   )
+  const editor = editorRef.current!
   return {
     ...view,
-    editor: editor!,
-    nodeKey: nodeKey!,
+    editor,
+    nodeKey: editor.read($getInitialBlockKey),
     deleted,
     detachHook: () =>
       view.rerender(
         <TestLexicalComposer initialConfig={initialConfig}>
+          <EditorRefPlugin editorRef={editorRef} />
           <Harness showHook={false} />
         </TestLexicalComposer>,
       ),
@@ -206,7 +222,7 @@ describe('prompt-editor/hooks', () => {
     it.each(blocks)(
       'notifies the $name plugin when its block is covered by a range selection',
       ({ makeNode, command }) => {
-        const { editor, nodeKey, deleted } = renderEditor(makeNode, command)
+        const { editor, nodeKey, deleted } = renderEditor(makeNode, command, true)
         act(() =>
           editor.update(
             () => {
@@ -227,6 +243,29 @@ describe('prompt-editor/hooks', () => {
         expect(deleted).toHaveBeenCalledTimes(1)
       },
     )
+
+    it('does not notify the plugin on range selection unless notifyOnRangeDelete is enabled', () => {
+      const { editor, nodeKey, deleted } = renderEditor(
+        () => new QueryBlockNode(),
+        DELETE_QUERY_BLOCK_COMMAND,
+      )
+      act(() =>
+        editor.update(
+          () => {
+            const paragraph = $getNodeByKey(nodeKey)!.getParentOrThrow()
+            const selection = $createRangeSelection()
+            selection.anchor.set(paragraph.getKey(), 0, 'element')
+            selection.focus.set(paragraph.getKey(), 1, 'element')
+            $setSelection(selection)
+          },
+          { discrete: true },
+        ),
+      )
+      act(() => {
+        expect(editor.dispatchCommand(KEY_DELETE_COMMAND, new KeyboardEvent('keydown'))).toBe(false)
+      })
+      expect(deleted).not.toHaveBeenCalled()
+    })
 
     it.each(['metaKey', 'ctrlKey'])('preserves selection for a modified click (%s)', (modifier) => {
       const { editor } = renderEditor(() => new QueryBlockNode())
@@ -269,11 +308,7 @@ describe('prompt-editor/hooks', () => {
   })
 
   it('transforms matching text into an entity, restores plain text and removes transforms on unmount', () => {
-    let editor: LexicalEditor
-    function Capture() {
-      ;[editor] = useLexicalComposerContext()
-      return null
-    }
+    const editorRef = createRef<LexicalEditor>()
     const config = {
       namespace: 'entities',
       nodes: [CustomTextNode, MentionNode],
@@ -283,10 +318,11 @@ describe('prompt-editor/hooks', () => {
     }
     const { rerender } = render(
       <TestLexicalComposer initialConfig={config}>
-        <Capture />
+        <EditorRefPlugin editorRef={editorRef} />
         <EntityPlugin />
       </TestLexicalComposer>,
     )
+    const editor = editorRef.current!
     act(() =>
       editor.update(
         () => {
@@ -297,7 +333,7 @@ describe('prompt-editor/hooks', () => {
         { discrete: true },
       ),
     )
-    const entityKey = editor!.getEditorState().read(() => {
+    const entityKey = editor.getEditorState().read(() => {
       const node = $getRoot().getFirstDescendant()!
       expect(node).toBeInstanceOf(MentionNode)
       expect(node.getTextContent()).toBe('@alice')
@@ -313,14 +349,14 @@ describe('prompt-editor/hooks', () => {
         { discrete: true },
       ),
     )
-    editor!.getEditorState().read(() => {
+    editor.getEditorState().read(() => {
       expect($getRoot().getFirstDescendant()).toBeInstanceOf(TextNode)
       expect($getRoot().getFirstDescendant()).not.toBeInstanceOf(MentionNode)
       expect($getRoot().getTextContent()).toBe('plain')
     })
     rerender(
       <TestLexicalComposer initialConfig={config}>
-        <Capture />
+        <EditorRefPlugin editorRef={editorRef} />
       </TestLexicalComposer>,
     )
     act(() =>
@@ -333,7 +369,7 @@ describe('prompt-editor/hooks', () => {
         { discrete: true },
       ),
     )
-    editor!
+    editor
       .getEditorState()
       .read(() => expect($getRoot().getFirstDescendant()).toBeInstanceOf(CustomTextNode))
   })

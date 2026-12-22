@@ -9,6 +9,7 @@ from collections.abc import Callable
 from datetime import datetime
 from unittest.mock import patch
 
+import httpx
 import pytest
 
 from enums import DeploymentEdition
@@ -127,10 +128,11 @@ class TestWebAppAuth:
             req.send_request.return_value = {"result": True}
             assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is True
 
-    def test_is_user_allowed_defaults_false(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = dict[str, object]()
-            assert EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1") is False
+    @pytest.mark.parametrize("response", [{}, None, [], {"result": None}, {"result": "false"}, {"result": 1}])
+    def test_is_user_allowed_rejects_invalid_decisions(self, monkeypatch: pytest.MonkeyPatch, response: object) -> None:
+        monkeypatch.setattr(f"{MODULE}.EnterpriseRequest.send_request", lambda *_args, **_kwargs: response)
+        with pytest.raises(EnterpriseServiceError):
+            EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp("u1", "a1")
 
     def test_batch_is_user_allowed_returns_empty_for_no_apps(self) -> None:
         assert EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps("u1", []) == {}
@@ -186,21 +188,29 @@ class TestWebAppAuth:
 
     def test_update_access_mode_accepts_sso_verified(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"result": True}
+            req.send_request.return_value = {"message": "success"}
             EnterpriseService.WebAppAuth.update_app_access_mode("a1", "sso_verified")
 
         req.send_request.assert_called_once_with(
             "POST", "/webapp/access-mode", json={"appId": "a1", "accessMode": "sso_verified"}
         )
 
-    def test_update_access_mode_delegates_and_returns(self) -> None:
+    def test_update_access_mode_sends_the_allowed_groups_and_members(self) -> None:
         with patch(f"{MODULE}.EnterpriseRequest") as req:
-            req.send_request.return_value = {"result": True}
-            result = EnterpriseService.WebAppAuth.update_app_access_mode("a1", "public")
+            req.send_request.return_value = {"message": "success"}
+            EnterpriseService.WebAppAuth.update_app_access_mode("a1", "private", group_ids=["g1"], member_ids=["m1"])
 
-        assert result is True
         req.send_request.assert_called_once_with(
-            "POST", "/webapp/access-mode", json={"appId": "a1", "accessMode": "public"}
+            "POST",
+            "/webapp/access-mode",
+            json={
+                "appId": "a1",
+                "accessMode": "private",
+                "subjects": [
+                    {"subjectId": "g1", "subjectType": "group"},
+                    {"subjectId": "m1", "subjectType": "account"},
+                ],
+            },
         )
 
     def test_cleanup_webapp_raises_on_empty_app_id(self) -> None:
@@ -563,47 +573,49 @@ class TestIssueMCPToken:
                 self._call()
 
 
-class TestWebAppAccessModeInheritance:
-    @pytest.mark.parametrize("mode", ["public", "private", "private_all", "sso_verified"])
-    @pytest.mark.parametrize("write_result", [True, False])
-    def test_inherits_source_mode(self, mode: str, write_result: bool) -> None:
-        from unittest.mock import call
+class TestVerifyMCPIdentityToken:
+    def test_returns_verified_email(self) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.return_value = {"email": "alice@example.com"}
+            email = EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
 
-        with patch(f"{MODULE}.EnterpriseRequest.send_request") as request:
-            request.side_effect = [{"accessMode": mode}, {"result": write_result}]
-            assert EnterpriseService.WebAppAuth.inherit_app_access_mode("source", "target") is None
-        assert request.call_args_list == [
-            call("GET", "/webapp/access-mode/id", params={"appId": "source"}),
-            call("POST", "/webapp/access-mode", json={"appId": "target", "accessMode": mode}),
-        ]
+        assert email == "alice@example.com"
+        req.send_request.assert_called_once_with(
+            "POST",
+            "/mcp/verify-token",
+            json={"token": "id.token.jwt", "app_id": "app-uuid"},
+        )
 
-    @pytest.mark.parametrize("response", [{}, {"accessMode": None}])
-    def test_invalid_read_falls_back_to_public(self, response: dict[str, object]) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest.send_request") as request:
-            request.side_effect = [response, {"result": True}]
-            EnterpriseService.WebAppAuth.inherit_app_access_mode("source", "target")
-        request.assert_called_with("POST", "/webapp/access-mode", json={"appId": "target", "accessMode": "public"})
+    @pytest.mark.parametrize(
+        "error",
+        [
+            EnterpriseAPIUnauthorizedError("forwarded identity token is invalid or expired"),
+            EnterpriseAPIError("workspace OIDC SSO is not configured", status_code=503),
+        ],
+    )
+    def test_enterprise_rejection_maps_to_token_error_with_reason(self, error: EnterpriseServiceError) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.side_effect = error
+            with pytest.raises(MCPTokenError, match=str(error)):
+                EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
 
-    def test_read_timeout_falls_back_to_public(self) -> None:
-        import httpx
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ConnectError("connection refused"),
+            httpx.ReadTimeout("timed out"),
+            ValueError("Expecting value: line 1 column 1 (char 0)"),
+        ],
+    )
+    def test_unreachable_or_non_json_enterprise_maps_to_token_error(self, error: Exception) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.side_effect = error
+            with pytest.raises(MCPTokenError, match=type(error).__name__):
+                EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")
 
-        with patch(f"{MODULE}.EnterpriseRequest.send_request") as request:
-            request.side_effect = [httpx.ReadTimeout("unavailable"), {"result": True}]
-            EnterpriseService.WebAppAuth.inherit_app_access_mode("source", "target")
-        request.assert_called_with("POST", "/webapp/access-mode", json={"appId": "target", "accessMode": "public"})
-
-    def test_unknown_mode_is_not_replaced_with_public(self) -> None:
-        with patch(f"{MODULE}.EnterpriseRequest.send_request") as request:
-            request.return_value = {"accessMode": "unknown"}
-            with pytest.raises(ValueError, match="access_mode must be one of"):
-                EnterpriseService.WebAppAuth.inherit_app_access_mode("source", "target")
-        assert request.call_count == 1
-
-    def test_write_error_propagates(self) -> None:
-        error = EnterpriseServiceError("write failed")
-        with patch(f"{MODULE}.EnterpriseRequest.send_request") as request:
-            request.side_effect = [{"accessMode": "private"}, error]
-            with pytest.raises(EnterpriseServiceError) as raised:
-                EnterpriseService.WebAppAuth.inherit_app_access_mode("source", "target")
-        assert raised.value is error
-        assert request.call_count == 2
+    @pytest.mark.parametrize("response", ["not-a-dict", {}, {"email": ""}])
+    def test_malformed_response_raises_token_error(self, response: object) -> None:
+        with patch(f"{MODULE}.EnterpriseRequest") as req:
+            req.send_request.return_value = response
+            with pytest.raises(MCPTokenError, match="invalid response shape"):
+                EnterpriseService.verify_mcp_identity_token("id.token.jwt", "app-uuid")

@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { onTestFinished } from 'vite-plus/test'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { AppSourceType, submitHumanInputForm } from '@/service/share'
 import { submitHumanInputForm as submitInstalledHumanInput } from '@/service/workflow'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -115,10 +116,9 @@ const renderSubject = (
     ...overrides,
   })
   renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component.
-    <EmbeddedChatbotContext.Provider value={context}>
+    <ContextSelectorProvider context={EmbeddedChatbotContext} value={context}>
       <ChatWrapper />
-    </EmbeddedChatbotContext.Provider>,
+    </ContextSelectorProvider>,
   )
   return userEvent.setup()
 }
@@ -201,4 +201,84 @@ describe('EmbeddedChatbot human-input submission', () => {
       expect(submitInstalledHumanInput).not.toHaveBeenCalled()
     },
   )
+
+  it('synchronizes chat state and resumes when refreshed history adds a paused answer', async () => {
+    const cachedList: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+          },
+        ],
+      },
+    ]
+    const refreshedList: ChatItemInTree[] = [
+      {
+        id: 'cached-question',
+        content: 'Earlier question',
+        isAnswer: false,
+        children: [
+          {
+            id: 'cached-answer',
+            content: 'Earlier answer',
+            isAnswer: true,
+            parentMessageId: 'cached-question',
+            children: pausedConversation('2'),
+          },
+        ],
+      },
+    ]
+    const baseContext = createEmbeddedChatbotContextFixture({
+      appId: 'app-1',
+      appData: {
+        app_id: 'app-1',
+        mode: 'chat',
+        custom_config: null,
+        site: { title: 'Embedded App', input_placeholder: 'Ask the assistant' },
+      },
+      appMeta: { tool_icons: {} },
+      appParams: createChatConfigFixture(),
+      currentConversationId: 'conversation-1',
+      appSourceType: AppSourceType.webApp,
+      appPrevChatList: cachedList,
+    })
+    const view = renderWithConsoleQuery(
+      <ContextSelectorProvider context={EmbeddedChatbotContext} value={baseContext}>
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+    expect(screen.getByText('Earlier answer')).toBeVisible()
+    expect(workflowEvents).not.toHaveBeenCalled()
+
+    view.rerender(
+      <ContextSelectorProvider
+        context={EmbeddedChatbotContext}
+        value={{
+          ...baseContext,
+          appPrevChatList: refreshedList,
+        }}
+      >
+        <ChatWrapper />
+      </ContextSelectorProvider>,
+    )
+
+    const user = userEvent.setup()
+    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    expect(await screen.findByText('Please review')).toBeVisible()
+    await submitVisibleForm(user)
+    await confirmWorkflowReady()
+    await waitFor(() =>
+      expect(submitHumanInputForm).toHaveBeenCalledExactlyOnceWith(
+        'form-token',
+        { inputs: { review: 'Approved' }, action: 'approve' },
+        '2',
+      ),
+    )
+  })
 })

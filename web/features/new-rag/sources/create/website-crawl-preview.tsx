@@ -300,7 +300,7 @@ async function findProvisionalSource(knowledgeSpaceId: string, clientRequestId: 
     if (pageCount > MAX_CURSOR_PAGES) throw new Error('Source cursor limit exceeded')
     const response = await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.get({
       params: { control_space_id: knowledgeSpaceId },
-      query: { ...(cursor ? { cursor } : {}) },
+      query: cursor ? { cursor } : {},
     })
     const source = response.data
       .map((source) => sourceFromApi(source))
@@ -698,17 +698,20 @@ export function WebsiteCrawlPreview({
       if (draft.creationAttempted) {
         const reconciled = await findProvisionalSource(knowledgeSpaceId, draft.clientRequestId)
         if (reconciled) {
-          draft.source = reconciled
+          const reconciledDraft = { ...draft, source: reconciled }
+          draftRef.current = reconciledDraft
           updateWorkflowUncertain(false)
-          return draft
+          return reconciledDraft
         }
         updateWorkflowUncertain(true)
         throw new Error('Provisional source creation is still reconciling')
       }
 
-      draft.creationAttempted = true
+      draft = { ...draft, creationAttempted: true }
+      draftRef.current = draft
+      let source: Source
       try {
-        draft.source = sourceFromApi(
+        source = sourceFromApi(
           await createSource({
             body: {
               connectionId: connection.id,
@@ -735,10 +738,9 @@ export function WebsiteCrawlPreview({
             params: { control_space_id: knowledgeSpaceId },
           }),
         )
-        updateWorkflowUncertain(false)
       } catch (error) {
         if (isDefinitiveRequestFailure(error)) {
-          draft.creationAttempted = false
+          draftRef.current = { ...draft, creationAttempted: false }
           updateWorkflowUncertain(false)
           throw error
         }
@@ -747,10 +749,12 @@ export function WebsiteCrawlPreview({
           updateWorkflowUncertain(true)
           throw error
         }
-        draft.source = reconciled
-        updateWorkflowUncertain(false)
+        source = reconciled
       }
-      return draft
+      const createdDraft = { ...draft, source }
+      draftRef.current = createdDraft
+      updateWorkflowUncertain(false)
+      return createdDraft
     },
     [
       connection.id,
@@ -1259,7 +1263,7 @@ export function WebsiteCrawlPreview({
               <Button
                 type="button"
                 variant="ghost-accent"
-                size="small"
+                size="sm"
                 className="ms-auto shrink-0"
                 loading={stopping}
                 aria-labelledby={stopButtonLabelId}

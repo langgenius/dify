@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { renderWithConfigurationModals } from '@/test/configuration-modals'
 import { createConsoleQueryClient } from '@/test/console/query-data'
@@ -81,10 +82,10 @@ const renderConfigVar = (
   function ControlledVariables() {
     const [variables, setVariables] = useState(promptVariables)
     return (
-      <DebugConfigurationContext.Provider value={context}>
+      <ContextSelectorProvider context={DebugConfigurationContext} value={context}>
         <ExternalToolEventSource ready={externalToolReady} />
         <ConfigVar {...props} promptVariables={variables} onPromptVariablesChange={setVariables} />
-      </DebugConfigurationContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return renderWithConfigurationModals(<ControlledVariables />, { queryClient })
@@ -213,7 +214,7 @@ it.each([
   ])
 })
 
-it.each([false, true])('removes a variable with context confirmation=%s', async (isContext) => {
+function renderVariableForRemoval(isContext: boolean) {
   const user = userEvent.setup()
   renderConfigVar(
     { promptVariables: [variable('context', { is_context_var: isContext })] },
@@ -222,12 +223,23 @@ it.each([false, true])('removes a variable with context confirmation=%s', async 
       dataSets: [createDatasetFixture()],
     },
   )
+  return { user }
+}
+
+it('removes a non-context variable immediately without confirmation', async () => {
+  const { user } = renderVariableForRemoval(false)
   await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
-  if (isContext) {
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  }
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  expect(screen.queryByText('context', { exact: true })).not.toBeInTheDocument()
+  expect(screen.getByText('appDebug.notSetVar:{"input":"{{input}}"}')).toBeInTheDocument()
+})
+
+it('prompts for confirmation before removing a context variable', async () => {
+  const { user } = renderVariableForRemoval(true)
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   expect(screen.queryByText('context', { exact: true })).not.toBeInTheDocument()
   expect(screen.getByText('appDebug.notSetVar:{"input":"{{input}}"}')).toBeInTheDocument()
 })

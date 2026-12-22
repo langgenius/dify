@@ -1,26 +1,31 @@
+import type { ResultPanelProps } from '../run/result-panel'
+import type { Shape } from '../store/workflow'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useId, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore as useReactFlowStore } from 'reactflow'
 import ReasoningPanel from '@/app/components/base/chat/chat/answer/reasoning-panel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ResizeHandle from '@/app/components/base/resize-handle'
+import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { ENABLE_HITL_IM } from '@/config'
 import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
+import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { WorkflowRunningStatus } from '../types'
-import { formatWorkflowRunIdentifier } from '../utils'
+import { formatWorkflowRunIdentifier } from '../utils/common'
+import { isTriggerWorkflow } from '../utils/workflow-entry'
 import HumanInputFilledFormList from './human-input-filled-form-list'
 import HumanInputFormList from './human-input-form-list'
 import InputsPanel from './inputs-panel'
@@ -28,9 +33,28 @@ import { getPreviewPanelMaxWidth } from './panel-width'
 import TestConnections, { TestConnectionSetup } from './test-connections'
 import { useTestConnections } from './test-connections/use-test-connections'
 
-const WorkflowPreview = () => {
+type WorkflowPreviewProps = Pick<ResultPanelProps, 'renderFailureActions'> & {
+  evaluationHref?: string
+}
+type WorkflowRunningData = Shape['workflowRunningData']
+
+function resolveAutoTabForRunningData(workflowRunningData: WorkflowRunningData) {
+  if (!workflowRunningData) return undefined
+  const status = workflowRunningData.result.status
+  if (
+    (status === WorkflowRunningStatus.Succeeded || status === WorkflowRunningStatus.Failed) &&
+    !workflowRunningData.resultText &&
+    !workflowRunningData.result.files?.length
+  )
+    return 'DETAIL'
+  if (status === WorkflowRunningStatus.Paused) return 'RESULT'
+  return undefined
+}
+
+const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPreviewProps) => {
   const { t } = useTranslation(['common', 'runLog', 'workflow'])
   const panelId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
   const appId = useAtomValue(editorAppIdAtom)
   const connections = useTestConnections()
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
@@ -44,38 +68,48 @@ const WorkflowPreview = () => {
   const panelWidth = useStore((s) => s.previewPanelWidth)
   const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
   const hasSelectedNode = useReactFlowStore((s) => s.getNodes().some((node) => node.data.selected))
+  const isTriggerMode = useReactFlowStore((s) => isTriggerWorkflow(s.getNodes()))
+  // Evaluation rejects trigger-started workflows, so do not send them there.
+  const evaluationGuidanceHref =
+    !isTriggerMode && workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
+      ? evaluationHref
+      : undefined
   const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
   const humanInputFormDataList = useStore((s) => s.workflowRunningData?.humanInputFormDataList)
   const humanInputFilledFormDataList = useStore(
     (s) => s.workflowRunningData?.humanInputFilledFormDataList,
   )
-  const [currentTab, setCurrentTab] = useState<string>(showInputsPanel ? 'INPUT' : 'TRACING')
+  const showInputTrigger = Boolean(showDebugAndPreviewPanel && showInputsPanel)
+  const [currentTab, setCurrentTab] = useState<string>(() => {
+    let initial = showInputsPanel ? 'INPUT' : 'TRACING'
+    if (showInputTrigger) initial = 'INPUT'
+    if (isListening) initial = 'DETAIL'
+    return resolveAutoTabForRunningData(workflowRunningData) ?? initial
+  })
+  const [prevTabTriggers, setPrevTabTriggers] = useState({
+    showInputTrigger,
+    isListening,
+    workflowRunningData,
+  })
 
-  const switchTab = async (tab: string) => {
-    setCurrentTab(tab)
+  if (
+    prevTabTriggers.showInputTrigger !== showInputTrigger ||
+    prevTabTriggers.isListening !== isListening ||
+    !Object.is(prevTabTriggers.workflowRunningData, workflowRunningData)
+  ) {
+    let nextTab: string | undefined
+    if (showInputTrigger && prevTabTriggers.showInputTrigger !== showInputTrigger) nextTab = 'INPUT'
+    if (isListening && prevTabTriggers.isListening !== isListening) nextTab = 'DETAIL'
+    if (!Object.is(prevTabTriggers.workflowRunningData, workflowRunningData))
+      nextTab = resolveAutoTabForRunningData(workflowRunningData) ?? nextTab
+    setPrevTabTriggers({ showInputTrigger, isListening, workflowRunningData })
+    if (nextTab) setCurrentTab(nextTab)
   }
 
-  useEffect(() => {
-    if (showDebugAndPreviewPanel && showInputsPanel) switchTab('INPUT')
-  }, [showDebugAndPreviewPanel, showInputsPanel])
-
-  useEffect(() => {
-    if (isListening) switchTab('DETAIL')
-  }, [isListening])
-
-  useEffect(() => {
-    const status = workflowRunningData?.result.status
-    if (!workflowRunningData) return
-
-    if (
-      (status === WorkflowRunningStatus.Succeeded || status === WorkflowRunningStatus.Failed) &&
-      !workflowRunningData.resultText &&
-      !workflowRunningData.result.files?.length
-    )
-      switchTab('DETAIL')
-    if (status === WorkflowRunningStatus.Paused) switchTab('RESULT')
-  }, [workflowRunningData])
+  const switchTab = (tab: string) => {
+    setCurrentTab(tab)
+  }
 
   const [isResizing, setIsResizing] = useState(false)
 
@@ -90,8 +124,8 @@ const WorkflowPreview = () => {
 
   const resize = useCallback(
     (e: MouseEvent) => {
-      if (isResizing) {
-        const newWidth = window.innerWidth - e.clientX
+      if (isResizing && panelRef.current) {
+        const newWidth = panelRef.current.getBoundingClientRect().right - e.clientX
         if (newWidth >= 400 && newWidth <= maxPanelWidth) setPreviewPanelWidth(newWidth)
       }
     },
@@ -122,11 +156,12 @@ const WorkflowPreview = () => {
   )
 
   const handleOpenTracingTab = useCallback(() => {
-    switchTab('TRACING')
+    setCurrentTab('TRACING')
   }, [])
 
   return (
     <div
+      ref={panelRef}
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
       style={{ width: `${panelWidth}px` }}
@@ -153,7 +188,7 @@ const WorkflowPreview = () => {
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => handleCancelDebugAndPreviewPanel()}
           >
             <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -165,8 +200,9 @@ const WorkflowPreview = () => {
           {showInputsPanel && (
             <button
               type="button"
+              aria-pressed={currentTab === 'INPUT'}
               className={cn(
-                'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 currentTab === 'INPUT' && 'border-[rgb(21,94,239)]! text-text-secondary',
               )}
               onClick={() => switchTab('INPUT')}
@@ -176,43 +212,40 @@ const WorkflowPreview = () => {
           )}
           <button
             type="button"
+            aria-pressed={currentTab === 'RESULT'}
+            disabled={!workflowRunningData}
             className={cn(
-              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               currentTab === 'RESULT' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
-            onClick={() => {
-              if (!workflowRunningData) return
-              switchTab('RESULT')
-            }}
+            onClick={() => switchTab('RESULT')}
           >
             {t(($) => $.result, { ns: 'runLog' })}
           </button>
           <button
             type="button"
+            aria-pressed={currentTab === 'DETAIL'}
+            disabled={!workflowRunningData}
             className={cn(
-              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               currentTab === 'DETAIL' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
-            onClick={() => {
-              if (!workflowRunningData) return
-              switchTab('DETAIL')
-            }}
+            onClick={() => switchTab('DETAIL')}
           >
             {t(($) => $.detail, { ns: 'runLog' })}
           </button>
           <button
             type="button"
+            aria-pressed={currentTab === 'TRACING'}
+            disabled={!workflowRunningData}
             className={cn(
-              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+              'me-6 border-b-2 border-transparent py-3 text-[13px] leading-4.5 font-semibold text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               currentTab === 'TRACING' && 'border-[rgb(21,94,239)]! text-text-secondary',
               !workflowRunningData && 'cursor-not-allowed! opacity-30',
             )}
-            onClick={() => {
-              if (!workflowRunningData) return
-              switchTab('TRACING')
-            }}
+            onClick={() => switchTab('TRACING')}
           >
             {t(($) => $.tracing, { ns: 'runLog' })}
           </button>
@@ -275,7 +308,14 @@ const WorkflowPreview = () => {
                   workflowRunningData?.result?.status === WorkflowRunningStatus.Running ||
                   !workflowRunningData?.result
                 }
-                isPaused={workflowRunningData?.result?.status === WorkflowRunningStatus.Paused}
+                isPaused={
+                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                  !workflowRunningData?.result?.external_wait
+                }
+                isExternalWaiting={
+                  workflowRunningData?.result?.status === WorkflowRunningStatus.Paused &&
+                  workflowRunningData?.result?.external_wait
+                }
                 outputs={workflowRunningData?.resultText}
                 allFiles={workflowRunningData?.result?.files}
                 error={workflowRunningData?.result?.error}
@@ -297,6 +337,9 @@ const WorkflowPreview = () => {
                     <div>{t(($) => $['operation.copy'], { ns: 'common' })}</div>
                   </Button>
                 )}
+              {evaluationGuidanceHref && (
+                <TestRunGuidanceCard href={evaluationGuidanceHref} className="mx-4 mt-2 mb-4" />
+              )}
             </div>
           )}
           {currentTab === 'DETAIL' && (
@@ -310,6 +353,8 @@ const WorkflowPreview = () => {
               outputs_full_content={workflowRunningData?.result?.outputs_full_content}
               status={workflowRunningData?.result?.status || ''}
               workflowRunId={workflowRunningData?.result?.id}
+              external_wait={workflowRunningData?.result?.external_wait}
+              human_input_wait={workflowRunningData?.result?.human_input_wait}
               error={workflowRunningData?.result?.error}
               elapsed_time={workflowRunningData?.result?.elapsed_time}
               total_tokens={workflowRunningData?.result?.total_tokens}
@@ -323,7 +368,13 @@ const WorkflowPreview = () => {
                   : undefined
               }
               onOpenTracingTab={handleOpenTracingTab}
+              renderFailureActions={renderFailureActions}
             />
+          )}
+          {currentTab === 'DETAIL' && evaluationGuidanceHref && (
+            <div className="px-4 pb-4">
+              <TestRunGuidanceCard href={evaluationGuidanceHref} />
+            </div>
           )}
           {currentTab === 'DETAIL' && !workflowRunningData?.result && (
             <div className="flex h-full items-center justify-center bg-components-panel-bg">
@@ -331,25 +382,27 @@ const WorkflowPreview = () => {
             </div>
           )}
           {currentTab === 'TRACING' && (
-            <TracingPanel
-              key={workflowRunningData?.result.id}
-              externalTraceRun={
-                appId && workflowRunningData?.result?.id
-                  ? { appId, workflowRunId: workflowRunningData.result.id }
-                  : undefined
-              }
-              className="bg-background-section-burn"
-              list={workflowRunningData?.tracing || []}
-              workflowRun={
-                appId && workflowRunningData?.result.id
-                  ? {
-                      appId,
-                      runId: workflowRunningData.result.id,
-                      status: workflowRunningData.result.status,
-                    }
-                  : undefined
-              }
-            />
+            <AgentInputTruncationCanvasScope>
+              <TracingPanel
+                key={workflowRunningData?.result.id}
+                externalTraceRun={
+                  appId && workflowRunningData?.result?.id
+                    ? { appId, workflowRunId: workflowRunningData.result.id }
+                    : undefined
+                }
+                className="bg-background-section-burn"
+                list={workflowRunningData?.tracing || []}
+                workflowRun={
+                  appId && workflowRunningData?.result.id
+                    ? {
+                        appId,
+                        runId: workflowRunningData.result.id,
+                        status: workflowRunningData.result.status,
+                      }
+                    : undefined
+                }
+              />
+            </AgentInputTruncationCanvasScope>
           )}
           {currentTab === 'TRACING' && !workflowRunningData?.tracing?.length && (
             <div className="flex h-full items-center justify-center bg-background-section-burn!">

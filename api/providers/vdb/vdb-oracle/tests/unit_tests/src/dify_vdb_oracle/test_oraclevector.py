@@ -73,6 +73,12 @@ def _config(module, **overrides):
     return module.OracleVectorConfig.model_validate(values)
 
 
+def _vector(module, connection=None, **config_overrides):
+    if connection is not None:
+        module.oracledb.connect.return_value = connection
+    return module.OracleVector("collection_1", _config(module, **config_overrides))
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
@@ -107,7 +113,7 @@ def test_init_and_get_type(oracle_module, monkeypatch: pytest.MonkeyPatch):
 
 
 def test_numpy_converters_and_type_handlers(oracle_module):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
+    vector = _vector(oracle_module)
 
     in_float64 = vector.numpy_converter_in(numpy.array([0.1], dtype=numpy.float64))
     in_float32 = vector.numpy_converter_in(numpy.array([0.1], dtype=numpy.float32))
@@ -145,25 +151,24 @@ def test_get_connection_supports_standard_and_autonomous_paths(oracle_module, mo
     connect = MagicMock(return_value="connection")
     monkeypatch.setattr(oracle_module.oracledb, "connect", connect)
 
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.config = _config(oracle_module)
+    vector = _vector(oracle_module)
     assert vector._get_connection() == "connection"
     connect.assert_called_with(user="system", password="oracle", dsn="oracle:1521/freepdb1")
 
-    vector.config = _config(
+    autonomous_vector = _vector(
         oracle_module,
         is_autonomous=True,
         config_dir="/wallet",
         wallet_location="/wallet",
         wallet_password="pw",
     )
-    vector._get_connection()
+    autonomous_vector._get_connection()
     assert connect.call_args.kwargs["config_dir"] == "/wallet"
     assert connect.call_args.kwargs["wallet_location"] == "/wallet"
 
 
 def test_create_delegates_collection_and_insert(oracle_module):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
+    vector = _vector(oracle_module)
     vector._create_collection = MagicMock()
     vector.add_texts = MagicMock(return_value=["seg-1"])
     docs = [Document(page_content="doc", metadata={"doc_id": "seg-1"})]
@@ -176,15 +181,10 @@ def test_create_delegates_collection_and_insert(oracle_module):
 
 
 def test_add_texts_inserts_and_logs_on_failures(oracle_module, monkeypatch: pytest.MonkeyPatch):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.table_name = "embedding_collection_1"
-    vector.input_type_handler = MagicMock()
-    vector.output_type_handler = MagicMock()
-
     cursor = MagicMock()
     cursor.execute.side_effect = [None, RuntimeError("insert failed")]
     connection = _connection_with_cursor(cursor)
-    vector._get_connection = MagicMock(return_value=connection)
+    vector = _vector(oracle_module, connection)
 
     monkeypatch.setattr(oracle_module.uuid, "uuid4", lambda: "generated-uuid")
     docs = [
@@ -202,14 +202,10 @@ def test_add_texts_inserts_and_logs_on_failures(oracle_module, monkeypatch: pyte
 
 
 def test_text_exists_and_get_by_ids(oracle_module):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.table_name = "embedding_collection_1"
-    vector.pool = MagicMock()
-
     cursor = MagicMock()
     cursor.fetchone.return_value = ("id-1",)
     cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1"), ({"doc_id": "2"}, "text-2")])
-    vector._get_connection = MagicMock(return_value=_connection_with_cursor(cursor))
+    vector = _vector(oracle_module, _connection_with_cursor(cursor))
 
     assert vector.text_exists("id-1") is True
     docs = vector.get_by_ids(["id-1", "id-2"])
@@ -220,14 +216,11 @@ def test_text_exists_and_get_by_ids(oracle_module):
 
 
 def test_delete_methods(oracle_module):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.table_name = "embedding_collection_1"
-
     cursor = MagicMock()
-    vector._get_connection = MagicMock(return_value=_connection_with_cursor(cursor))
+    vector = _vector(oracle_module, _connection_with_cursor(cursor))
 
     vector.delete_by_ids([])
-    vector._get_connection.assert_not_called()
+    oracle_module.oracledb.connect.assert_not_called()
 
     vector.delete_by_ids(["id-1", "id-2"])
     vector.delete_by_metadata_field("document_id", "doc-1")
@@ -240,15 +233,9 @@ def test_delete_methods(oracle_module):
 
 
 def test_search_by_vector_with_threshold_and_filter(oracle_module):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.table_name = "embedding_collection_1"
-    vector.input_type_handler = MagicMock()
-    vector.output_type_handler = MagicMock()
-
     cursor = MagicMock()
     cursor.__iter__.return_value = iter([({"doc_id": "1"}, "doc-1", 0.1), ({"doc_id": "2"}, "doc-2", 0.8)])
-    connection = _connection_with_cursor(cursor)
-    vector._get_connection = MagicMock(return_value=connection)
+    vector = _vector(oracle_module, _connection_with_cursor(cursor))
 
     docs = vector.search_by_vector(
         [0.1, 0.2],
@@ -282,12 +269,9 @@ def _fake_nltk_module(*, missing_data=False):
 
 
 def test_search_by_full_text_chinese_and_english_paths(oracle_module, monkeypatch: pytest.MonkeyPatch):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.table_name = "embedding_collection_1"
-
     cursor = MagicMock()
     cursor.__iter__.return_value = iter([({"doc_id": "1"}, "text-1", [0.1, 0.2])])
-    vector._get_connection = MagicMock(return_value=_connection_with_cursor(cursor))
+    vector = _vector(oracle_module, _connection_with_cursor(cursor))
 
     monkeypatch.setattr(oracle_module.pseg, "cut", MagicMock(return_value=[("张", "nr"), ("三", "nr"), ("。", "x")]))
     zh_docs = vector.search_by_full_text("张三", top_k=2)
@@ -308,12 +292,11 @@ def test_search_by_full_text_chinese_and_english_paths(oracle_module, monkeypatc
 
 
 def test_search_by_full_text_empty_query_and_missing_nltk(oracle_module, monkeypatch: pytest.MonkeyPatch):
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector.table_name = "embedding_collection_1"
-    vector._get_connection = MagicMock()
+    vector = _vector(oracle_module)
 
     empty_result = vector.search_by_full_text("")
     assert empty_result[0].page_content == ""
+    oracle_module.oracledb.connect.assert_not_called()
 
     nltk, nltk_corpus = _fake_nltk_module(missing_data=True)
     monkeypatch.setitem(sys.modules, "nltk", nltk)
@@ -329,12 +312,8 @@ def test_create_collection_cache_and_execute_path(oracle_module, monkeypatch: py
     monkeypatch.setattr(oracle_module.redis_client, "lock", MagicMock(return_value=lock))
     monkeypatch.setattr(oracle_module.redis_client, "set", MagicMock())
 
-    vector = oracle_module.OracleVector.__new__(oracle_module.OracleVector)
-    vector._collection_name = "collection_1"
-    vector.table_name = "embedding_collection_1"
-
     cursor = MagicMock()
-    vector._get_connection = MagicMock(return_value=_connection_with_cursor(cursor))
+    vector = _vector(oracle_module, _connection_with_cursor(cursor))
 
     monkeypatch.setattr(oracle_module.redis_client, "get", MagicMock(return_value=1))
     vector._create_collection(2)
