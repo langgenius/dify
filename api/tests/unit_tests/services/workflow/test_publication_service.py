@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from unittest.mock import Mock, create_autospec
+from unittest.mock import create_autospec
 
 from repositories.workflow.definition_repository import workflow_snapshot
 from services.agent.publication_contracts import AgentPublicationState
@@ -22,9 +22,10 @@ def test_publish_syncs_knowledge_spaces_after_agent_bindings_and_before_activati
     transaction.create_version.return_value = published
     agents: AgentPublicationState = ()
     agent_service = create_autospec(WorkflowBindingOperations, instance=True, spec_set=True)
-    calls = Mock()
-    calls.attach_mock(agent_service, "agents")
-    calls.attach_mock(transaction, "transaction")
+    calls: list[str] = []
+    agent_service.copy_agent_node_bindings_to_published.side_effect = lambda **_kwargs: calls.append("bindings")
+    transaction.sync_knowledge_spaces.side_effect = lambda _workflow: calls.append("knowledge")
+    transaction.activate.side_effect = lambda _workflow: calls.append("activate")
 
     result = publish_workflow(
         transaction,
@@ -44,8 +45,4 @@ def test_publish_syncs_knowledge_spaces_after_agent_bindings_and_before_activati
 
     assert result is published
     transaction.sync_knowledge_spaces.assert_called_once_with(published)
-    call_names = [entry[0] for entry in calls.mock_calls]
-    assert call_names.index("agents.copy_agent_node_bindings_to_published") < call_names.index(
-        "transaction.sync_knowledge_spaces"
-    )
-    assert call_names.index("transaction.sync_knowledge_spaces") < call_names.index("transaction.activate")
+    assert calls == ["bindings", "knowledge", "activate"]
