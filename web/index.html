@@ -25,22 +25,106 @@
       })()
     </script>
     <style>
+      /* The colors and sizes here mirror the theme tokens and the console layout, which arrive later. */
       #app-loading {
+        --bar: rgb(16 24 40 / 0.06);
+        --panel: #ffffff;
         position: fixed;
         inset: 0;
         display: flex;
-        align-items: center;
-        justify-content: center;
+        background: #f2f4f7;
         color: #0033ff;
         pointer-events: none;
-        /* Fast starts never show it. */
-        animation: app-loading-appear 0s 200ms backwards;
       }
       [data-theme='dark'] #app-loading {
+        --bar: rgb(200 206 218 / 0.08);
+        --panel: #222225;
+        background: #1d1d20;
         color: #6694ff;
       }
       body:not(:has(#root:empty, [data-app-loading])) > #app-loading {
         display: none;
+      }
+      #app-loading-content {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        justify-content: center;
+        /* Fast starts never show it. */
+        animation: app-loading-appear 0s 200ms backwards;
+      }
+      /* `data-startup-shell` comes from the web server. The main navigation is a top bar on phones. */
+      html:not([data-startup-shell]) #app-loading-nav {
+        display: none;
+      }
+      #app-loading-nav {
+        display: flex;
+        flex-direction: column;
+      }
+      #app-loading-nav span {
+        flex: none;
+        height: 16px;
+        max-width: 112px;
+        margin: 0 16px 17px;
+        border-radius: 6px;
+        background: var(--bar);
+      }
+      #app-loading-nav .logo {
+        width: 48px;
+        height: 22px;
+        margin: 17px 16px 13px;
+      }
+      #app-loading-nav .avatar {
+        width: 28px;
+        height: 28px;
+        margin: auto 16px 16px;
+        border-radius: 50%;
+      }
+      [data-startup-shell^='detail'] #app-loading-nav {
+        width: 56px;
+        margin: 4px;
+        border-radius: 8px;
+        background: var(--panel);
+      }
+      [data-startup-shell^='detail'] #app-loading-nav .logo {
+        width: 24px;
+        margin: 13px 16px;
+      }
+      #app-loading-nav .card {
+        height: 48px;
+        max-width: none;
+        margin: 10px 4px 20px;
+        border-radius: 12px;
+      }
+      [data-startup-shell^='detail'] #app-loading-nav .avatar {
+        margin-inline: 14px;
+        margin-bottom: 14px;
+      }
+      @media (width < 48rem) {
+        [data-startup-shell='main'] #app-loading {
+          flex-direction: column;
+        }
+        [data-startup-shell='main'] #app-loading-nav span:not(.logo) {
+          display: none;
+        }
+      }
+      @media (width >= 48rem) {
+        [data-startup-shell='main'] #app-loading-nav {
+          width: 240px;
+        }
+        [data-startup-shell='main'] #app-loading-nav .card {
+          height: 38px;
+          margin: 8px 8px 24px;
+        }
+        [data-startup-shell='detail-expand'] #app-loading-nav {
+          width: 240px;
+        }
+        [data-startup-shell='detail-expand'] #app-loading-nav .logo {
+          width: 72px;
+        }
+        [data-startup-shell='detail-expand'] #app-loading-nav .card {
+          margin: 8px 8px 20px;
+        }
       }
       #app-loading svg {
         width: 16px;
@@ -90,12 +174,24 @@
     <div id="root"></div>
     <!-- Shown while the app has nothing to show: before it starts, and for `data-app-loading`. -->
     <div id="app-loading" aria-hidden="true">
-      <svg viewBox="0 0 16 16" fill="currentColor">
-        <rect x="9" width="7" height="7" rx="1" />
-        <rect x="9" y="9" width="7" height="7" rx="1" />
-        <rect y="9" width="7" height="7" rx="1" />
-        <rect width="7" height="7" rx="1" />
-      </svg>
+      <div id="app-loading-nav">
+        <span class="logo"></span>
+        <span class="card"></span>
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+        <span class="avatar"></span>
+      </div>
+      <div id="app-loading-content">
+        <svg viewBox="0 0 16 16" fill="currentColor">
+          <rect x="9" width="7" height="7" rx="1" />
+          <rect x="9" y="9" width="7" height="7" rx="1" />
+          <rect y="9" width="7" height="7" rx="1" />
+          <rect width="7" height="7" rx="1" />
+        </svg>
+      </div>
     </div>
     <script type="module" src="/app/entry-client.tsx"></script>
   </body>
