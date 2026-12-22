@@ -189,6 +189,18 @@ class FeatureModel(FeatureResponseModel):
     im_centrally_managed: bool = False
     # Agent App preview (draft) chat runs; Build chat is not gated by this flag.
     agent_preview_enabled: bool = False
+    plugin_local_package_install_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may upload or install local plugin packages and bundles.",
+    )
+    plugin_github_install_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may upload, install, or upgrade plugins from GitHub releases.",
+    )
+    plugin_debug_enabled: bool = Field(
+        default=False,
+        description="Whether the current workspace may obtain a plugin remote-debugging key.",
+    )
     knowledge_pipeline: KnowledgePipeline = KnowledgePipeline()
     # Workspace and model-provider credit responses own the public reset-date contract.
     next_credit_reset_date: int = Field(default=0, exclude=True)
@@ -227,3 +239,29 @@ class SystemFeatureModel(FeatureResponseModel):
     enable_learn_app: bool = True
     enable_step_by_step_tour: bool = False
     rbac_enabled: bool = False
+
+
+class ConsoleFeatures(FeatureModel):
+    """Workspace features with the authenticated Console gates and execution limit."""
+
+    end_user_auth_enabled: bool = Field(
+        description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
+        "Does not control WebApp login, Guest personal Connections, or runtime authorization."
+    )
+    webapp_account_login_enabled: bool = Field(
+        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
+    workflow_agent_text_variable_character_limit: int = Field(
+        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
+    )
+
+
+class ConsoleSystemFeatures(SystemFeatureModel):
+    """Public deployment features with the Console-only WebApp base address."""
+
+    webapp_url: str = Field(
+        description=(
+            "WebApp frontend base URL, preserving its deployment base path. "
+            "Falls back to the Console frontend URL; an empty string means the same-origin root."
+        ),
+    )

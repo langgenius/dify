@@ -26,7 +26,7 @@ import {
   restoreWorkflowMutationOptions,
   workflowVersionHistoryInfiniteOptions,
   workflowVersionHistoryKey,
-} from '../workflow-queries'
+} from '@/service/workflow-queries'
 
 const mockWorkflowResponse = vi.hoisted(() => vi.fn())
 const mockRequest = vi.hoisted(() => vi.fn<typeof import('../base').request>())

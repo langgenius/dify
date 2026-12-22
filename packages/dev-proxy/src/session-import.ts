@@ -1,3 +1,5 @@
+export const SESSION_IMPORT_PATH = '/__session-import'
+
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const escapeHtml = (value: string) =>
@@ -53,5 +55,14 @@ ${error ? `<p role="alert">${escapeHtml(error)}</p>` : ''}
     {
       status,
       headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    },
+  )
+
+export const proxyRootResponse = () =>
+  new Response(
+    'dev-proxy is running. This port only proxies API requests; check sign-in on the app itself. ' +
+      `If the app is not signed in, import a session at ${SESSION_IMPORT_PATH}.\n`,
+    {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
     },
   )

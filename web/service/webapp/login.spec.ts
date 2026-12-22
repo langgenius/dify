@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { captureAppAccessScope } from '@/features/app-access-error/state'
-import { parseWebAppAddress, resolveWebAppAddress } from '../webapp-address'
+import { parseWebAppAddress, resolveWebAppAddress } from '@/service/webapp-address'
 import {
   getAnonymousWebAppPassport,
   getAuthenticatedWebAppPassport,
@@ -11,7 +11,7 @@ import {
   setWebAppAccessToken,
   setWebAppPassport,
   startWebAppAccountSession,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
 import {
   beginWebAppAccountLogin,
   cancelWebAppAccountLogin,

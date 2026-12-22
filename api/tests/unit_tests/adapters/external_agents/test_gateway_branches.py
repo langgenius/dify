@@ -25,6 +25,7 @@ from services.external_agents.protocol import (
     ConnectionSpec,
     GatewayError,
     GatewayReceipt,
+    GatewayUsageSource,
     NoAuth,
     SealedBearerAuth,
     SendRequest,
@@ -299,6 +300,17 @@ def test_reflected_secrets_preserve_only_safe_known_task_identity(carrier: str) 
                 "contextId": "ctx-1",
                 "status": {"state": "TASK_STATE_WORKING"},
             }
+
+
+def test_cancel_task_marks_response_received_when_receipt_validation_fails() -> None:
+    token = "private-token"
+    document = {**task(), "artifacts": [{"artifactId": "a", "parts": [{"url": f"https://files.example/{token}"}]}]}
+    with wire([response(document)], auth=BearerAuth(token)) as (adapter, spec, peer):
+        with pytest.raises(GatewayError) as failure:
+            adapter.cancel_task(spec, "task-1")
+        assert failure.value.code == "credential_reflection"
+        assert failure.value.response_received is True
+        assert len(peer.requests) == 1
         assert len(peer.requests) == 1
 
 
@@ -359,6 +371,99 @@ def test_stream_without_an_initial_task_remains_unknown(payload: bytes) -> None:
             adapter.send(spec, send_request(), streaming=True)
         assert failure.value.submission_unknown
         assert failure.value.known_receipt is None
+        assert len(peer.requests) == 1
+
+
+def test_many_artifact_updates_retain_last_accepted_receipt_and_order() -> None:
+    """Accumulated Parts and replacement metadata survive a later invalid event."""
+    initial = {"task": task(artifacts=[{"artifactId": "a", "parts": [{"text": "initial"}], "name": "old"}])}
+    updates = [
+        {
+            "artifactUpdate": {
+                "taskId": "task-1",
+                "contextId": "ctx-1",
+                "append": True,
+                "artifact": {"artifactId": "a", "parts": [{"text": str(index)}], "name": str(index)},
+            }
+        }
+        for index in range(100)
+    ]
+    invalid = {
+        "artifactUpdate": {
+            "taskId": "task-1",
+            "contextId": "ctx-1",
+            "append": True,
+            "artifact": {"artifactId": "missing", "parts": [{"text": "not admitted"}]},
+        }
+    }
+    with wire([stream(initial, *updates, invalid)]) as (adapter, spec, peer):
+        with pytest.raises(GatewayError) as failure:
+            adapter.send(spec, send_request(), streaming=True)
+        assert failure.value.code == "invalid_artifact_append"
+        receipt = failure.value.known_receipt
+        assert receipt is not None
+        assert receipt.payload["artifacts"] == [
+            {
+                "artifactId": "a",
+                "name": "99",
+                "parts": [{"text": "initial"}, *[{"text": str(index)} for index in range(100)]],
+            }
+        ]
+        assert len(peer.requests) == 1
+
+
+def test_sse_mixed_line_endings_and_distinct_artifacts_at_exact_event_limit() -> None:
+    """Only complete events count; multiple data lines and new artifacts preserve wire order."""
+    artifacts = [{"artifactId": identifier, "parts": [{"text": identifier}]} for identifier in ("first", "second")]
+    updates = [
+        {"artifactUpdate": {"taskId": "task-1", "contextId": "ctx-1", "artifact": artifact}} for artifact in artifacts
+    ]
+    status = {
+        "statusUpdate": {
+            "taskId": "task-1",
+            "contextId": "ctx-1",
+            "status": {"state": "TASK_STATE_COMPLETED"},
+            "metadata": {"usage": {"totalTokens": 5}},
+        }
+    }
+    body = (
+        b": heartbeat\r\n\r\n"
+        + b'data: {"task":\r\ndata: '
+        + json.dumps(task(metadata={"usage": {"totalTokens": 1}})).encode()
+        + b"}\r\n\r\n"
+        + b"data: "
+        + json.dumps(updates[0]).encode()
+        + b"\r\r"
+        + b"data: "
+        + json.dumps(updates[1]).encode()
+        + b"\n\n"
+        + b"data: "
+        + json.dumps(status).encode()
+        + b"\r\n\r\n"
+        + b"data: {incomplete"
+    )
+    with wire([stream(body)], limits=GatewayLimits(sse_events=5)) as (adapter, spec, peer):
+        receipt = adapter.send(spec, send_request(), streaming=True)
+        assert receipt.payload["artifacts"] == artifacts
+        assert receipt.payload["status"] == {"state": "TASK_STATE_COMPLETED"}
+        assert receipt.usage_carrier is not None
+        assert receipt.usage_carrier.source == GatewayUsageSource.STATUS_UPDATE
+        assert receipt.usage_carrier.value == {"totalTokens": 5}
+        assert len(peer.requests) == 1
+
+
+def test_sse_invalid_utf8_after_known_task_retains_last_valid_receipt() -> None:
+    initial = task(metadata={"usage": {"totalTokens": 1}})
+    with wire([stream({"task": initial}, b"data: \xff\n\n")]) as (adapter, spec, peer):
+        with pytest.raises(GatewayError) as failure:
+            adapter.send(spec, send_request(), streaming=True)
+        assert failure.value.code == "invalid_stream_event"
+        receipt = failure.value.known_receipt
+        assert receipt is not None
+        assert receipt.payload == initial
+        assert receipt.usage_carrier is not None
+        assert receipt.usage_carrier.source == GatewayUsageSource.TASK
+        assert not failure.value.submission_unknown
         assert len(peer.requests) == 1
 
 

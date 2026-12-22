@@ -6,7 +6,7 @@ import type {
   TenantListItemResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import { Select, SelectTrigger } from '@langgenius/dify-ui/select'
+import { Select, SelectIcon, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { WorkplaceSelectorContent } from '@/app/components/header/account-menu/workplace-selector'
 import { PlanBadge } from '@/app/components/header/plan-badge'
@@ -67,10 +67,10 @@ const AppliedEducationContent = ({
             }}
           >
             <SelectTrigger
-              className="h-12! w-fit max-w-full min-w-70 justify-between rounded-lg border-[0.5px] border-transparent bg-components-input-bg-normal px-3! py-1.5! hover:bg-state-base-hover"
+              className="h-12 w-fit max-w-full min-w-70 border-[0.5px] border-transparent px-3 py-1.5 hover:bg-state-base-hover"
               disabled={isSwitchingWorkspace}
             >
-              <span className="flex min-w-0 items-center gap-3">
+              <SelectValue className="flex items-center gap-3">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-components-icon-bg-blue-solid text-[14px]">
                   <span className="bg-linear-to-r from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text font-semibold text-shadow-shadow-1 uppercase opacity-90">
                     {workspaceName?.[0]?.toLocaleUpperCase()}
@@ -80,7 +80,8 @@ const AppliedEducationContent = ({
                   {workspaceName}
                 </span>
                 <PlanBadge plan={workspacePlan} />
-              </span>
+              </SelectValue>
+              <SelectIcon />
             </SelectTrigger>
             <WorkplaceSelectorContent workspaces={workspaces} />
           </Select>

@@ -42,7 +42,7 @@ const renderDescriptionWithLinks = (description: string): ReactNode => {
   return parts
 }
 
-type Props = Readonly<{
+type Props = {
   staticSchema?: boolean
   readOnly: boolean
   nodeId: string
@@ -55,7 +55,7 @@ type Props = Readonly<{
   onManageInputField?: () => void
   extraParams?: Record<string, unknown>
   providerType?: 'tool' | 'trigger'
-}>
+}
 
 export function ToolFormItem({
   readOnly,

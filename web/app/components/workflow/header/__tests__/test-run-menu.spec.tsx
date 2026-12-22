@@ -1,7 +1,7 @@
 import type { TestRunMenuRef, TriggerOption } from '../test-run-menu.types'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useRef } from 'react'
 import TestRunMenu from '../test-run-menu'
 import { TriggerType } from '../test-run-menu.types'
 
@@ -43,7 +43,7 @@ describe('TestRunMenu', () => {
     const onSelect = vi.fn()
 
     const Harness = () => {
-      const ref = React.useRef<TestRunMenuRef>(null)
+      const ref = useRef<TestRunMenuRef>(null)
 
       return (
         <>

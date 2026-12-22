@@ -4,6 +4,7 @@ import type {
   LoginStatusResponse,
   WebAppParametersResponse,
 } from '@dify/contracts/api/web/types.gen'
+import type { AppData } from '@/models/share'
 import { createContext, use } from 'react'
 
 type EntryParameters = Pick<
@@ -25,6 +26,7 @@ export type WebAppEntryState =
   | {
       status: 'ready' | 'connections-pending'
       account: 'loading' | 'unavailable' | 'anonymous' | 'authenticated'
+      app?: Pick<AppData, 'app_id' | 'mode'>
       parameters: EntryParameters
       canRun: boolean
       showSignIn: boolean
@@ -32,6 +34,7 @@ export type WebAppEntryState =
 
 /** A passport grants App access; only end_user login status identifies an account. */
 export function getWebAppEntryState({
+  app,
   parameters,
   loginStatus,
   loginStatusError = false,
@@ -39,6 +42,7 @@ export function getWebAppEntryState({
   appDataReady,
   hasError,
 }: {
+  app?: Pick<AppData, 'app_id' | 'mode'> | null
   parameters?: EntryParameters | null
   loginStatus?: LoginStatusResponse
   loginStatusError?: boolean
@@ -64,6 +68,7 @@ export function getWebAppEntryState({
   return {
     status: requiresConnections ? 'connections-pending' : 'ready',
     account,
+    ...(app && { app: { app_id: app.app_id, mode: app.mode } }),
     parameters,
     canRun: !requiresConnections,
     showSignIn: parameters.account_login_enabled && account === 'anonymous',

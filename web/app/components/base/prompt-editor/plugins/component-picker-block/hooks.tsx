@@ -11,7 +11,6 @@ import type {
   WorkflowVariableBlockType,
 } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { RiGlobalLine } from '@remixicon/react'
 import { $insertNodes } from 'lexical'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -106,7 +105,12 @@ export const usePromptOptions = (
           return (
             <PromptMenuItem
               title={t(($) => $['promptEditor.requestURL.item.title'], { ns: 'common' })}
-              icon={<RiGlobalLine className="size-4 text-util-colors-violet-violet-600" />}
+              icon={
+                <span
+                  aria-hidden="true"
+                  className="i-ri-global-line size-4 text-util-colors-violet-violet-600"
+                />
+              }
               disabled={!requestURLBlock.selectable}
               isSelected={isSelected}
               onClick={onSelect}
@@ -251,7 +255,7 @@ export const useExternalToolOptions = (
           return (
             <VariableMenuItem
               title={item.name}
-              icon={<AppIcon className="h-3.5! w-3.5!" icon={item} />}
+              icon={<AppIcon size="xs" className="size-3.5" icon={item} />}
               extraElement={<span className="text-xs text-text-tertiary">{item.variableName}</span>}
               queryString={queryString}
               isSelected={isSelected}
@@ -329,13 +333,14 @@ export const useOptions = (
   const variableOptions = useVariableOptions(variableBlock, queryString)
   const externalToolOptions = useExternalToolOptions(externalToolBlockType, queryString)
 
+  const showWorkflowVariables = workflowVariableBlockType?.show
+  const workflowVariables = workflowVariableBlockType?.variables
+  const selectableWorkflowVariables = workflowVariableBlockType?.selectableVariables
+  const showCurrent = currentBlockType?.show
+  const generatorType = currentBlockType?.generatorType
   const workflowVariableOptions = useMemo(() => {
-    if (!workflowVariableBlockType?.show) return []
-    const res = [
-      ...(workflowVariableBlockType.selectableVariables ??
-        workflowVariableBlockType.variables ??
-        []),
-    ]
+    if (!showWorkflowVariables) return []
+    const res = [...(selectableWorkflowVariables ?? workflowVariables ?? [])]
     if (errorMessageBlockType?.show && res.findIndex((v) => v.nodeId === 'error_message') === -1) {
       res.unshift({
         nodeId: 'error_message',
@@ -362,8 +367,8 @@ export const useOptions = (
         ],
       })
     }
-    if (currentBlockType?.show && res.findIndex((v) => v.nodeId === 'current') === -1) {
-      const title = currentBlockType.generatorType === 'prompt' ? 'current_prompt' : 'current_code'
+    if (showCurrent && res.findIndex((v) => v.nodeId === 'current') === -1) {
+      const title = generatorType === 'prompt' ? 'current_prompt' : 'current_code'
       res.unshift({
         nodeId: 'current',
         title,
@@ -378,13 +383,13 @@ export const useOptions = (
     }
     return res
   }, [
-    workflowVariableBlockType?.show,
-    workflowVariableBlockType?.variables,
-    workflowVariableBlockType?.selectableVariables,
+    showWorkflowVariables,
+    workflowVariables,
+    selectableWorkflowVariables,
     errorMessageBlockType?.show,
     lastRunBlockType?.show,
-    currentBlockType?.show,
-    currentBlockType?.generatorType,
+    showCurrent,
+    generatorType,
   ])
 
   return useMemo(() => {

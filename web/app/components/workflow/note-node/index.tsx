@@ -1,8 +1,7 @@
 import type { NodeProps } from 'reactflow'
 import type { NoteNodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useClickAway } from 'ahooks'
-import { memo, useRef } from 'react'
+import { memo, useEffect, useEffectEvent, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodeDataUpdate } from '../hooks/use-node-data-update'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
@@ -37,9 +36,28 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
   const { handleNodesCopy, handleNodesDuplicate, handleNodeDelete } = useNodesInteractions()
   const { handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
 
-  useClickAway(() => {
+  const handleDeselect = useEffectEvent(() => {
     handleNodeDataUpdateWithSyncDraft({ id, data: { selected: false } })
-  }, ref)
+  })
+
+  // NoteNode is a ReactFlow canvas node (not an overlay), so listen for outside clicks
+  // only while selected to dismiss its floating toolbar and selection ring.
+  useEffect(() => {
+    if (!data.selected) return
+
+    const handleDocumentClick = (event: MouseEvent) => {
+      const nodeElement = ref.current
+      if (!nodeElement) return
+      if (event.composedPath().includes(nodeElement)) return
+      if (event.target instanceof Node && nodeElement.contains(event.target)) return
+      handleDeselect()
+    }
+
+    document.addEventListener('click', handleDocumentClick)
+    return () => {
+      document.removeEventListener('click', handleDocumentClick)
+    }
+  }, [data.selected])
 
   return (
     <div

@@ -13,7 +13,7 @@ The spec phase ends when the human approves `difyctl/<app-slug>/spec.md`. Don't 
 5. Collect resources: models, tools and plugins, knowledge bases, credentials.
    - For each step that calls an outside service or needs a model, search first: `difyctl get tool --query <service>`, `difyctl get model --model-type llm`, `difyctl get knowledge_base --query <words>`, then `difyctl get marketplace plugin --query <service>`.
    - Show the human a short list per step, ranked by the tool rule in `build-workflow.md`: name, brief, publisher type, install count, installed and configured or not.
-   - If the best option needs something from the human (an API key, an install, a knowledge base to upload), ask for it.
+   - If the best option needs something from the human (an API key, an install, a knowledge base to upload), ask for it. The human enters an API key in Dify, never in the chat.
    - Record the human's choice and the options shown. Write an unknown item as open; never guess a name.
 6. Before you ask for approval, read the requirements back and ask "anything missing?". Each requirement needs a graph step and at least one acceptance case. Raise any gap with the human.
 7. Write the spec, check it against itself, and ask the human to review it.

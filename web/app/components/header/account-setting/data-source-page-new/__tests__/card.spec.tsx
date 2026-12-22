@@ -260,7 +260,7 @@ describe('Datasource Card', () => {
     const confirm = await screen.findByRole('button', { name: 'common.operation.confirm' })
     await user.click(confirm)
     await user.click(confirm)
-    expect(confirm).toBeDisabled()
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
     await expectCommand(`${endpoint}/delete`, {
       body: { credential_id: 'c1' },
     })

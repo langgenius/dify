@@ -42,6 +42,8 @@ class RBACPermission(StrEnum):
     APP_LOG_AND_ANNOTATION = "app_log_and_annotation"
     APP_DELETE = "app_delete"
     APP_ACCESS_CONFIG = "app_access_config"
+    APP_ACCESS_POINT_VIEW = "access_point_view"
+    APP_ACCESS_POINT_MANAGE = "access_point_manage"
 
     AGENT_CREATE = "agent_create"
     AGENT_TAG_MANAGE = "agent_tag_manage"
@@ -83,6 +85,9 @@ class RBACPermission(StrEnum):
 
     WORKSPACE_MEMBER_MANAGE = "workspace_member_manage"
     WORKSPACE_ROLE_MANAGE = "workspace_role_manage"
+    CHANNEL_MANAGE = "channel_manage"
+    CONTACT_MANAGE = "contact_manage"
+    CONTACT_VIEW = "contact_view"
     API_EXTENSION_MANAGE = "api_extension_manage"
     CUSTOMIZATION_MANAGE = "customization_manage"
     SKILL_VIEW = "skill_view"

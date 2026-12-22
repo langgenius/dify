@@ -89,7 +89,7 @@ export const useWorkflowInit = () => {
     workflowStore.getState().setFileUploadConfig(fileUploadConfigResponse)
   }, [fileUploadConfigResponse, workflowStore])
 
-  const handleGetInitialWorkflowData = useCallback(async (): Promise<void> => {
+  const handleGetInitialWorkflowData = async (): Promise<void> => {
     try {
       const res = await fetchAppWorkflowDraft(appDetail.id)
       const initialData = {
@@ -192,15 +192,7 @@ export const useWorkflowInit = () => {
       }
       await handleGetInitialWorkflowData()
     }
-  }, [
-    appACLCapabilities.canEdit,
-    appDetail,
-    getWorkflowDraftGraphForCanvas,
-    nodesTemplate,
-    edgesTemplate,
-    workflowStore,
-    setSyncWorkflowDraftHash,
-  ])
+  }
 
   const initWorkflowData = useEffectEvent(() => {
     void handleGetInitialWorkflowData()

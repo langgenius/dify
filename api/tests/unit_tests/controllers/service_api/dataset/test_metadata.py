@@ -17,10 +17,10 @@ from controllers.service_api.dataset.metadata import (
     DocumentMetadataEditServiceApi,
 )
 from machinery.context import RequestContext
-from services.errors.metadata import MetadataResourceNotFoundError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.knowledge_entities import MetadataArgs, MetadataOperationData
-from services.knowledge.metadata.application import MetadataInvalidActionError, MetadataService
+from services.knowledge.metadata.application import MetadataService
 
 CONTEXT = RequestContext(
     request_id="request-1",

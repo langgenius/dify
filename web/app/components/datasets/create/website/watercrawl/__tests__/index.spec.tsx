@@ -2,7 +2,6 @@ import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
@@ -18,10 +17,28 @@ vi.mock('@/next/navigation', () => ({
   }),
 }))
 
-vi.mock('@/service/datasets', () => ({
-  createWatercrawlTask: vi.fn(),
-  checkWatercrawlTaskStatus: vi.fn(),
+const { createWatercrawlTask, checkWatercrawlTaskStatus } = vi.hoisted(() => ({
+  createWatercrawlTask:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  checkWatercrawlTaskStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
 }))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'watercrawl' },
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': createWatercrawlTask,
+      'website.crawl.status.byJobId.get': checkWatercrawlTaskStatus,
+    }),
+  }
+})
 
 vi.mock('@/utils', () => ({
   sleep: vi.fn(() => Promise.resolve()),
@@ -270,8 +287,11 @@ describe('WaterCrawl', () => {
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://api-test.com',
-          options: crawlOptions,
+          body: {
+            url: 'https://api-test.com',
+            options: crawlOptions,
+            provider: 'watercrawl',
+          },
         })
       })
     })
@@ -300,7 +320,7 @@ describe('WaterCrawl', () => {
       // Assert - max_depth should be deleted from the request
       await waitFor(() => {
         const callArgs = mockCreateTask.mock.calls[0]![0]
-        expect(callArgs.options).not.toHaveProperty('max_depth')
+        expect(callArgs.body.options).not.toHaveProperty('max_depth')
       })
     })
 
@@ -392,7 +412,7 @@ describe('WaterCrawl', () => {
       )
       await user.click(screen.getByRole('button', { name: /run/i }))
       await waitFor(() => expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('1/5'))
-      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith('limit-job')
+      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith(statusInput('limit-job'))
       await act(async () => resume())
       await screen.findByText('Test Page Title')
       expect(props.onCheckedCrawlResultChange).toHaveBeenLastCalledWith([createCrawlResultItem()])
@@ -843,12 +863,15 @@ describe('WaterCrawl', () => {
       })
 
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
-        url: 'https://full-workflow.com',
-        options: props.crawlOptions,
+        body: {
+          url: 'https://full-workflow.com',
+          options: props.crawlOptions,
+          provider: 'watercrawl',
+        },
       })
       expect(mockCheckStatus).toHaveBeenCalledTimes(2)
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, 'full-workflow-job')
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, 'full-workflow-job')
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, statusInput('full-workflow-job'))
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, statusInput('full-workflow-job'))
       // Assert - checked results should be updated
       expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
         [1, 2, 3, 4, 5].map((index) =>

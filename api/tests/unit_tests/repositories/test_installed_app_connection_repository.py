@@ -4,14 +4,16 @@ from dataclasses import asdict
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Table, event, inspect, select, update
+from sqlalchemy import Table, delete, event, inspect, select, update
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql import Select
 
+from context.connection_execution import WorkspaceConnectionScope
+from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.installed_app_connection import InstalledAppConnectionConfiguration
-from models.model import App, Conversation, Message
+from models.model import App, Conversation, InstalledApp, Message
 from models.workflow import Workflow
 from repositories.installed_app_connection_repository import SQLAlchemyInstalledConnectionRepository
 from services.end_user_connections.errors import (
@@ -30,6 +32,110 @@ from tests.helpers.installed_app_connections import (
 @pytest.fixture
 def data(sqlite_session_factory: sessionmaker[Session]) -> InstalledConnectionData:
     return seed_installed_connections(sqlite_session_factory)
+
+
+def _move_to_other_workspace(sessions: sessionmaker[Session], data: InstalledConnectionData, change: str) -> None:
+    """Move one link of the fixture's owner chain to another active workspace.
+
+    The member stays active in some workspace and every other link keeps
+    matching, so only the tenant predicate guarding the moved link can reject it.
+    """
+    other_tenant = Tenant(name="Other workspace")
+    with sessions.begin() as session:
+        session.add(other_tenant)
+        session.flush()
+        if change == "membership":
+            # The member leaves the installation's workspace but remains active in another one.
+            session.execute(
+                delete(TenantAccountJoin).where(
+                    TenantAccountJoin.tenant_id == data.tenant.id,
+                    TenantAccountJoin.account_id == data.account.id,
+                )
+            )
+            session.add(
+                TenantAccountJoin(tenant_id=other_tenant.id, account_id=data.account.id, role=TenantAccountRole.NORMAL)
+            )
+        elif change == "installation_tenant":
+            session.execute(
+                update(InstalledApp).where(InstalledApp.id == data.installation.id).values(tenant_id=other_tenant.id)
+            )
+        elif change == "app_tenant":
+            session.execute(update(App).where(App.id == data.app.id).values(tenant_id=other_tenant.id))
+        elif change == "app_and_workflow_tenant":
+            # An installation of another workspace's published app; the app/workflow pair still agrees.
+            session.execute(update(App).where(App.id == data.app.id).values(tenant_id=other_tenant.id))
+            session.execute(update(Workflow).where(Workflow.id == data.workflow.id).values(tenant_id=other_tenant.id))
+        elif change == "workflow_tenant":
+            session.execute(update(Workflow).where(Workflow.id == data.workflow.id).values(tenant_id=other_tenant.id))
+        else:
+            raise AssertionError(change)
+
+
+@pytest.mark.parametrize("change", ["membership", "installation_tenant", "app_and_workflow_tenant", "workflow_tenant"])
+def test_graph_requires_every_owner_link_in_the_admitted_workspace(
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData, change: str
+) -> None:
+    repository = SQLAlchemyInstalledConnectionRepository(session_factory=sqlite_session_factory)
+    assert repository.graph(data.scope).installation.id == data.installation.id
+    _move_to_other_workspace(sqlite_session_factory, data, change)
+
+    with pytest.raises(ConnectionIdentityError):
+        repository.graph(data.scope)
+    with pytest.raises(ConnectionIdentityError):
+        repository.configuration(data.scope, None)
+
+
+def test_graph_rejects_a_scope_naming_another_workspace_for_a_cross_workspace_app(
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData
+) -> None:
+    """The scope tenant must own the installation, even when it owns the installed app."""
+    repository = SQLAlchemyInstalledConnectionRepository(session_factory=sqlite_session_factory)
+    app_owner = Tenant(name="App owner workspace")
+    with sqlite_session_factory.begin() as session:
+        session.add(app_owner)
+        session.flush()
+        session.execute(update(App).where(App.id == data.app.id).values(tenant_id=app_owner.id))
+        session.execute(update(Workflow).where(Workflow.id == data.workflow.id).values(tenant_id=app_owner.id))
+    scope = WorkspaceConnectionScope(
+        tenant_id=app_owner.id, installed_app_id=data.installation.id, account_id=data.account.id
+    )
+
+    with pytest.raises(ConnectionIdentityError):
+        repository.graph(scope)
+
+
+@pytest.mark.parametrize("change", ["membership", "installation_tenant", "app_tenant", "workflow_tenant"])
+def test_save_rejects_an_owner_link_moved_to_another_workspace_after_the_graph_read(
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData, change: str
+) -> None:
+    repository = SQLAlchemyInstalledConnectionRepository(session_factory=sqlite_session_factory)
+    graph = repository.graph(data.scope)
+    _move_to_other_workspace(sqlite_session_factory, data, change)
+
+    with pytest.raises(ConnectionIdentityError):
+        repository.save(data.scope, graph, data.configuration, None)
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(InstalledAppConnectionConfiguration.id)) is None
+
+
+def test_configuration_ignores_a_saved_row_owned_by_another_workspace(
+    sqlite_session_factory: sessionmaker[Session], data: InstalledConnectionData
+) -> None:
+    repository = SQLAlchemyInstalledConnectionRepository(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            InstalledAppConnectionConfiguration(
+                tenant_id=str(uuid4()),
+                installed_app_id=data.installation.id,
+                app_id=data.app.id,
+                account_id=data.account.id,
+                scope_id="",
+                connection_revision=data.revision,
+                connections=f'{{"root": "{data.credential.id}"}}',
+            )
+        )
+
+    assert repository.configuration(data.scope, None) is None
 
 
 def test_replacements_preserve_row_identity_and_allow_idempotent_saves(

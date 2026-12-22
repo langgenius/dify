@@ -5,6 +5,7 @@ import type {
 import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { registerWebAppEventTracker } from '@/app/components/base/amplitude/web-app-event'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
@@ -76,14 +77,15 @@ describe('sidebar workspace entry', () => {
     { hasTenant: true, destination: 'https://console.example.com/dify/' },
     { hasTenant: false, destination: 'https://console.example.com/dify/create-workspace' },
   ])('routes to $destination based on workspace membership', async ({ hasTenant, destination }) => {
+    const track = vi.fn()
+    onTestFinished(registerWebAppEventTracker(track))
     const account = mockRequests({
       account: () => Response.json({ ...profile, has_tenant: hasTenant }),
     })
     const screen = await renderSidebar()
 
-    await expect
-      .element(screen.getByRole('link', { name: buildAppLabel }))
-      .toHaveAttribute('href', destination)
+    const buildAppLink = screen.getByRole('link', { name: buildAppLabel })
+    await expect.element(buildAppLink).toHaveAttribute('href', destination)
     await expect
       .element(screen.getByRole('link', { name: accountLabel }))
       .toHaveAttribute('href', '/my-account')
@@ -96,6 +98,15 @@ describe('sidebar workspace entry', () => {
     expect(request.credentials).toBe('include')
     expect(request.headers.has('x-app-code')).toBe(false)
     expect(request.headers.has('x-app-passport')).toBe(false)
+
+    buildAppLink
+      .element()
+      .addEventListener('click', (event) => event.preventDefault(), { once: true })
+    await buildAppLink.click()
+    expect(track).toHaveBeenCalledExactlyOnceWith('end_user_to_builder_cta', {
+      entry_point: 'personal_apps',
+      has_workspace: hasTenant,
+    })
   })
 
   it('keeps the path prefix of a relative Console base URL', async () => {

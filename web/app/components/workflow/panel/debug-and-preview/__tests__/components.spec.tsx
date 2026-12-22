@@ -1,15 +1,14 @@
 import type { PaginatedConversationVariableResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, Ref } from 'react'
 import type { useWorkflowRun } from '../../../hooks/use-workflow-run'
 import type { ChatWrapperRefType } from '../index'
 import type Chat from '@/app/components/base/chat/chat'
 import type { ConversationVariable } from '@/app/components/workflow/types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
-import { createRef } from 'react'
+import { createRef, useImperativeHandle } from 'react'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
 import {
@@ -34,7 +33,6 @@ function ChatWrapper(props: Omit<ComponentProps<typeof ChatWrapperContent>, 'con
 type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
 const handleRun = vi.fn<HandleRun>()
 const callbacks = () => handleRun.mock.calls.at(-1)![1]!
-let emitter: EventEmitter<EventEmitterValue>
 const { mockRequest, submitHumanInputForm } = vi.hoisted(() => ({
   mockRequest: vi.fn(),
   submitHumanInputForm: vi.fn(),
@@ -109,13 +107,13 @@ vi.mock('@/app/components/base/chat/chat', () => ({
   ),
 }))
 
-function EventProbe() {
-  emitter = useEventEmitterContextContext().eventEmitter!
+function EventProbe({ emitterRef }: { emitterRef: Ref<EventEmitter<EventEmitterValue>> }) {
+  const { eventEmitter } = useEventEmitterContextContext()
+  useImperativeHandle(emitterRef, () => eventEmitter!, [eventEmitter])
   return null
 }
 const Providers = ({ children }: { children: React.ReactNode }) => (
   <EventEmitterContextProvider>
-    <EventProbe />
     <FeaturesProvider features={{ suggested: { enabled: true } }}>{children}</FeaturesProvider>
   </EventEmitterContextProvider>
 )
@@ -470,8 +468,10 @@ describe('debug-and-preview components', () => {
       const user = userEvent.setup()
       const onHide = vi.fn()
       const chatRef = createChatWrapperRef()
-      const view = (showConversationVariableModal = false) => (
-        <Providers>
+      const emitterRef = createRef<EventEmitter<EventEmitterValue>>()
+      const content = (showConversationVariableModal = false) => (
+        <>
+          <EventProbe emitterRef={emitterRef} />
           <ChatWrapper
             ref={chatRef}
             showConversationVariableModal={showConversationVariableModal}
@@ -479,37 +479,28 @@ describe('debug-and-preview components', () => {
             showInputsFieldsPanel={false}
             onHide={onHide}
           />
-        </Providers>
+        </>
       )
-      const { rerender } = renderWorkflowFlowComponent(
-        <ChatWrapper
-          ref={chatRef}
-          showConversationVariableModal={false}
-          onConversationModalHide={vi.fn()}
-          showInputsFieldsPanel={false}
-          onHide={onHide}
-        />,
-        {
-          nodes: [
-            createStartNode({
-              data: {
-                variables: [
-                  {
-                    type: InputVarType.textInput,
-                    variable: 'name',
-                    label: 'Name',
-                    default: 'Ada',
-                  },
-                ],
-              },
-            }),
-          ],
-          initialStoreState: {
-            inputs: { existing: 'value' },
-            conversationVariables: [createConversationVariable()],
-          },
+      const { rerender } = renderWorkflowFlowComponent(content(), {
+        nodes: [
+          createStartNode({
+            data: {
+              variables: [
+                {
+                  type: InputVarType.textInput,
+                  variable: 'name',
+                  label: 'Name',
+                  default: 'Ada',
+                },
+              ],
+            },
+          }),
+        ],
+        initialStoreState: {
+          inputs: { existing: 'value' },
+          conversationVariables: [createConversationVariable()],
         },
-      )
+      })
       await user.click(screen.getByRole('button', { name: 'send-chat' }))
       expect(handleRun).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -547,9 +538,9 @@ describe('debug-and-preview components', () => {
       )
       await user.click(screen.getByRole('button', { name: 'send-chat' }))
       sendChunk('Pending answer', 'answer-3', 'task-3')
-      act(() => emitter.emit({ type: 'unrelated-event' }))
+      act(() => emitterRef.current!.emit({ type: 'unrelated-event' }))
       expect(screen.getByLabelText('Response state')).toHaveTextContent('Responding')
-      act(() => emitter.emit({ type: EVENT_WORKFLOW_STOP }))
+      act(() => emitterRef.current!.emit({ type: EVENT_WORKFLOW_STOP }))
       expect(screen.getByLabelText('Response state')).toHaveTextContent('Idle')
       await waitFor(() =>
         expect(mockRequest).toHaveBeenCalledWith(
@@ -567,7 +558,7 @@ describe('debug-and-preview components', () => {
           },
         ]),
       )
-      rerender(view(true))
+      rerender(<Providers>{content(true)}</Providers>)
       expect(await screen.findByRole('dialog')).toBeInTheDocument()
       expect(await screen.findByText('{"latest":1}')).toBeInTheDocument()
     })

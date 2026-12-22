@@ -1,19 +1,20 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import Mock, create_autospec
 
 import httpx
 import pytest
 
 import services.extraction.processor as processor_module
 from core.rag.models.document import Document
+from domain.website_crawl.job_ref import WebsiteJobRef
+from domain.website_crawl.provider import WebsiteCrawlProvider
 from models.model import UploadFile
-from services.data_source.entities.website import WebsiteJobRef
-from services.data_source.website_service import WebsiteService
+from services.credentials.refresh import CredentialRefreshUnavailableError
+from services.data_source.website_crawl.contracts import CrawledPage, WebsiteSourceMode
+from services.data_source.website_crawl.errors import WebsiteCrawlJobError
 from services.extraction.contracts import (
     DatasourceType,
     ExtractedImage,
@@ -382,30 +383,21 @@ class TestExtractProcessorFileRouting:
             ExtractProcessor.extract(setting)
 
 
-@dataclass(frozen=True)
-class _WebsiteServiceDouble:
-    service: WebsiteService
-    crawl: Mock
-    scrape: Mock
+@dataclass
+class _RecordingWebsitePages:
+    """A website page reader that serves one scripted page and records how it was asked."""
 
+    page: CrawledPage | None = None
+    error: Exception | None = None
+    calls: list[tuple[WebsiteJobRef, str, WebsiteSourceMode, bool]] = field(default_factory=list)
 
-def _website_service(
-    *,
-    crawl_data: Mapping[str, object] | None = None,
-    scrape_data: Mapping[str, object] | None = None,
-) -> _WebsiteServiceDouble:
-    service = create_autospec(WebsiteService, instance=True)
-    crawl = Mock()
-    scrape = Mock()
-    crawl.return_value = dict(crawl_data) if crawl_data is not None else None
-    scrape.return_value = dict(scrape_data) if scrape_data is not None else None
-    service.get_crawl_url_data_by_ref.side_effect = crawl
-    service.get_scrape_url_data_by_ref.side_effect = scrape
-    return _WebsiteServiceDouble(
-        service=service,
-        crawl=crawl,
-        scrape=scrape,
-    )
+    def read_source_page(
+        self, job_ref: WebsiteJobRef, url: str, *, mode: WebsiteSourceMode, only_main_content: bool
+    ) -> CrawledPage | None:
+        self.calls.append((job_ref, url, mode, only_main_content))
+        if self.error is not None:
+            raise self.error
+        return self.page
 
 
 def _website_setting(provider: str, mode: str) -> ExtractSetting:
@@ -413,8 +405,8 @@ def _website_setting(provider: str, mode: str) -> ExtractSetting:
         datasource_type=DatasourceType.WEBSITE,
         website_info=WebsiteInfo(
             job_ref=WebsiteJobRef(
-                tenant_id="tenant",
-                provider=provider,
+                workspace_id="tenant",
+                provider=WebsiteCrawlProvider(provider),
                 provider_instance_id="0" * 64,
                 job_id="job",
             ),
@@ -470,23 +462,21 @@ class TestExtractProcessorDatasourceRouting:
         with pytest.raises(ValueError, match="must be resolved"):
             ExtractProcessor.extract(setting)
 
-    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl"])
-    @pytest.mark.parametrize("mode", ["crawl", "scrape"])
-    def test_extracts_firecrawl_and_watercrawl_by_stable_job_ref(self, provider: str, mode: str) -> None:
-        page = {
-            "markdown": f"{provider}-{mode}",
-            "source_url": "https://example.com/source",
-            "description": "description",
-            "title": "title",
-        }
-        website = _website_service(
-            crawl_data=page if mode == "crawl" else None,
-            scrape_data=page if mode == "scrape" else None,
+    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl", "jinareader"])
+    @pytest.mark.parametrize("mode", list(WebsiteSourceMode))
+    def test_extracts_a_website_page_by_stable_job_ref_and_mode(self, provider: str, mode: WebsiteSourceMode) -> None:
+        website = _RecordingWebsitePages(
+            page=CrawledPage(
+                title="title",
+                description="description",
+                source_url="https://example.com/source",
+                markdown=f"{provider}-{mode}",
+            )
         )
         setting = _website_setting(provider, mode)
         assert setting.website_info is not None
 
-        result = ExtractProcessor.extract(setting, website_service=website.service)
+        result = ExtractProcessor.extract(setting, website_pages=website)
 
         assert result.documents == [
             Document(
@@ -498,67 +488,45 @@ class TestExtractProcessorDatasourceRouting:
                 },
             )
         ]
-        if mode == "crawl":
-            website.crawl.assert_called_once_with(setting.website_info.job_ref, "https://example.com")
-            website.scrape.assert_not_called()
-        else:
-            website.crawl.assert_not_called()
-            website.scrape.assert_called_once_with(setting.website_info.job_ref, "https://example.com", True)
+        assert website.calls == [(setting.website_info.job_ref, "https://example.com", mode, True)]
 
-    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl"])
-    @pytest.mark.parametrize("mode", ["crawl", "scrape"])
-    def test_extract_returns_empty_when_website_service_has_no_page(self, provider: str, mode: str) -> None:
-        website = _website_service()
-
-        result = ExtractProcessor.extract(_website_setting(provider, mode), website_service=website.service)
+    @pytest.mark.parametrize("provider", ["firecrawl", "watercrawl", "jinareader"])
+    def test_extract_returns_empty_when_the_job_does_not_contain_the_page(self, provider: str) -> None:
+        result = ExtractProcessor.extract(_website_setting(provider, "crawl"), website_pages=_RecordingWebsitePages())
 
         assert result.documents == []
-
-    def test_extracts_jina_scrape_without_job_lookup(self) -> None:
-        website = _website_service(
-            crawl_data={
-                "content": "jina-content",
-                "url": "https://example.com/jina",
-                "description": "description",
-                "title": "title",
-            }
-        )
-        setting = _website_setting("jinareader", "scrape")
-        assert setting.website_info is not None
-
-        result = ExtractProcessor.extract(setting, website_service=website.service)
-
-        assert result.documents[0].page_content == "jina-content"
-        assert result.documents[0].metadata["source_url"] == "https://example.com/jina"
-        website.crawl.assert_called_once_with(
-            setting.website_info.job_ref,
-            "https://example.com",
-            use_job=False,
-        )
-        website.scrape.assert_not_called()
 
     def test_extract_unknown_website_mode_returns_empty_without_remote_read(self) -> None:
-        website = _website_service()
+        website = _RecordingWebsitePages()
 
-        result = ExtractProcessor.extract(
-            _website_setting("firecrawl", "unknown"),
-            website_service=website.service,
-        )
+        result = ExtractProcessor.extract(_website_setting("firecrawl", "unknown"), website_pages=website)
 
         assert result.documents == []
-        website.crawl.assert_not_called()
-        website.scrape.assert_not_called()
+        assert website.calls == []
 
     def test_extract_website_requires_explicit_service(self) -> None:
         with pytest.raises(ValueError, match="requires a website service"):
             ExtractProcessor.extract(_website_setting("firecrawl", "crawl"))
 
-    def test_extract_unsupported_website_provider(self) -> None:
-        with pytest.raises(ValueError, match="Unsupported website provider"):
-            ExtractProcessor.extract(
-                _website_setting("unknown", "crawl"),
-                website_service=_website_service().service,
-            )
+    def test_extract_reports_a_crawl_failure_with_its_message(self) -> None:
+        website = _RecordingWebsitePages(error=WebsiteCrawlJobError("Website provider endpoint has changed"))
+
+        with pytest.raises(ValueError, match="Website provider endpoint has changed"):
+            ExtractProcessor.extract(_website_setting("firecrawl", "crawl"), website_pages=website)
+
+    def test_extract_lets_a_temporarily_unavailable_refresh_through_for_a_retry(self) -> None:
+        website = _RecordingWebsitePages(error=CredentialRefreshUnavailableError())
+
+        with pytest.raises(CredentialRefreshUnavailableError):
+            ExtractProcessor.extract(_website_setting("firecrawl", "crawl"), website_pages=website)
+
+    def test_extract_rejects_a_page_without_content(self) -> None:
+        website = _RecordingWebsitePages(
+            page=CrawledPage(title="title", description=None, source_url="https://example.com", markdown=None)
+        )
+
+        with pytest.raises(ValueError, match="Website page has no content"):
+            ExtractProcessor.extract(_website_setting("watercrawl", "crawl"), website_pages=website)
 
     def test_extract_unsupported_datasource_type(self) -> None:
         with pytest.raises(ValueError, match="Unsupported datasource type"):
@@ -572,5 +540,5 @@ class TestExtractProcessorDatasourceRouting:
         with pytest.raises(AssertionError, match="website_info is required"):
             ExtractProcessor.extract(
                 ExtractSetting(datasource_type=DatasourceType.WEBSITE, website_info=None),
-                website_service=_website_service().service,
+                website_pages=_RecordingWebsitePages(),
             )

@@ -50,4 +50,4 @@ function richTextToMarkdown(text: RichText, separator = '\n\n') {
   return text.map(inlineToMarkdown).join(separator)
 }
 
-export { parseRichText, richTextToMarkdown }
+export { inlineToMarkdown, parseInline, parseRichText, richTextToMarkdown }

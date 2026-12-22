@@ -10,13 +10,11 @@ type VisualEditorProviderProps = {
 export const VisualEditorContextProvider = ({ children }: VisualEditorProviderProps) => {
   const storeRef = useRefWithInit(createVisualEditorStore)
 
-  return (
-    <VisualEditorContext.Provider value={storeRef.current}>{children}</VisualEditorContext.Provider>
-  )
+  return <VisualEditorContext value={storeRef.current}>{children}</VisualEditorContext>
 }
 
 export const MittProvider = ({ children }: { children: React.ReactNode }) => {
   const mitt = useMitt()
 
-  return <MittContext.Provider value={mitt}>{children}</MittContext.Provider>
+  return <MittContext value={mitt}>{children}</MittContext>
 }

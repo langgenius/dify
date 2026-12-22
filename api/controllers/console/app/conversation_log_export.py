@@ -156,16 +156,20 @@ def _resolve_log_export_scope(
     ):
         raise ForbiddenError()
 
+    scope = get_conversation_log_export_scope(request_context, app_id)
+    if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(scope.tenant_id):
+        raise PaidPlanRequiredError()
+    return scope
+
+
+def get_conversation_log_export_scope(request_context: RequestContext, app_id: UUID) -> ConsoleConversationScope:
+    """Resolve the conversation target after workspace and RBAC admission."""
     try:
-        scope = application_services().conversation_queries.get_log_export_scope(request_context, str(app_id))
+        return application_services().conversation_queries.get_log_export_scope(request_context, str(app_id))
     except ConsoleAppNotFoundError as exc:
         raise AppNotFoundError(str(exc)) from exc
     except NoPermissionError as exc:
         raise UnauthorizedError(str(exc)) from exc
-
-    if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(scope.tenant_id):
-        raise PaidPlanRequiredError()
-    return scope
 
 
 register_schema_models(console_ns, ConversationLogExportCreatePayload, LogExportEmailNotificationPayload)

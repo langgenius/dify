@@ -18,7 +18,7 @@ export function ExternalAgentServiceDetails({
           {t(($) => $['external.overview.serviceDetails'])}
           <span
             aria-hidden
-            className="ms-auto i-ri-arrow-down-s-line size-4 text-text-tertiary group-data-panel-open:rotate-180"
+            className="ms-auto i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
           />
         </CollapsibleTrigger>
       </h2>

@@ -1334,7 +1334,7 @@ def test_deleting_paused_root_app_retires_and_deletes_nested_participants(
         patch("services.app_service.current_user", None),
         patch("services.app_service.app_was_deleted.send"),
         patch("services.app_service.remove_app_and_related_data_task.delay"),
-        patch("services.app_service.WorkflowAgentRetirementService.retire_unowned"),
+        patch("services.app_service.retire_unowned_workflow_agents"),
         patch("services.app_service.SystemFeatureService.is_webapp_auth_enabled", return_value=False),
         patch("services.app_service.enqueue_agent_resource_collection") as collect,
     ):
