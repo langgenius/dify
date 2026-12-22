@@ -8,7 +8,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import { v4 as uuidV4 } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -170,6 +170,26 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   )
 
   const abortControllerRef = useRef<AbortController | null>(null)
+  const editorSignalRef = useRef<AbortSignal | null>(null)
+
+  const clearAbortController = useCallback(() => {
+    const controller = abortControllerRef.current
+    if (!controller) return
+    clearWindowDebugControllers(window as unknown as Record<string, unknown>, controller)
+    abortControllerRef.current = null
+  }, [])
+
+  useEffect(() => {
+    // A paused run can open a second stream that outlives the original request.
+    const editor = new AbortController()
+    editorSignalRef.current = editor.signal
+    return () => {
+      editor.abort()
+      // Trigger polling starts before the response is handed to streamEvents.
+      abortControllerRef.current?.abort()
+      clearAbortController()
+    }
+  }, [clearAbortController])
 
   const {
     handleWorkflowStarted,
@@ -234,6 +254,9 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       callback?: WorkflowRunCallbacks,
       options?: HandleRunOptions,
     ) => {
+      const ownerSignal = editorSignalRef.current
+      if (!ownerSignal || ownerSignal.aborted) return
+
       const runMode = options?.mode ?? TriggerType.UserInput
       discardExternalWaitRun()
       externalCallbacksRef.current = callback ?? {}
@@ -248,6 +271,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       })
       collaborativeWorkflow.setNodes(newNodes, false)
       await doSyncWorkflowDraft()
+      if (ownerSignal.aborted) return
 
       const {
         onWorkflowStarted,
@@ -269,7 +293,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         onHumanInputFormTimeout,
         onCompleted,
         ...restCallback
-      } = callback || {}
+      } = { ...callback, ownerSignal }
       workflowStore.setState({ historyWorkflowData: undefined })
       const workflowContainer = document.getElementById('workflow-container')
 
@@ -289,7 +313,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       }
 
       abortControllerRef.current?.abort()
-      abortControllerRef.current = null
+      clearAbortController()
 
       const {
         setWorkflowRunningData,
@@ -331,11 +355,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
           )
 
         return player
-      }
-
-      const clearAbortController = () => {
-        abortControllerRef.current = null
-        clearWindowDebugControllers(window as unknown as Record<string, unknown>)
       }
 
       const clearListeningStateInStore = () => {
@@ -516,6 +535,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       handleWorkflowNodeHumanInputFormFilled,
       handleWorkflowNodeHumanInputFormTimeout,
       discardExternalWaitRun,
+      clearAbortController,
     ],
   )
 
@@ -567,10 +587,10 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       // Also try the ref
       if (abortControllerRef.current) abortControllerRef.current.abort()
 
-      abortControllerRef.current = null
+      clearAbortController()
       setStoppedState()
     },
-    [appId, stopRun, workflowStore],
+    [appId, stopRun, workflowStore, clearAbortController],
   )
 
   const handleRestoreFromPublishedWorkflow = useCallback(

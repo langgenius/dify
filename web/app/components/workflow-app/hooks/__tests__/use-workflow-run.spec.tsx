@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type {
+  NodeFinishedResponse,
   WorkflowFinishedResponse,
   WorkflowPausedResponse,
   WorkflowStartedResponse,
@@ -317,6 +318,100 @@ it('saves the graph before running and applies streamed results to the real work
     appId: 'app-1',
     mode: 'workflow',
   })
+})
+
+it('ignores a late node result after leaving the editor without stopping the task', async () => {
+  const nodeFinished = createDeferred<NodeFinishedResponse>()
+  const trace = createNodeTracing({ node_id: 'node-1', node_type: BlockEnum.Start })
+  api.run.mockResolvedValueOnce(
+    eventStream([
+      started,
+      { ...started, event: 'node_started', data: trace },
+      nodeFinished.promise,
+    ]),
+  )
+  using toastError = vi.spyOn(toast, 'error')
+  const onCompleted = vi.fn()
+  const { result, store, unmount } = await setup()
+  await act(async () => result.current.run.handleRun({ inputs: {} }, { onCompleted }))
+  await waitFor(() =>
+    expect(result.current.flow.getNodes()[0]?.data._runningStatus).toBe(NodeRunningStatus.Running),
+  )
+  const running = store.getState().workflowRunningData
+  unmount()
+  await act(async () => {
+    nodeFinished.resolve({
+      ...started,
+      event: 'node_finished',
+      data: { ...trace, status: NodeRunningStatus.Succeeded },
+    })
+  })
+
+  expect(toastError).not.toHaveBeenCalled()
+  expect(store.getState().workflowRunningData).toBe(running)
+  expect(onCompleted).not.toHaveBeenCalled()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+})
+
+it('does not start a run if the editor unmounts while saving the draft', async () => {
+  const pending = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+  api.sync.mockReturnValueOnce(pending.promise)
+  const { result, unmount } = await setup()
+  let run: Promise<void>
+  act(() => {
+    run = result.current.run.handleRun({ inputs: {} })
+  })
+  await waitFor(() => expect(api.sync).toHaveBeenCalledOnce())
+  unmount()
+  await act(async () => {
+    pending.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+    await run
+  })
+  expect(api.run).not.toHaveBeenCalled()
+})
+
+it('stops waiting for a webhook when leaving the editor', async () => {
+  const pending = createDeferred<TriggerResponse>()
+  api.triggerRun.mockReturnValueOnce(pending.promise)
+  const { result, unmount } = await setup()
+  let run: Promise<void>
+  act(() => {
+    run = result.current.run.handleRun({}, undefined, {
+      mode: TriggerType.Webhook,
+      webhookNodeId: 'node-1',
+    })
+  })
+  await waitFor(() => expect(api.triggerRun).toHaveBeenCalledOnce())
+  unmount()
+  await act(async () => {
+    pending.resolve(eventStream([started]))
+    await run
+  })
+  expect(api.triggerRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.streamEvents).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+})
+
+it('detaches the resumed stream even after the original trigger stream has ended', async () => {
+  api.triggerRun.mockResolvedValueOnce(eventStream([started, paused]))
+  const pending = createDeferred<Awaited<ReturnType<typeof api.events>>>()
+  api.events.mockReturnValueOnce(pending.promise)
+  const onError = vi.fn()
+  const { result, unmount } = await setup()
+  await act(async () =>
+    result.current.run.handleRun(
+      {},
+      { onError },
+      { mode: TriggerType.Webhook, webhookNodeId: 'node-1' },
+    ),
+  )
+  await waitFor(() => expect(api.events).toHaveBeenCalledOnce())
+  unmount()
+  await act(async () => pending.reject(new DOMException('Aborted', 'AbortError')))
+  expect(onError).not.toHaveBeenCalled()
+  expect(api.events.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
 })
 
 it('marks the active node failed and reports the current trace in bounded analytics chunks', async () => {

@@ -288,11 +288,13 @@ export const applyStoppedState = (
   actions.setShowVariableInspectPanel(true)
 }
 
-export const clearWindowDebugControllers = (controllerTarget: Record<string, unknown>) => {
-  delete controllerTarget.__webhookDebugAbortController
-  delete controllerTarget.__pluginDebugAbortController
-  delete controllerTarget.__scheduleDebugAbortController
-  delete controllerTarget.__allTriggersDebugAbortController
+export const clearWindowDebugControllers = (
+  controllerTarget: Record<string, unknown>,
+  controller: AbortController,
+) => {
+  for (const key of Object.values(controllerKeyMap)) {
+    if (controllerTarget[key] === controller) delete controllerTarget[key]
+  }
 }
 
 export const buildTTSConfig = (resolvedParams: TTSParamsLike, pathname: string) => {

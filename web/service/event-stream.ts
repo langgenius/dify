@@ -63,6 +63,8 @@ export type AgentThoughtEvent = Omit<ThoughtItem, 'message_files'> & {
 export type StreamCallbacks = {
   /** The request goes to the public WebApp API, whose sign-in errors redirect instead of reporting. */
   isPublicAPI?: boolean
+  /** When the owner goes away, cancel the request and discard even buffered events and errors. */
+  ownerSignal?: AbortSignal
   onData?: IOnData
   onReasoning?: (reasoningChunk: ReasoningChunkResponse) => void
   onThought?: (thought: AgentThoughtEvent) => void
@@ -417,10 +419,17 @@ const consumeFrames = async (
  * callbacks, with the same events, order and error reporting as the legacy `ssePost`/`sseGet`.
  */
 export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks): void {
+  const { ownerSignal } = callbacks
+  if (ownerSignal?.aborted) return
+
   const abortController = new AbortController()
-  const isRequestCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
+  const signal = ownerSignal
+    ? AbortSignal.any([ownerSignal, abortController.signal])
+    : abortController.signal
+  const isSessionCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
+  const isRequestCurrent = () => !ownerSignal?.aborted && isSessionCurrent()
   callbacks.getAbortController?.(abortController)
-  request(streamRequestOptions(abortController.signal)).then(
+  request(streamRequestOptions(signal)).then(
     (output) => {
       if (!isRequestCurrent()) {
         abortController.abort()
