@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router'
 import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
 import ConsoleNotFound from './(console)/not-found'
-import { consoleTranslations } from './console-translations'
+import { bundledTranslations } from './bundled-translations'
 import RootLayout from './layout'
 import {
   AppRouteErrorBoundary,
@@ -49,7 +49,7 @@ const rootChildren: RouteObject[] = [
   },
   {
     path: 'account',
-    ...consoleTranslations,
+    ...bundledTranslations,
     ...lazyLayout(() => import('./account/layout')),
     children: [
       {
@@ -264,32 +264,37 @@ const rootChildren: RouteObject[] = [
     ...lazyLayout(() => import('./(webapp)/layout'), { routeGroup: '(webapp)' }),
     children: [
       {
-        path: 'agent/:token',
-        ...lazyPage(() => import('./(webapp)/agent/[token]/page')),
-      },
-      {
-        path: 'chat/:token',
-        ...lazyPage(() => import('./(webapp)/chat/[token]/page')),
-      },
-      {
-        path: 'chatbot/:token',
-        ...lazyPage(() => import('./(webapp)/chatbot/[token]/page')),
-      },
-      {
-        path: 'completion/:token',
-        ...lazyPage(() => import('./(webapp)/completion/[token]/page')),
-      },
-      {
-        path: 'environment/chat/:token',
-        ...lazyPage(() => import('./(webapp)/environment/chat/[token]/page')),
-      },
-      {
-        path: 'environment/workflow/:token',
-        ...lazyPage(() => import('./(webapp)/environment/workflow/[token]/page')),
-      },
-      {
-        path: 'workflow/:token',
-        ...lazyPage(() => import('./(webapp)/workflow/[token]/page')),
+        ...bundledTranslations,
+        children: [
+          {
+            path: 'agent/:token',
+            ...lazyPage(() => import('./(webapp)/agent/[token]/page')),
+          },
+          {
+            path: 'chat/:token',
+            ...lazyPage(() => import('./(webapp)/chat/[token]/page')),
+          },
+          {
+            path: 'chatbot/:token',
+            ...lazyPage(() => import('./(webapp)/chatbot/[token]/page')),
+          },
+          {
+            path: 'completion/:token',
+            ...lazyPage(() => import('./(webapp)/completion/[token]/page')),
+          },
+          {
+            path: 'environment/chat/:token',
+            ...lazyPage(() => import('./(webapp)/environment/chat/[token]/page')),
+          },
+          {
+            path: 'environment/workflow/:token',
+            ...lazyPage(() => import('./(webapp)/environment/workflow/[token]/page')),
+          },
+          {
+            path: 'workflow/:token',
+            ...lazyPage(() => import('./(webapp)/workflow/[token]/page')),
+          },
+        ],
       },
       {
         path: 'webapp-reset-password',
@@ -340,7 +345,7 @@ const rootChildren: RouteObject[] = [
 
   // (console) route group
   {
-    ...consoleTranslations,
+    ...bundledTranslations,
     lazy: () => import('./console-route'),
     handle: { routeGroup: '(console)' },
     children: [
