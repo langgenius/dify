@@ -2,6 +2,7 @@
 
 import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterListState } from './components/agent-roster-list'
+import type { CreateFromDSLDialogPayload } from '@/features/app-creation/dsl-dialog'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
@@ -44,7 +45,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   const queryClient = useQueryClient()
   const canImport = useCanImportAgents()
   // DSL import has no URL; it holds the file dropped on the roster, if any.
-  const [dslImport, setDSLImport] = useState<{ droppedFile?: File } | null>(null)
+  const [dslDialog] = useState(() => createDialogHandle<CreateFromDSLDialogPayload>())
   const [filters, setFilters] = useQueryStates(rosterFilters)
   const { keyword, filter: rosterFilter, created_by_me: createdByMe, tag_ids: urlTagIds } = filters
   const allStatusRef = useRef<HTMLButtonElement>(null)
@@ -147,7 +148,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
     <>
       <AppImportFileDrop
         disabled={!canImport}
-        onFileSelect={(file) => setDSLImport({ droppedFile: file })}
+        onFileSelect={(file) => dslDialog.openWithPayload({ droppedFile: file })}
         className="flex min-h-0 flex-1 flex-col"
       >
         <div
@@ -172,7 +173,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
                 void setFilters({ tag_ids: nextIds })
               }}
               onOpenTagManagement={openTagManagement}
-              onImportDSL={canImport ? () => setDSLImport({}) : undefined}
+              onImportDSL={canImport ? () => dslDialog.openWithPayload({}) : undefined}
             />
           </div>
 
@@ -191,16 +192,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
           <TagManagementDialogContent type="agent" />
         </Dialog>
       </AppImportFileDrop>
-      {canImport && (
-        <CreateFromDSLDialog
-          open={dslImport !== null}
-          listMode="agent"
-          droppedFile={dslImport?.droppedFile}
-          onOpenChange={(open) => {
-            if (!open) setDSLImport(null)
-          }}
-        />
-      )}
+      {canImport && <CreateFromDSLDialog handle={dslDialog} listMode="agent" />}
     </>
   )
 }

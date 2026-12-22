@@ -922,7 +922,7 @@ class ExternalObservabilityRepository:
         """
         invocation, call, parent = ExternalAgentInvocation, AgentCall, AgentCallParentRun
         root = aliased(AgentCallParentRun)
-        # Match the production entry points of InvokeFrom.is_production_app_invoke.
+        # Explore and scheduled runs can have an account principal, just like Preview.
         app_run = (
             select(Message.id)
             .where(

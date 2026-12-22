@@ -17,7 +17,8 @@ from core.app.entities.app_invoke_entities import (
     ModelConfigWithCredentialsEntity,
 )
 from core.credit_usage import CreditUsageAppType
-from core.entities.provider_entities import ProviderQuotaType, QuotaConfiguration, QuotaUnit, SystemConfiguration
+from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
+from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created
 from models import AppMode, Message
 from models.provider import ProviderType

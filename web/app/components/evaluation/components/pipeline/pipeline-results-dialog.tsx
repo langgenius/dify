@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { EvaluationResourceProps } from '../../types'
 import {
@@ -13,13 +14,12 @@ import {
 import { useTranslation } from 'react-i18next'
 import PipelineResultsPreview from './pipeline-results-preview'
 
-type PipelineResultsDialogProps = EvaluationResourceProps & {
-  runId: string | null
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /** Where focus returns on close, since the dialog is opened from state, not a trigger. */
-  finalFocus?: RefObject<HTMLElement | null>
-}
+type PipelineResultsDialogProps = EvaluationResourceProps &
+  Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
+    runId: string | null
+    /** Where focus returns on close, since the dialog is opened from state, not a trigger. */
+    finalFocus?: RefObject<HTMLElement | null>
+  }
 
 const PipelineResultsDialog = ({
   resourceType,

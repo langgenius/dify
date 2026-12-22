@@ -155,6 +155,8 @@ find the member it should offer.
 `test_list_knowledge_bases_looks_its_bases_up_by_id_so_a_large_workspace_hides_none`;
 `api/tests/unit_tests/repositories/workspace/test_workspace_repository.py` ›
 `test_member_pages_scope_search_and_resolve_only_page_roles`;
+`api/tests/unit_tests/repositories/agent/test_agent_observability_repository.py` ›
+`test_list_logs_keeps_filter_ids_and_resolves_session_ids_within_each_source`;
 `api/tests/unit_tests/services/authorization_server/test_connections.py` ›
 `test_newer_sign_ins_on_another_server_never_hide_an_openapi_one`.
 

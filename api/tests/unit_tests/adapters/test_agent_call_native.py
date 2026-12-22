@@ -494,15 +494,17 @@ def test_native_terminal_is_visible_in_agent_logs_without_expanding_explicit_sou
                 app=app, agent_id=native.target.id, conversation_id=conversation_id, params=params
             )
             if sources in (("api",), ("dev",)):
-                assert listing["data"] == detail["data"] == []
+                assert listing["data"] == []
+                assert detail.data == ()
             else:
                 (row,) = listing["data"]
                 assert row["conversation_id"] == conversation_id
                 assert row["is_sub_agent"] is True
                 assert row["message_count"] == 1
-                (message,) = detail["data"]
-                assert message["message_id"] == call_id
-                assert message["answer"] == "child result"
+                (message,) = detail.data
+                assert message.message_id == call_id
+                assert message.answer == "child result"
+                assert detail.webapp_sources == {"agent_call"}
 
 
 def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(native: _Native) -> None:

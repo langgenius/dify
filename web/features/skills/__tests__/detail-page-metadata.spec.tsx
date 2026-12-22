@@ -32,7 +32,7 @@ describe('SkillDetailPage metadata', () => {
       }),
     )
     expect(
-      await screen.findByRole('combobox', { name: 'common.tag.selectorPlaceholder' }),
+      await screen.findByRole('searchbox', { name: 'common.tag.selectorPlaceholder' }),
     ).toHaveFocus()
     await user.click(screen.getByRole('option', { name: 'Search' }))
 
@@ -114,7 +114,7 @@ describe('SkillDetailPage metadata', () => {
       }),
     )
     await user.type(
-      await screen.findByRole('combobox', {
+      await screen.findByRole('searchbox', {
         name: 'common.tag.selectorPlaceholder',
       }),
       'BrandNew',
@@ -202,7 +202,11 @@ describe('SkillDetailPage metadata', () => {
       resolveMutation(nextDetail)
     })
 
-    expect(await screen.findByText('Search')).toBeInTheDocument()
+    expect(
+      await within(
+        screen.getByRole('region', { name: /skillManagement\.detail\.fileCount/ }),
+      ).findByText('Search'),
+    ).toBeInTheDocument()
     expect(addTagButton).toBeEnabled()
   })
 

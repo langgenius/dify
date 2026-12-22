@@ -161,6 +161,7 @@ class AgentLogConversationItemResponse(ResponseModel):
     conversation_id: str
     title: str | None = None
     end_user_id: str | None = None
+    end_user_session_id: str | None = None
     account_id: str | None = None
     message_count: int
     user_rate: float | None = None
@@ -192,7 +193,8 @@ class AgentLogFeedbackResponse(ResponseModel):
 
 
 class AgentLogMessageItemResponse(ResponseModel):
-    id: str
+    # Console exposes the same identifier under both names.
+    id: str = Field(validation_alias="message_id")
     message_id: str
     conversation_id: str
     query: str

@@ -868,19 +868,21 @@ def test_stop_display_keeps_partial_work_and_distinguishes_an_unconfirmed_reques
     assert detail.status == CallLogStatus.STOPPED
     message = make_message(query="task", answer="partial", inputs={}, message={})
     message.message_metadata = json.dumps({"agent_stop_requested": True})
-    view = AgentObservabilityQueries.serialize_log_message(message)
-    assert view["answer"] == "partial"
-    assert view["status"] != "stopped"
-    assert "requested" in view["error"]
+    view = AgentObservabilityQueries._webapp_message(message, (), ())
+    assert view.answer == "partial"
+    assert view.status != "stopped"
+    assert view.error is not None
+    assert "requested" in view.error
     message.message_metadata = json.dumps({"agent_stop_confirmed": True})
-    view = AgentObservabilityQueries.serialize_log_message(message)
-    assert view["status"] == "stopped"
-    assert view["answer"] == "partial"
+    view = AgentObservabilityQueries._webapp_message(message, (), ())
+    assert view.status == "stopped"
+    assert view.answer == "partial"
     for code, expected in (("native_run_stopped", "stopped"), ("native_run_failed", "failed")):
         message.message_metadata = "{}"
         message.error = code
         message.answer = ""
-        view = AgentObservabilityQueries.serialize_log_message(message)
-        assert view["status"] == expected
-        assert expected in view["error"]
-        assert code not in view["error"]
+        view = AgentObservabilityQueries._webapp_message(message, (), ())
+        assert view.status == expected
+        assert view.error is not None
+        assert expected in view.error
+        assert code not in view.error

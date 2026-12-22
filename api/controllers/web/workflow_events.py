@@ -84,7 +84,7 @@ class WorkflowEventsApi(WebApiResource):
                 creator_user=creator,
             )
 
-            payload = response.model_dump(mode="json")
+            payload = response.to_ignore_detail_dict()
             payload["event"] = response.event.value
 
             def _generate_finished_events() -> Generator[str]:

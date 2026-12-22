@@ -25,7 +25,6 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelLoadBalancingConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -36,6 +35,7 @@ from core.entities.provider_entities import (
 )
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly, create_model_type_instance
+from enums.provider import ProviderQuotaType
 from extensions.ext_database import db
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType

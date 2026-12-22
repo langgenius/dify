@@ -1,14 +1,18 @@
-"""Framework-independent inputs and query port for Agent observability."""
+"""Framework-independent inputs, records and query ports for Agent observability."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
 from machinery.context import RequestContext
 from services.entities.log_identity import ConsoleLogIdentity
+from services.entities.message_entities import MessageAgentThoughtRecord
+
+AGENT_LOG_DEBUGGER_SOURCE = "debugger"
 
 
 class AgentObservabilityNotFoundError(Exception):
@@ -46,6 +50,63 @@ class AgentLogQuery:
     end: str | None
     end_user_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogFeedback:
+    """One user or operator rating, with optional written feedback."""
+
+    rating: str
+    content: str | None
+    from_source: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogMessage:
+    """A detached WebApp message or a Workflow execution identified by its execution ID.
+
+    The two optional actor IDs identify the caller when recorded. Successful
+    messages have no error. Only WebApp messages support feedback and thoughts.
+    """
+
+    message_id: str
+    conversation_id: str
+    query: str
+    answer: str
+    status: str
+    error: str | None
+    from_end_user_id: str | None
+    from_account_id: str | None
+    message_tokens: int
+    answer_tokens: int
+    total_tokens: int
+    total_price: str
+    currency: str
+    latency: float
+    created_at: datetime
+    updated_at: datetime
+    feedback_enabled: bool
+    feedbacks: tuple[AgentLogFeedback, ...]
+    agent_thoughts: tuple[MessageAgentThoughtRecord, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentLogMessagePage:
+    """Detached messages and their runtime binding in the admitted workspace.
+
+    WebApp invocation sources come only from messages retained after merging,
+    deduplication and pagination. Workflow executions contribute no source.
+    """
+
+    agent_id: str
+    app_id: str
+    conversation_id: str
+    webapp_sources: frozenset[str]
+    data: tuple[AgentLogMessage, ...]
+    page: int
+    limit: int
+    total: int
+    has_more: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -105,8 +166,45 @@ class AgentStatisticsQuery:
     end: str | None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentStatisticsAggregate:
+    """Unrounded usage counts, price and latency in seconds for one reporting interval."""
+
+    message_count: int
+    conversation_count: int
+    end_user_count: int
+    token_count: int
+    total_price: Decimal
+    avg_latency: float
+    latency_sum: float
+    answer_tokens: int
+    like_count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AgentDailyStatistics:
+    """One aggregate per local date for each source, with absent or unrequested sources empty."""
+
+    webapp: Mapping[str, AgentStatisticsAggregate]
+    workflow: Mapping[str, AgentStatisticsAggregate]
+    chatflow: Mapping[str, AgentStatisticsAggregate]
+
+
+class AgentStatisticsStore(Protocol):
+    def read_daily_statistics(
+        self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery
+    ) -> AgentDailyStatistics:
+        """Return detached per-source rows for the admitted Agent after closing the read session.
+
+        Multiple sources may contribute rows for the same local date. Raise
+        AgentObservabilityNotFoundError for an unavailable Agent or runtime App
+        and ValueError for an invalid source or time range.
+        """
+        ...
+
+
 class AgentObservability(Protocol):
-    """Query a tenant-owned Agent's runtime logs and statistics."""
+    """Query a tenant-owned Agent's runtime logs and exports."""
 
     def visible_caller_ids(self, context: RequestContext) -> frozenset[str] | None:
         """Resolve the reader's workspace Agent visibility. None means unrestricted, failure returns empty."""
@@ -118,8 +216,13 @@ class AgentObservability(Protocol):
 
     def list_log_messages(
         self, context: RequestContext, agent_id: str, conversation_id: str, query: AgentLogQuery
-    ) -> dict[str, object]:
-        """Return a detached page of matching messages for a conversation."""
+    ) -> AgentLogMessagePage:
+        """Return the admitted Agent's detached message page without recording a read.
+
+        Order by whole seconds and ID, counting each matching ID once. Read
+        feedback and tool activity only for the WebApp messages on this page.
+        Raise AgentObservabilityNotFoundError for an unavailable Agent or runtime App.
+        """
         ...
 
     def list_log_sources(self, context: RequestContext, agent_id: str) -> dict[str, object]:
@@ -175,8 +278,4 @@ class AgentObservability(Protocol):
         Raise AgentObservabilityNotFoundError if the Agent or backing App is unavailable.
         Return detached rows without holding a database session open between batches.
         """
-        ...
-
-    def statistics(self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery) -> dict[str, object]:
-        """Return the requested summary in the admitted account's timezone."""
         ...

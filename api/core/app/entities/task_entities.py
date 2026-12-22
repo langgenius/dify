@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Final, Literal, override
 
 from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -122,8 +122,15 @@ class StreamResponse(BaseModel):
     StreamResponse entity
     """
 
+    hidden_details: ClassVar[frozenset[str]] = frozenset()
+    """The ``data`` fields ``to_ignore_detail_dict`` leaves out."""
+
     event: StreamEvent
     task_id: str
+
+    def to_ignore_detail_dict(self) -> dict[str, Any]:
+        """Return the event as people who only use the published app may see it."""
+        return self.model_dump(mode="json", exclude={"data": set(self.hidden_details)})
 
 
 class ErrorStreamResponse(StreamResponse):
@@ -260,6 +267,8 @@ class WorkflowFinishStreamResponse(StreamResponse):
     WorkflowFinishStreamResponse entity
     """
 
+    hidden_details = frozenset({"total_tokens"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -288,6 +297,8 @@ class WorkflowPauseStreamResponse(StreamResponse):
     """
     WorkflowPauseStreamResponse entity
     """
+
+    hidden_details = frozenset({"total_tokens"})
 
     class Data(BaseModel):
         """
@@ -438,6 +449,7 @@ class NodeStartStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self) -> dict[str, JsonValue]:
         return {
             "event": self.event.value,
@@ -495,6 +507,7 @@ class NodeFinishStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self) -> dict[str, JsonValue]:
         return {
             "event": self.event.value,
@@ -560,6 +573,7 @@ class NodeRetryStreamResponse(StreamResponse):
     workflow_run_id: str
     data: Data
 
+    @override
     def to_ignore_detail_dict(self):
         return {
             "event": self.event.value,
@@ -589,10 +603,15 @@ class NodeRetryStreamResponse(StreamResponse):
         }
 
 
+_CONTAINER_NODE_DETAILS: Final = frozenset({"inputs", "outputs", "total_tokens", "execution_metadata"})
+
+
 class IterationNodeStartStreamResponse(StreamResponse):
     """
     NodeStartStreamResponse entity
     """
+
+    hidden_details = frozenset({"inputs"})
 
     class Data(BaseModel):
         """
@@ -642,6 +661,8 @@ class IterationNodeCompletedStreamResponse(StreamResponse):
     NodeCompletedStreamResponse entity
     """
 
+    hidden_details = _CONTAINER_NODE_DETAILS
+
     class Data(BaseModel):
         """
         Data entity
@@ -675,6 +696,8 @@ class LoopNodeStartStreamResponse(StreamResponse):
     NodeStartStreamResponse entity
     """
 
+    hidden_details = frozenset({"inputs"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -700,6 +723,8 @@ class LoopNodeNextStreamResponse(StreamResponse):
     NodeStartStreamResponse entity
     """
 
+    hidden_details = frozenset({"pre_loop_output"})
+
     class Data(BaseModel):
         """
         Data entity
@@ -723,6 +748,8 @@ class LoopNodeCompletedStreamResponse(StreamResponse):
     """
     NodeCompletedStreamResponse entity
     """
+
+    hidden_details = _CONTAINER_NODE_DETAILS
 
     class Data(BaseModel):
         """
