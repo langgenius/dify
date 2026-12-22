@@ -9,6 +9,7 @@ import {
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
+import { setPreloadableRoutes } from '@/app/route-code'
 import { createTestQueryClient } from '@/test/query-client'
 import {
   DEFAULT_FOCUS_INTENT_DELAY_MS,
@@ -23,12 +24,14 @@ function createFreshQueryClient(withErrorToast = false) {
 }
 
 function PrefetchTarget({
+  href,
   enabled = true,
   hoverDelayMs,
   focusDelayMs,
   prefetchOnPointerDown,
   onPrefetch,
 }: {
+  href?: string
   enabled?: boolean
   hoverDelayMs?: number
   focusDelayMs?: number
@@ -36,6 +39,7 @@ function PrefetchTarget({
   onPrefetch: Parameters<typeof usePrefetchOnIntent>[0]['onPrefetch']
 }) {
   const handlers = usePrefetchOnIntent({
+    href,
     enabled,
     hoverDelayMs,
     focusDelayMs,
@@ -122,6 +126,21 @@ describe('usePrefetchOnIntent', () => {
       id: 'item-1',
       name: 'Prefetched',
     })
+  })
+
+  it('downloads the page code of the link together with its queries', () => {
+    const lazy = vi.fn(async () => ({}))
+    setPreloadableRoutes([{ path: 'target', lazy }])
+    onTestFinished(() => setPreloadableRoutes([]))
+    renderTarget(createFreshQueryClient(), { href: '/target', onPrefetch: () => {} })
+
+    fireEvent.pointerEnter(screen.getByRole('link', { name: 'Target link' }))
+    expect(lazy).not.toHaveBeenCalled()
+    act(() => {
+      vi.advanceTimersByTime(DEFAULT_HOVER_INTENT_DELAY_MS)
+    })
+
+    expect(lazy).toHaveBeenCalledOnce()
   })
 
   it('fires 0 requests on rapid focus/blur and 1 request on sustained keyboard focus', async () => {

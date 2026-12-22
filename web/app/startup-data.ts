@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router'
+import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
 import { delay } from 'es-toolkit/promise'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -70,7 +71,7 @@ export const translationsLoader = loadOnce(loadTranslations)
 /** For routes that need a signed-in account and every translation. */
 export const accountLoader = loadOnce(loadAccount)
 
-const retryUnlessSignedOut = (failureCount: number, error: Error) =>
+const retryUnlessSignedOut = (failureCount: number, error: unknown) =>
   !isUnauthorizedError(error) && failureCount < 3
 
 /**
@@ -89,6 +90,25 @@ export const consoleLoader = loadOnce(() => {
     settleSoon(queryClient.query({ ...consoleQuery.features.get.queryOptions(), ...options })),
   ])
 })
+
+/**
+ * Starts the requests for a page's own data next to those of `consoleLoader`, instead of after the
+ * first render. The route does not wait for them: the page shows its own loading and error states.
+ */
+export const pageDataLoader = (pathname: '/' | '/apps' | '/datasets') =>
+  loadOnce(async (request) => {
+    // Part of the navigation's chunk. A static import would add every list's code to the entry.
+    void import('./components/main-nav/route-prefetch')
+      .then(({ startPageQueries }) =>
+        startPageQueries({
+          queryClient: getQueryClient(),
+          href: pathname + new URL(request.url).search,
+          locale: getRootI18n().language as Locale,
+          retry: retryUnlessSignedOut,
+        }),
+      )
+      .catch(reportClientError)
+  })
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>

@@ -9,6 +9,7 @@ import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
+  pageDataLoader,
   systemFeaturesLoader,
 } from '../startup-data'
 
@@ -112,6 +113,47 @@ describe('startup data loaders', () => {
     ])
       expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
   })
+
+  it('starts the page requests with the filters of the URL and does not wait for them', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+
+    await expect(
+      runLoader(pageDataLoader('/apps'), '/apps?category=workflow&keywords=sales'),
+    ).resolves.toBeNull()
+
+    await vi.waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([input]) => new URL((input as Request).url))
+      const list = urls.find(({ pathname }) => pathname.endsWith('/apps'))
+      expect(list?.searchParams.get('mode')).toBe('workflow')
+      expect(list?.searchParams.get('name')).toBe('sales')
+      expect(urls.some(({ pathname }) => pathname.endsWith('/apps/starred'))).toBe(true)
+    })
+  })
+
+  it.each([true, false])(
+    'requests the home banners only when they are on: %s',
+    async (enable_explore_banner) => {
+      const requested: string[] = []
+      fetchMock.mockImplementation(async (input) => {
+        const { pathname } = new URL((input as Request).url)
+        requested.push(pathname.replace(/^.*\/console\/api/, ''))
+        return json(
+          pathname.endsWith('/system-features')
+            ? createSystemFeaturesFixture({ enable_explore_banner })
+            : {},
+        )
+      })
+
+      await runLoader(pageDataLoader('/'), '/')
+      await vi.waitFor(() => expect(requested).toContain('/apps/recent'))
+      await vi.waitFor(() =>
+        expect(getQueryClient().getQueryData(systemFeaturesQueryOptions().queryKey)).toBeDefined(),
+      )
+      await vi.waitFor(() => expect(getQueryClient().isFetching()).toBe(0))
+
+      expect(requested.includes('/explore/banners')).toBe(enable_explore_banner)
+    },
+  )
 
   it('loads the namespaces a route asks for', async () => {
     await runLoader(namespacesLoader('login'))
