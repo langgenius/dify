@@ -42,18 +42,19 @@ class SavedApp:
     """The draft an in-place update starts from: as stored, as export showed it, and its private Agents by step."""
 
     saved_workflow: dict[str, Any] = field(repr=False)
-    shown_workflow: dict[str, Any]
+    shown_app: Mapping[str, Any]
     agents: Mapping[str, AgentPackageExportSource]
     jobs: Mapping[str, WorkflowNodeJobConfig]
     token: str
 
-    def workflow(self, sent: Mapping[str, Any]) -> dict[str, Any]:
-        """The sent ``workflow`` section with every stored value export hid and the editor left as shown.
+    def workflow(self, sent_app: Mapping[str, Any]) -> dict[str, Any]:
+        """The ``workflow`` section of the sent app, with every stored value export hid and the editor left as shown.
 
         An HTTP step in ``moved_steps`` keeps the sign-in it was sent with, so its saved key is gone.
         """
-        kept = keep_hidden(self.saved_workflow, self.shown_workflow, dict(sent))
-        moved = moved_steps(self.shown_workflow, sent)
+        sent = sent_app["workflow"]
+        kept = keep_hidden(self.saved_workflow, self.shown_app["workflow"], dict(sent))
+        moved = moved_steps(self.shown_app, sent_app)
         if not moved:
             return kept
         sent_data = {node["id"]: node["data"] for node in sent["graph"]["nodes"]}
@@ -132,7 +133,7 @@ def kept_values_token(session: Session, draft: Workflow, *, lock_app: bool = Fal
 def read_saved_app(session: Session, app: App) -> SavedApp:
     """The app's draft as an in-place update needs it, read in ``session`` without writing.
 
-    Precondition: ``app`` is a workflow or chatflow with a draft. ``shown_workflow`` is built with the options the
+    Precondition: ``app`` is a workflow or chatflow with a draft. ``shown_app`` is built with the options the
     editable folder's export uses, so it equals what the editor was given.
     """
     # app_dsl_service imports this module, so its export code is imported here.
@@ -165,7 +166,7 @@ def read_saved_app(session: Session, app: App) -> SavedApp:
     )
     return SavedApp(
         saved_workflow=saved,
-        shown_workflow=shown,
+        shown_app=export,
         # Assets are included, so every source is a full export source.
         agents={
             binding.node_id: package

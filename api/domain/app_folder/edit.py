@@ -8,7 +8,7 @@ is compared must have the same form.
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from domain.app_folder.document import WORKFLOW_KEY, AppFolder, JsonMapping, mapping
+from domain.app_folder.document import AppFolder
 from domain.app_folder.graph import PreparedGraph, kept_settings, prepare_graph
 from domain.app_folder.steps import StepSchema
 from domain.workflow.http_keys import TypedKey, keys_after
@@ -28,7 +28,7 @@ class AppEdit:
 
         Precondition: the graph of ``sent`` is well formed.
         """
-        keys = keys_after(self.typed_keys, shown=_workflow(self.shown), sent=_workflow(self.sent))
+        keys = keys_after(self.typed_keys, shown=self.shown.app, sent=self.sent.app)
         return prepare_graph(self.sent.graph, shown=self.shown.graph, schema=schema, saved_keys=keys)
 
     def kept_settings(self, completed: AppFolder, schema: StepSchema) -> dict[str, list[str]]:
@@ -38,10 +38,6 @@ class AppEdit:
     def keys_after(self, stored: AppFolder) -> dict[str, TypedKey]:
         """The saved API keys, where each one that would go somewhere else now fits no step.
 
-        ``stored`` is the completed app with references as the app stores them.
+        ``stored`` is the edited app complete, with references as the app stores them and what its Agents leave out.
         """
-        return keys_after(self.typed_keys, shown=_workflow(self.current), sent=_workflow(stored))
-
-
-def _workflow(folder: AppFolder) -> JsonMapping:
-    return mapping(folder.app.get(WORKFLOW_KEY))
+        return keys_after(self.typed_keys, shown=self.current.app, sent=stored.app)

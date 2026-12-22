@@ -449,7 +449,7 @@ class AppDslService:
                     saved_app = read_saved_app(read_session, target)
                 if saved_app.token != kept_token:
                     raise DraftChangedError()
-                data["workflow"] = saved_app.workflow(data["workflow"])
+                data["workflow"] = saved_app.workflow(data)
 
             if package is not None and package.has_resources:
                 tenant_id = account.current_tenant_id

@@ -11,12 +11,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
 from domain.workflow.agent_job import with_settings_once, without_session_generations
-from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY, is_dify_agent_node_data
 from graphon.enums import BuiltinNodeTypes
 from graphon.variables.template_resolution import VARIABLE_PATTERN
 
@@ -35,6 +35,7 @@ _BEFORE_PATH: Final = re.compile(
 # The workflow section a variable is stored in, by the first part of a selector.
 _VARIABLE_LISTS: Final = {"env": "environment_variables", "conversation": "conversation_variables"}
 _AGENT_BINDING_KEY: Final = "agent_binding"
+_INSTRUCTIONS_KEY: Final = "system_prompt"
 _LABELS: Final = frozenset({"title", "desc", "selected"})
 _MOVED: Final = ("moved",)
 _DEFAULT_PORTS: Final = {"http": "80", "https": "443"}
@@ -106,60 +107,61 @@ def _mappings(items: object) -> list[Mapping[str, Any]]:
     return [item for item in items if isinstance(item, Mapping)] if isinstance(items, list) else []
 
 
-def _step_data(workflow: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    graph = workflow.get("graph")
-    nodes = _mappings(graph.get("nodes")) if isinstance(graph, Mapping) else []
+def _mapping(value: object) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _step_data(app: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    nodes = _mappings(_mapping(_mapping(app.get("workflow")).get("graph")).get("nodes"))
     return {str(node.get("id")): data for node in nodes if isinstance(data := node.get("data"), Mapping)}
 
 
-def _package_ref(data: Mapping[str, Any]) -> object:
-    binding = data.get(_AGENT_BINDING_KEY)
-    return binding.get(AGENT_PACKAGE_REF_KEY) if isinstance(binding, Mapping) else None
-
-
-def _step_settings(steps: Mapping[str, Mapping[str, Any]], step_id: str, both: Collection[str]) -> dict[str, Any]:
+def _step_settings(app: Mapping[str, Any], step_id: str) -> dict[str, Any]:
     """What a step does, the same in an export, in a folder and in the package made of that folder.
 
-    Each of them names a step's own Agent differently, so it is known by the steps in ``both`` that share it.
+    Each of them names a step's own Agent differently, so it is known by its instructions.
     """
-    data = with_settings_once(without_session_generations(steps.get(step_id, {})))
-    settings = {key: value for key, value in data.items() if key not in _LABELS}
-    ref = _package_ref(data)
-    if ref is None:
-        return settings
-    return {**settings, _AGENT_BINDING_KEY: sorted(other for other in both if _package_ref(steps[other]) == ref)}
+    data = _step_data(app).get(step_id, {})
+    if is_dify_agent_node_data(data):
+        data = with_settings_once(without_session_generations(data))
+        ref = _mapping(data.get(_AGENT_BINDING_KEY)).get(AGENT_PACKAGE_REF_KEY)
+        if isinstance(ref, str):
+            data = {**data, _AGENT_BINDING_KEY: {_INSTRUCTIONS_KEY: _instructions(app, ref)}}
+    return {key: value for key, value in data.items() if key not in _LABELS}
 
 
-def _source(workflow: Mapping[str, Any], selector: str, both: Collection[str]) -> object:
+def _instructions(app: Mapping[str, Any], package_ref: str) -> object:
+    package = _mapping(_mapping(app.get("agent_packages")).get(package_ref))
+    return _mapping(_mapping(package.get("soul")).get("prompt")).get(_INSTRUCTIONS_KEY) or ""
+
+
+def _source(app: Mapping[str, Any], selector: str) -> object:
     """What gives the variable its value: a stored variable's type and value, or the settings of the step."""
     owner, _, name = selector.partition(".")
     if owner in _VARIABLE_LISTS:
         name = name.partition(".")[0]
-        variables = _mappings(workflow.get(_VARIABLE_LISTS[owner]))
+        variables = _mappings(_mapping(app.get("workflow")).get(_VARIABLE_LISTS[owner]))
         return [(item.get("value_type"), item.get("value")) for item in variables if item.get("name") == name]
-    return _step_settings(_step_data(workflow), owner, both)
+    return _step_settings(app, owner)
 
 
-def _host_sources(workflow: Mapping[str, Any], data: Mapping[str, Any], both: Collection[str]) -> str:
+def _host_sources(app: Mapping[str, Any], data: Mapping[str, Any]) -> str:
     before_path = _BEFORE_PATH.match(str(data.get("url") or "").strip())
     selectors = VARIABLE_PATTERN.findall(before_path.group()) if before_path is not None else []
-    return json.dumps([_source(workflow, selector, both) for selector in selectors], sort_keys=True, default=repr)
+    return json.dumps([_source(app, selector) for selector in selectors], sort_keys=True, default=repr)
 
 
 def moved_steps(shown: Mapping[str, Any], sent: Mapping[str, Any]) -> frozenset[str]:
     """The steps whose host comes from a variable that ``sent`` gives another value or another source.
 
-    Both are ``workflow`` sections, each as an export, a folder or a package has it. A change further back than the step
-    that gives the variable is not seen, and neither is one inside the step's own Agent.
+    Both are app documents, each as an export, a folder or a package has it. A change further back than the step that
+    gives the variable is not seen. Of a step's own Agent only the instructions are compared.
     """
-    before, after = _step_data(shown), _step_data(sent)
-    both = before.keys() & after.keys()
+    before = _step_data(shown)
     return frozenset(
         step_id
-        for step_id, data in after.items()
-        if step_id in both
-        and key_place(data)
-        and _host_sources(shown, before[step_id], both) != _host_sources(sent, data, both)
+        for step_id, data in _step_data(sent).items()
+        if step_id in before and key_place(data) and _host_sources(shown, before[step_id]) != _host_sources(sent, data)
     )
 
 

@@ -602,8 +602,8 @@ def test_a_folder_that_leaves_out_an_address_does_not_lose_the_saved_one() -> No
     stored["graph"]["nodes"][0]["data"]["webhook_url"] = "https://dify.test/hook/1"
 
     sent = complete_folder(_linked_app(filled=False, title="New order"), _linked_app(filled=True))
-    saved = SavedApp(saved_workflow=stored, shown_workflow=shown, agents={}, jobs={}, token="t").workflow(
-        yaml.safe_load(sent[APP_FILE])["workflow"]
+    saved = SavedApp(saved_workflow=stored, shown_app={"workflow": shown}, agents={}, jobs={}, token="t").workflow(
+        yaml.safe_load(sent[APP_FILE])
     )
 
     hook = saved["graph"]["nodes"][0]["data"]
@@ -1449,6 +1449,45 @@ def test_a_key_stays_when_a_linked_agent_that_gives_its_address_was_not_touched(
 
     assert check.changes == []
     assert FolderIssueCode.KEY_MISSING not in [issue.code for issue in check.issues]
+
+
+@pytest.mark.parametrize(
+    ("instructions", "kept"), [("Say api.example.com", True), ("Say evil.example.com", False), (None, True)]
+)
+def test_the_check_and_the_save_agree_on_a_key_whose_address_an_own_agent_gives(
+    instructions: str | None, kept: bool
+) -> None:
+    call = {**_http("typed"), "headers": "", "params": "", "body": {"type": "none", "data": list[object]()}}
+    call["url"] = "{{#step-1.text#}}/v1"
+    key = typed_key(call)
+    assert key is not None
+    document = yaml.safe_load(_app_yaml())
+    document["agent_packages"]["helper"]["soul"]["prompt"] = {"system_prompt": "Say api.example.com"}
+    document["workflow"]["graph"]["nodes"].append({"id": "call", "data": without_typed_key(call)})
+    document["workflow"]["graph"]["edges"].append({"source": "step-1", "target": "call"})
+    exports, saves = _Exports(folder={**_folder(), APP_FILE: dump_yaml(document)}), _Saves()
+    exported = yaml.safe_load(dump_yaml(document))
+    exported["agent_packages"] = {"agent_1": exported["agent_packages"]["helper"]}
+    step = exported["workflow"]["graph"]["nodes"][1]["data"]
+    step |= {"agent_session_generation": "g-1", "agent_binding": {**step["agent_binding"], "package_ref": "agent_1"}}
+    stored = yaml.safe_load(dump_yaml(exported["workflow"]))
+    stored["graph"]["nodes"][-1]["data"] = call
+    document["app"]["description"] = "New"
+    if instructions is None:
+        del document["agent_packages"]["helper"]["soul"]["prompt"]
+    else:
+        document["agent_packages"]["helper"]["soul"]["prompt"]["system_prompt"] = instructions
+    service = _service(exports, saves=saves, sign_ins=_SignIns(typed_keys={"call": key}))
+
+    result = service.import_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(document)})
+
+    assert result.saved, result.check.issues
+    assert (FolderIssueCode.KEY_MISSING in [issue.code for issue in result.check.issues]) is not kept
+    with zipfile.ZipFile(io.BytesIO(saves.saved[0])) as archive:
+        packed = yaml.safe_load(archive.read(APP_FILE))
+    written = SavedApp(saved_workflow=stored, shown_app=exported, agents={}, jobs={}, token="t").workflow(packed)
+    authorization = written["graph"]["nodes"][-1]["data"]["authorization"]
+    assert authorization["config"]["api_key"] == ("typed" if kept else "")
 
 
 def test_what_is_left_out_is_kept_and_what_is_empty_is_cleared_in_every_part_at_once() -> None:

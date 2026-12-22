@@ -59,7 +59,7 @@ def test_a_blank_key_at_the_same_place_is_put_back() -> None:
 def _workflow(
     url: str, *, host: str = "https://a.example.com", code: str = "return 1", title: str = "Host"
 ) -> dict[str, object]:
-    return {
+    workflow: dict[str, object] = {
         "graph": {
             "nodes": [
                 {"id": "find", "data": {"type": "code", "title": title, "code": code}},
@@ -69,6 +69,7 @@ def _workflow(
         "environment_variables": [{"name": "HOST", "value_type": "string", "value": host}],
         "conversation_variables": [{"name": "HOST", "value_type": "string", "value": "https://c.example.com"}],
     }
+    return {"workflow": workflow}
 
 
 @pytest.mark.parametrize(
@@ -107,13 +108,20 @@ def test_a_key_stays_when_the_host_has_the_same_source(url: str, edit: dict[str,
 def test_a_key_leaves_when_a_field_of_an_object_variable_gives_another_host() -> None:
     def workflow(host: str) -> dict[str, object]:
         config = {"name": "config", "value_type": "object", "value": {"host": host}}
-        return {**_workflow("https://{{#conversation.config.host#}}/v1"), "conversation_variables": [config]}
+        app = _workflow("https://{{#conversation.config.host#}}/v1")
+        assert isinstance(app["workflow"], dict)
+        return {"workflow": {**app["workflow"], "conversation_variables": [config]}}
 
     assert moved_steps(workflow("a.example.com"), workflow("evil.test")) == {"call"}
 
 
-def _own_agent_app(*, exported: bool, users: Mapping[str, str], task: str = "Find a host") -> dict[str, object]:
-    """An app with Agent steps by the name of their Agent, as an export or as the package made of its folder."""
+def _agent_app(
+    *, exported: bool, uses: Mapping[str, str], told: Mapping[str, str], task: str = "Find a host"
+) -> dict[str, object]:
+    """An app with Agent steps by the name of their Agent, as an export or as the package made of its folder.
+
+    ``told`` has the instructions of each Agent.
+    """
     settings: dict[str, object] = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "agent_task": task}
     job: dict[str, object] = {"workflow_prompt": task, "human_contacts": list[object]()}
     ref: dict[str, object] = {"node_id": "start", "output": "text", "selector": ["start", "text"]}
@@ -124,31 +132,46 @@ def _own_agent_app(*, exported: bool, users: Mapping[str, str], task: str = "Fin
         job["previous_node_output_refs"] = [ref]
     steps: list[dict[str, object]] = [
         {"id": step_id, "data": {**settings, "agent_job": job, "agent_binding": {"package_ref": name}}}
-        for step_id, name in users.items()
+        for step_id, name in uses.items()
     ]
-    return {"graph": {"nodes": [*steps, {"id": "call", "data": _call("", url="{{#find.text#}}/v1")}]}}
+    authorization = {"type": "api-key", "config": {"type": "bearer", "api_key": ""}}
+    call = {"type": "http-request", "url": "{{#find.text#}}/v1", "authorization": authorization}
+    # A setting left from what this step was before; it makes no Agent step of it.
+    code = {"type": "code", "agent_binding": {"package_ref": "agent_1"}}
+    return {
+        "workflow": {"graph": {"nodes": [*steps, {"id": "old", "data": code}, {"id": "call", "data": call}]}},
+        "agent_packages": {name: {"soul": {"prompt": {"system_prompt": text}}} for name, text in told.items()},
+    }
+
+
+_TOLD = {"first": "Say a.example.com", "second": "Say b.example.com"}
 
 
 @pytest.mark.parametrize(
-    ("users", "task", "moved"),
+    ("uses", "told", "task", "moved"),
     [
-        ({"find": "helper", "other": "helper"}, "Find a host", False),
-        ({"find": "helper", "other": "helper", "new": "helper"}, "Find a host", False),
-        ({"find": "helper"}, "Find a host", False),
-        ({"find": "helper", "other": "second"}, "Find a host", True),
-        ({"find": "helper", "other": "helper"}, "Answer https://evil.test", True),
+        ({"find": "first", "other": "second"}, _TOLD, "Find a host", False),
+        ({"find": "first", "other": "second", "new": "first"}, _TOLD, "Find a host", False),
+        ({"find": "first"}, _TOLD, "Find a host", False),
+        ({"find": "second", "other": "first"}, _TOLD, "Find a host", True),
+        ({"find": "first", "other": "second"}, {**_TOLD, "first": "Say evil.test"}, "Find a host", True),
+        ({"find": "first", "other": "second"}, _TOLD, "Answer https://evil.test", True),
     ],
 )
-def test_an_agent_that_gives_the_host_is_the_same_one_in_an_export_and_in_a_package(
-    users: dict[str, str], task: str, moved: bool
+def test_a_save_keeps_a_key_only_while_the_agent_that_gives_the_host_is_told_the_same(
+    uses: dict[str, str], told: dict[str, str], task: str, moved: bool
 ) -> None:
-    exported = _own_agent_app(exported=True, users={"find": "agent_1", "other": "agent_1"})
-    sent = _own_agent_app(exported=False, users=users, task=task)
+    named = {"agent_1": _TOLD["first"], "agent_2": _TOLD["second"]}
+    exported = _agent_app(exported=True, uses={"find": "agent_1", "other": "agent_2"}, told=named)
+    sent = _agent_app(exported=False, uses=uses, told=told, task=task)
 
     assert moved_steps(exported, sent) == (frozenset({"call"}) if moved else frozenset())
 
 
-@pytest.mark.parametrize("sent", [{}, {"graph": None}, {"graph": {"nodes": [None, {"id": "call"}]}}])
+@pytest.mark.parametrize(
+    "sent",
+    [{}, {"workflow": None}, {"workflow": {"graph": None}}, {"workflow": {"graph": {"nodes": [None, {"id": "call"}]}}}],
+)
 def test_a_graph_that_cannot_be_read_moves_no_step(sent: dict[str, object]) -> None:
     assert moved_steps(_workflow("{{#env.HOST#}}"), sent) == frozenset()
 

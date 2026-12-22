@@ -123,7 +123,6 @@ class _Completed:
     """An edited app as the app stores it, but for what its Agents hide, and what completing it has to report."""
 
     folder: AppFolder
-    sign_ins: SavedSignIns
     issues: list[FolderIssue]
 
 
@@ -197,8 +196,9 @@ class WorkflowFolder(FolderKind):
             issues = [*edit_issues(current, written), *accounts, *packed.issues, *map(FolderIssue.of_graph, unreadable)]
             return CheckedFolder(FolderCheck(folder_changes(current, packed.folder), issues), None, saved_token)
 
-        completed = self._completed(context, edit, sign_ins)
+        completed = self._completed(context, edit)
         whole = with_hidden_agent_settings(completed.folder, saved)
+        sign_ins = replace(sign_ins, typed_keys=edit.keys_after(whole))
         as_packed = whole.with_step_data(self._with_whole_job)
         packed = self._packed(whole, as_packed=as_packed, like=sent)
         plugins = NO_PLUGINS if packed.package is None else plugin_report(context, whole.app, self._plugins)
@@ -209,12 +209,12 @@ class WorkflowFolder(FolderKind):
             *completed.issues,
             *packed.issues,
             *plugins.issues,
-            *self._graph_issues(context, app_id, sent=as_packed, current=current, sign_ins=completed.sign_ins),
+            *self._graph_issues(context, app_id, sent=as_packed, current=current, sign_ins=sign_ins),
         ]
         check = FolderCheck(folder_changes(current, packed.folder), issues, plugins.missing)
         return CheckedFolder(check, packed.package, saved_token)
 
-    def _completed(self, context: RequestContext, edit: AppEdit, sign_ins: SavedSignIns) -> _Completed:
+    def _completed(self, context: RequestContext, edit: AppEdit) -> _Completed:
         """Precondition: the graph of ``edit.sent`` is readable."""
         tools = self._tools.defaults(context)
         prepared = edit.prepare(self._schema)
@@ -223,7 +223,6 @@ class WorkflowFolder(FolderKind):
         stored, reference_issues = self._references.found(context, completed, saved=edit.current, shown=edit.shown)
         return _Completed(
             stored,
-            replace(sign_ins, typed_keys=edit.keys_after(stored)),
             [
                 *map(_tool_defaults_unknown, sorted(tools.unavailable)),
                 *kept_setting_issues(edit.kept_settings(completed, self._schema)),
