@@ -1,6 +1,7 @@
 """Resolve portable Agent package references using facts from the target workspace."""
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 
 from pydantic import BaseModel
 
@@ -13,8 +14,20 @@ from services.entities.dsl_entities import DslImportWarning
 
 def keep_hidden_soul_values(saved: AgentSoulConfig, sent: AgentSoulConfig) -> AgentSoulConfig:
     """``sent`` with everything the app folder hides as ``saved`` has it, such as accounts, secrets and approvals."""
-    saved_data, sent_data = (soul.model_dump(mode="json", by_alias=True) for soul in (saved, sent))
+    saved_data, sent_data = (soul.model_dump(mode="json") for soul in (saved, sent))
     return AgentSoulConfig.model_validate(with_hidden_settings(saved_data, sent_data))
+
+
+@dataclass(frozen=True)
+class SavedAgent:
+    """What a standalone Agent had saved when it was exported for editing. ``token`` names that state."""
+
+    token: str
+    soul: AgentSoulConfig
+
+    def with_hidden(self, agent: AgentPackage) -> AgentPackage:
+        """``agent`` with what its folder hides, such as the ids its prompt mentions contacts by."""
+        return agent.model_copy(update={"soul": keep_hidden_soul_values(self.soul, agent.soul)})
 
 
 def _needs_reconnecting(item: BaseModel, shown: BaseModel, *, in_place: bool) -> bool:
@@ -39,14 +52,13 @@ def resolve_package_soul(
     ``previous`` is the Agent's saved Soul when an import updates the Agent in place, and None for a new Agent.
     A new Agent's tools, secrets and contacts always need reconnecting, and its KnowledgeFS grants always need
     reselecting. An updated Agent keeps the grants it already had, and is warned only about references the
-    package left without their private parts. It also keeps the id of an unavailable dataset it already had, so
-    saving the same package again changes nothing. ``authorized_spaces`` are the control spaces the caller was just
-    allowed to use, which need no reselecting.
+    package left without their private parts. It also keeps the id of an unavailable dataset, so saving the same
+    package again changes nothing. ``authorized_spaces`` are the control spaces the caller was just allowed to use,
+    which need no reselecting.
     """
     soul = package.soul.model_copy(deep=True)
     in_place = previous is not None
     previous_spaces = previous.knowledge.spaces if previous is not None else []
-    previous_datasets = previous.knowledge.dataset_ids() if previous is not None else []
     shown = make_portable_agent_soul(soul)
     warnings = [
         DslImportWarning(
@@ -101,7 +113,7 @@ def resolve_package_soul(
         for dataset_index, dataset in enumerate(knowledge_set.datasets):
             if dataset.id not in facts.dataset_ids:
                 dataset_name = dataset.name or "Knowledge"
-                if dataset.id not in previous_datasets:
+                if not in_place:
                     dataset.id = portable_ref("missing-dataset", f"{dataset.id}:{dataset_name}")
                 warnings.append(
                     DslImportWarning(
@@ -117,7 +129,7 @@ def resolve_package_soul(
     granted = {(space.id, space.control_space_id): space.is_missing for space in previous_spaces}
     for index, space in enumerate(soul.knowledge.spaces):
         if space.control_space_id not in authorized_spaces:
-            space.is_missing = granted.get((space.id, space.control_space_id), True)
+            space.is_missing = space.is_missing or granted.get((space.id, space.control_space_id), True)
         if space.is_missing:
             warnings.append(
                 DslImportWarning(

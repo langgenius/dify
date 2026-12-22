@@ -18,6 +18,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model
 from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.agent.agent_skill_bindings import agent_bindings_are_published
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.build_session_store import AgentBuildAgentNotFoundError, AgentBuildBaseUnavailableError
 
@@ -212,7 +213,7 @@ def agent_soul_matches_active_config(
     agent_soul: AgentSoulConfig,
     home_snapshot_id: str | None,
 ) -> bool:
-    """Compare Soul and Home with the Agent's callable active snapshot within the caller's transaction."""
+    """Compare Soul, Home and shared skills with the Agent's callable active snapshot in the caller's transaction."""
     if not agent.active_config_snapshot_id:
         return False
 
@@ -225,6 +226,8 @@ def agent_soul_matches_active_config(
     if not active_version:
         return False
     if not agent_has_workflow_callable_active_snapshot(session=session, agent=agent):
+        return False
+    if not agent_bindings_are_published(session, agent=agent, snapshot_id=active_version.id):
         return False
 
     return home_snapshot_id == active_version.home_snapshot_id and _agent_soul_config_json(

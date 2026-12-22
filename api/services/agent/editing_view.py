@@ -10,7 +10,8 @@ beside its group.
 - ``unconnected_settings`` names what then has no account, secret value or approval, since nothing saved is the same.
 
 Invariant: a hidden value stays only with the item it was saved for, by the fields in the item's ``same``. When two
-items could be that one, neither gets it.
+items could be that one, neither gets it. An item with the same ``known_by`` is still that item after its ``same``
+changed: it keeps what is shown and left out, and loses what is hidden.
 """
 
 from __future__ import annotations
@@ -74,15 +75,20 @@ class _Parameters(_Rule):
 
     @override
     def restore(self, saved: Any, sent: Any) -> Any:
-        return keep_hidden(saved, self.show(saved), sent)
+        shown = self.show(saved)
+        if isinstance(shown, Mapping) and isinstance(sent, Mapping):
+            sent = {**shown, **sent}
+        return keep_hidden(saved, shown, sent)
 
 
 @dataclass(frozen=True)
 class _Fields(_Rule):
-    """A group of settings: only ``shown`` ones are shown. ``same`` names those that make it the same after an edit."""
+    """A group of settings: only ``shown`` ones are shown. ``same`` names those that make it the same after an edit,
+    and ``known_by`` those that name it whatever else changed."""
 
     shown: Mapping[str, _Rule]
     same: tuple[str, ...] = ()
+    known_by: tuple[str, ...] = ()
 
     def is_same(self, saved: object, sent: object) -> bool:
         """Whether every ``same`` field ``sent`` has is as saved. One left out says nothing; an empty one is null."""
@@ -91,8 +97,15 @@ class _Fields(_Rule):
         return all((saved.get(name) or None) == (sent[name] or None) for name in self.same if name in sent)
 
     def names_same(self, saved: object, sent: object) -> bool:
-        """``is_same`` for an item of a list, which must also name at least one of the fields."""
+        """Whether ``sent`` is the listed item ``saved``: known by its name, or the same in the fields it gives."""
+        if self.is_known(saved, sent):
+            return True
         return self.is_same(saved, sent) and isinstance(sent, Mapping) and any(sent.get(name) for name in self.same)
+
+    def is_known(self, saved: object, sent: object) -> bool:
+        if not self.known_by or not isinstance(saved, Mapping) or not isinstance(sent, Mapping):
+            return False
+        return all(sent.get(name) and sent[name] == saved.get(name) for name in self.known_by)
 
     @override
     def show(self, value: Any) -> Any:
@@ -114,7 +127,9 @@ class _Fields(_Rule):
     @override
     def restore(self, saved: Any, sent: Any) -> Any:
         if not self.is_same(saved, sent):
-            return sent
+            if not self.is_known(saved, sent):
+                return sent
+            saved = self.show(saved)
         edited = {
             name: self.shown[name].restore(saved[name], item) if name in saved and name in self.shown else item
             for name, item in sent.items()
@@ -172,8 +187,9 @@ class _Items(_Rule):
         matches = self._matches(saved, sent)
         for position, entry in enumerate(sent):
             place = f"{path}[{position}]"
-            if position in matches:
-                yield from self.item.unconnected(saved[matches[position]], entry, place)
+            before = saved[matches[position]] if position in matches else None
+            if self.item.is_same(before, entry):
+                yield from self.item.unconnected(before, entry, place)
             elif self.private:
                 yield place
 
@@ -182,8 +198,8 @@ _SHOWN: Final = _Shown()
 _PARAMETERS: Final = _Parameters()
 
 
-def _fields(*names: str, same: tuple[str, ...] = (), **groups: _Rule) -> _Fields:
-    return _Fields({**dict.fromkeys(names, _SHOWN), **groups}, same)
+def _fields(*names: str, same: tuple[str, ...] = (), known_by: tuple[str, ...] = (), **groups: _Rule) -> _Fields:
+    return _Fields({**dict.fromkeys(names, _SHOWN), **groups}, same, known_by)
 
 
 _MODEL: Final = _fields(
@@ -213,6 +229,7 @@ _CLI_TOOL: Final = _fields(
     "inferred_from",
     env=_ENVIRONMENT,
     same=("id", "command", "install_commands", "install_command", "install", "setup_command"),
+    known_by=("id",),
 )  # fmt: skip
 
 _RETRIEVAL: Final = _fields(

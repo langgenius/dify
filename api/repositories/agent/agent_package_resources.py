@@ -1,7 +1,7 @@
 """Read Agent package configuration and register resource metadata without storage I/O."""
 
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
@@ -258,19 +258,22 @@ class SessionAgentPackageResourceRecords:
 
         Postconditions: the records are pending in the Session's innermost transaction; each blob is kept when the
         outermost transaction commits or may have, and deleted when the transaction holding its record ends any
-        other way.
+        other way or when this raises.
         """
-        self._session.add_all(
-            _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
-            for file in files
-        )
-        # add_all begins a transaction, so there is always one to own the blobs.
-        transaction = self._session.get_nested_transaction() or self._session.get_transaction()
-        if transaction is None:
-            raise RuntimeError("Package file records were added outside a transaction")
-        _pending_blobs(self._session).blobs.extend(
-            _PendingBlob(file.storage_key, self._delete_blob, transaction) for file in files
-        )
+        try:
+            self._session.add_all(
+                _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
+                for file in files
+            )
+            # add_all begins a transaction, so there is always one to own the blobs.
+            transaction = self._session.get_nested_transaction() or self._session.get_transaction()
+            if transaction is None:
+                raise RuntimeError("Package file records were added outside a transaction")
+            pending = _pending_blobs(self._session)
+        except Exception:
+            _delete_blobs({file.storage_key: self._delete_blob for file in files})
+            raise
+        pending.blobs.extend(_PendingBlob(file.storage_key, self._delete_blob, transaction) for file in files)
 
 
 _PENDING_BLOBS: Final = "agent_package_pending_blobs"
@@ -328,7 +331,7 @@ def _delete_rolled_back_blobs(session: Session, rolled_back: SessionTransaction)
     pending = session.info.get(_PENDING_BLOBS)
     if rolled_back.parent is None or not isinstance(pending, _PendingBlobs):
         return
-    _delete_blobs(blob for blob in pending.blobs if blob.within(rolled_back))
+    _delete_blobs({blob.key: blob.delete for blob in pending.blobs if blob.within(rolled_back)})
     pending.blobs = [blob for blob in pending.blobs if not blob.within(rolled_back)]
 
 
@@ -346,17 +349,17 @@ def _settle_pending_blobs(session: Session, transaction: SessionTransaction) -> 
         keys = [blob.key for blob in pending.blobs]
         logger.error("A commit ended without an answer; its package files are kept, keys=%s", keys)
         return
-    _delete_blobs(pending.blobs)
+    _delete_blobs({blob.key: blob.delete for blob in pending.blobs})
 
 
-def _delete_blobs(blobs: Iterable[_PendingBlob]) -> None:
-    """Delete each blob. A storage failure is logged: an unreferenced blob is safe to leave for the orphan-storage
-    maintenance command."""
-    for blob in blobs:
+def _delete_blobs(blobs: Mapping[str, Callable[[str], None]]) -> None:
+    """Delete each blob by its key. A storage failure is logged: an unreferenced blob is safe to leave for the
+    orphan-storage maintenance command."""
+    for key, delete in blobs.items():
         try:
-            blob.delete(blob.key)
+            delete(key)
         except Exception:
-            logger.exception("An uncommitted package file left an orphaned blob, key=%s", blob.key)
+            logger.exception("An uncommitted package file left an orphaned blob, key=%s", key)
 
 
 def _resource_row(

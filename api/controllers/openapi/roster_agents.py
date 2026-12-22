@@ -105,7 +105,7 @@ class RosterAgentsApi(Resource):
     @endpoint(
         context="workspace",
         op="get.roster_agent",
-        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY,
         kind=Kind.LIST,
         summary="List the standalone Agents you can see in a workspace, published or not",
         examples=(
@@ -163,7 +163,7 @@ class RosterAgentDescribeApi(Resource):
     @endpoint(
         context="workspace",
         op="describe.roster_agent",
-        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Look at one standalone Agent: whether it is published, and the inputs a run takes",
         examples=(Example(title="Describe an Agent", input={"app_id": "<app_id>"}),),

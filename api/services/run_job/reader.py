@@ -75,12 +75,12 @@ def _unstored_ids(ids: JobIds, stored: JobIds) -> dict[str, str]:
 
 @dataclass(slots=True)
 class _Reading:
-    """What one read has stored so far, the misfit events it has reported, an ending it could not save, and whether
-    the job has its ending."""
+    """What one read has stored so far, the misfit events it has reported, a frame that may end the job and was not
+    handled to its end, and whether the job has its ending."""
 
     stored: JobIds = field(default_factory=JobIds)
     reported: set[str | None] = field(default_factory=set)
-    unsaved: JobEnding | None = None
+    unhandled: str | None = None
     settled: bool = False
 
 
@@ -100,10 +100,10 @@ def _consume(
     Precondition: the job exists; reading.stored holds the ids already written.
     Postcondition: ids and ending from the frame are stored and reading.stored names them; the job record is read
     only when the frame carries an id not stored yet or one of the family's ending events; ids count as
-    stored only after the store accepted them, so a failed save is retried by the next frame that carries them; an
-    ending stays in reading.unsaved until the store accepted it, so a failed save is retried when the read ends, and
-    reading.settled is set once it was saved; a pending stop is sent once when the task id is first stored. A frame
-    that does not fit core's model changes nothing and is reported.
+    stored only after the store accepted them, so a failed save is retried by the next frame that carries them; a
+    frame of an ending event stays in reading.unhandled until the store answered everything it needs, so it is tried
+    again when the read ends, and reading.settled is set once an ending was saved; a pending stop is sent once when
+    the task id is first stored. A frame that does not fit core's model changes nothing and is reported.
     """
     read = read_frame(frame)
     if isinstance(read, Misfit):
@@ -111,6 +111,8 @@ def _consume(
         return
     if read is None:
         return
+    if read.event in endings.ending_events:
+        reading.unhandled = frame
     found = _unstored_ids(read.ids, reading.stored)
     if not found:
         if read.event not in endings.ending_events:
@@ -126,12 +128,10 @@ def _consume(
         if record.stop_requested:
             stopper(record)
     ending = endings.at_frame(record, read)
-    if ending is None:
-        return
-    reading.unsaved = ending
-    store.settle(key, ending)
-    reading.unsaved = None
-    reading.settled = True
+    if ending is not None:
+        store.settle(key, ending)
+        reading.settled = True
+    reading.unhandled = None
 
 
 # Called after each frame with how many frames were read; true stops the read.
@@ -151,7 +151,8 @@ def _read(
 
     Precondition: the job exists.
     Postcondition: frames is closed when it has a close method. A frame whose handling raises is logged and skipped; a
-    stream that raises is logged and treated as ended. An ending the store refused at its frame is saved here.
+    stream that raises is logged and treated as ended. A frame of an ending event the store failed on is handled
+    again here.
     """
     reading = _Reading()
 
@@ -170,8 +171,8 @@ def _read(
         logger.exception("Run job %s stream failed", key.job_id)
     finally:
         close_stream(frames)
-    if reading.unsaved is not None:
-        store.settle(key, reading.unsaved)
+    if reading.unhandled is not None:
+        _consume(reading.unhandled, key=key, store=store, stopper=stopper, endings=endings, reading=reading)
 
 
 def read_to_end(

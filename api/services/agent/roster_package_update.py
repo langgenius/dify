@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
@@ -24,8 +25,10 @@ from services.agent.roster_package import source_errors
 from services.agent.roster_package_entities import PreparedRosterAgentPackage
 from services.agent.roster_package_reader import RosterAgentPackageReader
 from services.entities.app_entities import AppFieldChanges
-from services.entities.dsl_entities import DslImportWarning
+from services.entities.dsl_entities import DRAFT_FOLLOW_UP_FAILED, DslImportWarning
 from services.errors.app import DraftChangedError
+
+logger = logging.getLogger(__name__)
 
 _APP_FIELDS: Final = TypeAdapter(AppFieldChanges)
 
@@ -91,6 +94,7 @@ class RosterAgentPackageUpdater:
         self, *, tenant_id: str, app_id: str, account_id: str, package: bytes, kept_token: str
     ) -> list[DslImportWarning]:
         """Save ``package``, made from the export that carried ``kept_token``, and tell listeners after the commit.
+        A listener that fails is a warning, as the save stands.
 
         Accounts, secrets, approvals and the shared skills stay. Raises InvalidRosterAgentPackageError and
         InvalidComposerConfigError for a package or knowledge that is refused, and what the store raises.
@@ -108,7 +112,12 @@ class RosterAgentPackageUpdater:
                 kept_token=kept_token,
                 prepare=partial(self._prepare, prepared, app, saved.source, account_id),
             )
-        self._notify_updated(tenant_id, app_id)
+        try:
+            self._notify_updated(tenant_id, app_id)
+        except Exception:
+            logger.exception("A step after a committed Agent import failed, app_id=%s", app_id)
+            message = "The Agent is saved, but Dify could not finish what follows a save"
+            return [*warnings, DslImportWarning(code=DRAFT_FOLLOW_UP_FAILED, path="agent", message=message)]
         return warnings
 
     def _prepare(

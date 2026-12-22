@@ -74,6 +74,19 @@ def read_workspace_skill_sources(
     )
 
 
+def agent_bindings_are_published(session: Session, *, agent: Agent, snapshot_id: str) -> bool:
+    """Whether the draft uses the same shared skills as the published version ``snapshot_id``."""
+    draft = select(AgentSkillBinding.skill_id).where(
+        AgentSkillBinding.tenant_id == agent.tenant_id, AgentSkillBinding.agent_id == agent.id
+    )
+    published = select(AgentSkillBindingSnapshot.skill_id).where(
+        AgentSkillBindingSnapshot.tenant_id == agent.tenant_id,
+        AgentSkillBindingSnapshot.agent_id == agent.id,
+        AgentSkillBindingSnapshot.config_snapshot_id == snapshot_id,
+    )
+    return set(session.scalars(draft)) == set(session.scalars(published))
+
+
 def publish_agent_bindings(session: Session, *, tenant_id: str, agent_id: str, snapshot_id: str, user_id: str) -> None:
     """Stage the tenant-scoped skill bindings; the caller owns commit and rollback."""
     draft_bindings = list(

@@ -280,6 +280,32 @@ def test_an_ending_whose_save_failed_is_saved_when_the_stream_ends(
     assert (record.status, record.failure) == (JobStatus.SUCCEEDED, None)
 
 
+class GetFailsStore(RedisRunJobStore):
+    def __init__(self, redis: InMemoryRedis) -> None:
+        super().__init__(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS)
+        self.failures_left = 0
+
+    @override
+    def get(self, key: JobKey) -> JobRecord | None:
+        if self.failures_left > 0:
+            self.failures_left -= 1
+            raise ConnectionError("redis blip")
+        return super().get(key)
+
+
+def test_an_ending_whose_job_could_not_be_read_is_saved_when_the_stream_ends(
+    redis: InMemoryRedis, stopper: RecordingJobStopper
+) -> None:
+    store = GetFailsStore(redis)
+    _open(store, AppMode.ADVANCED_CHAT)
+    store.failures_left = 1
+    end = _frame(StreamEvent.MESSAGE_END, task_id="task-1", id="msg-1", message_id="msg-1", metadata={})
+
+    record = _read(store, stopper, [end, PING])
+
+    assert (record.status, record.message_id, record.failure) == (JobStatus.SUCCEEDED, "msg-1", None)
+
+
 def test_ids_whose_save_failed_are_saved_by_the_next_frame(redis: InMemoryRedis, stopper: RecordingJobStopper) -> None:
     store = IdsFailOnceStore(redis)
     _open(store, AppMode.WORKFLOW)

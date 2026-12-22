@@ -19,6 +19,7 @@ from services.agent.errors import (
     InvalidRosterAgentPackageError,
     RosterAgentPackageResourceUnavailableError,
 )
+from services.agent.package_soul import SavedAgent
 from services.agent.package_store import AgentEditingFacts
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.package_folder import (
@@ -55,7 +56,7 @@ _IDENTITY_SETTINGS: Final = ("name", "description", "icon_type", "icon", "icon_b
 
 class AgentDraftExports(Protocol):
     def export_for_editing(self, *, tenant_id: str, app_id: str) -> RosterAgentPackageExport:
-        """The draft of the standalone Agent behind an App, with its ``kept_token``. Raises AgentNotFoundError."""
+        """The draft of the standalone Agent behind an App, with its ``saved`` state. Raises AgentNotFoundError."""
         ...
 
 
@@ -113,43 +114,45 @@ class RosterAgentFolder(FolderKind):
         self._saves = saves
         self._plugins = plugins
 
-    def _saved(self, context: RequestContext, app_id: str) -> tuple[bytes, str, str]:
-        """The Agent's package, its file name, and the token of the state it was read from."""
+    def _saved(self, context: RequestContext, app_id: str) -> tuple[bytes, str, SavedAgent]:
+        """The Agent's package, its file name, and the state it was read from."""
         with self._exports.export_for_editing(tenant_id=context.active_workspace_id, app_id=app_id) as package:
-            assert package.kept_token is not None
-            return package.archive.read(), package.filename, package.kept_token
+            assert package.saved is not None
+            return package.archive.read(), package.filename, package.saved
 
     @override
     def current(self, context: RequestContext, app_id: str) -> CurrentFolder:
-        package, filename, _token = self._saved(context, app_id)
+        package, filename, _state = self._saved(context, app_id)
         return CurrentFolder(filename.removesuffix(_PACKAGE_EXTENSION), folder_of_package(package))
 
     @override
     def checked(self, context: RequestContext, app_id: str, folder: Folder) -> CheckedFolder:
-        saved_package, _name, token = self._saved(context, app_id)
+        saved_package, _name, state = self._saved(context, app_id)
         saved_folder = unpacked_folder(saved_package)
         current = shown_folder(saved_folder)
+        issues: list[FolderIssue] = []
         try:
             load_app_document(folder)
             folder = with_kept_app_settings(folder, current)
-            issues = [FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)]
+            issues.extend(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder))
             folder = with_hidden_agent_settings(folder, saved_folder)
             packed = package_of_folder(folder)
         except FolderRefusedError as error:
             refused = [FolderIssue.of_problem(problem) for problem in error.problems]
-            return CheckedFolder(FolderCheck(changes=[], issues=refused), None, token)
+            return CheckedFolder(FolderCheck(changes=[], issues=[*issues, *refused]), None, state.token)
         issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
         validation = self._validator.validate_agent_package(packed.package)
         issues.extend(package_issues(validation.error, validation.invalid_skills, packed.sources))
         if validation.agent is None:
-            return CheckedFolder(FolderCheck(changes=[], issues=issues), None, token)
+            return CheckedFolder(FolderCheck(changes=[], issues=issues), None, state.token)
         compared = folder_of_package(packed.package)
         plugins = plugin_report(context, load_app_document(folder), self._plugins)
         issues.extend(plugins.issues)
-        issues.extend(self._agent_issues(context, validation.agent))
+        # Contacts are mentioned by ids the package leaves out.
+        issues.extend(self._agent_issues(context, state.with_hidden(validation.agent)))
         issues.extend(self._identity_issues(context, app_id, current=current, sent=compared))
         check = FolderCheck(folder_changes(current, compared), issues, plugins.missing)
-        return CheckedFolder(check, packed.package, token)
+        return CheckedFolder(check, packed.package, state.token)
 
     def _agent_issues(self, context: RequestContext, agent: AgentPackage) -> list[FolderIssue]:
         """Knowledge the caller may not use, and what the Agent still lacks."""

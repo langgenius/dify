@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from constants import IMAGE_EXTENSIONS
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage
+from services.agent.package_soul import SavedAgent
 
 ROSTER_AGENT_PACKAGE_FORMAT: Final[Literal["dify.roster-agent"]] = "dify.roster-agent"
 ROSTER_AGENT_PACKAGE_FORMAT_VERSION: Final[Literal[1]] = 1
@@ -220,13 +221,15 @@ class PreparedRosterAgentPackage(PreparedPackageArchive):
 class RosterAgentPackageExport:
     """Export artifact owning its archive until its consumer closes it.
 
-    ``kept_token`` is the ``kept_values_token`` of the draft in an App package exported for editing.
+    ``kept_token`` is the ``kept_values_token`` of the draft in an App package exported for editing, and ``saved`` the
+    state of a standalone Agent exported for editing.
     """
 
     archive: BinaryIO
     filename: str
     size: int
     kept_token: str | None = None
+    saved: SavedAgent | None = None
 
     def close(self) -> None:
         self.archive.close()

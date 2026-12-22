@@ -439,7 +439,7 @@ class AgentKnowledgeMetadataFilteringConfig(BaseModel):
     draft saves can persist partially configured metadata filters.
     """
 
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    model_config = ConfigDict(extra="forbid", populate_by_name=True, serialize_by_alias=True)
 
     mode: Literal["disabled", "automatic", "manual"] = "disabled"
     # Internal name is explicit; wire format remains ``model_config``.

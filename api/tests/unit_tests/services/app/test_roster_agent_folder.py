@@ -12,9 +12,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
-from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentIconType
-from models.agent_config_entities import AgentSoulConfig
+from models.agent import (
+    Agent,
+    AgentConfigDraft,
+    AgentConfigDraftType,
+    AgentConfigRevision,
+    AgentConfigRevisionOperation,
+    AgentIconType,
+)
+from models.agent_config_entities import AgentHumanContactConfig, AgentKnowledgeSpaceConfig, AgentSoulConfig
 from models.model import App, UploadFile
+from models.skill import AgentSkillBinding
 from models.tools import ToolFile
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -40,6 +48,12 @@ _SKILL_MD = b"---\nname: research\ndescription: Look things up\n---\nSearch firs
 _PNG = b"\x89PNG\r\n\x1a\n"
 _TOKEN = "sk-private-value"
 _FORBIDDEN_SPACE = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+_KNOWLEDGE_SET = {
+    "id": "set-1",
+    "name": "Documents",
+    "query": {"mode": "user_query", "value": "query"},
+    "retrieval": {"mode": "single", "model": {"provider": "provider/chat", "name": "chat", "mode": "chat"}},
+}
 
 
 @dataclass
@@ -84,7 +98,7 @@ class _Facts:
 
 def _allow_knowledge(*, tenant_id: str, account_id: str, soul: AgentSoulConfig) -> None:
     assert (tenant_id, account_id) == (_TENANT, _ACCOUNT)
-    if any(space.control_space_id == _FORBIDDEN_SPACE for space in soul.knowledge.spaces):
+    if any(space.control_space_id == _FORBIDDEN_SPACE and not space.is_missing for space in soul.knowledge.spaces):
         raise InvalidComposerConfigError("You cannot use this knowledge space")
 
 
@@ -117,6 +131,7 @@ class _Desk:
         self.sessions = sessions
         self.storage = _Storage()
         self.notified: list[tuple[str, str]] = []
+        self.listener_fails = False
         roster = SQLAlchemyAgentRosterRepository(session_factory=sessions)
         self.facts = _Facts(roster)
         composer = AgentAppComposer(
@@ -142,7 +157,7 @@ class _Desk:
                     ),
                     authorize_knowledge=_allow_knowledge,
                     storage_backend=self.storage,
-                    notify_updated=lambda tenant_id, app_id: self.notified.append((tenant_id, app_id)),
+                    notify_updated=self._notify,
                 ),
                 plugins=_Plugins(),
             ),
@@ -213,6 +228,37 @@ class _Desk:
             soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
             change(soul)
             draft.config_snapshot = soul
+
+    def _notify(self, tenant_id: str, app_id: str) -> None:
+        if self.listener_fails:
+            raise RuntimeError("listener")
+        self.notified.append((tenant_id, app_id))
+
+    def publish(self, app_id: str) -> None:
+        """Make the active version one that was published from the draft."""
+        with self.sessions.begin() as session:
+            agent = session.scalars(select(Agent).where(Agent.app_id == app_id)).one()
+            assert agent.active_config_snapshot_id is not None
+            agent.active_config_is_published = True
+            session.add(
+                AgentConfigRevision(
+                    tenant_id=_TENANT,
+                    agent_id=agent.id,
+                    current_snapshot_id=agent.active_config_snapshot_id,
+                    revision=2,
+                    operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
+                )
+            )
+
+    def share_skill(self, app_id: str) -> None:
+        """Give the draft a shared skill the published version does not use."""
+        with self.sessions.begin() as session:
+            agent = session.scalars(select(Agent).where(Agent.app_id == app_id)).one()
+            session.add(
+                AgentSkillBinding(
+                    tenant_id=_TENANT, agent_id=agent.id, skill_id="skill-1", priority=0, created_by=_ACCOUNT
+                )
+            )
 
     def stored_files(self) -> tuple[int, int, int]:
         """Tool file rows, upload rows and stored blobs."""
@@ -326,6 +372,18 @@ def test_a_picture_is_stored_when_it_is_new_and_kept_after_that(desk: _Desk) -> 
     assert desk.save(app_id, _with_soul(desk.export(app_id), prompt={"system_prompt": "Again."})).saved
     assert desk.app(app_id).icon == icon
     assert desk.stored_files() == stored
+
+
+def test_a_picture_sent_under_another_number_is_stored_once(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    folder = {
+        **_with_app(desk.export(app_id), icon_type="image", icon="i_000007"),
+        "icons/i_000007.png": _PNG,
+    }
+
+    assert desk.save(app_id, folder).saved
+    assert desk.check(app_id, folder).changes == []
+    assert "icons/i_000001.png" in desk.export(app_id)
 
 
 def test_a_name_in_use_stops_the_save(desk: _Desk) -> None:
@@ -442,16 +500,7 @@ def test_a_knowledge_base_the_workspace_lacks_keeps_its_place_on_every_save(desk
         soul={
             "knowledge": {
                 "sets": [
-                    {
-                        "id": "set-1",
-                        "name": "Documents",
-                        "datasets": [{"id": "gone", "name": "Old docs"}],
-                        "query": {"mode": "user_query", "value": "query"},
-                        "retrieval": {
-                            "mode": "single",
-                            "model": {"provider": "provider/chat", "name": "chat", "mode": "chat"},
-                        },
-                    }
+                    {**_KNOWLEDGE_SET, "datasets": [{"id": "gone", "name": "Old docs"}]},
                 ]
             }
         }
@@ -462,6 +511,73 @@ def test_a_knowledge_base_the_workspace_lacks_keeps_its_place_on_every_save(desk
         assert desk.save(app_id, _with_soul(desk.export(app_id), prompt={"system_prompt": prompt})).saved
 
     assert desk.soul(app_id).knowledge == before
+
+
+def test_a_knowledge_base_that_is_new_and_missing_is_saved_once(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    folder = _with_soul(desk.export(app_id), knowledge={"sets": [{**_KNOWLEDGE_SET, "datasets": [{"id": "gone"}]}]})
+
+    assert desk.save(app_id, folder).saved
+    assert not desk.save(app_id, folder).saved
+
+
+def test_a_space_marked_missing_is_not_switched_on_again(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    space = AgentKnowledgeSpaceConfig(id="space-1", control_space_id=_FORBIDDEN_SPACE, name="Plans")
+    desk.change_soul(app_id, lambda soul: soul.knowledge.spaces.append(space))
+    folder = _with_soul(
+        desk.export(app_id), knowledge={"spaces": [{**space.model_dump(mode="json"), "is_missing": True}]}
+    )
+
+    assert desk.save(app_id, folder).saved
+    assert [saved.is_missing for saved in desk.soul(app_id).knowledge.spaces] == [True]
+
+
+def test_a_contact_mentioned_by_its_id_counts_as_mentioned(desk: _Desk) -> None:
+    app_id = desk.add_agent(soul={"prompt": {"system_prompt": "Ask [§human:person-1§]."}})
+    contact = AgentHumanContactConfig(id="person-1", name="Ada", email="ada@example.com")
+    desk.change_soul(app_id, lambda soul: soul.human.contacts.append(contact))
+
+    messages = [issue.message for issue in desk.check(app_id, desk.export(app_id)).issues]
+
+    assert not [message for message in messages if "human" in message]
+
+
+def test_a_listener_that_fails_after_the_commit_is_a_warning(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    desk.listener_fails = True
+
+    result = desk.save(app_id, _with_soul(desk.export(app_id), prompt={"system_prompt": "New."}))
+
+    assert result.saved
+    assert FolderIssueCode.SAVE_UNFINISHED in _codes(result.check)
+    assert desk.soul(app_id).prompt.system_prompt == "New."
+
+
+def test_an_edit_undone_is_published_again_unless_the_shared_skills_differ(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    published = desk.export(app_id)
+    desk.publish(app_id)
+
+    assert desk.save(app_id, _with_soul(published, prompt={"system_prompt": "New."})).saved
+    assert not desk.agent(app_id).active_config_is_published
+    assert desk.save(app_id, published).saved
+    assert desk.agent(app_id).active_config_is_published
+
+    desk.share_skill(app_id)
+    assert desk.save(app_id, _with_app(published, description="Other")).saved
+    assert not desk.agent(app_id).active_config_is_published
+
+
+def test_a_folder_without_its_agent_is_refused(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    document = load_app_document(desk.export(app_id))
+    del document["agent"], document["agent_packages"]
+
+    check = desk.check(app_id, {APP_FILE: dump_yaml(document)})
+
+    assert not check.valid
+    assert "one Agent" in check.issues[-1].message
 
 
 def test_knowledge_the_caller_may_not_use_stops_the_save(desk: _Desk) -> None:

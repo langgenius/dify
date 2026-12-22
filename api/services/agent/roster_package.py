@@ -43,7 +43,7 @@ from services.agent.package_resource import (
     AgentPackageResourceImporter,
     PackageStorageReader,
 )
-from services.agent.package_soul import resolve_package_soul, workspace_skill_import_warnings
+from services.agent.package_soul import SavedAgent, resolve_package_soul, workspace_skill_import_warnings
 from services.agent.package_store import (
     AgentAppYamlImportResult,
     AgentAppYamlImportStore,
@@ -107,14 +107,15 @@ class RosterAgentPackageExporter:
         return self._build_archive(app=app, resources=resources)
 
     def export_for_editing(self, *, tenant_id: str, app_id: str) -> RosterAgentPackageExport:
-        """The draft of the standalone Agent behind an App, with the ``kept_token`` of the state it was read from.
+        """The draft of the standalone Agent behind an App, with the ``saved`` state it was read from.
 
         It goes back into the same workspace, so it needs no plugin list and asks no daemon for one.
         """
         with source_errors():
             editing = self._store.load_editing_source(tenant_id=tenant_id, app_id=app_id)
         app, resources = self._collect_source(editing.source)
-        return replace(self._build_archive(app=app, resources=resources), kept_token=editing.token)
+        saved = SavedAgent(editing.token, editing.source.agent.soul)
+        return replace(self._build_archive(app=app, resources=resources), saved=saved)
 
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
         """Serialize the requested visible version as YAML with omitted asset references.

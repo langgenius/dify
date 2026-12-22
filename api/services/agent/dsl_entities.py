@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Literal, Self, TypedDict
+from typing import Any, Final, Literal, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator, with_config
 
@@ -211,6 +211,10 @@ def portable_ref(prefix: str, value: str) -> str:
     return f"{prefix}-{digest}"
 
 
+# A saved Agent may not hold a plain value under these names, spelled with "-" or "_".
+PLAINTEXT_SECRET_KEYS: Final = frozenset({"api_key", "apikey", "authorization", "password", "secret", "secret_key"})
+
+
 def strip_sensitive_values(value: Any) -> Any:
     """Remove nested credential, secret, and uploaded-file locators."""
 
@@ -221,12 +225,13 @@ def strip_sensitive_values(value: Any) -> Any:
 
     result: dict[str, Any] = {}
     for key, item in value.items():
-        normalized_key = key.lower()
+        normalized_key = key.lower().replace("-", "_")
         is_sensitive = (
             "credential" in normalized_key
             or "secret" in normalized_key
             or "password" in normalized_key
-            or normalized_key in {"api_key", "token", "access_token", "refresh_token"}
+            or normalized_key in PLAINTEXT_SECRET_KEYS
+            or normalized_key in {"token", "access_token", "refresh_token"}
             or normalized_key.endswith("file_id")
             or normalized_key == "upload_file_id"
         )

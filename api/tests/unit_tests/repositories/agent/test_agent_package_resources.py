@@ -7,8 +7,8 @@ transaction, so the records commit with the draft, and a blob whose record never
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import Connection, event, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Connection, create_engine, event, select
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.storage.storage_type import StorageType
@@ -201,6 +201,16 @@ def test_joined_records_that_never_commit_delete_their_blobs(
 
 # Each savepoint test flushes a record first: SQLite's driver only opens the outer transaction on a write, and a
 # savepoint released outside one would commit on its own.
+def test_files_that_cannot_be_registered_delete_their_blobs() -> None:
+    blobs = _Blobs()
+    session = Session(create_engine("sqlite:////nonexistent-folder/none.db"))
+
+    with pytest.raises(OperationalError):
+        _join(session, blobs)
+
+    assert blobs.deleted == [SKILL.storage_key, GUIDE.storage_key]
+
+
 def test_a_released_savepoint_is_not_a_commit(sqlite_session_factory: sessionmaker[Session]) -> None:
     blobs = _Blobs()
     with sqlite_session_factory() as session:

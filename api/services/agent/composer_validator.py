@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from models.agent_config_entities import AgentKnowledgeQueryMode
+from services.agent.dsl_entities import PLAINTEXT_SECRET_KEYS
 from services.agent.errors import AgentSoulLockedError, InvalidComposerConfigError, PlaintextSecretNotAllowedError
 from services.agent.prompt_mentions import (
     MAX_MENTIONS_PER_PROMPT,
@@ -26,15 +27,6 @@ from services.entities.agent_entities import (
     ComposerVariant,
     WorkflowNodeJobConfig,
 )
-
-_PLAINTEXT_SECRET_KEYS = {
-    "api_key",
-    "apikey",
-    "authorization",
-    "password",
-    "secret",
-    "secret_key",
-}
 
 # Env/secret names become shell ``export`` identifiers in the sandbox bootstrap, so
 # they must be valid shell identifiers. Validating here fails fast at composer save
@@ -449,7 +441,7 @@ class ComposerConfigValidator:
                 for key, nested in value.items():
                     normalized_key = key.lower().replace("-", "_")
                     nested_path = f"{path}.{key}"
-                    if normalized_key in _PLAINTEXT_SECRET_KEYS and isinstance(nested, str) and nested:
+                    if normalized_key in PLAINTEXT_SECRET_KEYS and isinstance(nested, str) and nested:
                         raise PlaintextSecretNotAllowedError(f"Plaintext secret is not allowed at {nested_path}")
                     cls._reject_plaintext_secrets(nested, path=nested_path)
             case list():

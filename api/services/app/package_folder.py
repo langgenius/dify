@@ -108,6 +108,7 @@ _IS_MISSING_KEY: Final = "is_missing"
 _FILE_ID_KEY: Final = "file_id"
 _ICON_KEY: Final = "icon"
 _ICON_TYPE_KEY: Final = "icon_type"
+_ICON_PREFIX: Final = "i"
 _IMAGE_ICON_TYPE: Final = "image"
 _AGENT_KEY: Final = "agent"
 _AGENT_MODE: Final = "agent"
@@ -339,9 +340,23 @@ def path_problems(folder: Folder) -> list[FolderProblem]:
     return []
 
 
-def _retained_icon_ids(app: Mapping[str, Any], packages: Mapping[str, Any]) -> set[str]:
-    metadata = [_mapping(app.get(_APP_KEY)), *(_mapping(_mapping(p).get(_METADATA_KEY)) for p in packages.values())]
-    return set(package_icon_ids(metadata))
+def _icon_owners(app: Mapping[str, Any], packages: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [_mapping(app.get(_APP_KEY)), *(_mapping(_mapping(p).get(_METADATA_KEY)) for p in packages.values())]
+
+
+def _number_icons(app: Mapping[str, Any], packages: Mapping[str, Any]) -> dict[str, str]:
+    """Rename the image icons in the order they are used, so one picture has one name however it was sent.
+
+    Postcondition: ``app`` and ``packages`` use the new ids, which are returned by the old ones.
+    """
+    owners = _icon_owners(app, packages)
+    numbered = {
+        icon: f"{_ICON_PREFIX}_{number:06d}" for number, icon in enumerate(dict.fromkeys(package_icon_ids(owners)), 1)
+    }
+    for owner in owners:
+        if package_icon_ids([owner]):
+            owner[_ICON_KEY] = numbered[owner[_ICON_KEY]]
+    return numbered
 
 
 class _FolderForm:
@@ -413,6 +428,8 @@ class _StandaloneAgentForm(_FolderForm):
 
     @override
     def write_manifest(self, app_member: RosterAgentPackageApp, contents: _Contents) -> BaseModel:
+        if len(contents.agents) != 1:
+            raise FolderRefusedError([FolderProblem(APP_FILE, "needs its one Agent in agent and agent_packages")])
         [agent] = contents.agents.values()
         return RosterAgentPackageManifest(
             format=ROSTER_AGENT_PACKAGE_FORMAT,
@@ -494,12 +511,14 @@ def shown_folder(folder: Folder) -> dict[str, bytes]:
 def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:
     """``sent`` with the settings each step's Agent hides, or the sent folder leaves out, as ``saved`` has them.
 
-    ``saved`` is the app's ``unpacked_folder``. An Agent two steps use follows the first of them. A new CLI tool gets
-    its id here, and one sent without its id takes the id of the saved tool of that name.
+    ``saved`` is the app's ``unpacked_folder``. An Agent that steps with different saved Agents use gets nothing hidden
+    here, as it would reach each of those steps; an import gives each step its own back. A new CLI tool gets its id
+    here, and one sent without its id takes the id of the only saved tool of that name.
     Precondition: both have a readable ``app.yaml``. A folder with no well-formed Agent comes back as sent.
     """
     app, saved_app = load_app_document(sent), load_app_document(saved)
     packages, saved_packages = _mapping(app.get(_AGENT_PACKAGES_KEY)), _saved_packages(app, saved_app)
+    first_packages = _saved_packages(app, load_app_document(shown_folder(saved)), shared=True)
     form = _form(saved_app)
 
     def completed_package(package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
@@ -507,7 +526,7 @@ def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:
         return {**form.with_kept_parts(package, saved), _SOUL_KEY: soul}
 
     completed = {
-        ref: completed_package(package, saved_packages.get(ref, {}))
+        ref: completed_package(package, saved_packages.get(ref) or first_packages.get(ref, {}))
         if isinstance(package, dict) and isinstance(package.get(_SOUL_KEY), dict)
         else package
         for ref, package in packages.items()
@@ -531,15 +550,23 @@ def unconnected_agent_settings(folder: Folder, saved: Folder) -> dict[str, list[
     return {ref: settings for ref, settings in found.items() if settings}
 
 
-def _saved_packages(app: Mapping[str, Any], saved_app: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """The saved package of each Agent in ``app``, found through what uses it."""
+def _saved_packages(
+    app: Mapping[str, Any], saved_app: Mapping[str, Any], *, shared: bool = False
+) -> dict[str, dict[str, Any]]:
+    """The saved package of each Agent in ``app``, when everything that uses the Agent used that package.
+
+    With ``shared``, the first one saved for any of its users.
+    """
     saved_refs = _agent_users(saved_app)
     packages = _mapping(saved_app.get(_AGENT_PACKAGES_KEY))
-    found: dict[str, dict[str, Any]] = {}
+    used: dict[str, list[str | None]] = {}
     for user, ref in _agent_users(app).items():
-        if user in saved_refs:
-            found.setdefault(ref, _mapping(packages.get(saved_refs[user])))
-    return found
+        used.setdefault(ref, []).append(saved_refs.get(user))
+    return {
+        ref: _mapping(packages.get(known[0]))
+        for ref, found in used.items()
+        if (known := [saved for saved in found if saved is not None]) and (shared or set(found) == {known[0]})
+    }
 
 
 def _completed_soul(sent: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:
@@ -556,17 +583,23 @@ def _completed_soul(sent: dict[str, Any], saved: dict[str, Any]) -> dict[str, An
 
 
 def _ids_by_name(tools: list[Any], saved: list[Any]) -> dict[int, str]:
-    """The id of the saved tool of the same name for each of ``tools`` sent without one, by position."""
-    taken = {str(tool.get(_ID_KEY)) for tool in tools if isinstance(tool, dict)}
-    free = {
-        str(tool.get(_NAME_KEY)): str(tool[_ID_KEY])
-        for tool in saved
-        if tool.get(_ID_KEY) and tool[_ID_KEY] not in taken
-    }
+    """By position, the id of the saved tool of the same name for each of ``tools`` sent without one.
+
+    A name two saved or two such sent tools have says nothing.
+    """
+    taken = {tool.get(_ID_KEY) for tool in tools if isinstance(tool, dict)}
+    free: dict[object, list[str]] = {}
+    for tool in saved:
+        if tool.get(_ID_KEY) and tool[_ID_KEY] not in taken:
+            free.setdefault(tool.get(_NAME_KEY), []).append(tool[_ID_KEY])
+    unnamed: dict[object, list[int]] = {}
+    for position, tool in enumerate(tools):
+        if isinstance(tool, dict) and not tool.get(_ID_KEY):
+            unnamed.setdefault(canonical(tool.get(_NAME_KEY)), []).append(position)
     return {
-        position: free.pop(name)
-        for position, tool in enumerate(tools)
-        if isinstance(tool, dict) and not tool.get(_ID_KEY) and (name := str(tool.get(_NAME_KEY))) in free
+        positions[0]: ids[0]
+        for name, ids in free.items()
+        if name and len(ids) == 1 and len(positions := unnamed.get(canonical(name), [])) == 1
     }
 
 
@@ -613,9 +646,11 @@ def unpacked_folder(package: bytes, *, like: Mapping[str, Any] | None = None) ->
             soul[_CONFIG_FILES_KEY] = [
                 _folder_entry(item, _implied_file_fields(item[_NAME_KEY])) for item in soul.get(_CONFIG_FILES_KEY) or []
             ]
-        retained_icons = _retained_icon_ids(app, packages)
+        icon_ids = _number_icons(app, packages)
         folder |= {
-            f"{ICONS_DIR}/{icon.path}": archive.read(icon.path) for icon in contents.icons if icon.id in retained_icons
+            f"{ICONS_DIR}/{icon_ids[icon.id]}{icon.path.removeprefix(icon.id)}": archive.read(icon.path)
+            for icon in contents.icons
+            if icon.id in icon_ids
         }
     for _, data in _agent_steps(app):
         _drop_session_generations(data)
@@ -833,7 +868,7 @@ def _icon_problems(
     app: Mapping[str, Any], packages: Mapping[str, Any], icons: list[PackageIcon]
 ) -> list[FolderProblem]:
     """Image icons the app or an Agent names that are not in ``icons/``, and icons nothing names."""
-    named = _retained_icon_ids(app, packages)
+    named = set(package_icon_ids(_icon_owners(app, packages)))
     present = {icon.id: icon.path for icon in icons}
     return [
         *(

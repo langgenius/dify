@@ -19,7 +19,9 @@ from services.app.package_folder import (
     dump_yaml,
     folder_of_package,
     package_of_folder,
+    unconnected_agent_settings,
     unpacked_folder,
+    with_hidden_agent_settings,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_rules import SavedSignIns, StepAccount
@@ -1002,6 +1004,12 @@ def test_the_folder_names_the_account_of_a_step_and_a_save_leaves_the_name_out()
 
 def _edited(folder: Mapping[str, bytes], *, without: Sequence[str] = (), **settings: object) -> dict[str, bytes]:
     """``folder`` with settings of its last step changed, and those in ``without`` left out."""
+    return _with_settings(folder, settings, without=without)
+
+
+def _with_settings(
+    folder: Mapping[str, bytes], settings: Mapping[str, object], *, without: Sequence[str] = ()
+) -> dict[str, bytes]:
     app = yaml.safe_load(folder[APP_FILE])
     node = app["workflow"]["graph"]["nodes"][-1]
     node["data"] = {key: value for key, value in {**node["data"], **settings}.items() if key not in without}
@@ -1020,7 +1028,7 @@ def _edited(folder: Mapping[str, bytes], *, without: Sequence[str] = (), **setti
 def test_an_account_written_into_the_folder_changes_nothing_and_says_so(settings: dict[str, object]) -> None:
     service = _service(_Exports(folder=_searching()), sign_ins=_SignIns(accounts={"search": _TEAM_KEY}))
 
-    check = service.check_folder(_CONTEXT, _APP_ID, _edited(_exported(service), **settings))
+    check = service.check_folder(_CONTEXT, _APP_ID, _with_settings(_exported(service), settings))
 
     assert check.changes == []
     [issue] = check.issues
@@ -1113,3 +1121,28 @@ def test_an_unanswered_plugin_lookup_is_a_warning() -> None:
 
     assert [issue.code for issue in check.issues] == [FolderIssueCode.PLUGINS_UNKNOWN]
     assert (check.valid, check.missing_plugins) == (True, ())
+
+
+def test_an_agent_that_steps_with_different_saved_agents_use_carries_nobodys_approval() -> None:
+    saved = _folder(soul=_soul_with(_APPROVED))
+    document = yaml.safe_load(saved[APP_FILE])
+    nodes = document["workflow"]["graph"]["nodes"]
+    [step] = [node for node in nodes if "agent_binding" in node["data"]]
+    nodes.append({**step, "id": "second-step"})
+    document["agent_packages"]["helper"]["soul"] = _soul_with(_SHOWN)
+
+    sent = with_hidden_agent_settings({**saved, APP_FILE: dump_yaml(document)}, saved)
+
+    assert _helper_soul(sent)["tools"] == {"cli_tools": [_SHOWN]}
+    assert unconnected_agent_settings(sent, saved) == {"helper": ["tools.cli_tools[0]"]}
+
+
+def test_a_tool_name_two_saved_tools_have_brings_no_approval() -> None:
+    saved = _folder(soul=_soul_with(_APPROVED, {**_APPROVED, "id": "cli-2", "command": "rm"}))
+
+    sent = with_hidden_agent_settings(_folder(soul=_soul_with({"name": "search"})), saved)
+
+    document = yaml.safe_load(sent[APP_FILE])
+    [tool] = document["agent_packages"]["helper"]["soul"]["tools"]["cli_tools"]
+    assert "approved" not in tool
+    assert tool["id"] not in {"cli-1", "cli-2"}

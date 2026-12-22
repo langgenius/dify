@@ -204,3 +204,63 @@ def test_settings_of_another_shape_are_left_for_the_reader_to_refuse(value: obje
     assert with_hidden_settings(saved, sent) == sent or isinstance(value, dict)
     shown_settings(sent)
     unconnected_settings(saved, sent)
+
+
+def test_a_changed_command_keeps_what_is_shown_and_left_out_but_nothing_private() -> None:
+    saved = _tools(
+        "cli_tools",
+        _cli_tool(install_commands=["brew install rg"], env={"secret_refs": [{"name": "TOKEN", "value": "s3cr3t"}]}),
+    )
+
+    [tool] = with_hidden_settings(saved, _tools("cli_tools", {"id": "cli-1", "command": "rm"}))["tools"]["cli_tools"]
+
+    assert tool == {
+        "id": "cli-1",
+        "name": "search",
+        "command": "rm",
+        "install_commands": ["brew install rg"],
+        "env": {"secret_refs": [{"name": "TOKEN"}]},
+    }
+
+
+def test_a_parameter_left_out_is_kept_with_its_secret() -> None:
+    saved = _tools("dify_tools", _dify_tool("acct-1", runtime_parameters={"api_key": "s3cr3t", "depth": 1, "size": 3}))
+    sent = _tools(
+        "dify_tools",
+        {"provider_type": "builtin", "provider_id": "slack", "tool_name": "post", "runtime_parameters": {"depth": 2}},
+    )
+
+    [tool] = with_hidden_settings(saved, sent)["tools"]["dify_tools"]
+
+    assert tool["runtime_parameters"] == {"api_key": "s3cr3t", "depth": 2, "size": 3}
+
+
+@pytest.mark.parametrize("name", ["authorization", "Authorization", "api-key", "apikey", "API_KEY", "secret-key"])
+def test_a_secret_parameter_is_hidden_however_it_is_spelled(name: str) -> None:
+    saved = {"model": {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {name: "s3cr3t"}}}
+
+    assert shown_settings(saved)["model"]["model_settings"] == {name: None}
+
+
+def test_the_model_that_filters_knowledge_is_shown_as_agents_are_exported() -> None:
+    model = {"provider": "openai", "name": "gpt", "mode": "chat", "completion_params": {"temperature": 0.2}}
+    exported = AgentSoulConfig.model_validate(
+        {
+            "knowledge": {
+                "sets": [
+                    {
+                        "id": "s",
+                        "name": "Docs",
+                        "metadata_filtering": {"mode": "automatic", "model_config": model},
+                        "datasets": [{"id": "d"}],
+                        "query": {"mode": "user_query"},
+                        "retrieval": {"mode": "multiple", "top_k": 3},
+                    }
+                ]
+            }
+        }
+    ).model_dump(mode="json")
+
+    [shown] = shown_settings(exported)["knowledge"]["sets"]
+
+    assert shown["metadata_filtering"]["model_config"] == model
