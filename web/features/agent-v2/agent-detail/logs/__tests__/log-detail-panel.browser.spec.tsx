@@ -122,6 +122,7 @@ async function renderDetailPanel(
     params: MessageCalls['path']
     query?: MessageCalls['query']
   }) => ConsoleCallLogsResponse = () => ({ page: { items: [] } }),
+  log = webappLog,
 ) {
   await page.viewport(1000, 800)
   onTestFinished(
@@ -163,7 +164,7 @@ async function renderDetailPanel(
       <I18nextProvider i18n={i18n}>
         <Sheet open>
           <SheetContent className="w-150">
-            <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={webappLog} />
+            <AgentLogDetailPanel agentId={TEST_AGENT_ID} log={log} />
           </SheetContent>
         </Sheet>
       </I18nextProvider>
@@ -454,6 +455,43 @@ const firstCall: CallLogSummary = {
   status_details: { lifecycle_status: 'succeeded' },
 }
 
+// spec: agent-v2-conversation-runtime/display-a-localized-fallback-for-an-empty-task
+it('titles a blank delegated panel with its authorized caller instead of its conversation ID', async () => {
+  const screen = await renderDetailPanel(createMessageList([]), undefined, {
+    ...webappLog,
+    is_sub_agent: true,
+    caller_agent_name: 'Order assistant',
+    title: ' ',
+  })
+  await expect
+    .element(screen.getByRole('dialog', { name: 'Called by Order assistant' }))
+    .toBeVisible()
+})
+
+// spec: agent-v2-conversation-runtime/show-the-original-task-on-temporary-call-logs
+it('shows original temporary task titles in recorded calls without expanding their details', async () => {
+  const call = { ...firstCall, target_kind: 'temporary' as const, task_title: 'Check stock' }
+  const screen = await renderDetailPanel(
+    createMessageList([createLogMessage({ id: MESSAGE_ID_1 })]),
+    () => ({
+      page: {
+        items: [
+          call,
+          { ...call, call_id: MESSAGE_ID_2, previous_call_id: call.call_id },
+          { ...call, call_id: MESSAGE_ID_3, task_name: 'First batch', task_title: null },
+          { ...call, call_id: CONVERSATION_ID, task_title: null },
+        ],
+      },
+    }),
+  )
+  await screen.getByRole('button', { name: /^Thinking/ }).click()
+  await expect
+    .poll(() => screen.getByRole('button', { name: 'Check stock' }).elements().length)
+    .toBe(2)
+  await expect.element(screen.getByRole('button', { name: 'First batch' })).toBeVisible()
+  await expect.element(screen.getByRole('button', { name: 'Temporary agent' })).toBeVisible()
+})
+
 // spec: agent-v2-conversation-runtime/inspect-calls-across-turns
 it('orders recorded calls with thoughts and tools, isolates turns and pages exchanges independently', async () => {
   const secondCall = {
@@ -627,7 +665,7 @@ it('opens a bookmarked conversation outside the list and scrolls to its delegate
   await expect
     .element(screen.getByRole('button', { name: /Thinking/ }))
     .toHaveAttribute('aria-expanded', 'false')
-  await expect.element(screen.getByText('Subagent conversation')).toBeVisible()
+  await expect.element(screen.getByRole('dialog', { name: 'Subagent conversation' })).toBeVisible()
   await screen.getByRole('button', { name: 'Close' }).click()
   await expect.element(answer).not.toBeInTheDocument()
   await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].queryString).toBe('')

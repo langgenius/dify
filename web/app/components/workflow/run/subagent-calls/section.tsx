@@ -93,7 +93,9 @@ function SubagentCallRow({
   const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const agentName =
     kind === 'temporary'
-      ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
+      ? call.task_name?.trim() ||
+        call.task_title?.trim() ||
+        t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
       : agent?.name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
 
   return (

@@ -22,6 +22,7 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
 import { SubagentCallDetail } from '../subagent-calls/call-detail'
+import { SubagentCallsSection } from '../subagent-calls/section'
 import TracingPanel from '../tracing-panel'
 import {
   analyst,
@@ -535,6 +536,28 @@ it('uses the persisted draft execution for a stopped Agent with no binding metad
     query: expect.objectContaining({ historical: false }),
   })
   await expect.element(screen.getByRole('code').nth(1)).toMatchTextContent(/Stock\s+confirmed/)
+})
+
+// spec: agent-v2-conversation-runtime/show-the-original-task-on-temporary-call-logs
+it('shows a temporary task title or its explicit name in a saved Workflow execution', async () => {
+  const calls =
+    fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId
+      .agentCalls
+  const call = { ...successfulCall, target_kind: 'temporary' as const }
+  calls.get.mockReturnValueOnce({
+    page: {
+      items: [
+        { ...call, task_title: 'Confirm stock' },
+        { ...call, call_id: failedCall.call_id, task_name: 'First batch' },
+      ],
+    },
+  })
+  const screen = await renderWithProviders(
+    <SubagentCallsSection source={{ kind: 'workflow', params: callParams }} />,
+  )
+  await screen.getByRole('button', { name: /Subagent calls\s*2/i }).click()
+  await expect.element(screen.getByRole('button', { name: /Confirm stock/ })).toBeVisible()
+  await expect.element(screen.getByRole('button', { name: /First batch/ })).toBeVisible()
 })
 
 // spec: agent-v2-conversation-runtime/explain-external-authorization

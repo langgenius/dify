@@ -96,7 +96,7 @@ export function RecordedCall({
   return (
     <AgentCallActivity
       calls={calls}
-      name={name || agent?.name}
+      name={call.target_kind === 'temporary' ? call.task_title?.trim() : name || agent?.name}
       icon={icon?.icon_type ? icon : agent}
     >
       {calls.map((exchange) => (

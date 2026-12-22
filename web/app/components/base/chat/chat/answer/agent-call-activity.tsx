@@ -255,7 +255,9 @@ export function AgentCallActivity({
   const targetName =
     firstCall.target_kind === 'dify' && readTextField(firstCall, 'target_name')?.trim()
   const displayName = isTemporary
-    ? firstCall.task_name?.trim() || t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
+    ? firstCall.task_name?.trim() ||
+      name ||
+      t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
     : targetName || name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
   const isRunning = status === 'queued' || status === 'dispatching' || status === 'running'
