@@ -121,9 +121,9 @@ def _step_settings(app: Mapping[str, Any], step_id: str) -> dict[str, Any]:
 
     Each of them names a step's own Agent differently, so it is known by its instructions.
     """
-    data = _step_data(app).get(step_id, {})
+    # A folder shows a job's settings once on every step, also on one that is no Agent step any more.
+    data = with_settings_once(without_session_generations(_step_data(app).get(step_id, {})))
     if is_dify_agent_node_data(data):
-        data = with_settings_once(without_session_generations(data))
         ref = _mapping(data.get(_AGENT_BINDING_KEY)).get(AGENT_PACKAGE_REF_KEY)
         if isinstance(ref, str):
             data = {**data, _AGENT_BINDING_KEY: {_INSTRUCTIONS_KEY: _instructions(app, ref)}}

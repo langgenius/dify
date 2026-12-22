@@ -2,6 +2,7 @@ from collections.abc import Mapping
 
 import pytest
 
+from domain.workflow.agent_job import with_settings_once
 from domain.workflow.http_keys import (
     key_place,
     keys_after,
@@ -166,6 +167,17 @@ def test_a_save_keeps_a_key_only_while_the_agent_that_gives_the_host_is_told_the
     sent = _agent_app(exported=False, uses=uses, told=told, task=task)
 
     assert moved_steps(exported, sent) == (frozenset({"call"}) if moved else frozenset())
+
+
+@pytest.mark.parametrize("job", [{}, {"workflow_prompt": "Old task"}, {"human_contacts": list[object]()}])
+def test_a_job_left_on_a_step_that_is_no_agent_step_any_more_moves_no_key(job: dict[str, object]) -> None:
+    def app(find: Mapping[str, object]) -> dict[str, object]:
+        call = _call("", url="{{#find.result#}}/v1")
+        return {"workflow": {"graph": {"nodes": [{"id": "find", "data": find}, {"id": "call", "data": call}]}}}
+
+    exported = {"type": "code", "code": "return 1", "agent_job": job}
+
+    assert moved_steps(app(exported), app(with_settings_once(exported))) == frozenset()
 
 
 @pytest.mark.parametrize(
