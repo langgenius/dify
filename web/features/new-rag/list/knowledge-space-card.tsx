@@ -56,13 +56,11 @@ export function KnowledgeSpaceCard({
 
   const intentHandlers = usePrefetchOnIntent({
     enabled: Boolean(knowledgeSpace.control_space_id) && knowledgeSpace.state === 'active',
-    onPrefetch: (prefetch) => {
-      prefetch(
-        consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
-          input: { params: { control_space_id: knowledgeSpace.control_space_id } },
-        }),
-      )
-    },
+    getQueries: () => [
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
+        input: { params: { control_space_id: knowledgeSpace.control_space_id } },
+      }),
+    ],
   })
 
   return (

@@ -16,6 +16,7 @@ import { stepByStepTourSessionAtom } from '@/app/components/step-by-step-tour/st
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -23,7 +24,7 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
-import { prefetchStudioQueries } from '../queries'
+import { getStudioRouteQueries } from '../queries'
 
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
@@ -458,12 +459,11 @@ it.each([
   },
 ])('shows what the route requested for $name without asking again', async ({ searchParams }) => {
   const queryClient = createConsoleQueryClient()
-  const requests: Promise<unknown>[] = []
-  prefetchStudioQueries(new URLSearchParams(searchParams), {
-    prefetch: (options) => requests.push(queryClient.query(options)),
-    prefetchInfinite: (options) => requests.push(queryClient.infiniteQuery(options)),
-  })
-  await Promise.all(requests)
+  await Promise.all(
+    getStudioRouteQueries(new URLSearchParams(searchParams)).map((query) =>
+      prefetchQuery(queryClient, query, {}),
+    ),
+  )
 
   await setup(searchParams, { queryClient, waitForResults: false })
 

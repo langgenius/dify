@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router'
-import type { RouteQueriesPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import type { Namespace } from '@/i18n/resources'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { delay } from 'es-toolkit/promise'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
@@ -11,6 +11,7 @@ import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { getQueryClient } from './get-query-client'
 
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
@@ -105,18 +106,13 @@ export const consoleLoader = loadOnce(() => {
  * fails. Cached content is accepted at any age, because the page refreshes it after it opens.
  */
 export const pageQueriesLoader = (
-  importPrefetcher: () => Promise<RouteQueriesPrefetcher>,
+  importGetQueries: () => Promise<(searchParams: URLSearchParams) => PrefetchQuery[]>,
 ): RouteLoader => ({
   ...loadOnce(async (request) => {
-    const prefetchRouteQueries = await importPrefetcher()
-    const queryClient = getQueryClient()
-    const options = { staleTime: 'static', retry: retryUnlessSignedOut } as const
-    const requests: Promise<unknown>[] = []
-    prefetchRouteQueries(new URL(request.url).searchParams, {
-      prefetch: (query) => requests.push(queryClient.query({ ...query, ...options })),
-      prefetchInfinite: (query) =>
-        requests.push(queryClient.infiniteQuery({ ...query, ...options })),
-    })
+    const getQueries = await importGetQueries()
+    const requests = getQueries(new URL(request.url).searchParams).map((query) =>
+      prefetchQuery(getQueryClient(), query, { staleTime: 'static', retry: retryUnlessSignedOut }),
+    )
     await settleSoon(Promise.allSettled(requests))
   }),
   // Following the link to the open page again retries content that failed to load.

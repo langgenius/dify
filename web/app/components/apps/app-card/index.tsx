@@ -138,13 +138,11 @@ export const AppCard = memo(
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
       enabled: !isPreviewOnly && Boolean(app.id),
-      onPrefetch: (prefetch) => {
-        prefetch(
-          consoleQuery.apps.byAppId.get.queryOptions({
-            input: { params: { app_id: app.id } },
-          }),
-        )
-      },
+      getQueries: () => [
+        consoleQuery.apps.byAppId.get.queryOptions({
+          input: { params: { app_id: app.id } },
+        }),
+      ],
     })
     const appCardContent = (
       <>

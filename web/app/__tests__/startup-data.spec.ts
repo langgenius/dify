@@ -1,4 +1,7 @@
 import type { LoaderFunctionArgs } from 'react-router'
+import { ORPCError } from '@orpc/client'
+import { queryOptions } from '@tanstack/react-query'
+import { delay } from 'es-toolkit/promise'
 import { createMemoryRouter } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -117,11 +120,7 @@ describe('startup data loaders', () => {
 
   describe('page queries', () => {
     const tags = consoleQuery.tags.get.queryOptions({ input: { query: { type: 'app' } } })
-    const loader = pageQueriesLoader(
-      async () =>
-        (_, { prefetch }) =>
-          prefetch(tags),
-    )
+    const loader = pageQueriesLoader(async () => () => [tags])
 
     it('has the main content ready before the page renders', async () => {
       fetchMock.mockImplementation(async () => json([]))
@@ -132,14 +131,14 @@ describe('startup data loaders', () => {
     })
 
     it('passes the address filters to the page queries', async () => {
-      const prefetchRouteQueries = vi.fn()
+      const getQueries = vi.fn<(searchParams: URLSearchParams) => []>(() => [])
 
       await runLoader(
-        pageQueriesLoader(async () => prefetchRouteQueries),
+        pageQueriesLoader(async () => getQueries),
         '/apps?category=chat',
       )
 
-      expect(prefetchRouteQueries.mock.calls[0]![0].get('category')).toBe('chat')
+      expect(getQueries.mock.calls[0]![0].get('category')).toBe('chat')
     })
 
     it('opens the page when its content takes longer than a second', async () => {
@@ -186,19 +185,37 @@ describe('startup data loaders', () => {
     })
 
     it('requests the content again when the open page is visited again, not when its filters change', async () => {
-      const prefetchRouteQueries = vi.fn()
+      const getQueries = vi.fn<(searchParams: URLSearchParams) => []>(() => [])
       const router = createMemoryRouter(
-        [{ path: '/apps', ...pageQueriesLoader(async () => prefetchRouteQueries) }],
+        [{ path: '/apps', ...pageQueriesLoader(async () => getQueries) }],
         { initialEntries: ['/apps'] },
       )
       await vi.waitFor(() => expect(router.state.initialized).toBe(true))
-      expect(prefetchRouteQueries).toHaveBeenCalledTimes(1)
+      expect(getQueries).toHaveBeenCalledTimes(1)
 
       await router.navigate('/apps?category=chat')
-      expect(prefetchRouteQueries).toHaveBeenCalledTimes(1)
+      expect(getQueries).toHaveBeenCalledTimes(1)
       await router.navigate('/apps?category=chat')
-      expect(prefetchRouteQueries).toHaveBeenCalledTimes(2)
+      expect(getQueries).toHaveBeenCalledTimes(2)
       router.dispose()
+    })
+
+    it('keeps waiting for the other content when one request fails', async () => {
+      const failing = queryOptions({
+        queryKey: ['failing'],
+        queryFn: async (): Promise<unknown> => {
+          throw new ORPCError('UNAUTHORIZED', { status: 401 })
+        },
+      })
+      fetchMock.mockImplementation(async () => {
+        await delay(100)
+        return json([])
+      })
+
+      await runLoader(pageQueriesLoader(async () => () => [failing, tags]))
+
+      expect(getQueryClient().getQueryState(failing.queryKey)?.status).toBe('error')
+      expect(getQueryClient().getQueryData(tags.queryKey)).toEqual([])
     })
 
     it('leaves a failed request to the page instead of failing the route', async () => {

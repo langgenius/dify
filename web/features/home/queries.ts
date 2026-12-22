@@ -1,7 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Locale } from '@/i18n/locale'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { noop } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 
 const HOME_RECENT_APPS_LIMIT = 8
 
@@ -23,19 +25,20 @@ export function homeExploreBannersQueryOptions(locale: Locale) {
   })
 }
 
-export function prefetchHomeRouteQueries(
-  queryClient: QueryClient,
-  { locale, enableExploreBanner }: { locale: Locale; enableExploreBanner: boolean },
-) {
-  void queryClient
-    .query({ ...homeExploreAppsQueryOptions(locale), meta: { errorToast: false } })
-    .catch(noop)
-  void queryClient
-    .query({ ...homeRecentAppsQueryOptions(), meta: { errorToast: false } })
-    .catch(noop)
-  if (enableExploreBanner) {
-    void queryClient
-      .query({ ...homeExploreBannersQueryOptions(locale), meta: { errorToast: false } })
-      .catch(noop)
-  }
+type HomeRouteOptions = { locale: Locale; enableExploreBanner: boolean }
+
+export function getHomeRouteQueries({
+  locale,
+  enableExploreBanner,
+}: HomeRouteOptions): PrefetchQuery[] {
+  return [
+    homeExploreAppsQueryOptions(locale),
+    homeRecentAppsQueryOptions(),
+    ...(enableExploreBanner ? [homeExploreBannersQueryOptions(locale)] : []),
+  ]
+}
+
+export function prefetchHomeRouteQueries(queryClient: QueryClient, options: HomeRouteOptions) {
+  for (const query of getHomeRouteQueries(options))
+    void prefetchQuery(queryClient, query, { meta: { errorToast: false } }).catch(noop)
 }

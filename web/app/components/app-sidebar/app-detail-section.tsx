@@ -1,6 +1,6 @@
 'use client'
 
-import type { IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -84,16 +84,16 @@ function AppDetailNavLink({
   item,
   expand,
   pathname,
-  onPrefetch,
+  getTabQueries,
 }: {
   item: AppDetailNavItem
   expand: boolean
   pathname: string
-  onPrefetch: (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => void
+  getTabQueries: (tabId: AppDetailTabId) => PrefetchQuery[]
 }) {
   const intentHandlers = usePrefetchOnIntent({
     enabled: !item.disabled && pathname !== item.href,
-    onPrefetch: (prefetch) => onPrefetch(item.id, prefetch),
+    getQueries: () => getTabQueries(item.id),
   })
 
   return (
@@ -250,8 +250,9 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
     ]
   }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
 
-  const prefetchTab = (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => {
-    if (!appDetail || !systemFeatures || !appACLCapabilities) return
+  const getTabQueries = (tabId: AppDetailTabId): PrefetchQuery[] => {
+    const queries: PrefetchQuery[] = []
+    if (!appDetail || !systemFeatures || !appACLCapabilities) return queries
 
     const resolvedAppId = appDetail.id
     const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
@@ -262,13 +263,13 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
 
     switch (tabId) {
       case 'promptEng': {
-        if (!appACLCapabilities.canAccessLayout) return
+        if (!appACLCapabilities.canAccessLayout) return queries
         if (isWorkflowApp) {
-          prefetch(appWorkflowQueryOptions(resolvedAppId))
-          return
+          queries.push(appWorkflowQueryOptions(resolvedAppId))
+          return queries
         }
-        prefetch(consoleQuery.files.upload.get.queryOptions())
-        return
+        queries.push(consoleQuery.files.upload.get.queryOptions())
+        return queries
       }
       case 'evaluation': {
         if (
@@ -276,20 +277,20 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           !appACLCapabilities.canViewLayout ||
           !workspaceFeatures?.evaluationEnabled
         )
-          return
-        prefetch(appWorkflowQueryOptions(resolvedAppId))
-        return
+          return queries
+        queries.push(appWorkflowQueryOptions(resolvedAppId))
+        return queries
       }
       case 'accessPoint': {
-        if (!appACLCapabilities.canViewAccessPoint) return
-        prefetch(
+        if (!appACLCapabilities.canViewAccessPoint) return queries
+        queries.push(
           consoleQuery.apps.byAppId.server.get.queryOptions({
             input: { params: { app_id: resolvedAppId } },
           }),
         )
         if (isWorkflowApp) {
           if (systemFeatures.deployment_edition === 'ENTERPRISE') {
-            prefetch(
+            queries.push(
               consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
                 input: { params: { app_id: resolvedAppId } },
               }),
@@ -303,48 +304,48 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             (systemFeatures.rbac_enabled ||
               (workspaceSummary !== undefined &&
                 ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
-          if (canReadWorkflow) prefetch(appWorkflowQueryOptions(resolvedAppId))
+          if (canReadWorkflow) queries.push(appWorkflowQueryOptions(resolvedAppId))
         }
         if (appDetail.mode === 'workflow') {
-          prefetch(
+          queries.push(
             consoleQuery.apps.byAppId.triggers.get.queryOptions({
               input: { params: { app_id: resolvedAppId } },
             }),
           )
         }
-        return
+        return queries
       }
       case 'deploy': {
-        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return
-        prefetch(appWorkflowQueryOptions(resolvedAppId))
-        prefetch(
+        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return queries
+        queries.push(appWorkflowQueryOptions(resolvedAppId))
+        queries.push(
           consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
             input: { params: { app_id: resolvedAppId } },
           }),
         )
-        prefetch(
+        queries.push(
           consoleQuery.enterprise.appDeploy.deploymentService.listEnvironmentDeployments.queryOptions(
             {
               input: { params: { app_id: resolvedAppId } },
             },
           ),
         )
-        return
+        return queries
       }
       case 'logs': {
-        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return queries
         if (appDetail.mode === 'workflow') {
-          prefetch(
+          queries.push(
             getInitialWorkflowLogListQueryOptions({
               appId: resolvedAppId,
               timezone: userTimezone,
               planState,
             }),
           )
-          return
+          return queries
         }
         if (appDetail.mode !== 'completion') {
-          prefetch(
+          queries.push(
             getInitialChatLogListQueryOptions({
               appId: resolvedAppId,
               planState,
@@ -352,7 +353,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             }),
           )
         } else {
-          prefetch(
+          queries.push(
             getInitialCompletionLogListQueryOptions({
               appId: resolvedAppId,
               planState,
@@ -360,17 +361,17 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             }),
           )
         }
-        prefetch(
+        queries.push(
           consoleQuery.apps.byAppId.annotations.count.get.queryOptions({
             input: { params: { app_id: resolvedAppId } },
           }),
         )
-        return
+        return queries
       }
       case 'annotations': {
         const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
-        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return
-        prefetch(
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return queries
+        queries.push(
           consoleQuery.apps.byAppId.annotations.get.queryOptions({
             input: {
               params: { app_id: resolvedAppId },
@@ -378,48 +379,49 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
             },
           }),
         )
-        prefetch(
+        queries.push(
           consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({
             input: { params: { app_id: resolvedAppId } },
           }),
         )
-        return
+        return queries
       }
       case 'overview': {
-        if (!appACLCapabilities.canMonitor) return
+        if (!appACLCapabilities.canMonitor) return queries
         const periodQuery = getInitialOverviewPeriodQuery(systemFeatures.deployment_edition)
         getOverviewChartQueryOptions(resolvedAppId, appDetail.mode, periodQuery).forEach(
           (options) => {
-            prefetch(options)
+            queries.push(options)
           },
         )
         if (appACLCapabilities.canConfigureTracing) {
-          prefetch(
+          queries.push(
             consoleQuery.apps.byAppId.trace.get.queryOptions({
               input: { params: { app_id: resolvedAppId } },
             }),
           )
         }
-        return
+        return queries
       }
       case 'accessConfig': {
-        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return
+        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return queries
         const language = getAccessControlTemplateLanguage(locale)
-        prefetch(
+        queries.push(
           consoleQuery.workspaces.current.rbac.apps.byAppId.accessPolicy.get.queryOptions({
             input: { params: { app_id: resolvedAppId }, query: { language } },
           }),
         )
-        prefetch(
+        queries.push(
           consoleQuery.workspaces.current.rbac.apps.byAppId.whitelist.get.queryOptions({
             input: { params: { app_id: resolvedAppId } },
           }),
         )
-        prefetch(
+        queries.push(
           consoleQuery.workspaces.current.rbac.apps.byAppId.whitelistConfig.get.queryOptions({
             input: { params: { app_id: resolvedAppId } },
           }),
         )
+        return queries
       }
     }
   }
@@ -490,7 +492,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
                 item={item}
                 expand={expand}
                 pathname={pathname}
-                onPrefetch={prefetchTab}
+                getTabQueries={getTabQueries}
               />
               {shouldRenderDividerAfter && renderNavDivider(`${item.href}-after`, expand)}
             </Fragment>

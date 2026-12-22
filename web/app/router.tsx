@@ -372,7 +372,7 @@ const rootChildren: RouteObject[] = [
       {
         path: 'apps',
         ...pageQueriesLoader(() =>
-          import('./components/apps/queries').then((mod) => mod.prefetchStudioQueries),
+          import('./components/apps/queries').then((mod) => mod.getStudioRouteQueries),
         ),
         ...lazyPage(() => import('./(console)/apps/page')),
       },
@@ -543,7 +543,7 @@ const rootChildren: RouteObject[] = [
           {
             index: true,
             ...pageQueriesLoader(() =>
-              import('@/features/agent-v2/roster/queries').then((mod) => mod.prefetchRosterQueries),
+              import('@/features/agent-v2/roster/queries').then((mod) => mod.getRosterRouteQueries),
             ),
             ...lazyPage(() => import('./(console)/agents/page')),
           },

@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { IntentInfinitePrefetcher, IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import type { Locale } from '@/i18n/locale'
-import { prefetchStudioQueries } from '@/app/components/apps/queries'
+import type { PrefetchQuery } from '@/service/prefetch-query'
+import { getStudioRouteQueries } from '@/app/components/apps/queries'
 import {
   datasetListInfiniteOptions,
   parseDatasetsRouteQuery,
@@ -10,95 +10,44 @@ import {
   parsePublishedAppsUrlQuery,
   publishedAppsInfiniteOptions,
 } from '@/app/components/explore/published-apps/queries'
-import { prefetchRosterQueries } from '@/features/agent-v2/roster/queries'
-import {
-  homeExploreAppsQueryOptions,
-  homeExploreBannersQueryOptions,
-  homeRecentAppsQueryOptions,
-} from '@/features/home/queries'
+import { getRosterRouteQueries } from '@/features/agent-v2/roster/queries'
+import { getHomeRouteQueries } from '@/features/home/queries'
 import { parseSkillsRouteQuery, skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-const PREFETCHABLE_STATIC_ROUTES = new Set([
-  '/',
-  '/apps',
-  '/datasets',
-  '/agents',
-  '/skills',
-  '/published-apps',
-])
+type RouteContext = { queryClient: QueryClient; locale: Locale }
 
-function parseInternalHref(
-  href: string,
-): { pathname: string; searchParams: URLSearchParams } | null {
-  if (!href.startsWith('/') || href.startsWith('//')) return null
-
-  try {
-    const url = new URL(href, 'http://localhost')
-    return { pathname: url.pathname, searchParams: url.searchParams }
-  } catch {
-    return null
-  }
-}
-
-export function canPrefetchStaticRoute(href: string, currentPathname?: string): boolean {
-  const parsed = parseInternalHref(href)
-  if (!parsed) return false
-  if (currentPathname && parsed.pathname === currentPathname) return false
-  return PREFETCHABLE_STATIC_ROUTES.has(parsed.pathname)
-}
-
-export function prefetchStaticRouteQueries({
-  queryClient,
-  href,
-  currentPathname,
-  locale,
-  prefetch,
-  prefetchInfinite,
-}: {
-  queryClient: QueryClient
-  href: string
-  currentPathname?: string
-  locale: Locale
-  prefetch: IntentPrefetcher
-  prefetchInfinite: IntentInfinitePrefetcher
-}): void {
-  const parsed = parseInternalHref(href)
-  if (!parsed) return
-  if (currentPathname && parsed.pathname === currentPathname) return
-
-  switch (parsed.pathname) {
-    case '/': {
-      const enableExploreBanner =
+const ROUTE_QUERIES: Record<
+  string,
+  (searchParams: URLSearchParams, context: RouteContext) => PrefetchQuery[]
+> = {
+  '/': (_, { queryClient, locale }) =>
+    getHomeRouteQueries({
+      locale,
+      enableExploreBanner:
         queryClient.getQueryData(systemFeaturesQueryOptions().queryKey)?.enable_explore_banner ??
-        false
-      prefetch(homeExploreAppsQueryOptions(locale))
-      prefetch(homeRecentAppsQueryOptions())
-      if (enableExploreBanner) prefetch(homeExploreBannersQueryOptions(locale))
-      return
-    }
-    case '/apps': {
-      prefetchStudioQueries(parsed.searchParams, { prefetch, prefetchInfinite })
-      return
-    }
-    case '/datasets': {
-      prefetchInfinite(datasetListInfiniteOptions(parseDatasetsRouteQuery(parsed.searchParams)))
-      return
-    }
-    case '/agents': {
-      prefetchRosterQueries(parsed.searchParams, { prefetch, prefetchInfinite })
-      return
-    }
-    case '/skills': {
-      prefetchInfinite(skillsListInfiniteOptions(parseSkillsRouteQuery(parsed.searchParams)))
-      return
-    }
-    case '/published-apps': {
-      const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(parsed.searchParams)
-      prefetchInfinite(publishedAppsInfiniteOptions({ category, sortBy }))
-      break
-    }
-    default:
-      break
-  }
+        false,
+    }),
+  '/apps': getStudioRouteQueries,
+  '/datasets': (searchParams) => [
+    datasetListInfiniteOptions(parseDatasetsRouteQuery(searchParams)),
+  ],
+  '/agents': getRosterRouteQueries,
+  '/skills': (searchParams) => [skillsListInfiniteOptions(parseSkillsRouteQuery(searchParams))],
+  '/published-apps': (searchParams) => {
+    const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(searchParams)
+    return [publishedAppsInfiniteOptions({ category, sortBy })]
+  },
+}
+
+/** What the page behind a navigation link shows first. Empty for the open page and other links. */
+export function getLinkQueries(
+  href: string,
+  currentPathname: string,
+  context: RouteContext,
+): PrefetchQuery[] {
+  if (!href.startsWith('/') || href.startsWith('//')) return []
+  const { pathname, searchParams } = new URL(href, 'http://localhost')
+  if (pathname === currentPathname) return []
+  return ROUTE_QUERIES[pathname]?.(searchParams, context) ?? []
 }

@@ -3,12 +3,13 @@ import type { QueryClient } from '@tanstack/react-query'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import RosterPage from '../page'
-import { prefetchRosterQueries } from '../queries'
+import { getRosterRouteQueries } from '../queries'
 
 // boundary: build-time flag that is off in the test environment
 vi.mock('../../feature-flag', () => ({ isAgentV2Enabled: () => true }))
@@ -61,12 +62,11 @@ it.each([
   },
 ])('shows what the route requested for $name without asking again', async ({ searchParams }) => {
   const queryClient = createConsoleQueryClient()
-  const requests: Promise<unknown>[] = []
-  prefetchRosterQueries(new URLSearchParams(searchParams), {
-    prefetch: (options) => requests.push(queryClient.query(options)),
-    prefetchInfinite: (options) => requests.push(queryClient.infiniteQuery(options)),
-  })
-  await Promise.all(requests)
+  await Promise.all(
+    getRosterRouteQueries(new URLSearchParams(searchParams)).map((query) =>
+      prefetchQuery(queryClient, query, {}),
+    ),
+  )
 
   await renderRoster(searchParams, queryClient)
 

@@ -1,6 +1,6 @@
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
-import type { RouteQueriesPrefetcher } from '@/hooks/use-prefetch-on-intent'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { keepPreviousData } from '@tanstack/react-query'
 import { createLoader } from 'nuqs/server'
 import { consoleQuery } from '@/service/console'
@@ -83,11 +83,8 @@ export function appsStarredQueryOptions(appListQuery: AppListQuery) {
   })
 }
 
-export const prefetchStudioQueries: RouteQueriesPrefetcher = (
-  searchParams,
-  { prefetch, prefetchInfinite },
-) => {
+/** What the page shows first, for its route loader and for links to it. */
+export function getStudioRouteQueries(searchParams: URLSearchParams): PrefetchQuery[] {
   const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(searchParams))
-  prefetchInfinite(appsListInfiniteOptions(appListQuery))
-  prefetch(appsStarredQueryOptions(appListQuery))
+  return [appsListInfiniteOptions(appListQuery), appsStarredQueryOptions(appListQuery)]
 }

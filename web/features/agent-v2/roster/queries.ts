@@ -1,5 +1,5 @@
 import type { RosterFilterValue } from './components/roster-filter'
-import type { RouteQueriesPrefetcher } from '@/hooks/use-prefetch-on-intent'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { consoleQuery } from '@/service/console'
 import { isAgentV2Enabled } from '../feature-flag'
 import {
@@ -81,15 +81,13 @@ export function difyRosterInfiniteOptions(params: DifyRosterQueryParams) {
   })
 }
 
-export const prefetchRosterQueries: RouteQueriesPrefetcher = (
-  searchParams,
-  { prefetchInfinite },
-) => {
+/** What the page shows first, for its route loader and for links to it. */
+export function getRosterRouteQueries(searchParams: URLSearchParams): PrefetchQuery[] {
   const tab = parseSearchParam(
     searchParams,
     rosterQueryParamNames.type,
     rosterTabQueryParsers.agent_type,
   )
-  if (!isAgentV2Enabled() || tab !== 'dify') return
-  prefetchInfinite(difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams)))
+  if (!isAgentV2Enabled() || tab !== 'dify') return []
+  return [difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams))]
 }
