@@ -1,17 +1,13 @@
 import type { ComponentType, ReactNode } from 'react'
-import type { RouteHandle } from '@/next/navigation'
 import { Suspense } from 'react'
-import { Navigate, Outlet, useLocation, useMatches, useNavigate, useRouteError } from 'react-router'
-import { ExternalAgentDetailSidebar } from '@/features/agent-v2/external-agent/detail-sidebar'
+import { Navigate, Outlet, useLocation, useRouteError } from 'react-router'
 import { useParams } from '@/next/navigation'
 import { normalizePathname } from '@/utils/url-path'
-import ConsoleError from './(console)/error'
-import ConsoleLayout from './(console)/layout'
 import { LoadingPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
-import { getQueryClient } from './get-query-client'
 import { TanStackQueryProvider } from './query-provider'
+import { normalizeRouteError, useRouteErrorRetry } from './route-error'
 
 /** Remounts the page when its route params change, so local state never leaks between resources. */
 export function RoutePage({ component: Page }: { component: ComponentType }) {
@@ -32,28 +28,6 @@ export function RouteLayout({
       </Suspense>
     </Layout>
   )
-}
-
-function normalizeRouteError(error: unknown): Error {
-  if (error instanceof Error) return error
-  return new Error(typeof error === 'string' ? error : 'Unexpected route error')
-}
-
-function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {}) {
-  const location = useLocation()
-  const navigate = useNavigate()
-
-  return () => {
-    if (resetGlobalQueries) {
-      void getQueryClient().resetQueries({
-        predicate: (query) => query.state.status === 'error',
-      })
-    }
-    void navigate(`${location.pathname}${location.search}${location.hash}`, {
-      replace: true,
-      state: location.state,
-    })
-  }
 }
 
 export function CanonicalPathGuard() {
@@ -100,36 +74,5 @@ export function RootErrorBoundary() {
         </Suspense>
       </I18nServerProvider>
     </TanStackQueryProvider>
-  )
-}
-
-export function ConsoleErrorBoundary() {
-  const error = useRouteError()
-  const handleRetry = useRouteErrorRetry()
-  return <ConsoleError error={normalizeRouteError(error)} retry={handleRetry} />
-}
-
-export function ExternalAgentDetailSidebarSlot() {
-  const { agentId = '' } = useParams<{ agentId: string }>()
-  return <ExternalAgentDetailSidebar agentId={agentId} />
-}
-
-export function ConsoleRouteShell() {
-  const matches = useMatches()
-  let DetailSidebarComponent: ComponentType | undefined
-  for (let idx = matches.length - 1; idx >= 0; idx -= 1) {
-    const candidate = (matches[idx]?.handle as RouteHandle | undefined)?.detailSidebar
-    if (candidate) {
-      DetailSidebarComponent = candidate
-      break
-    }
-  }
-
-  return (
-    <ConsoleLayout detailSidebar={DetailSidebarComponent ? <DetailSidebarComponent /> : null}>
-      <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
-        <Outlet />
-      </Suspense>
-    </ConsoleLayout>
   )
 }

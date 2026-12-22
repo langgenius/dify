@@ -14,6 +14,7 @@ import path from 'node:path'
 import { normalizePath } from 'vite'
 import { analyzeEnvironmentRoutes, validateRouteNamespaces } from './i18n-analysis/routes'
 import { analyzeGraphInWorker } from './i18n-analysis/worker'
+import { isLocaleBundleModule } from './i18n-locale-bundles'
 
 const SOURCE_META = 'dify:i18n-source'
 
@@ -298,7 +299,10 @@ export function i18nAnalysisPlugin(
           async (specifier, importer) => {
             const resolved = await this.resolve(specifier, importer)
             return resolved
-              ? { id: moduleId(resolved.id), external: !!resolved.external }
+              ? {
+                  id: moduleId(resolved.id),
+                  external: !!resolved.external || isLocaleBundleModule(resolved.id),
+                }
               : undefined
           },
           (specifier) =>

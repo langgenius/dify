@@ -10,21 +10,30 @@ type RouteModule<P, M> = {
   generateMetadata?: (args: M) => unknown
 }
 
+type RouteOptions = Pick<RouteHandle, 'routeGroup'> & {
+  /** Loads the sidebar shown next to the route, in parallel with the route itself. */
+  detailSidebar?: () => Promise<ComponentType>
+}
+
 function createLazyRoute<P, M>(
   Wrapper: ComponentType<{ component: ComponentType<P> }>,
   importer: () => Promise<RouteModule<P, M>>,
-  handleExtras?: Omit<RouteHandle, 'metadataModule'>,
+  { detailSidebar, ...handle }: RouteOptions = {},
 ): Pick<RouteObject, 'lazy'> {
   return {
     lazy: async () => {
-      const { default: component, generateMetadata, metadata } = await importer()
+      const [{ default: component, generateMetadata, metadata }, sidebar] = await Promise.all([
+        importer(),
+        detailSidebar?.(),
+      ])
       function LazyRouteEntry() {
         return createElement(Wrapper, { component })
       }
       return {
         Component: LazyRouteEntry,
         handle: {
-          ...handleExtras,
+          ...handle,
+          detailSidebar: sidebar,
           metadataModule: {
             generateMetadata: generateMetadata as
               | ((args: Record<string, unknown>) => unknown)
@@ -39,14 +48,14 @@ function createLazyRoute<P, M>(
 
 export function lazyPage<M = never>(
   importer: () => Promise<RouteModule<object, M>>,
-  handleExtras?: Omit<RouteHandle, 'metadataModule'>,
+  options?: RouteOptions,
 ): Pick<RouteObject, 'lazy'> {
-  return createLazyRoute(RoutePage, importer, handleExtras)
+  return createLazyRoute(RoutePage, importer, options)
 }
 
 export function lazyLayout<M = never>(
   importer: () => Promise<RouteModule<{ children: ReactNode }, M>>,
-  handleExtras?: Omit<RouteHandle, 'metadataModule'>,
+  options?: RouteOptions,
 ): Pick<RouteObject, 'lazy'> {
-  return createLazyRoute(RouteLayout, importer, handleExtras)
+  return createLazyRoute(RouteLayout, importer, options)
 }

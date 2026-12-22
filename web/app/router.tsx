@@ -1,23 +1,22 @@
 import type { RouteObject } from 'react-router'
 import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
-import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import ConsoleNotFound from './(console)/not-found'
-import { AppDetailSidebar } from './components/app-sidebar/app-detail-sidebar'
-import { DatasetDetailSidebar } from './components/app-sidebar/dataset-detail-sidebar'
-import { SnippetDetailSidebar } from './components/snippets/components/snippet-detail-sidebar'
+import { consoleTranslations } from './console-translations'
 import RootLayout from './layout'
 import {
   AppRouteErrorBoundary,
   CanonicalPathGuard,
-  ConsoleErrorBoundary,
-  ConsoleRouteShell,
   ExploreAppsRedirect,
-  ExternalAgentDetailSidebarSlot,
   RootErrorBoundary,
   RootHydrateFallback,
 } from './router-helpers'
 import { lazyLayout, lazyPage } from './router-lazy'
+
+const loadExternalAgentSidebar = () =>
+  import('@/features/agent-v2/external-agent/detail-sidebar-slot').then(
+    (mod) => mod.ExternalAgentDetailSidebarSlot,
+  )
 
 const rootChildren: RouteObject[] = [
   {
@@ -50,6 +49,7 @@ const rootChildren: RouteObject[] = [
   },
   {
     path: 'account',
+    ...consoleTranslations,
     ...lazyLayout(() => import('./account/layout')),
     children: [
       {
@@ -340,8 +340,8 @@ const rootChildren: RouteObject[] = [
 
   // (console) route group
   {
-    Component: ConsoleRouteShell,
-    ErrorBoundary: ConsoleErrorBoundary,
+    ...consoleTranslations,
+    lazy: () => import('./console-route'),
     handle: { routeGroup: '(console)' },
     children: [
       {
@@ -443,7 +443,11 @@ const rootChildren: RouteObject[] = [
           },
           {
             path: ':snippetId',
-            handle: { detailSidebar: SnippetDetailSidebar },
+            lazy: async () => {
+              const { SnippetDetailSidebar } =
+                await import('./components/snippets/components/snippet-detail-sidebar')
+              return { handle: { detailSidebar: SnippetDetailSidebar } }
+            },
             children: [
               {
                 index: true,
@@ -464,7 +468,10 @@ const rootChildren: RouteObject[] = [
       {
         path: 'app/:appId',
         ...lazyLayout(() => import('./(console)/app/[appId]/layout'), {
-          detailSidebar: AppDetailSidebar,
+          detailSidebar: () =>
+            import('./components/app-sidebar/app-detail-sidebar').then(
+              (mod) => mod.AppDetailSidebar,
+            ),
         }),
         children: [
           {
@@ -516,7 +523,10 @@ const rootChildren: RouteObject[] = [
           {
             path: ':agentId',
             ...lazyLayout(() => import('./(console)/agents/[agentId]/layout'), {
-              detailSidebar: AgentDetailSidebar,
+              detailSidebar: () =>
+                import('@/features/agent-v2/agent-detail/detail-sidebar').then(
+                  (mod) => mod.AgentDetailSidebar,
+                ),
             }),
             children: [
               {
@@ -558,13 +568,13 @@ const rootChildren: RouteObject[] = [
           {
             path: ':agentId/monitoring',
             ...lazyPage(() => import('./(console)/external-agent/[agentId]/monitoring/page'), {
-              detailSidebar: ExternalAgentDetailSidebarSlot,
+              detailSidebar: loadExternalAgentSidebar,
             }),
           },
           {
             path: ':agentId/overview',
             ...lazyPage(() => import('./(console)/external-agent/[agentId]/overview/page'), {
-              detailSidebar: ExternalAgentDetailSidebarSlot,
+              detailSidebar: loadExternalAgentSidebar,
             }),
           },
         ],
@@ -661,7 +671,10 @@ const rootChildren: RouteObject[] = [
           {
             path: ':datasetId',
             ...lazyLayout(() => import('./(console)/datasets/[datasetId]/layout'), {
-              detailSidebar: DatasetDetailSidebar,
+              detailSidebar: () =>
+                import('./components/app-sidebar/dataset-detail-sidebar').then(
+                  (mod) => mod.DatasetDetailSidebar,
+                ),
             }),
             children: [
               {

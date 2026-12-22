@@ -2,14 +2,24 @@ import { fileURLToPath } from 'node:url'
 import { openapi } from '@dify/openapi-content-mapper/vite'
 import { configDefaults, defineConfig, lazyPlugins, loadEnv } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
+import languages from './i18n/languages.ts'
+import { partialNamespaceLocales } from './i18n/partial-namespaces.ts'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
+import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
 import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
+const localeBundles = () =>
+  i18nLocaleBundlesPlugin({
+    localesDir: fileURLToPath(new URL('./i18n/locales', import.meta.url)),
+    locales: languages.languages.filter(({ supported }) => supported).map(({ value }) => value),
+    defaultLocale: 'en-US',
+    partialNamespaceLocales,
+  })
 const rootClientInjectTarget = getRootClientInjectTarget(projectRoot)
 const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
 // `--changed` follows source imports, so inputs outside the module graph rerun every test.
@@ -58,7 +68,12 @@ export default defineConfig(({ mode }) => {
       const { default: react } = await import('@vitejs/plugin-react')
 
       if (isTest)
-        return [openapi(), nextStaticImageTestPlugin({ projectRoot, isTest: true }), react()]
+        return [
+          openapi(),
+          nextStaticImageTestPlugin({ projectRoot, isTest: true }),
+          localeBundles(),
+          react(),
+        ]
 
       const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
         import('@tailwindcss/vite'),
@@ -68,6 +83,7 @@ export default defineConfig(({ mode }) => {
       return [
         openapi(),
         nextStaticImageTestPlugin({ projectRoot, isTest: false }),
+        localeBundles(),
         i18nAnalysisPlugin({
           adapters: [
             { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },

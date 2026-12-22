@@ -6,12 +6,12 @@ import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-side
 import Link from '@/next/link'
 import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { I18nServerProvider } from '../components/provider/i18n-server'
+import { ErrorBoundary as ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
 import {
   AppRouteErrorBoundary,
   CanonicalPathGuard,
-  ConsoleErrorBoundary,
   RootErrorBoundary,
   RoutePage,
 } from '../router-helpers'

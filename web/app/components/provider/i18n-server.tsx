@@ -1,12 +1,6 @@
-import { getInitialClientLocale } from '@/i18n/server'
-import { I18nClientProvider } from './i18n'
+import { getRootI18n } from '@/i18n/instance'
+import { I18nInstanceProvider } from './i18n'
 
 export function I18nServerProvider({ children }: { children: React.ReactNode }) {
-  const locale = getInitialClientLocale()
-
-  return (
-    <I18nClientProvider locale={locale} resource={{}}>
-      {children}
-    </I18nClientProvider>
-  )
+  return <I18nInstanceProvider i18n={getRootI18n()}>{children}</I18nInstanceProvider>
 }
