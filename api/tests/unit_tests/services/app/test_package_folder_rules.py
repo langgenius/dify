@@ -1,7 +1,6 @@
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from machinery.context import RequestContext
 from models.model import AppMode
 from services.app.package_folder_issues import FolderIssueCode
 from services.app.package_folder_rules import SavedSignIns, StepAccount, rule_issues
@@ -9,7 +8,6 @@ from services.workflow.graph_check import inspect_graph
 from services.workflow.http_keys import TypedKey, typed_key
 from services.workflow.kept_values import step_identity
 
-_CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _SEARCH: dict[str, object] = {"type": "tool", "provider_type": "builtin", "provider_id": "google", "tool_name": "find"}
 
 
@@ -17,13 +15,6 @@ _SEARCH: dict[str, object] = {"type": "tool", "provider_type": "builtin", "provi
 class _Lookups:
     accounts: Mapping[str, StepAccount] = field(default_factory=dict)
     typed_keys: Mapping[str, TypedKey] = field(default_factory=dict)
-    knowledge: Collection[str] = ()
-    asked: list[Collection[str]] = field(default_factory=list)
-
-    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
-        assert context == _CONTEXT
-        self.asked.append(references)
-        return [reference for reference in references if reference in self.knowledge]
 
 
 def _step(step_id: str, data: Mapping[str, object] | str, parent: str | None = None) -> dict[str, object]:
@@ -42,7 +33,7 @@ def _found(
     graph = inspect_graph(sent, mode=AppMode.WORKFLOW).view
     assert graph is not None
     sign_ins = SavedSignIns(accounts=found.accounts, typed_keys=found.typed_keys)
-    issues = rule_issues(_CONTEXT, graph=graph, shown=shown or {}, sign_ins=sign_ins, knowledge_bases=found)
+    issues = rule_issues(graph=graph, shown=shown or {}, sign_ins=sign_ins)
     assert not any(issue.stops_save for issue in issues)
     return [(issue.code, issue.node_id) for issue in issues]
 
@@ -128,24 +119,6 @@ def test_a_read_of_a_step_that_is_gone_is_reported_once() -> None:
     found = _found(_graph(_step("start", "start"), _step("a", template), end, links=links))
 
     assert found == [(FolderIssueCode.OUTPUT_MISSING, "end")]
-
-
-def test_only_knowledge_bases_the_caller_cannot_use_are_reported() -> None:
-    search = _step(
-        "search",
-        {
-            "type": "knowledge-retrieval",
-            "dataset_ids": ["mine", "theirs"],
-            "retrieval_mode": "multiple",
-            "query_variable_selector": [],
-        },
-    )
-    lookups = _Lookups(knowledge=("mine",))
-
-    found = _found(_graph(_step("start", "start"), search, links=(("start", "search"),)), lookups=lookups)
-
-    assert found == [(FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE, "search")]
-    assert lookups.asked == [{"mine", "theirs"}]
 
 
 def _with_tool(step_id: str, **data: object) -> dict[str, object]:

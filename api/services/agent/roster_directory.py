@@ -1,5 +1,6 @@
 """The standalone Agents a caller can see, from what is published and without the console's Build conversations."""
 
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -34,6 +35,7 @@ class RosterAgentQuery:
     limit: int
     name: str | None = None
     published: bool | None = None
+    app_ids: Collection[str] | None = None
 
 
 class RosterAgentStore(Protocol):
@@ -48,6 +50,10 @@ class RosterAgentStore(Protocol):
 
     def find_roster_agent(self, *, tenant_id: str, app_id: str) -> RosterAgentSummary | None: ...
 
+    def find_roster_agents(self, *, tenant_id: str, agent_ids: Collection[str]) -> list[RosterAgentSummary]:
+        """The workspace's active standalone Agents among ``agent_ids``."""
+        ...
+
 
 class RosterAgentDirectory:
     def __init__(self, *, store: RosterAgentStore, visibility: AgentListVisibility) -> None:
@@ -59,6 +65,16 @@ class RosterAgentDirectory:
         return self._store.list_roster_agents(
             context, query, accessible_agent_ids=self._visibility.visible_ids(context)
         )
+
+    def usable(self, context: RequestContext, app_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
+        """The Agents ``list_agents`` shows this caller among ``app_ids``, by app id. Precondition: they are UUIDs."""
+        listed = self.list_agents(context, RosterAgentQuery(page=1, limit=len(app_ids), app_ids=app_ids))
+        return {agent.app_id: agent for agent in listed.items}
+
+    def linked(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
+        """The workspace's active Agents among ``agent_ids``, by Agent id, also those this caller cannot see."""
+        found = self._store.find_roster_agents(tenant_id=context.active_workspace_id, agent_ids=agent_ids)
+        return {agent.agent_id: agent for agent in found}
 
     def get(self, context: RequestContext, app_id: str) -> RosterAgentSummary:
         """The standalone Agent behind an App of the workspace. Raises AgentAppNotFoundError."""

@@ -12,7 +12,6 @@ from typing import Any, Final, Protocol
 
 from pydantic import ValidationError
 
-from graphon.enums import BuiltinNodeTypes
 from machinery.context import RequestContext
 from services.agent.dsl_entities import parse_agent_node_graph
 from services.app.package_folder import APP_FILE
@@ -34,7 +33,6 @@ _OUTPUT_ISSUES: Final[Mapping[OutputStatus, tuple[FolderIssueCode, str]]] = {
 }
 
 _START_ID_KEY: Final = "start_node_id"
-_DATASET_IDS_KEY: Final = "dataset_ids"
 
 
 @dataclass(frozen=True)
@@ -67,18 +65,11 @@ class StepSignIns(Protocol):
         ...
 
 
-class KnowledgeBases(Protocol):
-    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
-        """Those of ``references``, as an app folder writes them, that name a knowledge base the caller may use."""
-        ...
-
-
 @dataclass(frozen=True)
 class _Edit:
     graph: GraphView
     shown_ids: Collection[str]
     sign_ins: SavedSignIns
-    usable_knowledge: Collection[str]
 
 
 def _issue(code: FolderIssueCode, message: str, node_id: str | None = None, *loc: str | int) -> FolderIssue:
@@ -133,28 +124,6 @@ def _unreadable_outputs(edit: _Edit) -> Iterable[FolderIssue]:
 
 def _read_issue(node: GraphNode, name: str, source_id: str, code: FolderIssueCode, reason: str) -> FolderIssue:
     return _issue(code, f"Step {node.id!r} reads {name!r} from step {source_id!r}, which {reason}", node.id, "data")
-
-
-def _knowledge_references(node: GraphNode) -> list[tuple[int, str]]:
-    references = node.data.get(_DATASET_IDS_KEY)
-    if node.type != BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL or not isinstance(references, list):
-        return []
-    return [(index, reference) for index, reference in enumerate(references) if isinstance(reference, str)]
-
-
-def _unusable_knowledge(edit: _Edit) -> Iterable[FolderIssue]:
-    for node in _readable(edit.graph):
-        for index, reference in _knowledge_references(node):
-            if reference not in edit.usable_knowledge:
-                yield _issue(
-                    FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE,
-                    f"Step {node.id!r} searches knowledge base {reference!r}, which is not in this workspace or is not "
-                    "shared with you; get.knowledge_base lists the ones you can use",
-                    node.id,
-                    "data",
-                    _DATASET_IDS_KEY,
-                    index,
-                )
 
 
 def _lost_accounts(edit: _Edit) -> Iterable[FolderIssue]:
@@ -216,7 +185,6 @@ def _visible_secrets(edit: _Edit) -> Iterable[FolderIssue]:
 _RULES: Final[tuple[Callable[[_Edit], Iterable[FolderIssue]], ...]] = (
     _unreachable_steps,
     _unreadable_outputs,
-    _unusable_knowledge,
     _lost_accounts,
     _missing_keys,
     _visible_secrets,
@@ -275,19 +243,15 @@ def unconnected_issues(unconnected: Mapping[str, Sequence[str]]) -> list[FolderI
 
 
 def rule_issues(
-    context: RequestContext,
     *,
     graph: GraphView,
     shown: Mapping[str, Any],
     sign_ins: SavedSignIns,
-    knowledge_bases: KnowledgeBases,
 ) -> list[FolderIssue]:
     """What every rule finds in the completed ``graph``, given the graph ``shown`` it was edited from."""
-    references = {reference for node in _readable(graph) for _, reference in _knowledge_references(node)}
     edit = _Edit(
         graph=graph,
         shown_ids={str(node["id"]) for node in shown.get("nodes") or []},
         sign_ins=sign_ins,
-        usable_knowledge=knowledge_bases.usable(context, references) if references else (),
     )
     return [issue for rule in _RULES for issue in rule(edit)]

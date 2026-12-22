@@ -34,6 +34,8 @@ class FolderIssueCode(StrEnum):
     SAVE_FAILED = ("save_failed", IssueSeverity.ERROR, True)
     OUTPUT_MISSING = ("output_missing", IssueSeverity.ERROR, False)
     KNOWLEDGE_BASE_UNUSABLE = ("knowledge_base_unusable", IssueSeverity.ERROR, False)
+    AGENT_UNUSABLE = ("agent_unusable", IssueSeverity.ERROR, True)
+    AGENT_NOT_CHOSEN = ("agent_not_chosen", IssueSeverity.ERROR, False)
     OUTPUT_UNKNOWN = ("output_unknown", IssueSeverity.WARNING, False)
     KEY_MISSING = ("key_missing", IssueSeverity.ERROR, False)
     SECRET_VISIBLE = ("secret_visible", IssueSeverity.WARNING, False)
@@ -91,6 +93,11 @@ class FolderIssue:
         if isinstance(self.code, IssueCode):
             return self.code in _GRAPH_CODES_STOPPING_A_SAVE
         return self.code.stops_save
+
+    @classmethod
+    def of_step(cls, code: FolderIssueCode, message: str, node_id: str, *loc: str | int) -> FolderIssue:
+        """A problem of one step, at ``loc`` inside its settings."""
+        return cls(code, message, APP_FILE, node_id, ("nodes", node_id, "data", *loc))
 
     @classmethod
     def of_graph(cls, issue: GraphIssue) -> FolderIssue:

@@ -7,7 +7,7 @@ from itertools import batched
 from typing import Final, Protocol, override
 
 from machinery.context import RequestContext
-from services.app.package_folder_rules import KnowledgeBases
+from services.app.package_folder_references import KnowledgeBases
 from services.app_dsl_service import AppDslService
 from services.knowledge.datasets.contracts import DatasetListFilter
 from services.knowledge.entities.datasets import DatasetPage

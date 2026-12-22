@@ -246,6 +246,15 @@ def build_workspace_skill_reader(*, database_client: Callable[[], Session]) -> W
     )
 
 
+def build_roster_agent_directory(
+    *, database_client: sessionmaker[Session], rbac_members: MemberService
+) -> RosterAgentDirectory:
+    return RosterAgentDirectory(
+        store=RosterDirectoryRepository(session_factory=database_client),
+        visibility=AgentListVisibilityGateway(members=rbac_members),
+    )
+
+
 def build_agent_app_services(
     *,
     database_client: sessionmaker[Session],
@@ -309,10 +318,7 @@ def build_agent_app_services(
             validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
         ),
         composer=composer,
-        directory=RosterAgentDirectory(
-            store=RosterDirectoryRepository(session_factory=database_client),
-            visibility=AgentListVisibilityGateway(members=rbac_members),
-        ),
+        directory=build_roster_agent_directory(database_client=database_client, rbac_members=rbac_members),
         package_folders=AppPackageFolderService(
             kind=RosterAgentFolder(
                 exports=RosterAgentPackageExporter(

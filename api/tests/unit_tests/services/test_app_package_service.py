@@ -1839,6 +1839,42 @@ class TestInPlaceUpdateCases:
         assert not [warning.code for warning in result.warnings if warning.code.startswith("agent_")]
 
     @staticmethod
+    def test_a_step_is_linked_to_a_standalone_agent_and_another_is_left_without_one(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, retired: list[set[str]]
+    ) -> None:
+        own_agent = _binding_facts(sqlite_session, app_id)["node-1"].agent_id
+
+        def edit(app: dict[str, object]) -> None:
+            _node_data(app, "node-1")["agent_binding"] = {"binding_type": "roster_agent", "agent_id": "roster-agent-1"}
+            packages = app["agent_packages"]
+            assert isinstance(packages, dict)
+            del packages["inline-1"]
+            for key in ("agent_binding", "agent_job"):
+                del _node_data(app, "node-3")[key]
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), edit)
+        folder = {path: data for path, data in folder.items() if not path.startswith("agents/inline-1/")}
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        rows = _bindings_by_node(sqlite_session, app_id)
+        linked = rows["node-1"]
+        assert (linked.binding_type, linked.agent_id) == (WorkflowAgentBindingType.ROSTER_AGENT, "roster-agent-1")
+        assert "node-3" not in rows
+        assert retired == [{own_agent}]
+        # The canvas gives a new Agent step this binding until a person chooses its Agent.
+        draft = _draft(sqlite_session, app_id)
+        graph = draft.graph_dict
+        [step] = [node for node in graph["nodes"] if node["id"] == "node-3"]
+        step["data"]["agent_binding"] = {"binding_type": "inline_agent"}
+        draft.graph = json.dumps(graph)
+        sqlite_session.commit()
+        again = _export_folder(sqlite_session, storage, app_id)
+        assert "agent_binding" not in _node_data(yaml.safe_load(again[APP_FILE]), "node-3")
+        assert _save_in_place(sqlite_session, again, app_id).status == ImportStatus.COMPLETED
+        assert _node(sqlite_session, app_id, "node-3")["agent_binding"] == {"binding_type": "inline_agent"}
+
+    @staticmethod
     @pytest.mark.usefixtures("retired")
     def test_a_shared_skill_renamed_since_it_was_published_stays_with_its_agent(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str

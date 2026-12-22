@@ -30,6 +30,7 @@ Check and import answer the same way; import adds `saved`, and may say again wha
 - `valid: false` with `savable: true`: it can be saved, but not run or published as it is.
 - `issues`: each has a `code`, a `severity`, a `message`, and where it is (`path`, `node_id`, `loc`). Fix every `error`. Read every `warning`; these need the human:
   - `needs_connecting`: something an Agent uses lacks its account, secret value, approval, contact or knowledge base; the message says which. A tool then uses the workspace's default account. Tell the human if there is none, and about everything else they must set in Dify. The check says so only before the first import.
+  - `agent_not_chosen` and `agent_unusable`: an Agent step has no Agent, or names a standalone Agent that is not published or not shared with you. See [agent.md](agent.md).
   - `account_lost`: a step no longer has its account. A person must connect one in Dify.
   - `resource_unavailable`: a model or tool this workspace lacks or has no key for. A missing plugin is an error, `plugin_missing`.
   - `settings_kept`: you changed a step and left settings out, so the saved ones stay. Check that they still fit.

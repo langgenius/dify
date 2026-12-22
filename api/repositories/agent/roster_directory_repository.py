@@ -1,5 +1,6 @@
 """Read-only queries for the directory of standalone Agents."""
 
+from collections.abc import Collection
 from typing import override
 
 from sqlalchemy import Select, func, or_, select
@@ -56,6 +57,8 @@ class RosterDirectoryRepository(RosterAgentStore):
         if query.published is not None:
             published = workflow_callable_active_snapshot_filter()
             statement = statement.where(published if query.published else ~published)
+        if query.app_ids is not None:
+            statement = statement.where(App.id.in_(sorted(query.app_ids)))
         page = (
             statement.order_by(App.created_at.desc(), App.id).limit(query.limit).offset((query.page - 1) * query.limit)
         )
@@ -71,3 +74,9 @@ class RosterDirectoryRepository(RosterAgentStore):
         with self._session_factory() as session:
             row = session.execute(_summaries(tenant_id).where(App.id == app_id).limit(1)).one_or_none()
             return _summary(row) if row is not None else None
+
+    @override
+    def find_roster_agents(self, *, tenant_id: str, agent_ids: Collection[str]) -> list[RosterAgentSummary]:
+        with self._session_factory() as session:
+            rows = session.execute(_summaries(tenant_id).where(Agent.id.in_(sorted(agent_ids)))).all()
+            return [_summary(row) for row in rows]

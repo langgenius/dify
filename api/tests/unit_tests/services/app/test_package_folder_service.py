@@ -27,6 +27,7 @@ from services.app.package_folder import (
     with_hidden_agent_settings,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_references import FolderReferences, LinkedAgents, SearchedKnowledge
 from services.app.package_folder_rules import SavedSignIns, StepAccount
 from services.app.package_folder_service import (
     AppPackageFolderService,
@@ -46,6 +47,7 @@ from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, Is
 from services.workflow.graph_completion import ToolDefaults
 from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
 from services.workflow.kept_values import step_identity
+from tests.helpers.unit.services.roster_agents import RosterAgentsInMemory, make_roster_agent_summary
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _APP_ID = "app-1"
@@ -206,6 +208,10 @@ class _KnowledgeBases:
         return ()
 
 
+_DESK = make_roster_agent_summary(agent_id="agent-1", app_id="11111111-1111-4111-8111-111111111111", name="Desk")
+_TRAVEL = make_roster_agent_summary(agent_id="agent-2", app_id="22222222-2222-4222-8222-222222222222", name="Travel")
+
+
 @dataclass
 class _Plugins:
     """The workspace has every plugin except ``absent``; None when it cannot be asked."""
@@ -252,7 +258,10 @@ def _service(
         graph=graph or _GraphCheck(),
         tools=tools or _Tools(),
         sign_ins=sign_ins or _SignIns(),
-        knowledge_bases=_KnowledgeBases(),
+        references=FolderReferences(
+            LinkedAgents(agents=RosterAgentsInMemory([_DESK, _TRAVEL])),
+            SearchedKnowledge(knowledge_bases=_KnowledgeBases()),
+        ),
         plugins=plugins or _Plugins(),
         open_editors=open_editors or _OpenEditors(),
     )
@@ -717,9 +726,9 @@ def test_a_problem_in_the_steps_is_reported_and_saved_like_an_unfinished_draft()
     result = _import({**_folder(), APP_FILE: dump_yaml(app)}, saves)
 
     assert [(issue.code, issue.node_id) for issue in result.check.issues] == [
+        (FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE, "search"),
         (FolderIssueCode.STEP_UNREACHABLE, "step-1"),
         (FolderIssueCode.OUTPUT_MISSING, "search"),
-        (FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE, "search"),
     ]
     assert not result.check.valid
     assert result.saved
@@ -1227,20 +1236,29 @@ def test_a_step_that_leaves_out_its_version_gets_no_other_agents_approval() -> N
     assert saves.saved == []
 
 
-def test_a_roster_link_cannot_be_changed_by_leaving_out_the_version() -> None:
-    saved = _folder()
-    document = yaml.safe_load(saved[APP_FILE])
+def test_a_step_is_linked_to_another_standalone_agent_by_its_app_id() -> None:
+    document = yaml.safe_load(_app_yaml())
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk"}
     link = {"binding_type": "roster_agent", "agent_id": "agent-1"}
-    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_binding": link}
-    nodes = document["workflow"]["graph"]["nodes"]
-    nodes.append({"id": "desk", "data": data})
-    app = _Exports(folder={**saved, APP_FILE: dump_yaml(document)})
-    nodes[-1]["data"] = {"type": "agent", "title": "Desk", "agent_binding": {**link, "agent_id": "agent-2"}}
+    document["workflow"]["graph"]["nodes"].append({"id": "desk", "data": {**data, "agent_binding": link}})
+    app, saves = _Exports(folder={**_folder(), APP_FILE: dump_yaml(document)}), _Saves()
+    service = _service(app, saves=saves)
 
-    check = _service(app).check_folder(_CONTEXT, _APP_ID, {**saved, APP_FILE: dump_yaml(document)})
+    with zipfile.ZipFile(io.BytesIO(service.export_folder(_CONTEXT, _APP_ID).content)) as archive:
+        folder = {name: archive.read(name) for name in archive.namelist()}
+    written = yaml.safe_load(folder[APP_FILE])
+    binding = written["workflow"]["graph"]["nodes"][-1]["data"]["agent_binding"]
+    assert binding == {"binding_type": "roster_agent", "agent": {"app_id": _DESK.app_id, "name": "Desk"}}
+    assert service.check_folder(_CONTEXT, _APP_ID, folder).changes == []
 
-    assert not check.savable
-    assert any("step 'desk' can't be linked to a standalone Agent" in issue.message for issue in check.issues)
+    # A step may leave out what it does not change; its type is then filled in before the Agent is looked up.
+    linked = {"type": "agent", "title": "Desk", "agent_binding": {**binding, "agent": {"app_id": _TRAVEL.app_id}}}
+    written["workflow"]["graph"]["nodes"][-1]["data"] = linked
+    result = service.import_folder(_CONTEXT, _APP_ID, {**folder, APP_FILE: dump_yaml(written)})
+
+    assert result.saved, result.check.issues
+    stored = yaml.safe_load(folder_of_package(saves.saved[0])[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]
+    assert stored["agent_binding"] == {"binding_type": "roster_agent", "agent_id": "agent-2"}
 
 
 @pytest.mark.parametrize(("sent", "kept"), [({}, True), ({"workspace_skills": []}, False)])

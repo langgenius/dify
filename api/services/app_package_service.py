@@ -422,6 +422,9 @@ class AppPackageService(RosterAgentPackageReader):
                 raise invalid_part("App package agent_packages", exc) from exc
             references: set[str] = set()
             for _, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
+                if accept_roster_references and "agent_binding" not in node_data:
+                    # A draft may hold a step nobody chose an Agent for yet; publishing refuses it.
+                    continue
                 binding = node_data["agent_binding"]
                 binding_type = WorkflowAgentBindingType(binding["binding_type"])
                 if accept_roster_references:

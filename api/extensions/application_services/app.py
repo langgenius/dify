@@ -7,7 +7,7 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from extensions.application_services.agent import app_folder_limits
+from extensions.application_services.agent import app_folder_limits, build_roster_agent_directory
 from extensions.ext_socketio import sio
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
@@ -43,6 +43,7 @@ from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.installed_plugin_gateway import InstalledPluginGateway
 from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
+from services.app.package_folder_references import FolderReferences, LinkedAgents, SearchedKnowledge
 from services.app.package_folder_service import AppPackageFolderService
 from services.app.query_service import AppDiscoveryService
 from services.app.run_access import AppRunAccessService
@@ -162,7 +163,12 @@ def build_app_services(
                 graph=dsl_imports,
                 tools=StepToolGateway(),
                 sign_ins=StepSignInRepository(session_factory=database_client),
-                knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
+                references=FolderReferences(
+                    LinkedAgents(
+                        agents=build_roster_agent_directory(database_client=database_client, rbac_members=rbac_members)
+                    ),
+                    SearchedKnowledge(knowledge_bases=KnowledgeBaseGateway(datasets=datasets)),
+                ),
                 plugins=InstalledPluginGateway(),
                 open_editors=open_editors,
             ),

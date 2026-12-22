@@ -737,18 +737,12 @@ def test_workflow_settings_left_out_are_kept_and_an_empty_list_clears() -> None:
     assert with_kept_settings(current, current) == current
 
 
-def test_edit_problems_keep_the_mode_the_version_roster_links_and_shared_skills() -> None:
+def test_edit_problems_keep_the_mode_the_version_and_shared_skills() -> None:
     current = _helper_folder()
-    current_app = _document(current[APP_FILE])
-    _graph(current_app)["nodes"].append(_roster_step("roster-1", "agent-1"))
-    current[APP_FILE] = dump_yaml(current_app)
 
     def edit(app: dict[str, object]) -> None:
         app["app"] = {"mode": "chat", "name": "Support"}
         app["version"] = 3
-        nodes = _graph(app)["nodes"]
-        _at(nodes[1], "data", "agent_binding")["agent_id"] = "agent-2"
-        nodes.append(_roster_step("roster-2", "agent-3"))
 
     sent = _edited(current, edit)
     sent["agents/helper/workspace_skills/house-style/SKILL.md"] = (
@@ -759,16 +753,6 @@ def test_edit_problems_keep_the_mode_the_version_roster_links_and_shared_skills(
     assert edit_problems(current, sent) == [
         FolderProblem(APP_FILE, "app.mode must stay 'workflow', the mode of this app"),
         FolderProblem(APP_FILE, "version 3 cannot be saved here; keep the version export gave"),
-        FolderProblem(
-            APP_FILE,
-            "step 'roster-1' can't be linked to a standalone Agent in the folder; a person links it on the canvas, "
-            "or the step gets its own Agent (binding_type inline_agent)",
-        ),
-        FolderProblem(
-            APP_FILE,
-            "step 'roster-2' can't be linked to a standalone Agent in the folder; a person links it on the canvas, "
-            "or the step gets its own Agent (binding_type inline_agent)",
-        ),
         FolderProblem(
             "agents/helper/workspace_skills/house-style",
             "shared skills are read only here; change them with import.skill",

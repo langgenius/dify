@@ -3,7 +3,7 @@
 The draft is the folder of its package (``package_folder``), so an agent edits files instead of calling one operation
 per change. A check turns an edited folder back into a package and reports every problem the package, its skills and
 its graph have. It fills in what Dify manages first, so a folder need not carry it and nothing has to be read back
-after a save. A save keeps accounts, secrets, schedules and each Agent's history. Roster Agent steps stay links,
+after a save. A save keeps accounts, secrets, schedules and each Agent's history. A step can use a standalone Agent,
 shared skills stay read only, and a workflow called as a tool stays a reference.
 """
 
@@ -37,8 +37,8 @@ from services.app.package_folder import (
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
+from services.app.package_folder_references import FolderReferences
 from services.app.package_folder_rules import (
-    KnowledgeBases,
     SavedSignIns,
     StepSignIns,
     kept_setting_issues,
@@ -134,7 +134,7 @@ class WorkflowFolder(FolderKind):
         graph: GraphCheck,
         tools: StepTools,
         sign_ins: StepSignIns,
-        knowledge_bases: KnowledgeBases,
+        references: FolderReferences,
         plugins: InstalledPlugins,
         open_editors: EditorNotices,
     ) -> None:
@@ -144,7 +144,7 @@ class WorkflowFolder(FolderKind):
         self._graph = graph
         self._tools = tools
         self._sign_ins = sign_ins
-        self._knowledge_bases = knowledge_bases
+        self._references = references
         self._plugins = plugins
         self._open_editors = open_editors
 
@@ -158,9 +158,8 @@ class WorkflowFolder(FolderKind):
     def current(self, context: RequestContext, app_id: str) -> CurrentFolder:
         package, filename, _token = self._saved(context, app_id)
         accounts = self._sign_ins.saved(context, app_id).accounts
-        return CurrentFolder(
-            filename.removesuffix(_PACKAGE_EXTENSION), with_account_lines(folder_of_package(package), accounts)
-        )
+        shown = self._references.shown(context, folder_of_package(package))
+        return CurrentFolder(filename.removesuffix(_PACKAGE_EXTENSION), with_account_lines(shown, accounts))
 
     @override
     def checked(self, context: RequestContext, app_id: str, folder: Folder) -> CheckedFolder:
@@ -172,16 +171,21 @@ class WorkflowFolder(FolderKind):
             return CheckedFolder(refused, None, saved_token)
         saved_folder = unpacked_folder(saved_package, like=sent_app)
         current = shown_folder(saved_folder)
+        shown = self._references.shown(context, current)
         sign_ins = self._sign_ins.saved(context, app_id)
         folder, named_accounts = without_accounts_sent(with_kept_settings(folder, current), current)
-        sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
+        sent_graph = folder_graph(folder)
         unreadable = unreadable_parts(sent_graph)
         tools = self._tools.defaults(context)
+        step_issues: list[FolderIssue] = []
         if not unreadable:
             # First, because a step that leaves out its type or version is an Agent step only once completed.
             keys = _keys_after(sign_ins, sent=folder, current=current)
-            folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=keys)
+            folder = complete_folder(folder, shown, tool_defaults=tools.of, saved_keys=keys)
             sign_ins = replace(sign_ins, typed_keys=_keys_after(sign_ins, sent=folder, current=current))
+            kept = kept_settings(sent_graph, completed=folder_graph(folder), shown=folder_graph(shown))
+            folder, reference_issues = self._references.found(context, folder, saved=current, shown=shown)
+            step_issues = [*kept_setting_issues(kept), *reference_issues]
         issues = [
             *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
             *account_issues(named_accounts, sign_ins.accounts),
@@ -190,9 +194,7 @@ class WorkflowFolder(FolderKind):
             folder = with_hidden_agent_settings(folder, saved_folder)
             issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
             issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))
-            issues.extend(
-                kept_setting_issues(kept_settings(sent_graph, completed=folder_graph(folder), shown=shown_graph))
-            )
+            issues.extend(step_issues)
         packed: PackedFolder | None
         try:
             packed = package_of_folder(folder)
@@ -231,11 +233,9 @@ class WorkflowFolder(FolderKind):
             []
             if report.view is None
             else rule_issues(
-                context,
                 graph=report.view,
                 shown=folder_graph(current),
                 sign_ins=sign_ins,
-                knowledge_bases=self._knowledge_bases,
             )
         )
         return [

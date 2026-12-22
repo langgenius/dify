@@ -140,6 +140,12 @@ IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = CURRENT_APP_DSL_VERSION
 
 
+def _has_agent(node_data: Mapping[str, Any]) -> bool:
+    """Whether an Agent step has its Agent; the canvas saves one that waits for a choice."""
+    binding = node_data.get("agent_binding")
+    return isinstance(binding, Mapping) and bool(binding.get("agent_id"))
+
+
 def _dataset_ids(node_data: Mapping[str, Any]) -> list[str]:
     """The knowledge bases a retrieval step names; an unfinished step may hold anything there."""
     dataset_ids = node_data.get("dataset_ids")
@@ -1383,7 +1389,12 @@ class AppDslService:
                     binding.node_job_config_dict
                 ).model_dump(mode="json")
                 reference_nodes[binding.node_id] = node_data
-        # Roster Agents are external references of the copied App, so only its inline Agents need packages.
+            for node_id, node_data in agent_nodes.items():
+                if isinstance(node_data, dict) and not _has_agent(node_data):
+                    node_data.pop("agent_binding", None)
+                    reference_nodes[node_id] = node_data
+        # Roster Agents are external references of the copied App, and a step nobody chose an Agent for has none, so
+        # only its inline Agents need packages.
         graph_for_packages = (
             {**graph, "nodes": [node for node in graph.get("nodes", []) if node["id"] not in reference_nodes]}
             if reference_nodes

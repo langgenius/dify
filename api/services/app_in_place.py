@@ -20,6 +20,7 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from libs.helper import generate_text_hash
 from models import App
 from models.agent import WorkflowAgentNodeBinding
@@ -157,8 +158,11 @@ def read_saved_app(session: Session, app: App) -> SavedApp:
     for node in saved["graph"]["nodes"]:
         shown_data = shown_nodes.get(node["id"], {})
         node["data"].update({key: copy.deepcopy(shown_data[key]) for key in _PACKAGE_FORM_KEYS if key in shown_data})
+    without_agent = {node_id for node_id, data in iter_agent_v2_nodes(shown["graph"]) if _AGENT_BINDING_KEY not in data}
+    graph = workflow.graph_dict
+    with_agents = {**graph, "nodes": [node for node in graph["nodes"] if node["id"] not in without_agent]}
     source = read_workflow_agent_package_source(
-        session, workflow=workflow, graph=parse_agent_node_graph(workflow.graph_dict), include_assets=True
+        session, workflow=workflow, graph=parse_agent_node_graph(with_agents), include_assets=True
     )
     return SavedApp(
         saved_workflow=saved,

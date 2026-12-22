@@ -29,7 +29,19 @@ agent_packages:
 - `agent_task` says what to do in this run. `soul.prompt.system_prompt` says who the Agent is.
 - In a run the Agent sees `{{#…#}}` as written, with the values listed beside the task. That is not a broken reference.
 - Later steps read its reply as `{{#writer.text#}}`.
-- A step with `binding_type: roster_agent` uses a standalone Agent. Leave the binding as it is, and change that Agent in its own folder. You can't make such a link: only a person can, on the canvas. When the human wants a step to use a standalone Agent, ask: either they link it, or the step gets its own copy (`inline_agent`), which must then be changed separately.
+- A step can use a standalone Agent instead, which other apps can share. It then needs no entry in `agent_packages`:
+
+  ```yaml
+  agent_binding:
+    binding_type: roster_agent
+    agent: { app_id: <app_id>, name: Travel desk }
+  ```
+
+  - Take `app_id` from `difyctl get roster_agent --name <name> --json`, or from the answer that created the Agent. Never guess one. `app_id` decides; `name` is only there to read.
+  - The step runs the Agent's published version. If it was never published, the check says `agent_unusable`: ask the human before you publish it.
+  - Change that Agent in its own folder, never here. A change goes live, once published, in every app that uses it: tell the human.
+  - If you don't know yet which Agent to use, write only `name`. The step is then saved without an Agent and can't run, and the check says `agent_not_chosen`. Ask the human which one they want.
+  - Ask the human whether to share one Agent or give the step its own (`inline_agent`) when the plan doesn't say.
 
 ## Settings under `soul`
 

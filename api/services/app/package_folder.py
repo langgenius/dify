@@ -98,7 +98,6 @@ _CONFIG_SKILLS_KEY: Final = "config_skills"
 _CONFIG_FILES_KEY: Final = "config_files"
 _WORKSPACE_SKILLS_KEY: Final = "workspace_skills"
 _PACKAGE_REF_KEY: Final = "package_ref"
-_AGENT_ID_KEY: Final = "agent_id"
 _AGENT_BINDING_KEY: Final = "agent_binding"
 _AGENT_JOB_KEY: Final = "agent_job"
 _USES_AN_AGENT: Final = (
@@ -253,15 +252,6 @@ def _agent_users(app: Mapping[str, Any]) -> dict[str | None, str]:
     if isinstance(of_app, str):
         users[None] = of_app
     return users
-
-
-def _roster_links(app: Mapping[str, Any]) -> dict[str, object]:
-    """Step id to the roster Agent it links to, for steps that link one."""
-    return {
-        node_id: _mapping(data.get(_AGENT_BINDING_KEY)).get(_AGENT_ID_KEY)
-        for node_id, data in _agent_steps(app)
-        if _package_ref(data) is None
-    }
 
 
 def _session_generations(data: Mapping[str, Any]) -> list[str]:
@@ -1125,7 +1115,7 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
 
     Precondition: both folders have a readable ``app.yaml``; ``current`` is the app's folder exported with
     ``like`` set to the sent ``app.yaml``, so Agent folders line up. The app mode stays the app's; the DSL
-    version must import without confirmation; shared skills are read only; roster links are kept as they are.
+    version must import without confirmation; shared skills are read only.
     """
     current_app, sent_app = load_app_document(current), load_app_document(sent)
     problems: list[FolderProblem] = []
@@ -1144,16 +1134,6 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
         problems.append(
             FolderProblem(APP_FILE, f"version {version!r} cannot be saved here; keep the version export gave")
         )
-    current_links, sent_links = _roster_links(current_app), _roster_links(sent_app)
-    problems.extend(
-        FolderProblem(
-            APP_FILE,
-            f"step {node_id!r} can't be linked to a standalone Agent in the folder; a person links it on the canvas, "
-            "or the step gets its own Agent (binding_type inline_agent)",
-        )
-        for node_id, agent_id in sent_links.items()
-        if current_links.get(node_id, object()) != agent_id
-    )
     form = _form(current_app)
     problems.extend(form.problems(current_app, sent_app))
     problems.extend(_shared_skill_problems(current, sent, form))

@@ -18,7 +18,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode
 from repositories.agent.roster_directory_repository import RosterDirectoryRepository
-from services.agent.roster_directory import RosterAgentQuery
+from services.agent.roster_directory import RosterAgentDirectory, RosterAgentQuery
 
 _TENANT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 _ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -173,3 +173,26 @@ def test_an_app_of_another_workspace_is_not_found(roster: _Roster) -> None:
     assert agent.app_id is not None
 
     assert roster.repository.find_roster_agent(tenant_id=_TENANT, app_id=agent.app_id) is None
+
+
+class _Visibility:
+    def __init__(self, visible: set[str] | None) -> None:
+        self._visible = visible
+
+    def visible_ids(self, context: RequestContext) -> set[str] | None:
+        assert context == _CONTEXT
+        return self._visible
+
+
+def test_a_caller_uses_only_agents_they_see_and_reads_the_name_of_any_that_is_linked(roster: _Roster) -> None:
+    mine, hidden = roster.add("Mine", published=True), roster.add("Hidden")
+    elsewhere = roster.add("Elsewhere", tenant_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+    agents = [mine, hidden, elsewhere]
+    app_ids = [agent.app_id for agent in agents if agent.app_id is not None]
+    directory = RosterAgentDirectory(store=roster.repository, visibility=_Visibility({mine.id}))
+
+    usable = directory.usable(_CONTEXT, app_ids)
+    linked = directory.linked(_CONTEXT, [agent.id for agent in agents])
+
+    assert {app_id: (agent.name, agent.published) for app_id, agent in usable.items()} == {mine.app_id: ("Mine", True)}
+    assert {agent_id: agent.name for agent_id, agent in linked.items()} == {mine.id: "Mine", hidden.id: "Hidden"}
