@@ -141,6 +141,7 @@ def local_call(registered: RegisteredOp, input: Mapping[str, Any]) -> LocalCall 
         save_as = _checked_path(SAVE_AS_KEY, sent.pop(SAVE_AS_KEY, None))
     if save_as is None and not reader.files:
         return None
+    _check_count(reader.files, file_limits_of(registered.spec).max_files)
     return LocalCall(input=sent, files=tuple(reader.files), save_as=save_as)
 
 
@@ -187,6 +188,11 @@ class _InputReader:
         )
         self.files.append(file)
         return file.part
+
+
+def _check_count(files: list[LocalFile], most: int | None) -> None:
+    if most is not None and len(files) > most:
+        raise LocalFileError(f"This operation takes at most {most} files, not {len(files)}.")
 
 
 def _kind_of(value: Mapping[str, Any]) -> LocalKind | None:
@@ -294,9 +300,9 @@ def command_answer(
 
 
 def _limits_answer(limits: FileLimits) -> dict[str, int]:
-    if limits.folder is None:
+    if limits.max_files is None:
         return {"max_bytes": limits.max_bytes}
-    return {"max_bytes": limits.max_bytes, "max_files": limits.folder.max_entries}
+    return {"max_bytes": limits.max_bytes, "max_files": limits.max_files}
 
 
 def local_input_schema(registered: RegisteredOp) -> dict[str, Any]:

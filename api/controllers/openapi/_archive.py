@@ -1,17 +1,13 @@
-"""A folder upload: the request caps its route sets, and the zip its parts become under path rules and limits."""
+"""A folder upload: the zip or the files its parts become, under path rules and limits."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
-from pydantic import BaseModel
-
 from constants import BYTES_PER_MIB
-from controllers.openapi._contract import CapRequestBody, multipart_header_allowance
 from controllers.openapi._errors import ErrorDetail, OpenApiError
 from controllers.openapi._multipart import folder_streams
-from controllers.openapi._upload import UploadParts, file_fields
+from controllers.openapi._upload import UploadLimits, UploadParts
 from libs.archive_writer import (
     ArchiveEmptyError,
     ArchiveError,
@@ -29,31 +25,16 @@ from libs.archive_writer import (
 
 @dataclass(frozen=True)
 class FolderUpload:
-    """One route's folder field. ``noun`` names the folder in messages, as in "The skill folder has no files"."""
+    """One folder field. ``noun`` names the folder in messages, as in "The skill folder has no files"."""
 
-    payload: type[BaseModel]
+    limits: UploadLimits
     noun: str
-    max_entries: Callable[[], int]
-    max_bytes: Callable[[], int]
     invalid: type[OpenApiError]
     too_large: type[OpenApiError]
 
-    def parts(self) -> int:
-        """The most multipart parts a request may carry: one per file, plus the other fields."""
-        return self.max_entries() + len(self.payload.model_fields) - len(file_fields(self.payload))
-
-    def cap(self) -> CapRequestBody:
-        return CapRequestBody(
-            max_bytes=lambda: self.max_bytes() + multipart_header_allowance(self.parts()),
-            max_parts=self.parts,
-            folder=self.limits,
-        )
-
-    def limits(self) -> ArchiveLimits:
-        return ArchiveLimits(max_entries=self.max_entries(), max_bytes=self.max_bytes())
-
     def _options(self) -> ArchiveOptions:
-        return ArchiveOptions(StrictPathPolicy(), self.limits())
+        limits = ArchiveLimits(max_entries=self.limits.max_files(), max_bytes=self.limits.max_bytes())
+        return ArchiveOptions(StrictPathPolicy(), limits)
 
     def _rejection(self, error: ArchiveError) -> OpenApiError:
         if isinstance(error, ArchiveTooLargeError):

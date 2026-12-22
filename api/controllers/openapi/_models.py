@@ -24,7 +24,7 @@ from constants.languages import supported_language
 from constants.oauth_bearer import SubjectType
 from controllers.common.human_input import HumanInputFormSubmitPayload
 from controllers.openapi._i18n import localized
-from controllers.openapi._upload import UploadPart, UploadParts
+from controllers.openapi._upload import UploadLimits, UploadPart, UploadParts
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from core.plugin.entities.plugin import PluginCategory
 from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
@@ -52,6 +52,7 @@ from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
+from services.skill_management_service import max_skill_archive_bytes
 from services.tools.workflow_tool_lookup import ToolInputPlace, ToolSource
 from services.workflow.graph_check import GraphIssue
 from services.workflow.graph_diff import WorkflowDiff
@@ -764,10 +765,19 @@ class DslCheckResponse(Hinted):
     issues: list[DslIssueRow]
 
 
+APP_FOLDER_LIMITS: Final = UploadLimits(
+    max_files=lambda: dify_config.AGENT_PACKAGE_MAX_ENTRIES,
+    max_bytes=lambda: dify_config.AGENT_PACKAGE_MAX_BYTES,
+    folder=True,
+)
+
+
 class AppFolderPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    files: UploadParts = Field(description="The folder this app or Agent was exported as, edited; app.yaml at its root")
+    files: Annotated[UploadParts, APP_FOLDER_LIMITS] = Field(
+        description="The folder this app or Agent was exported as, edited; app.yaml at its root"
+    )
 
 
 class FolderChangeRow(BaseModel):
@@ -1621,10 +1631,17 @@ class SkillPublishResponse(SkillVersionRow, Hinted):
     pass
 
 
+SKILL_FOLDER_LIMITS: Final = UploadLimits(
+    max_files=lambda: dify_config.SKILL_PACKAGE_MAX_ENTRIES,
+    max_bytes=max_skill_archive_bytes,
+    folder=True,
+)
+
+
 class SkillImportPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    files: UploadParts = Field(description="The skill folder; SKILL.md at its root")
+    files: Annotated[UploadParts, SKILL_FOLDER_LIMITS] = Field(description="The skill folder; SKILL.md at its root")
     skill_id: UUIDStr | None = Field(None, description="Overwrite this skill's draft; omit to create a new skill")
     draft_hash: str | None = Field(
         None,
