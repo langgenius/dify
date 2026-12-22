@@ -104,6 +104,7 @@ from services.moderation_invocation_errors import (
     ModerationUnavailableInvocationError,
 )
 from services.moderation_service import ModerationPhase
+from services.workflow.execution.adapters.node_runtime import DifyPreparedPollingLLM as ServicePollingLLM
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 from tests.helpers.unit.core.model_moderation_fixtures import RecordingPollingRuntime, make_failing_moderated_model
 from tests.helpers.unit.core.workflow.nodes.parameter_extractor.fixtures.model import get_mocked_fetch_model_instance
@@ -2792,8 +2793,12 @@ class TestNodeRuntimeCases:
 @pytest.mark.parametrize("phase", ["input", "output"])
 @pytest.mark.parametrize("unavailable", [False, True])
 @pytest.mark.parametrize("immediate", [False, True])
+@pytest.mark.parametrize("polling_class", [DifyPreparedPollingLLM, ServicePollingLLM])
 def test_polling_moderation_stops_delivery_without_refunding_consumed_usage(
-    phase: ModerationPhase, unavailable: bool, immediate: bool
+    polling_class: type[DifyPreparedPollingLLM] | type[ServicePollingLLM],
+    phase: ModerationPhase,
+    unavailable: bool,
+    immediate: bool,
 ) -> None:
     instance, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
     usage = LLMUsage.empty_usage().model_copy(update={"total_tokens": 7})
@@ -2806,7 +2811,7 @@ def test_polling_moderation_stops_delivery_without_refunding_consumed_usage(
     )
     runtime = RecordingPollingRuntime(initial=terminal if immediate else running, terminal=terminal)
     provider.model_runtime = runtime
-    prepared = DifyPreparedPollingLLM(instance)
+    prepared = polling_class(instance)
     expected_error = ModerationUnavailableInvocationError if unavailable else ModerationRejectedInvocationError
 
     def start() -> LLMPollingResult:

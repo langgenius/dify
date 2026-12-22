@@ -236,7 +236,8 @@ class WorkflowAgentRuntimeRequestBuilder:
                     trace_id=context.dify_context.trace_session_id,
                     tracing=(
                         tracing_hooks.prepare_workflow_agent(
-                            context, get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID)
+                            context,
+                            get_system_text(context.variable_pool, SystemVariableKey.CONVERSATION_ID),
                         )
                         if tracing_hooks is not None
                         else None
@@ -252,7 +253,9 @@ class WorkflowAgentRuntimeRequestBuilder:
                     supports_vision="vision" in model_profile.supported_modalities,
                 ),
                 output=self._build_output_config(
-                    node_job.declared_outputs, node_job.output_routes, context.variable_pool
+                    node_job.declared_outputs,
+                    node_job.output_routes,
+                    context.variable_pool,
                 ),
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
@@ -738,7 +741,9 @@ class WorkflowAgentRuntimeRequestBuilder:
         }
 
     @staticmethod
-    def _build_output_description(declared_outputs: Sequence[DeclaredOutputConfig]) -> str | None:
+    def _build_output_description(
+        declared_outputs: Sequence[DeclaredOutputConfig],
+    ) -> str | None:
         file_output_lines: list[str] = []
         for output in declared_outputs:
             if output.type == DeclaredOutputType.FILE:
@@ -820,7 +825,9 @@ def _execution_context_user_from(user_from: UserFrom) -> DifyExecutionContextUse
             return "end-user"
 
 
-def _execution_context_invoke_from(invoke_from: InvokeFrom) -> DifyExecutionContextInvokeFrom:
+def _execution_context_invoke_from(
+    invoke_from: InvokeFrom,
+) -> DifyExecutionContextInvokeFrom:
     match invoke_from:
         case InvokeFrom.SERVICE_API:
             return "service-api"
@@ -887,7 +894,9 @@ def build_knowledge_layer_config(
     )
 
 
-def _knowledge_retrieval_config(retrieval: AgentKnowledgeRetrievalConfig) -> DifyKnowledgeRetrievalConfig:
+def _knowledge_retrieval_config(
+    retrieval: AgentKnowledgeRetrievalConfig,
+) -> DifyKnowledgeRetrievalConfig:
     weights: dict[str, Any] | None = None
     if retrieval.weights is not None:
         # The dify-agent runtime payload only consumes the nested vector/keyword
@@ -962,7 +971,9 @@ def _knowledge_metadata_filtering_config(
     )
 
 
-def _knowledge_model_config(model: AgentKnowledgeModelConfig | None) -> DifyKnowledgeModelConfig | None:
+def _knowledge_model_config(
+    model: AgentKnowledgeModelConfig | None,
+) -> DifyKnowledgeModelConfig | None:
     if model is None:
         return None
     return DifyKnowledgeModelConfig(
@@ -1077,7 +1088,10 @@ def build_config_layer_config(
             "code": "config_asset_missing",
             "message": f"config {kind} '{item.name}' is unavailable and was excluded from runtime.",
         }
-        for kind, items in (("skill", agent_soul.config_skills), ("file", agent_soul.config_files))
+        for kind, items in (
+            ("skill", agent_soul.config_skills),
+            ("file", agent_soul.config_files),
+        )
         for item in items
         if item.is_missing
     ]
