@@ -8,6 +8,9 @@ The folder holds what a person would edit and nothing the server makes:
   agents/<agent>/files/<file>                 an Agent's files
   icons/<icon>                                image icons of the app and its Agents, by their package name
 
+The folder of a standalone Agent is the same without ``agents/<agent>/``, since it has one Agent. ``_FolderForm`` holds
+every difference between the two.
+
 Invariants:
 - Packing a folder and unpacking the package gives the same folder back.
 - Every folder path is accounted for: packing either uses it or reports it. Nothing is dropped silently.
@@ -43,10 +46,14 @@ from services.agent.editing_view import refused_settings, shown_settings, unconn
 from services.agent.package_resource import package_file_extension
 from services.agent.package_store import package_icon_ids
 from services.agent.roster_package_entities import (
+    ROSTER_AGENT_PACKAGE_FORMAT,
+    ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
+    AgentPackageResources,
     PackageIcon,
     PackageSkillScope,
     RosterAgentPackageApp,
     RosterAgentPackageFile,
+    RosterAgentPackageManifest,
     RosterAgentPackageSkill,
 )
 from services.agent.roster_package_reader import load_package_yaml
@@ -102,6 +109,10 @@ _FILE_ID_KEY: Final = "file_id"
 _ICON_KEY: Final = "icon"
 _ICON_TYPE_KEY: Final = "icon_type"
 _IMAGE_ICON_TYPE: Final = "image"
+_AGENT_KEY: Final = "agent"
+_AGENT_MODE: Final = "agent"
+# The settings a standalone Agent shares with its app.
+_AGENT_SETTINGS_OF_APP: Final = (_NAME_KEY, "description", _ICON_TYPE_KEY, _ICON_KEY, "icon_background")
 # Packing writes these on every present skill or file entry, so a folder that sets them is refused.
 _SERVER_ENTRY_FIELDS: Final = (_FILE_ID_KEY, "size", "hash", "description")
 _FILE_KIND_KEY: Final = "file_kind"
@@ -228,9 +239,11 @@ def _package_ref(data: Mapping[str, Any]) -> str | None:
     return reference if isinstance(reference, str) else None
 
 
-def _node_agent_refs(app: Mapping[str, Any]) -> dict[str, str]:
-    """Step id to the Agent package it uses, for packaged Agents only."""
-    return {node_id: ref for node_id, data in _agent_steps(app) if (ref := _package_ref(data)) is not None}
+def _agent_users(app: Mapping[str, Any]) -> dict[str, str]:
+    """What uses each packaged Agent, with the Agent's name: every step by its id, and a standalone Agent's app."""
+    of_app = _mapping(app.get(_AGENT_KEY)).get(_PACKAGE_REF_KEY)
+    of_steps = {node_id: ref for node_id, data in _agent_steps(app) if (ref := _package_ref(data)) is not None}
+    return {**of_steps, _AGENT_KEY: of_app} if isinstance(of_app, str) else of_steps
 
 
 def _roster_links(app: Mapping[str, Any]) -> dict[str, object]:
@@ -331,6 +344,135 @@ def _retained_icon_ids(app: Mapping[str, Any], packages: Mapping[str, Any]) -> s
     return set(package_icon_ids(metadata))
 
 
+class _FolderForm:
+    """Where a workflow's Agents are in its folder, and how its package lists them."""
+
+    drops_shared_skills: bool = True
+
+    def home(self, ref: str) -> str:
+        """The path before an Agent's own ``skills``, ``files`` and ``workspace_skills``."""
+        return f"{AGENTS_DIR}/{ref}/"
+
+    def names(self, app: Mapping[str, Any], like: Mapping[str, Any] | None) -> dict[str, str]:
+        """The folder name of each Agent package; ``like`` keeps those of a folder already sent."""
+        sent = _agent_users(like) if like is not None else {}
+        keep = {ref: sent[user] for user, ref in _agent_users(app).items() if user in sent}
+        return _agent_folder_names(_mapping(app.get(_AGENT_PACKAGES_KEY)), keep=keep)
+
+    def read_manifest(self, data: object, app: Mapping[str, Any]) -> _Contents:
+        manifest = AppPackageManifest.model_validate(data)
+        return _Contents(manifest.agent_resources, manifest.icons)
+
+    def write_manifest(self, app_member: RosterAgentPackageApp, contents: _Contents) -> BaseModel:
+        return AppPackageManifest(
+            format=_APP_FORMAT,
+            format_version=_APP_FORMAT_VERSION,
+            apps=[app_member],
+            agent_resources=dict(contents.agents),
+            icons=contents.icons,
+        )
+
+    def shown_package(self, package: dict[str, Any]) -> dict[str, Any]:
+        """An Agent's package without what the folder shows elsewhere."""
+        return package
+
+    def packed_package(self, package: dict[str, Any], app: Mapping[str, Any]) -> dict[str, Any]:
+        """``shown_package`` undone, from the folder's ``app.yaml``."""
+        return package
+
+    def problems(self, current: Mapping[str, Any], sent: Mapping[str, Any]) -> list[FolderProblem]:
+        """What only this form does not let a sent ``app.yaml`` change."""
+        return []
+
+    def with_kept_parts(self, package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
+        """An Agent's sent package with the parts beside its settings that leaving out does not remove."""
+        return package
+
+    def subjects(self, name: str, package: object) -> dict[tuple[str, ...], _Subject]:
+        """What a person would name in an Agent's package."""
+        return {(_AGENT_PACKAGES_KEY, name): _Subject(f"Agent {name}", package)}
+
+
+class _StandaloneAgentForm(_FolderForm):
+    """The app is one Agent: its skills and files are at the root, and it has the app's name and icon."""
+
+    drops_shared_skills: bool = False
+
+    @override
+    def home(self, ref: str) -> str:
+        return ""
+
+    @override
+    def names(self, app: Mapping[str, Any], like: Mapping[str, Any] | None) -> dict[str, str]:
+        return {ref: ref for ref in _mapping(app.get(_AGENT_PACKAGES_KEY))}
+
+    @override
+    def read_manifest(self, data: object, app: Mapping[str, Any]) -> _Contents:
+        manifest = RosterAgentPackageManifest.model_validate(data)
+        return _Contents({app[_AGENT_KEY][_PACKAGE_REF_KEY]: manifest}, manifest.icons)
+
+    @override
+    def write_manifest(self, app_member: RosterAgentPackageApp, contents: _Contents) -> BaseModel:
+        [agent] = contents.agents.values()
+        return RosterAgentPackageManifest(
+            format=ROSTER_AGENT_PACKAGE_FORMAT,
+            format_version=ROSTER_AGENT_PACKAGE_FORMAT_VERSION,
+            apps=[app_member],
+            skills=agent.skills,
+            files=agent.files,
+            icons=contents.icons,
+        )
+
+    @override
+    def shown_package(self, package: dict[str, Any]) -> dict[str, Any]:
+        return {key: value for key, value in package.items() if key != _METADATA_KEY}
+
+    @override
+    def packed_package(self, package: dict[str, Any], app: Mapping[str, Any]) -> dict[str, Any]:
+        settings = _mapping(app.get(_APP_KEY))
+        shared = {key: settings[key] for key in _AGENT_SETTINGS_OF_APP if settings.get(key) is not None}
+        return {_METADATA_KEY: shared, **package}
+
+    @override
+    def problems(self, current: Mapping[str, Any], sent: Mapping[str, Any]) -> list[FolderProblem]:
+        if current.get(_AGENT_KEY) != sent.get(_AGENT_KEY):
+            return [FolderProblem(APP_FILE, f"{_AGENT_KEY} must stay {current.get(_AGENT_KEY)!r}")]
+        found: list[FolderProblem] = []
+        for ref, package in _mapping(sent.get(_AGENT_PACKAGES_KEY)).items():
+            saved = _mapping(_mapping(current.get(_AGENT_PACKAGES_KEY)).get(ref))
+            shared = _mapping(package).get(_WORKSPACE_SKILLS_KEY)
+            if shared is not None and canonical(shared) != canonical(saved.get(_WORKSPACE_SKILLS_KEY)):
+                found.append(
+                    FolderProblem(
+                        APP_FILE,
+                        f"{_WORKSPACE_SKILLS_KEY} is read only here; a person chooses an Agent's shared skills in Dify",
+                    )
+                )
+            if _METADATA_KEY in _mapping(package):
+                found.append(FolderProblem(APP_FILE, f"{_METADATA_KEY} is not set here; the name and icon are in app"))
+        return found
+
+    @override
+    def with_kept_parts(self, package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
+        kept = saved.get(_WORKSPACE_SKILLS_KEY)
+        return {_WORKSPACE_SKILLS_KEY: kept, **package} if kept else package
+
+    @override
+    def subjects(self, name: str, package: object) -> dict[tuple[str, ...], _Subject]:
+        parts = _mapping(package)
+        named = {**_mapping(parts.get(_SOUL_KEY)), **{key: parts[key] for key in parts if key != _SOUL_KEY}}
+        return {(_AGENT_PACKAGES_KEY, key): _Subject(f"agent {key}", value) for key, value in named.items()}
+
+
+_WORKFLOW_FORM: Final = _FolderForm()
+_STANDALONE_AGENT_FORM: Final = _StandaloneAgentForm()
+
+
+def _form(app: Mapping[str, Any]) -> _FolderForm:
+    mode = _mapping(app.get(_APP_KEY)).get(_MODE_KEY)
+    return _STANDALONE_AGENT_FORM if mode == _AGENT_MODE else _WORKFLOW_FORM
+
+
 def folder_of_package(package: bytes, *, like: Mapping[str, Any] | None = None) -> dict[str, bytes]:
     """The folder of an App package, as an agent gets it: ``unpacked_folder`` without what Agents hide."""
     return shown_folder(unpacked_folder(package, like=like))
@@ -357,9 +499,15 @@ def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:
     Precondition: both have a readable ``app.yaml``. A folder with no well-formed Agent comes back as sent.
     """
     app, saved_app = load_app_document(sent), load_app_document(saved)
-    packages, saved_souls = _mapping(app.get(_AGENT_PACKAGES_KEY)), _saved_souls(app, saved_app)
+    packages, saved_packages = _mapping(app.get(_AGENT_PACKAGES_KEY)), _saved_packages(app, saved_app)
+    form = _form(saved_app)
+
+    def completed_package(package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
+        soul = _completed_soul(package[_SOUL_KEY], _mapping(saved.get(_SOUL_KEY)))
+        return {**form.with_kept_parts(package, saved), _SOUL_KEY: soul}
+
     completed = {
-        ref: {**package, _SOUL_KEY: _completed_soul(package[_SOUL_KEY], saved_souls.get(ref, {}))}
+        ref: completed_package(package, saved_packages.get(ref, {}))
         if isinstance(package, dict) and isinstance(package.get(_SOUL_KEY), dict)
         else package
         for ref, package in packages.items()
@@ -373,23 +521,25 @@ def unconnected_agent_settings(folder: Folder, saved: Folder) -> dict[str, list[
     ``folder`` is a ``with_hidden_agent_settings`` over ``saved``.
     """
     app = load_app_document(folder)
-    saved_souls = _saved_souls(app, load_app_document(saved))
+    saved_packages = _saved_packages(app, load_app_document(saved))
     found = {
-        ref: unconnected_settings(saved_souls.get(ref, {}), _mapping(_mapping(package).get(_SOUL_KEY)))
+        ref: unconnected_settings(
+            _mapping(saved_packages.get(ref, {}).get(_SOUL_KEY)), _mapping(_mapping(package).get(_SOUL_KEY))
+        )
         for ref, package in _mapping(app.get(_AGENT_PACKAGES_KEY)).items()
     }
     return {ref: settings for ref, settings in found.items() if settings}
 
 
-def _saved_souls(app: Mapping[str, Any], saved_app: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """The saved settings of each Agent in ``app``, found through the steps that use it."""
-    saved_refs = _node_agent_refs(saved_app)
-    saved_packages = _mapping(saved_app.get(_AGENT_PACKAGES_KEY))
-    souls: dict[str, dict[str, Any]] = {}
-    for step_id, ref in _node_agent_refs(app).items():
-        if step_id in saved_refs:
-            souls.setdefault(ref, _mapping(_mapping(saved_packages.get(saved_refs[step_id])).get(_SOUL_KEY)))
-    return souls
+def _saved_packages(app: Mapping[str, Any], saved_app: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The saved package of each Agent in ``app``, found through what uses it."""
+    saved_refs = _agent_users(saved_app)
+    packages = _mapping(saved_app.get(_AGENT_PACKAGES_KEY))
+    found: dict[str, dict[str, Any]] = {}
+    for user, ref in _agent_users(app).items():
+        if user in saved_refs:
+            found.setdefault(ref, _mapping(packages.get(saved_refs[user])))
+    return found
 
 
 def _completed_soul(sent: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:
@@ -441,20 +591,19 @@ def unpacked_folder(package: bytes, *, like: Mapping[str, Any] | None = None) ->
     """
     folder: dict[str, bytes] = {}
     with zipfile.ZipFile(io.BytesIO(package)) as archive:
-        manifest = AppPackageManifest.model_validate(load_package_yaml(archive.read(MANIFEST_FILE)))
-        app: dict[str, Any] = load_package_yaml(archive.read(manifest.apps[0].path))
+        app: dict[str, Any] = load_package_yaml(archive.read(APP_FILE))
+        form = _form(app)
+        contents = form.read_manifest(load_package_yaml(archive.read(MANIFEST_FILE)), app)
         packages: dict[str, Any] = app.get(_AGENT_PACKAGES_KEY) or {}
-        sent_refs = _node_agent_refs(like) if like is not None else {}
-        keep = {ref: sent_refs[node] for node, ref in _node_agent_refs(app).items() if node in sent_refs}
-        names = _agent_folder_names(packages, keep=keep)
-        for ref, resources in manifest.agent_resources.items():
-            home = f"{AGENTS_DIR}/{names[ref]}"
+        names = form.names(app, like)
+        for ref, resources in contents.agents.items():
+            home = form.home(names[ref])
             soul = packages[ref][_SOUL_KEY]
             for skill in resources.skills:
-                folder |= _unzip_skill(archive.read(skill.path), f"{home}/{skill.scope.folder}/{skill.name}")
+                folder |= _unzip_skill(archive.read(skill.path), f"{home}{skill.scope.folder}/{skill.name}")
             file_paths = {item.id: item.path for item in resources.files}
             folder |= {
-                f"{home}/{FILES_DIR}/{item[_NAME_KEY]}": archive.read(file_paths[item[_FILE_ID_KEY]])
+                f"{home}{FILES_DIR}/{item[_NAME_KEY]}": archive.read(file_paths[item[_FILE_ID_KEY]])
                 for item in soul.get(_CONFIG_FILES_KEY) or []
                 if not item.get(_IS_MISSING_KEY)
             }
@@ -466,7 +615,7 @@ def unpacked_folder(package: bytes, *, like: Mapping[str, Any] | None = None) ->
             ]
         retained_icons = _retained_icon_ids(app, packages)
         folder |= {
-            f"{ICONS_DIR}/{icon.path}": archive.read(icon.path) for icon in manifest.icons if icon.id in retained_icons
+            f"{ICONS_DIR}/{icon.path}": archive.read(icon.path) for icon in contents.icons if icon.id in retained_icons
         }
     for _, data in _agent_steps(app):
         _drop_session_generations(data)
@@ -474,11 +623,19 @@ def unpacked_folder(package: bytes, *, like: Mapping[str, Any] | None = None) ->
         if ref is not None:
             data[_AGENT_BINDING_KEY][_PACKAGE_REF_KEY] = names[ref]
     if packages:
-        app[_AGENT_PACKAGES_KEY] = {names[ref]: value for ref, value in packages.items()}
+        app[_AGENT_PACKAGES_KEY] = {names[ref]: form.shown_package(value) for ref, value in packages.items()}
     for key in NOT_EDITED_KEYS:
         app.pop(key, None)
     folder[APP_FILE] = dump_yaml(app)
     return folder
+
+
+@dataclass(frozen=True)
+class _Contents:
+    """What a package's manifest lists beside ``app.yaml``."""
+
+    agents: Mapping[str, AgentPackageResources]
+    icons: list[PackageIcon]
 
 
 @dataclass
@@ -620,13 +777,12 @@ def _pack_file(
     return RosterAgentPackageFile(id=resource_id, path=member, size=len(content), sha256=_digest(content))
 
 
-def _pack_agent(packing: _Packing, *, ref: str, package: dict[str, Any]) -> dict[str, Any]:
+def _pack_agent(packing: _Packing, *, home: str, where: str, package: dict[str, Any]) -> AgentPackageResources:
     """Pack one Agent's skills and files, fill their entries' ids, and return its resource index.
 
     Postcondition: every path under the Agent's folder that the Agent lists is in ``packing.used``; every
     other path there and every malformed entry is reported in ``packing.problems``.
     """
-    home, where = f"{AGENTS_DIR}/{ref}", f"Agent {ref!r}"
     soul = package[_SOUL_KEY]
     for tool in _items(_mapping(soul.get(_TOOLS_KEY)).get(_DIFY_TOOLS_KEY)):
         if isinstance(tool, dict):
@@ -645,10 +801,10 @@ def _pack_agent(packing: _Packing, *, ref: str, package: dict[str, Any]) -> dict
     }
     skills: list[RosterAgentPackageSkill] = []
     for scope, entries in listed.items():
-        present = packing.children(f"{home}/{scope.folder}")
+        present = packing.children(f"{home}{scope.folder}")
         names = [entry.name for entry in entries if entry.present]
         packed = [
-            _pack_skill(packing, scope=scope, path=f"{home}/{scope.folder}/{name}", name=name, tree=present.get(name))
+            _pack_skill(packing, scope=scope, path=f"{home}{scope.folder}/{name}", name=name, tree=present.get(name))
             for name in names
         ]
         skills.extend(skill for skill in packed if skill is not None)
@@ -657,12 +813,12 @@ def _pack_agent(packing: _Packing, *, ref: str, package: dict[str, Any]) -> dict
         if entry.name in skill_ids:
             entry.data[_FILE_ID_KEY] = skill_ids[entry.name]
     file_entries = _entries(soul.get(_CONFIG_FILES_KEY), where=where, key=_CONFIG_FILES_KEY, packing=packing)
-    present_files = packing.children(f"{home}/{FILES_DIR}")
+    present_files = packing.children(f"{home}{FILES_DIR}")
     files: list[RosterAgentPackageFile] = []
     for entry in file_entries:
         resource = (
             _pack_file(
-                packing, path=f"{home}/{FILES_DIR}/{entry.name}", name=entry.name, tree=present_files.get(entry.name)
+                packing, path=f"{home}{FILES_DIR}/{entry.name}", name=entry.name, tree=present_files.get(entry.name)
             )
             if entry.present
             else None
@@ -670,7 +826,7 @@ def _pack_agent(packing: _Packing, *, ref: str, package: dict[str, Any]) -> dict
         if resource is not None:
             files.append(resource)
             entry.data.update({**_implied_file_fields(entry.name), **entry.data, _FILE_ID_KEY: resource.id})
-    return {"skills": skills, "files": files}
+    return AgentPackageResources(skills=skills, files=files)
 
 
 def _icon_problems(
@@ -729,14 +885,16 @@ def _app_problems(app: Mapping[str, Any]) -> list[FolderProblem]:
     ]
 
 
-def _leftover_problem(path: str, packages: Mapping[str, Any]) -> FolderProblem:
+def _leftover_problem(path: str, packages: Mapping[str, Any], form: _FolderForm) -> FolderProblem:
     """The problem for a folder path packing did not use, named by the skill, file or Agent it belongs to."""
     parts = path.split("/")
     resource_dirs = {FILES_DIR, *(scope.folder for scope in PackageSkillScope)}
     if parts[0] == AGENTS_DIR and len(parts) > 2 and parts[1] not in packages:
         return FolderProblem("/".join(parts[:2]), "belongs to no Agent in app.yaml")
-    if parts[0] == AGENTS_DIR and len(parts) > 3 and parts[2] in resource_dirs:
-        return FolderProblem("/".join(parts[:4]), "is not listed in app.yaml")
+    own = max((home for home in map(form.home, packages) if path.startswith(home)), key=len, default=None)
+    listed = path.removeprefix(own).split("/") if own is not None else []
+    if len(listed) > 1 and listed[0] in resource_dirs:
+        return FolderProblem(f"{own}{listed[0]}/{listed[1]}", "is not listed in app.yaml")
     return FolderProblem(path, "is not part of an App folder")
 
 
@@ -755,23 +913,29 @@ def package_of_folder(folder: Folder) -> PackedFolder:
         raise FolderRefusedError(
             [*packing.problems, FolderProblem(APP_FILE, "each Agent in agent_packages needs a soul")]
         )
-    used_refs = set(_node_agent_refs(app).values())
+    form = _form(app)
+    packages = {ref: form.packed_package(package, app) for ref, package in packages.items()}
+    if packages:
+        app[_AGENT_PACKAGES_KEY] = packages
+    used_refs = set(_agent_users(app).values())
     for ref in sorted(used_refs - set(packages)):
-        packing.refuse(APP_FILE, f"a step uses the Agent {ref!r}, which is not in agent_packages")
+        packing.refuse(APP_FILE, f"the Agent {ref!r} is used, but it is not in agent_packages")
     for ref in sorted(set(packages) - used_refs):
-        packing.refuse(APP_FILE, f"no step uses the Agent {ref!r}")
+        packing.refuse(APP_FILE, f"nothing uses the Agent {ref!r}")
     for ref in packages:
         if _segment(ref) != ref:
             packing.refuse(APP_FILE, f"the Agent name {ref!r} must be one path segment")
     agent_resources = {
-        ref: _pack_agent(packing, ref=ref, package=package) for ref, package in packages.items() if _segment(ref) == ref
+        ref: _pack_agent(packing, home=form.home(ref), where=f"Agent {ref!r}", package=package)
+        for ref, package in packages.items()
+        if _segment(ref) == ref
     }
     icons = _pack_icons(packing)
     packing.problems.extend(_icon_problems(app, packages, icons))
     packing.used.add(APP_FILE)
     reported = {problem.path for problem in packing.problems}
     leftovers = dict.fromkeys(
-        _leftover_problem(path, packages)
+        _leftover_problem(path, packages, form)
         for path in sorted(set(folder) - packing.used)
         if not any(path == other or path.startswith(f"{other}/") for other in reported)
     )
@@ -780,12 +944,9 @@ def package_of_folder(folder: Folder) -> PackedFolder:
         raise FolderRefusedError(packing.problems)
     body = dump_yaml(app)
     try:
-        manifest = AppPackageManifest(
-            format=_APP_FORMAT,
-            format_version=_APP_FORMAT_VERSION,
-            apps=[RosterAgentPackageApp(path=APP_FILE, size=len(body), sha256=_digest(body))],
-            agent_resources=agent_resources,
-            icons=icons,
+        manifest = form.write_manifest(
+            RosterAgentPackageApp(path=APP_FILE, size=len(body), sha256=_digest(body)),
+            _Contents(agent_resources, icons),
         )
     except ValidationError as error:
         raise FolderRefusedError([FolderProblem(APP_FILE, _first_error(error))]) from error
@@ -905,7 +1066,9 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
         for node_id, agent_id in sent_links.items()
         if current_links.get(node_id, object()) != agent_id
     )
-    problems.extend(_shared_skill_problems(current, sent))
+    form = _form(current_app)
+    problems.extend(form.problems(current_app, sent_app))
+    problems.extend(_shared_skill_problems(current, sent, form))
     problems.extend(
         FolderProblem(
             APP_FILE,
@@ -918,22 +1081,23 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
     return problems
 
 
-def _shared_skill_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
-    """Shared skill folders the sent folder adds or edits; dropping one from an Agent is allowed."""
+def _shared_skill_problems(current: Folder, sent: Folder, form: _FolderForm) -> list[FolderProblem]:
+    """Shared skill folders the sent folder adds, edits or, where the form does not allow it, drops."""
+    depth = form.home("agent").count("/")
 
     def shared(folder: Folder) -> dict[str, dict[str, bytes]]:
         found: dict[str, dict[str, bytes]] = {}
         for path, data in folder.items():
             parts = path.split("/")
-            if len(parts) > 4 and parts[0] == AGENTS_DIR and parts[2] == PackageSkillScope.WORKSPACE.folder:
-                found.setdefault("/".join(parts[:4]), {})["/".join(parts[4:])] = data
+            if len(parts) > depth + 2 and parts[depth] == PackageSkillScope.WORKSPACE.folder:
+                found.setdefault("/".join(parts[: depth + 2]), {})["/".join(parts[depth + 2 :])] = data
         return found
 
     before, after = shared(current), shared(sent)
     return [
         FolderProblem(skill, "shared skills are read only here; change them with import.skill")
-        for skill in sorted(after)
-        if before.get(skill) != after[skill]
+        for skill in sorted(after if form.drops_shared_skills else before | after)
+        if before.get(skill) != after.get(skill)
     ]
 
 
@@ -999,8 +1163,10 @@ def _subjects(app: Mapping[str, Any]) -> dict[tuple[str, ...], _Subject]:
     for key, value in workflow.items():
         if key not in {_GRAPH_KEY, *(name for name, _ in _NAMED_LISTS)}:
             _put(found, (_WORKFLOW_KEY, key), _Subject(f"workflow {key}", value))
+    form = _form(app)
     for name, package in _mapping(app.get(_AGENT_PACKAGES_KEY)).items():
-        _put(found, (_AGENT_PACKAGES_KEY, name), _Subject(f"Agent {name}", package))
+        for key, subject in form.subjects(name, package).items():
+            _put(found, key, subject)
     for key, value in _mapping(app.get(_APP_KEY)).items():
         _put(found, (_APP_KEY, key), _Subject(f"app {key}", value))
     for key, value in app.items():

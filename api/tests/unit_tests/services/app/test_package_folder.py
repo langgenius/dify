@@ -321,8 +321,8 @@ def test_agents_and_the_steps_that_use_them_must_match() -> None:
     folder = {APP_FILE: _app(agents={"idle": _agent()}, bound=["missing"])}
 
     assert _problems(folder) == [
-        FolderProblem(APP_FILE, "a step uses the Agent 'missing', which is not in agent_packages"),
-        FolderProblem(APP_FILE, "no step uses the Agent 'idle'"),
+        FolderProblem(APP_FILE, "the Agent 'missing' is used, but it is not in agent_packages"),
+        FolderProblem(APP_FILE, "nothing uses the Agent 'idle'"),
     ]
 
 
