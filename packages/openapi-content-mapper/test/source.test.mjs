@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
-import { build, createServer } from 'vite'
+import { build, createLogger, createServer } from 'vite'
 import { inspectSource, resolveDocument } from '../dist/tooling/source.js'
 import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from './rpc.mjs'
@@ -255,7 +255,7 @@ for (const external of [false, true]) {
           10000,
         )
         server.ws.send = (...args) => {
-          if (args[0]?.type === 'full-reload' && args[0].triggeredBy === input) resolve()
+          if (args[0]?.type === 'full-reload') resolve()
           return send(...args)
         }
       })
@@ -276,6 +276,130 @@ for (const external of [false, true]) {
     await changeInput(env, () => rmSync(env), /pets/)
   })
 }
+
+test('Vite serves the previous document while a command source refreshes', async (t) => {
+  const { directory, schema } = fixture(t)
+  const exporter = join(directory, 'export.mjs')
+  const gate = join(directory, 'unwatched/gate')
+  const calls = () => readFileSync(join(directory, 'unwatched/calls'), 'utf8').length
+  // An edit truncates the file first, so wait for an export to read it before the next one.
+  const reads = () => readFileSync(join(directory, 'unwatched/reads'), 'utf8').length
+  writeFileSync(
+    exporter,
+    readFileSync(exporter, 'utf8')
+      .replace('readFileSync, appendFileSync', 'readFileSync, appendFileSync, existsSync')
+      .replaceAll("readFileSync('schema.txt','utf8')", 'schema')
+      .replace("'/pets':", "['/' + schema]:")
+      .replace(
+        'console.error(',
+        `while (existsSync('unwatched/gate')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+const schema = readFileSync('schema.txt', 'utf8');
+appendFileSync('unwatched/reads', '1');
+if (schema === 'broken') throw new Error('Broken backend');
+console.error(`,
+      ),
+  )
+  writeFileSync(join(directory, 'entry.ts'), "export { api } from './pets.openapi-source'")
+  const errors = []
+  const logger = createLogger('silent')
+  logger.error = (message) => errors.push(message)
+  const server = await createServer({
+    configFile: false,
+    root: directory,
+    customLogger: logger,
+    plugins: [openapi({ singleModuleInDev: true })],
+    // Optimizing a newly found dependency also reloads the page, which this test counts.
+    optimizeDeps: { noDiscovery: true },
+    cacheDir: 'unwatched/.vite',
+    server: { port: 0, watch: { useFsEvents: false, usePolling: false } },
+  })
+  t.after(() => server.close())
+  let reloads = 0
+  const send = server.ws.send.bind(server.ws)
+  server.ws.send = (...args) => {
+    if (args[0]?.type === 'full-reload') reloads++
+    return send(...args)
+  }
+  async function until(condition, message) {
+    const deadline = Date.now() + 10000
+    while (!condition()) {
+      assert(Date.now() < deadline, message)
+      await delay(10)
+    }
+  }
+  const watcherReady = new Promise((resolve) => server.watcher.once('ready', resolve))
+  await server.listen()
+  await watcherReady
+  await server.transformRequest('/entry.ts')
+  const code = async () => {
+    server.moduleGraph.invalidateAll()
+    return (await server.transformRequest('/pets.openapi-source')).code
+  }
+  assert.match(await code(), /"\/string"/)
+
+  writeFileSync(gate, '')
+  writeFileSync(schema, 'number')
+  await until(() => calls() === 2, 'The changed input must start an export')
+  assert.match(await code(), /"\/string"/, 'A running export must not block the page')
+  // Another edit during the export must not make the page wait either.
+  writeFileSync(schema, 'boolean')
+  rmSync(gate)
+  await until(() => reads() === 3, 'An edit during an export must start another one')
+  await until(() => reloads === 1, 'A changed document must reload the page')
+  assert.match(await code(), /"\/boolean"/)
+
+  writeFileSync(schema, 'boolean')
+  await until(() => reads() === 4, 'A saved input must be checked')
+  writeFileSync(schema, 'broken')
+  await until(() => errors.length > 0, 'A failed export must be reported')
+  assert.match(errors[0], /Broken backend/)
+  assert.match(await code(), /"\/boolean"/)
+  assert.equal(reloads, 1, 'Neither an identical nor a failed export may reload the page')
+})
+
+test('Vite applies a sidecar added beside the exporter', async (t) => {
+  const { directory } = fixture(t)
+  writeFileSync(join(directory, 'entry.ts'), "export { api } from './pets.openapi-source'")
+  const server = await createServer({
+    configFile: false,
+    root: directory,
+    logLevel: 'silent',
+    plugins: [openapi()],
+    optimizeDeps: { noDiscovery: true },
+    cacheDir: 'unwatched/.vite',
+    server: { port: 0, watch: { useFsEvents: false, usePolling: false } },
+  })
+  t.after(() => server.close())
+  const watcherReady = new Promise((resolve) => server.watcher.once('ready', resolve))
+  await server.listen()
+  await watcherReady
+  await server.transformRequest('/entry.ts')
+  await server.transformRequest('/pets.openapi-source')
+  for (const [kind, parameter, reference, source] of [
+    [
+      'queries',
+      'query',
+      'pets.openapi-source.queries.ts',
+      "const policy = {queryOptions: {staleTime: 42}}; export {policy as 'GET /pets'};",
+    ],
+    [
+      'errors',
+      'router',
+      'createErrorHandler(',
+      "const errors = {CONFLICT: {status: 409}}; export {errors as 'GET /pets'};",
+    ],
+  ]) {
+    const url = `/pets.openapi-source?openapi-${parameter}=${encodeURIComponent(JSON.stringify(['pets', 'get']))}`
+    const applied = async () => (await server.transformRequest(url)).code.includes(reference)
+    assert.equal(await applied(), false)
+    writeFileSync(join(directory, `pets.openapi-source.${kind}.ts`), source)
+    const deadline = Date.now() + 10000
+    while (!(await applied())) {
+      assert(Date.now() < deadline, `The new ${kind} sidecar must be applied`)
+      await delay(20)
+    }
+  }
+})
 
 test('the language server refreshes command-source hover types after backend changes', async (t) => {
   const { directory, schema } = fixture(t)
@@ -316,6 +440,44 @@ test('the language server refreshes command-source hover types after backend cha
     changes: [{ uri: pathToFileURL(schema).href, type: 2 }],
   })
   assert.match(JSON.stringify(await hover()), /pet: number/)
+  await rpc.request('shutdown')
+  rpc.notify('exit')
+})
+
+test('the language server recovers when a missing shared descriptor appears', async (t) => {
+  const { directory, file, content } = fixture(t)
+  writeFileSync(file, JSON.stringify({ extends: './shared.json' }))
+  const source =
+    "import { api } from './pets.openapi-source';\nconst pet = await api.pets.get();\npet;"
+  writeFileSync(join(directory, 'index.ts'), source)
+  const rpc = rpcProcess(process.execPath, [compiler, '--lsp', '--stdio'], root)
+  t.after(() => rpc.close())
+  const uri = pathToFileURL(join(directory, 'index.ts')).href
+  await rpc.request('initialize', {
+    processId: process.pid,
+    rootUri: pathToFileURL(root).href,
+    initializationOptions: { runExternalCode: true },
+    capabilities: {
+      general: { positionEncodings: ['utf-16'] },
+      textDocument: { hover: { contentFormat: ['plaintext'] } },
+    },
+  })
+  rpc.notify('initialized', {})
+  rpc.notify('textDocument/didOpen', {
+    textDocument: { uri, languageId: 'typescript', version: 1, text: source },
+  })
+  const hover = () =>
+    rpc.request('textDocument/hover', {
+      textDocument: { uri },
+      position: { line: 2, character: 1 },
+    })
+  assert.doesNotMatch(JSON.stringify(await hover()), /pet: string/)
+  const shared = join(directory, 'shared.json')
+  writeFileSync(shared, content)
+  rpc.notify('workspace/didChangeWatchedFiles', {
+    changes: [{ uri: pathToFileURL(shared).href, type: 1 }],
+  })
+  assert.match(JSON.stringify(await hover()), /pet: string/)
   await rpc.request('shutdown')
   rpc.notify('exit')
 })

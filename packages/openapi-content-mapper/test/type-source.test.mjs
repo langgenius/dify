@@ -171,3 +171,130 @@ type MissingStatus = GetResponses[201];
   assert.throws(() => resolveDocument(readFileSync(source, 'utf8'), source), /non-empty typescript/)
   assert(transformSpec('{"typescript":42}', source).diagnostics)
 })
+
+test('unusable sources are reported and stay watched until a change fixes them', (t) => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.unusable-sources-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const files = {
+    valid: join(dir, 'valid.openapi-types'),
+    child: join(dir, 'child.openapi-types'),
+    unmatched: join(dir, 'unmatched.openapi-types'),
+    parent: join(dir, 'parent.json'),
+    schema: join(dir, 'schema.txt'),
+    input: join(dir, 'missing.txt'),
+  }
+  const descriptor = (input) => JSON.stringify({ command: ['node', 'export.mjs'], inputs: [input] })
+  writeFileSync(files.schema, 'string')
+  writeFileSync(files.valid, descriptor('schema.txt'))
+  writeFileSync(files.child, JSON.stringify({ extends: './parent.json' }))
+  writeFileSync(files.unmatched, descriptor('missing.txt'))
+  const inspect = (sources) => sourceProject(join(dir, 'tsconfig.json'), { sources })
+  const sources = ['./valid.openapi-types', './child.openapi-types', './unmatched.openapi-types']
+  const broken = inspect(sources)
+  assert.deepEqual(
+    broken.optionDiagnostics.map(({ path }) => path),
+    [
+      ['sources', 1],
+      ['sources', 2],
+    ],
+  )
+  for (const file of Object.values(files)) assert(broken.watchedFiles.includes(file), file)
+  writeFileSync(files.parent, descriptor('schema.txt'))
+  writeFileSync(files.input, 'string')
+  const fixed = inspect(sources)
+  assert.deepEqual(fixed.optionDiagnostics, [])
+  assert.notEqual(fixed.configIdentity, broken.configIdentity)
+
+  const [unmatched] = inspect(['./nothing/*.openapi-types']).optionDiagnostics
+  assert.match(unmatched.messageText, /No source descriptors match/)
+  assert.deepEqual(inspect('./valid.openapi-types').optionDiagnostics[0].path, ['sources'])
+})
+
+test('global declarations explain the compiler option that they need', (t) => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.declarations-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(
+    join(dir, 'export.mjs'),
+    `process.stdout.write(JSON.stringify({ typescript: "declare module 'virtual-pets' { export type Pet = string }" }))`,
+  )
+  writeFileSync(
+    join(dir, 'pets.openapi-types'),
+    JSON.stringify({ command: ['node', 'export.mjs'], inputs: ['export.mjs'] }),
+  )
+  writeFileSync(
+    join(dir, 'index.ts'),
+    `import './pets.openapi-types'\nimport type { Pet } from 'virtual-pets'\nexport const pet: Pet = 'cat'\n`,
+  )
+  const check = (options) => {
+    writeFileSync(
+      join(dir, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          incremental: true,
+          target: 'ES2022',
+          types: [],
+          ...options,
+        },
+        contentMappers: [
+          {
+            package: root,
+            extensions: ['.openapi-types'],
+            options: { sources: ['./pets.openapi-types'] },
+          },
+        ],
+        files: ['index.ts'],
+      }),
+    )
+    return spawnSync(process.execPath, [compiler, '-p', dir, '--runExternalCode'], {
+      encoding: 'utf8',
+    })
+  }
+  const hint = /Set "moduleDetection": "auto"/
+  assert.match(check({ module: 'NodeNext' }).stdout, hint)
+  assert.match(
+    check({ module: 'preserve', moduleResolution: 'bundler', moduleDetection: 'force' }).stdout,
+    hint,
+  )
+  const nodeNext = check({ module: 'NodeNext', moduleDetection: 'auto' })
+  assert.equal(nodeNext.status, 0, nodeNext.stdout)
+  const bundler = check({ module: 'preserve', moduleResolution: 'bundler' })
+  assert.equal(bundler.status, 0, bundler.stdout)
+  assert.match(check({ module: 'NodeNext' }).stdout, hint)
+})
+
+test('descriptors that select documents of one command share its export', (t) => {
+  const dir = mkdtempSync(join(import.meta.dirname, '.selected-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'unwatched'))
+  writeFileSync(join(dir, 'input.txt'), 'string')
+  writeFileSync(
+    join(dir, 'export.mjs'),
+    `import { appendFileSync, readFileSync } from 'node:fs'
+appendFileSync('unwatched/calls', '1')
+const type = readFileSync('input.txt', 'utf8')
+process.stdout.write(JSON.stringify({
+  types: { typescript: 'export type Pet = ' + type },
+  modules: { typescript: 'export type Module = ' + type },
+}))`,
+  )
+  const resolveSelected = (select) =>
+    resolveDocument(
+      JSON.stringify({
+        command: ['node', 'export.mjs'],
+        inputs: ['input.txt', 'export.mjs'],
+        select,
+      }),
+      join(dir, `${select}.openapi-types`),
+    ).content
+  const calls = () => readFileSync(join(dir, 'unwatched/calls'), 'utf8').length
+  assert.equal(resolveSelected('types'), '{"typescript":"export type Pet = string"}')
+  assert.equal(resolveSelected('modules'), '{"typescript":"export type Module = string"}')
+  assert.equal(calls(), 1)
+  writeFileSync(join(dir, 'input.txt'), 'number')
+  assert.match(resolveSelected('modules'), /Module = number/)
+  assert.match(resolveSelected('types'), /Pet = number/)
+  assert.equal(calls(), 2)
+  assert.throws(() => resolveSelected('missing'), /wrote no missing document/)
+})

@@ -1,0 +1,7 @@
+{
+  "extends": "./community.source.json",
+  "args": [
+    "web"
+  ],
+  "select": "modules"
+}

@@ -3,13 +3,29 @@ import { fileURLToPath } from 'node:url'
 import { record } from '../document.js'
 import { readFrames } from './framing.js'
 import { mapperTransform } from './mapper-cache.js'
-import { isSource, resolveDocument, sourceProject } from './source.js'
+import { isSource, isTypeSource, resolveDocument, sourceProject } from './source.js'
 
 // TS 7.1 content mapper JSON-RPC, framed with byte-counted Content-Length.
-const projects = new Map<string, ReturnType<typeof sourceProject>>()
+const projects = new Map<string, ReturnType<typeof sourceProject> & { forcesModules: boolean }>()
 let initialized = false
 const transform = mapperTransform()
 const bundledDirectory = fileURLToPath(new URL('../../contracts', import.meta.url))
+
+/** TypeScript sends `moduleDetection` and `module` as enum values. */
+function forcesModules(value: unknown) {
+  const { moduleDetection, module } = record(value ?? {})
+  const force = 3
+  // `node16` to `nodenext` default to `force`.
+  return moduleDetection === undefined
+    ? typeof module === 'number' && module >= 100 && module <= 199
+    : moduleDetection === force
+}
+
+/** Global `declare module` blocks would turn into augmentations and fail one by one. */
+function assertDeclarations(content: string) {
+  if (/^\s*declare module ['"]/.test(String(record(JSON.parse(content)).typescript)))
+    throw new Error('Set "moduleDetection": "auto" in compilerOptions to use these declarations')
+}
 
 async function dispatch(method: string, params: Record<string, unknown>): Promise<string> {
   switch (method) {
@@ -22,10 +38,14 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
       if (!initialized || typeof params.projectHandle !== 'string')
         throw new Error('Initialize the mapper and supply a projectHandle first')
       const project = sourceProject(params.configFileName, params.options, bundledDirectory)
-      projects.set(params.projectHandle, project)
+      projects.set(params.projectHandle, {
+        ...project,
+        forcesModules: forcesModules(params.compilerOptions),
+      })
       return JSON.stringify({
         configIdentity: project.configIdentity,
         watchedFiles: project.watchedFiles,
+        optionDiagnostics: project.optionDiagnostics,
       })
     }
     case 'closeProject':
@@ -43,10 +63,19 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
           throw new Error(
             `Register ${params.fileName} in contentMappers options.sources to track its backend inputs`,
           )
-        return await transform(
-          resolveDocument(params.content, params.fileName).content,
+        const { content } = resolveDocument(
+          params.content,
           params.fileName,
+          false,
+          // TypeScript opens the project again after a watched input changes.
+          projects.get(String(params.projectHandle))?.inputSnapshots,
         )
+        if (
+          projects.get(String(params.projectHandle))?.forcesModules &&
+          isTypeSource(params.fileName)
+        )
+          assertDeclarations(content)
+        return await transform(content, params.fileName)
       } catch (error) {
         return JSON.stringify({
           text: 'export {};',

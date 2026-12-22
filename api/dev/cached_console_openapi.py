@@ -34,6 +34,24 @@ IDLE_TIMEOUT = 120
 MAX_BYTES = 64 * 1024 * 1024
 
 
+# What Python and the operating system need. Everything else could be a backend setting.
+SYSTEM_VARIABLES = frozenset(
+    {"HOME", "LANG", "PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "VIRTUAL_ENV", "WINDIR"}
+)
+
+
+def ignore_local_settings() -> None:
+    """Export the same documents on every machine.
+
+    Models read settings while they define their schemas, for example as length limits. Contracts
+    describe the defaults, so drop the caller's variables and leave the directories with `.env` files.
+    """
+    for name in list(os.environ):
+        if name.upper() not in SYSTEM_VARIABLES and not name.startswith(("COVERAGE_", "LC_", "PYTHON")):
+            del os.environ[name]
+    os.chdir(tempfile.gettempdir())
+
+
 def source_imports() -> None:
     """Read editable backend modules from source, preserving installed-library bytecode caches."""
     original = importlib.machinery.SourceFileLoader.get_code
@@ -50,7 +68,7 @@ def source_imports() -> None:
 
 def source_state() -> dict[str, tuple[int, int, int]]:
     """Match the Console descriptor's inputs, excluding tests and local environments."""
-    files = [*PACKAGE_INPUTS, Path.cwd() / ".env"]
+    files = [*PACKAGE_INPUTS]
     for root in SOURCE_ROOTS:
         for directory, children, names in os.walk(root):
             children[:] = [name for name in children if name not in {".venv", ".git", "__pycache__"}]
@@ -144,7 +162,7 @@ def preload() -> tuple[bool, dict[str, tuple[int, int, int]]]:
         filename = getattr(module, "__file__", None)  # guard-ignore: no-new-getattr -- optional module source metadata
         if isinstance(filename, str):
             dependencies[str(Path(filename).resolve())] = file_stamp(Path(filename))
-    for filename in (*PACKAGE_INPUTS, Path.cwd() / ".env"):
+    for filename in PACKAGE_INPUTS:
         dependencies[str(filename)] = file_stamp(filename)
     return safe, dependencies
 
@@ -352,6 +370,7 @@ def request_export(*, stop: bool = False) -> bytes:
 if __name__ == "__main__":
     # Timestamp-based .pyc files can serve stale code after same-size edits within one second.
     source_imports()
+    ignore_local_settings()
     if sys.argv[1:2] == ["--serve"]:
         serve(Path(sys.argv[2]), sys.argv[3:])
     elif sys.argv[1:] == ["--stop"]:

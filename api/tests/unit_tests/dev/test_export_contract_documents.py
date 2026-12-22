@@ -40,14 +40,21 @@ def test_exports_every_surface() -> None:
 def test_writes_only_the_documents_to_stdout(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    calls: list[str] = []
+
     def export() -> dict[str, bool]:
+        calls.append("export")
         sys.stdout.write("backend log\n")
         return {"documents": True}
 
+    # The script clears its own environment; the test process must keep it.
+    monkeypatch.setattr(cached_console_openapi, "ignore_local_settings", lambda: calls.append("ignore settings"))
     monkeypatch.setattr(export_contract_documents, "export_documents", export)
 
     main()
 
+    # Models read settings on import, so they must be gone before the export starts.
+    assert calls == ["ignore settings", "export"]
     output = capsys.readouterr()
     assert json.loads(output.out) == {"documents": True}
     assert "backend log" in output.err

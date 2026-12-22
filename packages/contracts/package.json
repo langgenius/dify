@@ -3,6 +3,11 @@
   "version": "0.0.0-private",
   "private": true,
   "type": "module",
+  "imports": {
+    "#surfaces/*": {
+      "types": "./surfaces/*.openapi-types"
+    }
+  },
   "exports": {
     "./marketplace": {
       "types": "./marketplace.ts",

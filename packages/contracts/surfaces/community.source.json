@@ -15,8 +15,7 @@
     "../../api/uv.lock"
   ],
   "exclude": ["*.test.ts", "../../api/tests/**"],
-  "optionalInputs": ["../../.env", "../../api/.env"],
-  "env": ["UV_PROJECT_ENVIRONMENT", "DATASET_DESCRIPTION_MAX_LENGTH"],
+  "env": ["UV_PROJECT_ENVIRONMENT"],
   "timeoutMs": 240000,
   "envFiles": ["DIFY_OPENAPI_DOCUMENTS"]
 }
