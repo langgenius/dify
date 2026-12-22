@@ -5,7 +5,11 @@ from unittest.mock import Mock, create_autospec
 import pytest
 
 from machinery.context import RequestContext
-from services.knowledge.dataset_access import AccessibleDataset, DatasetAccess, DatasetAccessDeniedError
+from services.knowledge.dataset_access import (
+    AccessibleDataset,
+    DatasetAccess,
+    DatasetAccessDeniedError,
+)
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
     DatasetModelConfigurationGateway,
@@ -154,7 +158,9 @@ def test_list_applies_visibility_and_reports_model_availability(
     }
     operations.embedding_models.return_value = set()
     result = service.list_accessible_datasets(CONTEXT, DatasetListFilter(ids=["a"]))
-    operations.list_datasets.assert_called_once_with(CONTEXT, DatasetListFilter(ids=["a"]), ["a"], False)
+    operations.list_datasets.assert_called_once_with(
+        CONTEXT, DatasetListFilter(ids=["a"]), ["a"], False, embedding_models=operations.embedding_models.return_value
+    )
     assert result["data"][0]["embedding_available"] is False
     assert result["data"][0]["permission_keys"] == ["dataset.edit"]
     assert result["data"][1]["embedding_available"] is True
@@ -177,7 +183,9 @@ def test_list_workspace_datasets_skips_account_visibility(service: DatasetApplic
 
     operations.visibility.assert_not_called()
     operations.list_datasets.assert_not_called()
-    operations.list_workspace_datasets.assert_called_once_with(CONTEXT, DatasetListFilter(keyword="query"), None)
+    operations.list_workspace_datasets.assert_called_once_with(
+        CONTEXT, DatasetListFilter(keyword="query"), None, embedding_models=operations.embedding_models.return_value
+    )
     assert result["data"] == [
         {
             "id": "a",
@@ -202,7 +210,9 @@ def test_resource_token_list_preserves_binding_scope(
     service.list_workspace_datasets(context, query)
 
     operations.list_datasets.assert_not_called()
-    operations.list_workspace_datasets.assert_called_once_with(context, query, sorted(bound_ids))
+    operations.list_workspace_datasets.assert_called_once_with(
+        context, query, sorted(bound_ids), embedding_models=operations.embedding_models.return_value
+    )
 
 
 def test_resource_token_list_intersects_account_scope_and_disables_owner_bypass(
@@ -220,7 +230,9 @@ def test_resource_token_list_intersects_account_scope_and_disables_owner_bypass(
 
     service.list_accessible_datasets(context, query)
 
-    operations.list_datasets.assert_called_once_with(context, query, ["bound"], False)
+    operations.list_datasets.assert_called_once_with(
+        context, query, ["bound"], False, embedding_models=operations.embedding_models.return_value
+    )
 
 
 @pytest.mark.parametrize(
