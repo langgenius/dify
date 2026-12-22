@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useQueryErrorResetBoundary } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { isUnauthorizedError } from '@/service/http-error'
-import { LoadingPlaceholder } from './components/base/loading-placeholder'
+import { StartupPlaceholder } from './components/base/loading-placeholder'
 
 type Props = {
   error: Error & { digest?: string }
@@ -17,8 +17,7 @@ export default function AppError({ error, retry }: Props) {
 
   console.error(error)
 
-  if (isUnauthorizedError(error))
-    return <LoadingPlaceholder className="min-h-dvh flex-1 bg-background-body" />
+  if (isUnauthorizedError(error)) return <StartupPlaceholder label={t(($) => $.loading)} />
 
   return (
     <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-background-body">

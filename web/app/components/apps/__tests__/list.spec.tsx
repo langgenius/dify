@@ -23,6 +23,7 @@ import { createAppDetailFixture } from '@/test/fixtures/app'
 import { mockIntersectionObserver } from '@/test/intersection-observer'
 import { AppACLPermission } from '@/utils/permission'
 import { List } from '../list'
+import { prefetchStudioQueries } from '../queries'
 
 const api = vi.hoisted(() => ({
   apps: vi.fn<typeof consoleClient.apps.get>(),
@@ -113,12 +114,12 @@ async function setup(
   searchParams = '',
   {
     waitForResults = true,
+    queryClient = createConsoleQueryClient(),
     ...options
   }: ConsoleQueryTestOptions & { waitForResults?: boolean } = {},
   tour?: StepByStepTourSessionState,
 ) {
   api.searchParams = new URLSearchParams(searchParams)
-  const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(consoleQuery.workspaces.current.members.get.queryKey({ input: {} }), {
     accounts: [
       {
@@ -446,6 +447,36 @@ it('keeps previous main and starred cards while search resolves and announces em
   await waitFor(() => expect(emptyStatus()).toHaveTextContent('app.filterEmpty.noApps'))
   expect(screen.queryByRole('link', { name: 'Chat app' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Starred app' })).not.toBeInTheDocument()
+})
+
+it.each([
+  { name: 'the default view', searchParams: '' },
+  {
+    name: 'a filtered address',
+    searchParams:
+      '?category=workflow&keywords=chat&tagIDs=tag-1&creatorIDs=creator-1&sort_by=recently_created&published=unpublished',
+  },
+])('shows what the route requested for $name without asking again', async ({ searchParams }) => {
+  const queryClient = createConsoleQueryClient()
+  const requests: Promise<unknown>[] = []
+  prefetchStudioQueries(new URLSearchParams(searchParams), {
+    prefetch: (options) => requests.push(queryClient.query(options)),
+    prefetchInfinite: (options) => requests.push(queryClient.infiniteQuery(options)),
+  })
+  await Promise.all(requests)
+
+  await setup(searchParams, { queryClient, waitForResults: false })
+
+  expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
+  expect(api.apps).toHaveBeenCalledOnce()
+  expect(api.starred).toHaveBeenCalledOnce()
+})
+
+it('keeps the apps when only the starred apps fail to load', async () => {
+  api.starred.mockRejectedValue(new Error('Unavailable'))
+  await setup()
+
+  expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
 })
 
 it('keeps a settled empty announcement during background refresh', async () => {

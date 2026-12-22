@@ -1,5 +1,6 @@
 import type { GetAppsData } from '@dify/contracts/api/console/apps/types.gen'
 import type { AppListUrlQuery } from './query-params'
+import type { RouteQueriesPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import { keepPreviousData } from '@tanstack/react-query'
 import { createLoader } from 'nuqs/server'
 import { consoleQuery } from '@/service/console'
@@ -66,7 +67,6 @@ export function appsListInfiniteOptions(appListQuery: AppListQuery) {
     }),
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
     initialPageParam: 1,
-    placeholderData: keepPreviousData,
   })
 }
 
@@ -81,4 +81,13 @@ export function appsStarredQueryOptions(appListQuery: AppListQuery) {
     },
     placeholderData: keepPreviousData,
   })
+}
+
+export const prefetchStudioQueries: RouteQueriesPrefetcher = (
+  searchParams,
+  { prefetch, prefetchInfinite },
+) => {
+  const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(searchParams))
+  prefetchInfinite(appsListInfiniteOptions(appListQuery))
+  prefetch(appsStarredQueryOptions(appListQuery))
 }

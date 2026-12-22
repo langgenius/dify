@@ -1,4 +1,5 @@
 import type { LoaderFunctionArgs } from 'react-router'
+import { createMemoryRouter } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
@@ -9,6 +10,7 @@ import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
+  pageQueriesLoader,
   systemFeaturesLoader,
 } from '../startup-data'
 
@@ -111,6 +113,103 @@ describe('startup data loaders', () => {
       consoleQuery.features.get.queryOptions(),
     ])
       expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
+  })
+
+  describe('page queries', () => {
+    const tags = consoleQuery.tags.get.queryOptions({ input: { query: { type: 'app' } } })
+    const loader = pageQueriesLoader(
+      async () =>
+        (_, { prefetch }) =>
+          prefetch(tags),
+    )
+
+    it('has the main content ready before the page renders', async () => {
+      fetchMock.mockImplementation(async () => json([]))
+
+      await runLoader(loader)
+
+      expect(getQueryClient().getQueryData(tags.queryKey)).toEqual([])
+    })
+
+    it('passes the address filters to the page queries', async () => {
+      const prefetchRouteQueries = vi.fn()
+
+      await runLoader(
+        pageQueriesLoader(async () => prefetchRouteQueries),
+        '/apps?category=chat',
+      )
+
+      expect(prefetchRouteQueries.mock.calls[0]![0].get('category')).toBe('chat')
+    })
+
+    it('opens the page when its content takes longer than a second', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(() => new Promise(() => {}))
+      let finished = false
+      const loading = runLoader(loader).then(() => {
+        finished = true
+      })
+
+      await vi.advanceTimersByTimeAsync(900)
+      expect(finished).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      await loading
+      expect(getQueryClient().getQueryState(tags.queryKey)?.status).toBe('pending')
+    })
+
+    it.each([
+      { name: 'before the app renders', markup: '<div id="root"></div>' },
+      { name: 'while the app starts', markup: '<div id="root"><div data-app-loading></div></div>' },
+    ])('keeps the startup screen up to three seconds $name', async ({ markup }) => {
+      vi.useFakeTimers()
+      document.body.innerHTML = markup
+      onTestFinished(() => document.body.replaceChildren())
+      fetchMock.mockImplementation(() => new Promise(() => {}))
+      let finished = false
+      const loading = runLoader(loader).then(() => {
+        finished = true
+      })
+
+      await vi.advanceTimersByTimeAsync(2900)
+      expect(finished).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      await loading
+      expect(finished).toBe(true)
+    })
+
+    it('opens at once with content that is already loaded, however old', async () => {
+      getQueryClient().setQueryData(tags.queryKey, [], { updatedAt: 1 })
+
+      await runLoader(loader)
+
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('requests the content again when the open page is visited again, not when its filters change', async () => {
+      const prefetchRouteQueries = vi.fn()
+      const router = createMemoryRouter(
+        [{ path: '/apps', ...pageQueriesLoader(async () => prefetchRouteQueries) }],
+        { initialEntries: ['/apps'] },
+      )
+      await vi.waitFor(() => expect(router.state.initialized).toBe(true))
+      expect(prefetchRouteQueries).toHaveBeenCalledTimes(1)
+
+      await router.navigate('/apps?category=chat')
+      expect(prefetchRouteQueries).toHaveBeenCalledTimes(1)
+      await router.navigate('/apps?category=chat')
+      expect(prefetchRouteQueries).toHaveBeenCalledTimes(2)
+      router.dispose()
+    })
+
+    it('leaves a failed request to the page instead of failing the route', async () => {
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(async () => json({ message: 'Unavailable' }, 503))
+
+      const loading = runLoader(loader)
+      await vi.advanceTimersByTimeAsync(1000)
+
+      await expect(loading).resolves.toBeNull()
+    })
   })
 
   it('loads the namespaces a route asks for', async () => {

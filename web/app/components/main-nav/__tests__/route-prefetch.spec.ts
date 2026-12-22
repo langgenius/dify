@@ -16,6 +16,8 @@ import { skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
 
+vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
+
 const createQueryClient = () =>
   new QueryClient({
     defaultOptions: {
@@ -235,4 +237,18 @@ describe('prefetchStaticRouteQueries', () => {
     expect(prefetchInfinite).not.toHaveBeenCalled()
     expect(prefetch).not.toHaveBeenCalled()
   })
+})
+
+it('does not request the Dify roster for a link to the external agents', () => {
+  const prefetchInfinite = vi.fn()
+
+  prefetchStaticRouteQueries({
+    queryClient: createQueryClient(),
+    href: '/agents?agent_type=external',
+    locale: 'en-US',
+    prefetch: vi.fn(),
+    prefetchInfinite,
+  })
+
+  expect(prefetchInfinite).not.toHaveBeenCalled()
 })

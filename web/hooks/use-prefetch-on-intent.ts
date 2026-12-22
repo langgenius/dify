@@ -35,6 +35,12 @@ export type IntentInfinitePrefetcher = <
   options: InfiniteQueryExecuteOptions<TQueryFnData, TError, TData, TQueryKey, TPageParam>,
 ) => void
 
+/** Requests what a route shows first, for both the route's loader and links that lead to it. */
+export type RouteQueriesPrefetcher = (
+  searchParams: URLSearchParams,
+  prefetchers: { prefetch: IntentPrefetcher; prefetchInfinite: IntentInfinitePrefetcher },
+) => void
+
 type IntentPrefetchHelpers = {
   prefetchInfinite: IntentInfinitePrefetcher
 }

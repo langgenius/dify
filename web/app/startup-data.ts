@@ -1,4 +1,5 @@
 import type { RouteObject } from 'react-router'
+import type { RouteQueriesPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import type { Namespace } from '@/i18n/resources'
 import { delay } from 'es-toolkit/promise'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -15,6 +16,11 @@ import { getQueryClient } from './get-query-client'
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
 
 const MAX_WAIT_MS = 1000
+/** The startup screen stays for a request that is a little late, instead of giving way to a skeleton. */
+const MAX_STARTUP_WAIT_MS = 3000
+
+/** The condition `index.html` shows its startup screen on. */
+const isStartingUp = () => document.querySelector('#root:empty, [data-app-loading]') !== null
 
 /** Runs next to the page code when the route is entered, and not again while it stays matched. */
 const loadOnce = (loader: (request: Request) => Promise<unknown>): RouteLoader => ({
@@ -31,7 +37,10 @@ const loadOnce = (loader: (request: Request) => Promise<unknown>): RouteLoader =
  * request is slow or fails, components show their own loading, error and retry states.
  */
 const settleSoon = (request: Promise<unknown>) =>
-  Promise.race([Promise.allSettled([request]), delay(MAX_WAIT_MS)])
+  Promise.race([
+    Promise.allSettled([request]),
+    delay(isStartingUp() ? MAX_STARTUP_WAIT_MS : MAX_WAIT_MS),
+  ])
 
 /** Loads every translation, so a page never hides itself for a late one. */
 async function loadTranslations() {
@@ -70,7 +79,7 @@ export const translationsLoader = loadOnce(loadTranslations)
 /** For routes that need a signed-in account and every translation. */
 export const accountLoader = loadOnce(loadAccount)
 
-const retryUnlessSignedOut = (failureCount: number, error: Error) =>
+const retryUnlessSignedOut = (failureCount: number, error: unknown) =>
   !isUnauthorizedError(error) && failureCount < 3
 
 /**
@@ -88,6 +97,30 @@ export const consoleLoader = loadOnce(() => {
     settleSoon(queryClient.query({ ...current.summary.get.queryOptions(), ...options })),
     settleSoon(queryClient.query({ ...consoleQuery.features.get.queryOptions(), ...options })),
   ])
+})
+
+/**
+ * Requests a page's main content next to its code and the console data, so the page usually opens
+ * complete. The page reads the same queries with Suspense, which covers a request that is slow or
+ * fails. Cached content is accepted at any age, because the page refreshes it after it opens.
+ */
+export const pageQueriesLoader = (
+  importPrefetcher: () => Promise<RouteQueriesPrefetcher>,
+): RouteLoader => ({
+  ...loadOnce(async (request) => {
+    const prefetchRouteQueries = await importPrefetcher()
+    const queryClient = getQueryClient()
+    const options = { staleTime: 'static', retry: retryUnlessSignedOut } as const
+    const requests: Promise<unknown>[] = []
+    prefetchRouteQueries(new URL(request.url).searchParams, {
+      prefetch: (query) => requests.push(queryClient.query({ ...query, ...options })),
+      prefetchInfinite: (query) =>
+        requests.push(queryClient.infiniteQuery({ ...query, ...options })),
+    })
+    await settleSoon(Promise.allSettled(requests))
+  }),
+  // Following the link to the open page again retries content that failed to load.
+  shouldRevalidate: ({ currentUrl, nextUrl }) => currentUrl.href === nextUrl.href,
 })
 
 /** For routes that need only a few namespaces, not every translation. */

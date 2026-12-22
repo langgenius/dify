@@ -1,12 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { IntentInfinitePrefetcher, IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import type { Locale } from '@/i18n/locale'
-import {
-  appsListInfiniteOptions,
-  appsStarredQueryOptions,
-  buildAppListQueryInput,
-  parseAppsListUrlQuery,
-} from '@/app/components/apps/queries'
+import { prefetchStudioQueries } from '@/app/components/apps/queries'
 import {
   datasetListInfiniteOptions,
   parseDatasetsRouteQuery,
@@ -15,10 +10,7 @@ import {
   parsePublishedAppsUrlQuery,
   publishedAppsInfiniteOptions,
 } from '@/app/components/explore/published-apps/queries'
-import {
-  difyRosterInfiniteOptions,
-  parseDifyRosterUrlQuery,
-} from '@/features/agent-v2/roster/queries'
+import { prefetchRosterQueries } from '@/features/agent-v2/roster/queries'
 import {
   homeExploreAppsQueryOptions,
   homeExploreBannersQueryOptions,
@@ -86,9 +78,7 @@ export function prefetchStaticRouteQueries({
       return
     }
     case '/apps': {
-      const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(parsed.searchParams))
-      prefetchInfinite(appsListInfiniteOptions(appListQuery))
-      prefetch(appsStarredQueryOptions(appListQuery))
+      prefetchStudioQueries(parsed.searchParams, { prefetch, prefetchInfinite })
       return
     }
     case '/datasets': {
@@ -96,7 +86,7 @@ export function prefetchStaticRouteQueries({
       return
     }
     case '/agents': {
-      prefetchInfinite(difyRosterInfiniteOptions(parseDifyRosterUrlQuery(parsed.searchParams)))
+      prefetchRosterQueries(parsed.searchParams, { prefetch, prefetchInfinite })
       return
     }
     case '/skills': {

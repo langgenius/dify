@@ -14,6 +14,7 @@ import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
+  pageQueriesLoader,
   systemFeaturesLoader,
   translationsLoader,
 } from './startup-data'
@@ -370,6 +371,9 @@ const rootChildren: RouteObject[] = [
       },
       {
         path: 'apps',
+        ...pageQueriesLoader(() =>
+          import('./components/apps/queries').then((mod) => mod.prefetchStudioQueries),
+        ),
         ...lazyPage(() => import('./(console)/apps/page')),
       },
       {
@@ -538,6 +542,9 @@ const rootChildren: RouteObject[] = [
         children: [
           {
             index: true,
+            ...pageQueriesLoader(() =>
+              import('@/features/agent-v2/roster/queries').then((mod) => mod.prefetchRosterQueries),
+            ),
             ...lazyPage(() => import('./(console)/agents/page')),
           },
           {

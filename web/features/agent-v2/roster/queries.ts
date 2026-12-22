@@ -1,12 +1,14 @@
 import type { RosterFilterValue } from './components/roster-filter'
-import { keepPreviousData } from '@tanstack/react-query'
+import type { RouteQueriesPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
+import { isAgentV2Enabled } from '../feature-flag'
 import {
   rosterCreatedByMeQueryParser,
   rosterFilterQueryParser,
   rosterKeywordQueryParser,
   rosterQueryParamNames,
   rosterSortByQueryParser,
+  rosterTabQueryParsers,
   rosterTagIdsQueryParser,
 } from './query-params'
 
@@ -76,6 +78,18 @@ export function difyRosterInfiniteOptions(params: DifyRosterQueryParams) {
     input: (pageParam) => buildDifyRosterQueryInput(Number(pageParam), params),
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
     initialPageParam: 1,
-    placeholderData: keepPreviousData,
   })
+}
+
+export const prefetchRosterQueries: RouteQueriesPrefetcher = (
+  searchParams,
+  { prefetchInfinite },
+) => {
+  const tab = parseSearchParam(
+    searchParams,
+    rosterQueryParamNames.type,
+    rosterTabQueryParsers.agent_type,
+  )
+  if (!isAgentV2Enabled() || tab !== 'dify') return
+  prefetchInfinite(difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams)))
 }
