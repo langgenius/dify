@@ -12,18 +12,14 @@ import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
 import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
-import { startupScreenPlugin } from './plugins/vite/startup-screen.ts'
 import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
-const supportedLocales = languages.languages
-  .filter(({ supported }) => supported)
-  .map(({ value }) => value)
 const localeBundles = () =>
   i18nLocaleBundlesPlugin({
     localesDir: fileURLToPath(new URL('./i18n/locales', import.meta.url)),
-    locales: supportedLocales,
+    locales: languages.languages.filter(({ supported }) => supported).map(({ value }) => value),
     defaultLocale: 'en-US',
     partialNamespaceLocales,
   })
@@ -43,7 +39,6 @@ const forceRerunTriggers = [
   '**/web/public/embed{,.min}.js',
   '**/web/public/logo/logo.svg',
   '**/web/index.html',
-  '**/web/app/components/base/startup-screen/startup-screen.css',
   '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
   '**/web/i18n/lib.client.ts',
@@ -146,7 +141,6 @@ export default defineConfig(({ mode }) => {
         Inspect(),
         tailwindcss(),
         react(),
-        startupScreenPlugin(projectRoot, supportedLocales),
         spaDevPlugin(projectRoot),
         documentPlugin(path.join(projectRoot, 'app')),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),

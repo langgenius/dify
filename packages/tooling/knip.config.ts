@@ -22,9 +22,6 @@ const config: KnipConfig = {
         // Cloudflare Workers build (`build:cloudflare`), passed to Vite with --config.
         // A production build target, so it stays an entry under `knip --production`.
         'vite.cloudflare.config.ts!',
-        // Rendered into `index.html` by `plugins/vite/startup-screen.ts`, which loads them by path.
-        'app/components/base/startup-screen/index.tsx!',
-        'app/components/base/startup-screen/startup-screen.css!',
         // Public surface consumed by the standalone Marketplace host.
         // The `!` suffix keeps these entries in `knip --production`.
         'app/components/plugins/marketplace/detail-dialog/image-preview-message.ts!',
