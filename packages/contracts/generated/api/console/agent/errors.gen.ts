@@ -162,6 +162,14 @@ const zPlaintextSecretNotAllowedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAgentBuildDraftConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('agent_build_draft_conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zAgentVersionConflictError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -191,6 +199,14 @@ const zAppSuggestedQuestionsAfterAnswerDisabledError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('app_suggested_questions_after_answer_disabled'),
       status: z.literal(403),
+    }),
+  ))()
+
+const zAgentSharedDraftRequiredError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('agent_shared_draft_required'),
+      status: z.literal(409),
     }),
   ))()
 
@@ -463,6 +479,7 @@ export const post4Errors = {
 }
 
 export const post5Errors = {
+  agent_build_draft_conflict: { status: 409, data: zAgentBuildDraftConflictError },
   agent_build_sandbox_not_found: { status: 404, data: zAgentBuildSandboxNotFoundError },
   agent_home_snapshot_create_failed: { status: 502, data: zAgentHomeSnapshotCreateFailedError },
   agent_home_snapshot_too_large: { status: 413, data: zAgentHomeSnapshotTooLargeError },
@@ -535,6 +552,7 @@ export const get8Errors = {
 
 export const put2Errors = {
   agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+  agent_shared_draft_required: { status: 409, data: zAgentSharedDraftRequiredError },
   agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
   invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },

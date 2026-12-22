@@ -11,6 +11,7 @@ import type {
   AgentFileNode,
   AgentSoulConfigFormState,
 } from '@/features/agent-v2/agent-composer/form-state'
+import { ORPCError } from '@orpc/client'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -286,6 +287,7 @@ export function useAgentConfigureBuildDraftActions({
   const queryClient = useQueryClient()
   const forceCheckoutBeforeNextBuildRunRef = useRef(false)
   const [isApplyingBuildDraftWorkflow, setIsApplyingBuildDraftWorkflow] = useState(false)
+  const [buildApplyConflict, setBuildApplyConflict] = useState(false)
   const buildDraftQueryOptions = consoleQuery.agent.byAgentId.buildDraft.get.queryOptions({
     input: {
       params: {
@@ -297,7 +299,14 @@ export function useAgentConfigureBuildDraftActions({
     consoleQuery.agent.byAgentId.buildChat.finalize.post.mutationOptions(),
   )
   const applyBuildDraftMutation = useMutation(
-    consoleQuery.agent.byAgentId.buildDraft.apply.post.mutationOptions(),
+    consoleQuery.agent.byAgentId.buildDraft.apply.post.mutationOptions({
+      meta: { errorToast: false },
+      onError: (error) => {
+        if (error instanceof ORPCError && error.code === 'agent_build_draft_conflict')
+          setBuildApplyConflict(true)
+        else reportRequestError(error)
+      },
+    }),
   )
   const discardBuildDraftMutation = useMutation(
     consoleQuery.agent.byAgentId.buildDraft.delete.mutationOptions({
@@ -385,7 +394,9 @@ export function useAgentConfigureBuildDraftActions({
 
   const applyBuildDraft = async () => {
     setIsApplyingBuildDraftWorkflow(true)
+    setBuildApplyConflict(false)
     try {
+      await saveDraft()
       await finalizeBuildChatRequest({
         params: {
           agent_id: agentId,
@@ -421,6 +432,7 @@ export function useAgentConfigureBuildDraftActions({
 
   return {
     applyBuildDraft,
+    buildApplyConflict,
     cancelBuildDraftRefresh,
     discardBuildDraft,
     isApplyingBuildDraft: isApplyingBuildDraftWorkflow,

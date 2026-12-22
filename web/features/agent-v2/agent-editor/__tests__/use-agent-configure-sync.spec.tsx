@@ -15,9 +15,7 @@ import {
   agentComposerDraftAtom,
   agentComposerSavedDraftAtom,
 } from '@/features/agent-v2/agent-composer/store'
-import { agentComposerFilesAtom } from '@/features/agent-v2/agent-composer/store-modules/files'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
-import { agentComposerSkillsAtom } from '@/features/agent-v2/agent-composer/store-modules/skills'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
 import { createDeferred as createDeferredPromise } from '@/test/deferred'
@@ -54,8 +52,10 @@ const composerPutMutationFn = vi.hoisted(() =>
   ),
 )
 
+const flushSharedDraft = vi.hoisted(() => vi.fn<() => Promise<void>>())
+
 const composerPutRequestContexts = vi.hoisted(
-  () => [] as Array<{ keepalive?: boolean } | undefined>,
+  () => [] as Array<{ keepalive?: boolean; silent?: boolean } | undefined>,
 )
 
 const composerPutMutationOptions = vi.hoisted(() =>
@@ -63,6 +63,7 @@ const composerPutMutationOptions = vi.hoisted(() =>
     (options?: {
       context?: {
         keepalive?: boolean
+        silent?: boolean
       }
       onSuccess?: (
         data: { agent_soul: Record<string, unknown> },
@@ -114,6 +115,9 @@ const publishAgentMutationFn = vi.hoisted(() =>
 const publishAgentMutationOptions = vi.hoisted(() =>
   vi.fn(
     (options?: {
+      context?: {
+        silent?: boolean
+      }
       onSuccess?: (data: PublishAgentResponse, variables: PublishAgentVariables) => void
     }) => ({
       ...options,
@@ -123,13 +127,6 @@ const publishAgentMutationOptions = vi.hoisted(() =>
     }),
   ),
 )
-
-function setDocumentVisibilityState(visibilityState: DocumentVisibilityState) {
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    value: visibilityState,
-  })
-}
 
 const configuredModel = {
   provider: 'langgenius/openai/openai',
@@ -215,14 +212,12 @@ function renderUseAgentConfigureSync({
   currentModel,
   enabled = true,
   publishEnabled,
-  suspend = false,
 }: {
   agentName?: Parameters<typeof useAgentConfigureSync>[0]['agentName']
   baseConfig?: Parameters<typeof useAgentConfigureSync>[0]['baseConfig']
   currentModel?: AgentSoulConfigFormState['model']
   enabled?: boolean
   publishEnabled?: boolean
-  suspend?: boolean
 } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -250,7 +245,6 @@ function renderUseAgentConfigureSync({
     : defaultAgentSoulConfigFormState
   store.set(agentComposerDraftAtom, initialDraft)
   store.set(agentComposerSavedDraftAtom, initialDraft)
-  const pendingRender = new Promise<void>(() => {})
   const wrapper = ({ children }: PropsWithChildren) => (
     <QueryClientProvider client={queryClient}>
       <JotaiProvider store={store}>
@@ -262,17 +256,24 @@ function renderUseAgentConfigureSync({
   return {
     ...renderHook(
       (props) => {
-        const sync = useAgentConfigureSync({
+        return useAgentConfigureSync({
           agentId: 'agent-1',
           agentName: props.agentName,
           baseConfig: props.baseConfig,
           enabled: props.enabled,
           publishEnabled: publishEnabled ?? props.enabled,
+          collaboration: {
+            status: 'ready',
+            users: [],
+            pending: false,
+            enabled: props.enabled,
+            currentUserId: 'user-1',
+            flush: props.enabled ? flushSharedDraft : async () => {},
+            reconnect: () => {},
+            setPresence: () => {},
+            applyPrompt: () => {},
+          },
         })
-        // oxlint-disable-next-line typescript/only-throw-error -- React Suspense requires throwing a thenable/Promise to suspend rendering.
-        if (props.suspend) throw pendingRender
-
-        return sync
       },
       {
         initialProps: {
@@ -280,7 +281,6 @@ function renderUseAgentConfigureSync({
           baseConfig,
           currentModel,
           enabled,
-          suspend,
         },
         wrapper,
       },
@@ -331,9 +331,8 @@ const credentialRequiredProvider = {
 
 describe('useAgentConfigureSync', () => {
   beforeEach(() => {
-    vi.useFakeTimers()
     vi.clearAllMocks()
-    composerPutRequestContexts.length = 0
+    flushSharedDraft.mockReset().mockResolvedValue(undefined)
     toolProviderState.builtInTools = []
     toolProviderState.customTools = []
     toolProviderState.mcpTools = []
@@ -341,665 +340,72 @@ describe('useAgentConfigureSync', () => {
     marketplacePluginState.label = undefined
   })
 
-  afterEach(() => {
-    setDocumentVisibilityState('visible')
-    vi.useRealTimers()
-  })
-
-  it('should automatically save configure changes without overwriting server-owned files', async () => {
-    const { queryClient, store } = renderUseAgentConfigureSync()
-    queryClient.setQueryData(
-      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
-    )
-
+  it('waits for acknowledged shared edits before explicit publication and never sends a full draft', async () => {
+    const ack = createDeferredPromise<void>()
+    flushSharedDraft.mockReturnValueOnce(ack.promise)
+    const { result } = renderUseAgentConfigureSync({ currentModel: configuredModel })
+    let publishing!: Promise<AgentConfigurePublishResult | false>
     act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Draft only prompt',
-        files: [{ id: 'stale.md', name: 'stale.md', icon: 'markdown', fileId: 'stale-upload' }],
-      })
+      publishing = result.current.publishDraft()
     })
-
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      ),
-    ).toEqual(
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
-    )
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
+      await Promise.resolve()
     })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: {
-          agent_id: 'agent-1',
-        },
-        body: expect.objectContaining({
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Draft only prompt',
-            }),
-          }),
-        }),
-      }),
-    )
-    expect(composerPutMutationFn.mock.calls[0]?.[0]).not.toHaveProperty(
-      'body.agent_soul.config_files',
-    )
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      ),
-    ).toEqual(
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
+    expect(flushSharedDraft).toHaveBeenCalledOnce()
+    expect(publishAgentMutationFn).not.toHaveBeenCalled()
+    await act(async () => {
+      ack.resolve()
+      await publishing
+    })
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
+    expect(publishAgentMutationFn).toHaveBeenCalledWith({
+      params: { agent_id: 'agent-1' },
+      body: {},
+    })
+    expect(trackEventMock).toHaveBeenCalledWith(
+      'app_published_time',
+      expect.objectContaining({ app_id: 'agent-1' }),
     )
   })
 
-  it('should autosave only the latest committed Agent configuration', async () => {
-    const committedProps = {
-      agentName: 'Agent',
-      baseConfig: {
-        app_features: {
-          file_upload: {
-            enabled: true,
-          },
-        },
-      },
+  it('flushes on explicit save and leaves automatic edits and teardown to collaboration', async () => {
+    const { result, store, unmount } = renderUseAgentConfigureSync({
       currentModel: configuredModel,
-      enabled: true,
-      suspend: false,
-    }
-    const nextProps = {
-      agentName: 'Agent',
-      baseConfig: {
-        app_features: {
-          file_upload: {
-            enabled: false,
-          },
-        },
-      },
-      currentModel: {
-        provider: 'langgenius/anthropic/anthropic',
-        model: 'claude-3-5-sonnet',
-      },
-      enabled: true,
-      suspend: true,
-    }
-    const { rerender, store } = renderUseAgentConfigureSync(committedProps)
-
-    rerender(nextProps)
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Draft while the next configuration is pending',
-      })
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            app_features: expect.objectContaining({
-              file_upload: expect.objectContaining({ enabled: true }),
-            }),
-            model: expect.objectContaining({
-              model: 'gpt-4o-mini',
-              model_provider: 'langgenius/openai/openai',
-            }),
-          }),
-        }),
-      }),
-    )
-
-    rerender({ ...nextProps, suspend: false })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Draft after the next configuration commits',
-        model: nextProps.currentModel,
-      })
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            app_features: expect.objectContaining({
-              file_upload: expect.objectContaining({ enabled: false }),
-            }),
-            model: expect.objectContaining({
-              model: 'claude-3-5-sonnet',
-              model_provider: 'langgenius/anthropic/anthropic',
-            }),
-          }),
-        }),
-      }),
-    )
-  })
-
-  it('should cancel pending autosave when the draft returns to the saved baseline', async () => {
-    const { queryClient, store } = renderUseAgentConfigureSync()
-    queryClient.setQueryData(
-      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
-    )
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Temporary prompt',
-      })
     })
     act(() => {
-      store.set(agentComposerDraftAtom, defaultAgentSoulConfigFormState)
+      store.set(agentComposerPromptAtom, 'Local draft edit')
     })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      ),
-    ).toEqual(
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
-    )
-  })
-
-  it('should save dirty draft once when the page is closing', async () => {
-    const saveDeferred = createDeferredPromise<{ agent_soul: Record<string, unknown> }>()
-    composerPutMutationFn.mockReturnValueOnce(saveDeferred.promise)
-    const { store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Closing prompt',
-        files: [{ id: 'stale.md', name: 'stale.md', icon: 'markdown', fileId: 'stale-upload' }],
-      })
-    })
-
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-
-    await act(async () => {
-      setDocumentVisibilityState('hidden')
-      document.dispatchEvent(new Event('visibilitychange'))
-      window.dispatchEvent(new Event('beforeunload'))
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-    expect(composerPutMutationFn.mock.calls[0]?.[0]).not.toHaveProperty(
-      'body.agent_soul.config_files',
-    )
-    expect(composerPutRequestContexts).toEqual([{ keepalive: true }])
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: {
-          agent_id: 'agent-1',
-        },
-        body: expect.objectContaining({
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Closing prompt',
-            }),
-          }),
-        }),
-      }),
-    )
-
-    await act(async () => {
-      saveDeferred.resolve({ agent_soul: {} })
-      await Promise.resolve()
-    })
-  })
-
-  it('should keep page-close saving enabled until a disabled configuration commits', async () => {
-    const committedProps = {
-      agentName: 'Agent',
-      baseConfig: undefined,
-      currentModel: configuredModel,
-      enabled: true,
-      suspend: false,
-    }
-    const disabledProps = {
-      ...committedProps,
-      enabled: false,
-      suspend: true,
-    }
-    const { rerender, store } = renderUseAgentConfigureSync(committedProps)
-
-    rerender(disabledProps)
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Committed draft before closing',
-      })
-    })
-    await act(async () => {
-      window.dispatchEvent(new Event('beforeunload'))
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Committed draft before closing',
-            }),
-          }),
-        }),
-      }),
-    )
-
-    rerender({ ...disabledProps, suspend: false })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Disabled draft after commit',
-      })
-    })
-    await act(async () => {
-      window.dispatchEvent(new Event('beforeunload'))
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('should dispatch the latest keepalive save while an earlier save is pending', async () => {
-    const saveDeferred = createDeferredPromise<{ agent_soul: Record<string, unknown> }>()
-    composerPutMutationFn.mockReturnValueOnce(saveDeferred.promise)
-    const { result, store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Explicit save prompt',
-      })
-    })
-
-    let saveDraftPromise!: Promise<void>
-    act(() => {
-      saveDraftPromise = result.current.saveDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Latest closing prompt',
-      })
-    })
-    await act(async () => {
-      window.dispatchEvent(new Event('beforeunload'))
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
-    expect(composerPutRequestContexts).toEqual([undefined, { keepalive: true }])
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Latest closing prompt',
-            }),
-          }),
-        }),
-      }),
-    )
-
-    await act(async () => {
-      saveDeferred.resolve({ agent_soul: {} })
-      await saveDraftPromise
-      await Promise.resolve()
-    })
-    expect(store.get(agentComposerSavedDraftAtom)?.prompt).toBe('Latest closing prompt')
-  })
-
-  it('should repeat an in-flight explicit save with keepalive before unload', async () => {
-    const saveDeferred = createDeferredPromise<{ agent_soul: Record<string, unknown> }>()
-    composerPutMutationFn.mockReturnValueOnce(saveDeferred.promise)
-    const { result, store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Pending explicit save',
-      })
-    })
-
-    let saveDraftPromise!: Promise<void>
-    act(() => {
-      saveDraftPromise = result.current.saveDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-    })
-
-    await act(async () => {
-      window.dispatchEvent(new Event('beforeunload'))
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
-    expect(composerPutRequestContexts).toEqual([undefined, { keepalive: true }])
-
-    await act(async () => {
-      saveDeferred.resolve({ agent_soul: {} })
-      await saveDraftPromise
-      await Promise.resolve()
-    })
-  })
-
-  it('should save the latest dirty draft when Configure unmounts before autosave runs', async () => {
-    const { store, unmount } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Route leave prompt',
-      })
-    })
-
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-
-    await act(async () => {
-      unmount()
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: {
-          agent_id: 'agent-1',
-        },
-        body: expect.objectContaining({
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Route leave prompt',
-            }),
-          }),
-        }),
-      }),
-    )
-  })
-
-  it('should not save the same draft again when Configure unmounts during an explicit save', async () => {
-    const saveDeferred = createDeferredPromise<{ agent_soul: Record<string, unknown> }>()
-    composerPutMutationFn.mockReturnValueOnce(saveDeferred.promise)
-    const { result, store, unmount } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Switching prompt',
-      })
-    })
-
-    let saveDraftPromise!: Promise<void>
-    act(() => {
-      saveDraftPromise = result.current.saveDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-
-    unmount()
-    await act(async () => {
-      saveDeferred.resolve({ agent_soul: {} })
-      await saveDraftPromise
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('should leave file persistence to the file API when autosaving file changes', async () => {
-    const { store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        files: [
-          {
-            id: 'uploaded.md',
-            name: 'uploaded.md',
-            icon: 'markdown',
-            fileId: 'drive-file-1',
-            configName: 'uploaded.md',
-          },
-        ],
-      })
-    })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            config_skills: [],
-          }),
-        }),
-      }),
-    )
-    expect(composerPutMutationFn.mock.calls[0]?.[0]).not.toHaveProperty(
-      'body.agent_soul.config_files',
-    )
-    expect(store.get(agentComposerFilesAtom)).toEqual([
-      expect.objectContaining({ name: 'uploaded.md', fileId: 'drive-file-1' }),
-    ])
-  })
-
-  it('should preserve uploaded skills when prompt is updated immediately after upload', async () => {
-    const { store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerSkillsAtom, [
-        {
-          id: 'Tender Analyzer',
-          name: 'Tender Analyzer',
-          description: 'Extracts tender requirements.',
-          fileId: 'tool-file-1',
-          hash: 'sha256:skill-1',
-          mimeType: 'application/zip',
-          size: 42,
-        },
-      ])
-      store.set(agentComposerPromptAtom, 'Use [§skill:Tender Analyzer:Tender Analyzer§]')
-    })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Use [§skill:Tender Analyzer:Tender Analyzer§]',
-            }),
-            config_skills: [
-              {
-                description: 'Extracts tender requirements.',
-                file_id: 'tool-file-1',
-                file_kind: 'tool_file',
-                hash: 'sha256:skill-1',
-                mime_type: 'application/zip',
-                name: 'Tender Analyzer',
-                size: 42,
-              },
-            ],
-          }),
-        }),
-      }),
-    )
-  })
-
-  it('should preserve uploaded files when prompt is updated immediately after upload', async () => {
-    const { store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerFilesAtom, [
-        {
-          id: 'uploaded.md',
-          name: 'uploaded.md',
-          icon: 'markdown',
-          fileId: 'drive-file-1',
-          configName: 'uploaded.md',
-          hash: 'sha256:file-1',
-          mimeType: 'text/markdown',
-          size: 5,
-        },
-      ])
-      store.set(agentComposerPromptAtom, 'Use [§file:uploaded.md:uploaded.md§]')
-    })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Use [§file:uploaded.md:uploaded.md§]',
-            }),
-            config_skills: [],
-          }),
-        }),
-      }),
-    )
-    expect(composerPutMutationFn.mock.calls[0]?.[0]).not.toHaveProperty(
-      'body.agent_soul.config_files',
-    )
-    expect(store.get(agentComposerFilesAtom)).toEqual([
-      expect.objectContaining({ name: 'uploaded.md', fileId: 'drive-file-1' }),
-    ])
-  })
-
-  it('should autosave when knowledge retrieval validation fails', async () => {
-    const { store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        knowledgeRetrievals: [
-          {
-            id: 'retrieval-1',
-            name: 'Docs Search',
-            datasetRefs: [],
-          },
-        ],
-      })
-    })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('should keep autosave failures silent and leave the local draft dirty', async () => {
-    composerPutMutationFn.mockRejectedValueOnce(new Error('save failed'))
-    const { store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Unsaved autosave prompt',
-      })
-    })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-    expect(store.get(agentComposerDraftAtom).prompt).toBe('Unsaved autosave prompt')
-    expect(toastMock.error).not.toHaveBeenCalled()
-    expect(composerPutRequestContexts).toEqual([undefined])
-  })
-
-  it('should save the latest draft immediately when requested', async () => {
-    const { result, store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Run prompt',
-      })
-    })
-
+    window.dispatchEvent(new Event('beforeunload'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(flushSharedDraft).not.toHaveBeenCalled()
     await act(async () => {
       await result.current.saveDraft()
     })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: {
-          agent_id: 'agent-1',
-        },
-        body: expect.objectContaining({
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Run prompt',
-            }),
-          }),
-        }),
-      }),
-    )
+    expect(flushSharedDraft).toHaveBeenCalledOnce()
+    unmount()
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
   })
 
-  it('should reject explicit save requests when the draft cannot be saved', async () => {
-    composerPutMutationFn.mockRejectedValueOnce(new Error('save failed'))
-    const { result, store } = renderUseAgentConfigureSync()
-
+  it('preserves local edits and stops publication when synchronization fails', async () => {
+    flushSharedDraft.mockRejectedValueOnce(new Error('offline'))
+    const { result, store } = renderUseAgentConfigureSync({ currentModel: configuredModel })
     act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Run prompt',
-      })
+      store.set(agentComposerPromptAtom, 'Keep this draft')
     })
+    await act(async () => {
+      await expect(result.current.publishDraft()).rejects.toThrow('offline')
+    })
+    expect(store.get(agentComposerDraftAtom).prompt).toBe('Keep this draft')
+    expect(publishAgentMutationFn).not.toHaveBeenCalled()
+    expect(toastMock.error).toHaveBeenCalledWith('offline')
+  })
 
-    await expect(result.current.saveDraft()).rejects.toThrow('save failed')
-    expect(store.get(agentComposerDraftAtom).prompt).toBe('Run prompt')
+  it('rejects an explicit save if the shared draft cannot be acknowledged', async () => {
+    flushSharedDraft.mockRejectedValueOnce(new Error('sync failed'))
+    const { result } = renderUseAgentConfigureSync()
+    await act(async () => {
+      await expect(result.current.saveDraft()).rejects.toThrow('sync failed')
+    })
     expect(toastMock.error).toHaveBeenCalledWith('common.api.actionFailed')
   })
 
@@ -1008,7 +414,7 @@ describe('useAgentConfigureSync', () => {
       code: 'agent_version_conflict_error',
       message: 'Server says why',
     })
-    composerPutMutationFn.mockRejectedValueOnce(error)
+    flushSharedDraft.mockRejectedValueOnce(error)
     const { result, store } = renderUseAgentConfigureSync()
 
     act(() => {
@@ -1022,174 +428,26 @@ describe('useAgentConfigureSync', () => {
     expect(toastMock.error).toHaveBeenCalledWith('requestErrors.code.agent_version_conflict_error')
   })
 
-  it('should not save the draft immediately when the composer draft is unchanged', async () => {
-    const { queryClient, result } = renderUseAgentConfigureSync()
+  it('checks release permission again after awaiting the synchronization barrier', async () => {
+    const ack = createDeferredPromise<void>()
+    flushSharedDraft.mockReturnValueOnce(ack.promise)
+    const { result, queryClient } = renderUseAgentConfigureSync({ currentModel: configuredModel })
+    let publishing!: Promise<AgentConfigurePublishResult | false>
+    act(() => {
+      publishing = result.current.publishDraft()
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
     queryClient.setQueryData(
       consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
-    )
-
-    await act(async () => {
-      await result.current.saveDraft()
-    })
-
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-    expect(
-      queryClient.getQueryData(
-        consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      ),
-    ).toEqual(
-      createAgentFixture({ name: 'Agent', permission_keys: Object.values(AgentPermission) }),
-    )
-  })
-
-  it('saves a newly selected model from the draft without waiting for a render', async () => {
-    const { result, store } = renderUseAgentConfigureSync()
-    await act(async () => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        model: configuredModel,
-      })
-      await result.current.saveDraft()
-    })
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            model: expect.objectContaining({
-              model_provider: configuredModel.provider,
-              model: configuredModel.model,
-            }),
-          }),
-        }),
-      }),
-    )
-  })
-
-  it('autosaves prompt edits without choosing a model and blocks publishing', async () => {
-    const { result, store } = renderUseAgentConfigureSync()
-    act(() => {
-      store.set(agentComposerPromptAtom, 'New prompt')
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({ model: undefined }),
-        }),
-      }),
+      createAgentFixture({ permission_keys: [AgentPermission.Edit] }),
     )
     await act(async () => {
-      await expect(result.current.publishDraft()).resolves.toBe(false)
+      ack.resolve()
+      expect(await publishing).toBe(false)
     })
     expect(publishAgentMutationFn).not.toHaveBeenCalled()
-    expect(toastMock.error).toHaveBeenCalledWith('modelProvider.modelProvider.selectModel')
-  })
-
-  it('should save the effective model before run when the form draft is unchanged', async () => {
-    const { result } = renderUseAgentConfigureSync({
-      baseConfig: {
-        schema_version: 1,
-        prompt: {
-          system_prompt: '',
-        },
-      },
-      currentModel: {
-        provider: 'langgenius/openai/openai',
-        model: 'gpt-4o-mini',
-      },
-    })
-
-    await act(async () => {
-      await result.current.saveDraft()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            model: expect.objectContaining({
-              model_provider: 'langgenius/openai/openai',
-              model: 'gpt-4o-mini',
-              plugin_id: 'langgenius/openai',
-            }),
-          }),
-        }),
-      }),
-    )
-  })
-
-  it('should save draft manually when knowledge retrieval validation fails', async () => {
-    const { result, store } = renderUseAgentConfigureSync()
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        knowledgeRetrievals: [
-          {
-            id: 'retrieval-1',
-            name: 'Docs Search',
-            datasetRefs: [],
-          },
-        ],
-      })
-    })
-
-    await act(async () => {
-      await result.current.saveDraft()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('should publish only when publishDraft is called explicitly', async () => {
-    const { result, store } = renderUseAgentConfigureSync({
-      currentModel: configuredModel,
-    })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Published prompt',
-      })
-    })
-
-    await act(async () => {
-      await expect(result.current.publishDraft()).resolves.toMatchObject({ kind: 'update' })
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: {
-          agent_id: 'agent-1',
-        },
-        body: expect.objectContaining({
-          variant: 'agent_app',
-          save_strategy: 'save_to_current_version',
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Published prompt',
-            }),
-          }),
-        }),
-      }),
-    )
-    expect(publishAgentMutationFn).toHaveBeenCalledWith({
-      params: {
-        agent_id: 'agent-1',
-      },
-      body: {},
-    })
-    expect(trackEventMock).toHaveBeenCalledWith('app_published_time', {
-      action_mode: 'app',
-      app_id: 'agent-1',
-      app_name: 'Agent',
-      app_mode: 'agent-v2',
-    })
-    expect(store.get(agentComposerDraftAtom).model).toEqual(configuredModel)
-    expect(store.get(agentComposerSavedDraftAtom)).toEqual(store.get(agentComposerDraftAtom))
-    expect(toastMock.success).not.toHaveBeenCalled()
   })
 
   it('should toast and skip publish when no model is configured', async () => {
@@ -1213,6 +471,10 @@ describe('useAgentConfigureSync', () => {
   })
 
   it('should toast and skip publish when a configured tool is not installed', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     marketplacePluginState.label = {
       en_US: 'Jina',
     }
@@ -1238,7 +500,6 @@ describe('useAgentConfigureSync', () => {
       } satisfies AgentSoulConfigFormState)
     })
 
-    // The tool label comes from the marketplace lookup, which resolves after the draft changes.
     await act(() => vi.advanceTimersByTimeAsync(0))
     await act(async () => {
       await result.current.publishDraft()
@@ -1287,54 +548,6 @@ describe('useAgentConfigureSync', () => {
     expect(toastMock.error).toHaveBeenCalledWith(
       'workflow.nodes.agent.toolNotAuthorizedTooltip:{"tool":"Google Tools"}',
     )
-  })
-
-  it('should keep base config fallback fields from leaving the local draft dirty after publish', async () => {
-    const { result, store } = renderUseAgentConfigureSync({
-      currentModel: configuredModel,
-      baseConfig: {
-        app_features: {
-          file_upload: {
-            enabled: true,
-          },
-        },
-      },
-    })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Published prompt',
-      })
-    })
-
-    await act(async () => {
-      await result.current.publishDraft()
-    })
-
-    expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
-    const savedDraft = store.get(agentComposerSavedDraftAtom)
-    expect(store.get(agentComposerDraftAtom).appFeatures).toBeUndefined()
-    expect(savedDraft?.appFeatures).toBeUndefined()
-    expect(savedDraft).toEqual(store.get(agentComposerDraftAtom))
-  })
-
-  it('should reject publish and keep the publish mutation untouched when saving the draft fails', async () => {
-    composerPutMutationFn.mockRejectedValueOnce(new Error('save failed'))
-    const { result, store } = renderUseAgentConfigureSync({
-      currentModel: configuredModel,
-    })
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Unpublished prompt',
-      })
-    })
-
-    await expect(result.current.publishDraft()).rejects.toThrow('save failed')
-
-    expect(publishAgentMutationFn).not.toHaveBeenCalled()
-    expect(toastMock.error).toHaveBeenCalledWith('save failed')
   })
 
   it('should show the API error message when publishing fails', async () => {
@@ -1447,238 +660,6 @@ describe('useAgentConfigureSync', () => {
     )
   })
 
-  it('publishes a valid Classic Knowledge Base binding', async () => {
-    const { result, store } = renderUseAgentConfigureSync({ currentModel: configuredModel })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        knowledgeRetrievals: [
-          {
-            id: 'classic',
-            name: 'Classic Docs',
-            datasetRefs: [{ id: 'dataset-1', name: 'Docs' }],
-          },
-        ],
-      })
-    })
-
-    await act(async () => {
-      await expect(result.current.publishDraft()).resolves.toMatchObject({ kind: 'update' })
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            knowledge: expect.objectContaining({
-              sets: [expect.objectContaining({ id: 'classic' })],
-            }),
-          }),
-        }),
-      }),
-    )
-    expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('should pause autosave during publish and resume it for edits made in flight', async () => {
-    const publishDeferred = createDeferredPromise<PublishAgentResponse>()
-    publishAgentMutationFn.mockReturnValueOnce(publishDeferred.promise)
-    const { result, store } = renderUseAgentConfigureSync({
-      currentModel: configuredModel,
-    })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Draft captured for publish',
-      })
-    })
-
-    let publishPromise!: Promise<AgentConfigurePublishResult | false>
-    act(() => {
-      publishPromise = result.current.publishDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-    expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
-    expect(result.current.isPublishing).toBe(true)
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Edited while publish is pending',
-      })
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      publishDeferred.resolve({
-        active_config_snapshot: {},
-        active_config_snapshot_id: 'snapshot-1',
-        result: 'success',
-        publication_kind: 'update',
-      })
-      await publishPromise
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(result.current.isPublishing).toBe(false)
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Edited while publish is pending',
-            }),
-          }),
-        }),
-      }),
-    )
-  })
-
-  it('should dispatch a keepalive save for edits made while publish is pending', async () => {
-    const publishDeferred = createDeferredPromise<PublishAgentResponse>()
-    publishAgentMutationFn.mockReturnValueOnce(publishDeferred.promise)
-    const { result, store } = renderUseAgentConfigureSync({
-      currentModel: configuredModel,
-    })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Draft captured for publish',
-      })
-    })
-
-    let publishPromise!: Promise<AgentConfigurePublishResult | false>
-    act(() => {
-      publishPromise = result.current.publishDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Latest edit before closing',
-      })
-    })
-    await act(async () => {
-      window.dispatchEvent(new Event('beforeunload'))
-      await Promise.resolve()
-    })
-
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
-    expect(composerPutRequestContexts).toEqual([undefined, { keepalive: true }])
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Latest edit before closing',
-            }),
-          }),
-        }),
-      }),
-    )
-
-    await act(async () => {
-      publishDeferred.resolve({
-        active_config_snapshot: {},
-        active_config_snapshot_id: 'snapshot-1',
-        result: 'success',
-        publication_kind: 'update',
-      })
-      await publishPromise
-      await Promise.resolve()
-    })
-  })
-
-  it('should resume autosave for edits made while publish fails', async () => {
-    const publishDeferred = createDeferredPromise<PublishAgentResponse>()
-    publishAgentMutationFn.mockReturnValueOnce(publishDeferred.promise)
-    const { result, store } = renderUseAgentConfigureSync({
-      currentModel: configuredModel,
-    })
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Draft captured for failed publish',
-      })
-    })
-
-    let publishPromise!: Promise<AgentConfigurePublishResult | false>
-    act(() => {
-      publishPromise = result.current.publishDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-      await vi.advanceTimersByTimeAsync(0)
-    })
-
-    act(() => {
-      store.set(agentComposerDraftAtom, {
-        ...store.get(agentComposerDraftAtom),
-        prompt: 'Edited while failed publish is pending',
-      })
-    })
-    await act(async () => {
-      publishDeferred.reject(new Error('publish failed'))
-      await expect(publishPromise).rejects.toThrow('publish failed')
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-
-    expect(result.current.isPublishing).toBe(false)
-    expect(toastMock.error).toHaveBeenCalledTimes(1)
-    expect(toastMock.error).toHaveBeenCalledWith('publish failed')
-    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
-    expect(composerPutMutationFn).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({
-            prompt: expect.objectContaining({
-              system_prompt: 'Edited while failed publish is pending',
-            }),
-          }),
-        }),
-      }),
-    )
-  })
-  it('runs with no draft writes when edit permission is absent', async () => {
-    const { queryClient, result, store, unmount } = renderUseAgentConfigureSync({
-      enabled: false,
-      currentModel: configuredModel,
-    })
-    queryClient.setQueryData(
-      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      createAgentFixture({ permission_keys: [AgentPermission.TestAndRun] }),
-    )
-    act(() => {
-      store.set(agentComposerPromptAtom, 'Unsaved local changes')
-    })
-    await act(async () => {
-      await result.current.saveDraft()
-      await vi.advanceTimersByTimeAsync(5000)
-      window.dispatchEvent(new Event('beforeunload'))
-      unmount()
-    })
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-    expect(publishAgentMutationFn).not.toHaveBeenCalled()
-  })
-
   it('publishes the server draft without writing configuration when only release is granted', async () => {
     const { queryClient, result } = renderUseAgentConfigureSync({
       enabled: false,
@@ -1694,45 +675,6 @@ describe('useAgentConfigureSync', () => {
     })
     expect(composerPutMutationFn).not.toHaveBeenCalled()
     expect(publishAgentMutationFn).toHaveBeenCalledOnce()
-    expect(toastMock.success).not.toHaveBeenCalled()
-  })
-
-  it('does not flush dirty configuration after edit permission is revoked before unmount', async () => {
-    const { queryClient, store, unmount } = renderUseAgentConfigureSync()
-    act(() => {
-      store.set(agentComposerPromptAtom, 'Dirty before revocation')
-      queryClient.setQueryData(
-        consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-        createAgentFixture({ permission_keys: [] }),
-      )
-      unmount()
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
-    })
-    expect(composerPutMutationFn).not.toHaveBeenCalled()
-  })
-
-  it('cancels publishing without a success toast if release permission is revoked during save', async () => {
-    const saving = createDeferredPromise<{ agent_soul: Record<string, unknown> }>()
-    composerPutMutationFn.mockReturnValueOnce(saving.promise)
-    const { queryClient, result } = renderUseAgentConfigureSync({ currentModel: configuredModel })
-    let publishing!: Promise<AgentConfigurePublishResult | false>
-    act(() => {
-      publishing = result.current.publishDraft()
-    })
-    await act(async () => {
-      await Promise.resolve()
-    })
-    queryClient.setQueryData(
-      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
-      createAgentFixture({ permission_keys: [AgentPermission.Edit] }),
-    )
-    await act(async () => {
-      saving.resolve({ agent_soul: {} })
-      await publishing
-    })
-    expect(publishAgentMutationFn).not.toHaveBeenCalled()
     expect(toastMock.success).not.toHaveBeenCalled()
   })
 })

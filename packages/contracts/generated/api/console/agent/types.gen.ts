@@ -265,6 +265,11 @@ export type PlaintextSecretNotAllowedError = ErrorResponse & {
   status: 400
 }
 
+export type AgentBuildDraftConflictError = ErrorResponse & {
+  code: 'agent_build_draft_conflict'
+  status: 409
+}
+
 export type AgentVersionConflictError = ErrorResponse & {
   code: 'agent_version_conflict_error'
   status: 409
@@ -312,6 +317,11 @@ export type AgentAppComposerResponse = {
   save_options: Array<ComposerSaveStrategy>
   validation?: ComposerValidationFindingsResponse | null
   variant: 'agent_app'
+}
+
+export type AgentSharedDraftRequiredError = ErrorResponse & {
+  code: 'agent_shared_draft_required'
+  status: 409
 }
 
 export type AgentComposerCandidatesResponse = {
@@ -3310,7 +3320,7 @@ export type PostAgentByAgentIdBuildDraftApplyErrors = {
     | AgentNotFoundError
     | AgentVersionNotFoundError
     | ErrorResponse
-  409: AgentVersionConflictError | ErrorResponse
+  409: AgentBuildDraftConflictError | AgentVersionConflictError | ErrorResponse
   413: AgentHomeSnapshotTooLargeError | ErrorResponse
   502: AgentHomeSnapshotCreateFailedError | ErrorResponse
   default: ErrorResponse
@@ -3483,6 +3493,7 @@ export type PutAgentByAgentIdComposerErrors = {
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | ErrorResponse
+  409: AgentSharedDraftRequiredError | ErrorResponse
   default: ErrorResponse
 }
 

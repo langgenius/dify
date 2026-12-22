@@ -1,9 +1,11 @@
 import type {
+  AgentAppComposerResponse,
   AgentConfigSnapshotDetailResponse,
   AgentSoulConfig,
   MessageDetailResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type userEvent from '@testing-library/user-event'
+import type { Socket } from 'socket.io-client'
 import {
   zAgentAppComposerResponse,
   zAgentBuildDraftResponse,
@@ -12,6 +14,7 @@ import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
+import { LoroDoc } from 'loro-crdt'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
@@ -25,6 +28,7 @@ import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/cons
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { renderWithNuqs } from '@/test/nuqs-testing'
+import { changeConfig, decodeUpdate, encodeUpdate, readConfig } from '../collaboration/document'
 import { AgentConfigurePage } from '../roster-page'
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
@@ -35,6 +39,7 @@ const api = vi.hoisted(() => ({
   getVersion: vi.fn(),
   getVersions: vi.fn(),
   saveComposer: vi.fn(),
+  syncSharedDraft: vi.fn(),
   checkout: vi.fn(),
   discard: vi.fn(),
   finalize: vi.fn(),
@@ -47,6 +52,16 @@ const api = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
   dismiss: vi.fn(),
+}))
+const socketBoundary = vi.hoisted(() => ({ connect: vi.fn<() => Socket>() }))
+const serverCommands = vi.hoisted(() => ({ update: (_config: AgentSoulConfig) => {} }))
+// boundary: Socket.IO delivery and persistence are controlled; the real collaboration client and composer run.
+vi.mock('@/app/components/workflow/collaboration/core/websocket-manager', () => ({
+  WebSocketClient: class {
+    connect() {
+      return socketBoundary.connect()
+    }
+  },
 }))
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
@@ -85,7 +100,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.get': api.getAgent,
-      'agent.byAgentId.composer.get': api.getComposer,
+      'agent.byAgentId.composer.get': async (input) => {
+        const result: AgentAppComposerResponse = await api.getComposer(input)
+        if (result?.agent_soul) serverCommands.update(result.agent_soul)
+        return result
+      },
       'agent.byAgentId.buildDraft.get': api.getBuildDraft,
       'agent.byAgentId.versions.byVersionId.get': api.getVersion,
       'agent.byAgentId.composer.put': api.saveComposer,
@@ -203,6 +222,78 @@ const createMessage = (
   status: 'normal',
 })
 const history = new Map<string, MessageDetailResponse[]>()
+const sharedDocuments: LoroDoc[] = []
+
+function createSharedSocket(config: AgentSoulConfig) {
+  const doc = new LoroDoc()
+  changeConfig(doc, {}, config)
+  sharedDocuments.push(doc)
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>()
+  const deliver = (event: string, ...args: unknown[]) => {
+    for (const handler of listeners.get(event) ?? []) handler(...args)
+  }
+  const snapshot = () => encodeUpdate(doc.export({ mode: 'snapshot' }))
+  const socket = {
+    connected: true,
+    id: 'test-editor',
+    on(event: string, handler: (...args: unknown[]) => void) {
+      const handlers = listeners.get(event) ?? new Set()
+      handlers.add(handler)
+      listeners.set(event, handlers)
+      return socket
+    },
+    timeout() {
+      return {
+        emit(
+          event: string,
+          payload: { update?: string },
+          ack: (error: Error | null, result?: object) => void,
+        ) {
+          if (event === 'agent_join') ack(null, { ok: true, snapshot: snapshot(), users: [] })
+          else if (event === 'agent_sync') {
+            void api.syncSharedDraft(payload).then(
+              (state?: AgentAppComposerResponse) => {
+                doc.import(decodeUpdate(payload.update!))
+                ack(null, { ok: true, snapshot: snapshot(), state })
+              },
+              (error: Error) => ack(error),
+            )
+          }
+        },
+      }
+    },
+    emit() {
+      return socket
+    },
+    connect() {
+      socket.connected = true
+      deliver('connect')
+      return socket
+    },
+    disconnect() {
+      socket.connected = false
+      deliver('disconnect')
+      return socket
+    },
+    removeAllListeners() {
+      listeners.clear()
+      return socket
+    },
+  }
+  return {
+    socket: socket as unknown as Socket,
+    update(config: AgentSoulConfig, draft?: AgentAppComposerResponse['draft']) {
+      changeConfig(doc, readConfig(doc), config)
+      deliver('agent_update', {
+        snapshot: snapshot(),
+        state: { active_config_is_published: false, draft },
+      })
+    },
+    publish() {
+      deliver('agent_published', {})
+    },
+  }
+}
 export const emptyConversation = {
   debug_conversation_has_messages: false,
   debug_conversation_id: 'fresh-build',
@@ -219,6 +310,7 @@ export function setupConfigureTest() {
   api.getVersion.mockResolvedValue(publishedVersion)
   api.getVersions.mockResolvedValue({ data: [publishedVersion] })
   api.saveComposer.mockImplementation(async (input) => createComposer(input.body.agent_soul))
+  api.syncSharedDraft.mockResolvedValue(undefined)
   api.checkout.mockResolvedValue(createBuildDraft())
   api.discard.mockResolvedValue({ result: 'success' })
   api.finalize.mockResolvedValue({ result: 'success' })
@@ -236,6 +328,7 @@ export function cleanupConfigureTest() {
   focusManager.setFocused(undefined)
   onlineManager.setOnline(true)
   vi.useRealTimers()
+  for (const doc of sharedDocuments.splice(0)) doc.free()
 }
 
 export function createEnvironment({
@@ -303,6 +396,9 @@ export function createEnvironment({
     api.getComposer.mockResolvedValue(composer)
     queryClient.setQueryData(composerKey, composer)
   } else api.getComposer.mockReturnValue(new Promise(() => {}))
+  const sharedSocket = createSharedSocket(composer?.agent_soul ?? createSoul())
+  serverCommands.update = sharedSocket.update
+  socketBoundary.connect.mockReturnValue(sharedSocket.socket)
   if (buildDraft) {
     api.getBuildDraft.mockResolvedValue(buildDraft)
     queryClient.setQueryData(buildDraftKey, buildDraft)
@@ -318,7 +414,13 @@ export function createEnvironment({
     const view = renderWithNuqs(ui(), { searchParams, hasMemory: true })
     return { ...view, show: (visible: boolean) => view.rerender(ui(visible)) }
   }
-  return { queryClient, render }
+  return {
+    queryClient,
+    render,
+    updateSharedDraft: sharedSocket.update,
+    notifyPublication: sharedSocket.publish,
+    disconnectCollaboration: () => sharedSocket.socket.disconnect(),
+  }
 }
 
 export async function send(

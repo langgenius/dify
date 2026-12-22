@@ -5,7 +5,7 @@ from dify_agent.protocol import CreateExecutionBindingRequest, CreateExecutionBi
 from dify_agent.protocol.snapshot import SessionSnapshot
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.workspace import AgentWorkspaceNotFoundError
+from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, AgentWorkspaceNotFoundError
 from core.app.apps.agent_app import session_store
 from core.app.apps.agent_app.session_store import AgentAppSessionScope, AgentAppWorkspaceStore
 from core.workflow.file_reference import build_file_reference
@@ -207,6 +207,49 @@ def test_normal_conversation_pointer_does_not_create_replacement_binding(
     sqlite_session.refresh(caller)
     assert caller.agent_workspace_binding_id == "unavailable-binding"
     create.assert_not_called()
+
+
+def test_shared_draft_home_change_preserves_existing_preview_session(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+) -> None:
+    _persist_conversation(sqlite_session, binding_id="binding-1")
+    binding = _binding()
+    binding.agent_config_version_kind = AgentConfigVersionKind.DRAFT
+    binding.session_snapshot = SessionSnapshot(layers={}).model_dump_json()
+    monkeypatch.setattr(session_store.AgentWorkspaceRepository, "get_active_binding", MagicMock(return_value=binding))
+    create = MagicMock()
+    monkeypatch.setattr(AgentWorkspaceService, "create_binding", create)
+
+    stored = AgentAppWorkspaceStore().load_or_create(
+        _scope(kind=AgentConfigVersionKind.DRAFT, home_snapshot_id="another-editors-home")
+    )
+
+    assert stored.binding_id == "binding-1"
+    assert stored.workspace_id == "workspace-1"
+    assert stored.session_snapshot == SessionSnapshot(layers={})
+    assert binding.base_home_snapshot_id == "home-1"
+    create.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("kind", "config_id"),
+    [(AgentConfigVersionKind.SNAPSHOT, "config-1"), (AgentConfigVersionKind.DRAFT, "other-config")],
+)
+def test_preview_reuse_still_rejects_other_config_or_published_home(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    kind: AgentConfigVersionKind,
+    config_id: str,
+) -> None:
+    _persist_conversation(sqlite_session, binding_id="binding-1")
+    binding = _binding()
+    binding.agent_config_version_kind = kind
+    binding.agent_config_version_id = config_id
+    monkeypatch.setattr(session_store.AgentWorkspaceRepository, "get_active_binding", MagicMock(return_value=binding))
+
+    with pytest.raises(AgentWorkspaceBindingGenerationMismatchError):
+        AgentAppWorkspaceStore().load_or_create(_scope(kind=kind, home_snapshot_id="changed-home"))
 
 
 def test_save_snapshot_targets_binding(sqlite_session: Session) -> None:

@@ -4,14 +4,11 @@ import type {
   AgentPublishResponse,
   AgentSoulConfig,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { useAgentCollaboration } from './collaboration/use-agent-collaboration'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { mutationOptions, useMutation, useQueryClient } from '@tanstack/react-query'
-import { omit } from 'es-toolkit'
-import { debounce } from 'es-toolkit/compat'
-import isEqual from 'fast-deep-equal'
-import { useAtomValue, useSetAtom, useStore } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAtomValue, useStore } from 'jotai'
+import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
@@ -21,13 +18,8 @@ import {
   useKnowledgeValidationMessage,
   validateKnowledgeRetrievals,
 } from '@/features/agent-v2/agent-composer/knowledge-validation'
-import {
-  agentComposerDraftAtom,
-  agentComposerSavedDraftAtom,
-  isAgentComposerDirtyAtom,
-} from '@/features/agent-v2/agent-composer/store'
+import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store'
 import { agentComposerToolPresentationIdentitiesAtom } from '@/features/agent-v2/agent-composer/store-modules/tools'
-import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
@@ -36,11 +28,8 @@ import {
   useAgentToolProviderCatalog,
 } from './tool-provider-catalog'
 
-const DRAFT_AUTOSAVE_WAIT = 5000
-
 export type AgentConfigurePublishResult = {
   kind: AgentPublishResponse['publication_kind']
-  // Keep the submitted draft's identity so the bar can detect edits made during publication.
   draft: AgentSoulConfigFormState
 }
 
@@ -48,15 +37,17 @@ export function useAgentConfigureSync({
   agentId,
   agentName,
   baseConfig,
-  enabled,
   publishEnabled,
+  collaboration,
 }: {
   agentId: string
   agentName?: string | null
   baseConfig?: AgentSoulConfig
   enabled: boolean
   publishEnabled: boolean
+  collaboration: ReturnType<typeof useAgentCollaboration>
 }) {
+  const { config: sharedConfig, flush } = collaboration
   const { t: tCommon } = useTranslation(['common', 'modelProvider'])
   const { t: tWorkflow } = useTranslation(['workflow'])
   const describeRequestError = useRequestErrorDescriber()
@@ -66,241 +57,22 @@ export function useAgentConfigureSync({
   const toolPresentation = useAgentToolPresentation(toolPresentationIdentities, toolProviderCatalog)
   const queryClient = useQueryClient()
   const store = useStore()
-  const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
-  const baseConfigRef = useRef(baseConfig)
-  const enabledRef = useRef(enabled)
-  const publishEnabledRef = useRef(publishEnabled)
-  const lastAutosavedDraftKeyRef = useRef<string | undefined>(undefined)
-  const latestAppliedSaveSequenceRef = useRef(0)
-  const nextSaveSequenceRef = useRef(0)
-  const pageCloseSavingDraftKeyRef = useRef<string | undefined>(undefined)
-  const explicitlySavingDraftKeysRef = useRefWithInit(() => new Set<string>())
   const publishInFlightRef = useRef(false)
-
-  // The layout can unmount this hook before a revoked permission reaches its props.
   const getCurrentPermissions = useCallback(
     () =>
       getAgentACLCapabilities(
         queryClient.getQueryData(
-          consoleQuery.agent.byAgentId.get.queryKey({
-            input: { params: { agent_id: agentId } },
-          }),
+          consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: agentId } } }),
         )?.permission_keys,
       ),
     [agentId, queryClient],
   )
-
-  useEffect(() => {
-    baseConfigRef.current = baseConfig
-    enabledRef.current = enabled
-    publishEnabledRef.current = publishEnabled
-  }, [baseConfig, enabled, publishEnabled])
-
-  const getAgentSoulDraft = useCallback(() => {
-    const draft = store.get(agentComposerDraftAtom)
-    return formStateToAgentSoulConfig({
-      baseConfig: baseConfigRef.current,
-      formState: draft,
-      currentModel: draft.model,
-    })
-  }, [store])
-
-  const { mutateAsync: saveComposerDraft } = useMutation(
-    consoleQuery.agent.byAgentId.composer.put.mutationOptions({
-      meta: { errorToast: false },
-    }),
+  const { mutateAsync: publishAgent, isPending: isPublishing } = useMutation(
+    consoleQuery.agent.byAgentId.publish.post.mutationOptions({ meta: { errorToast: false } }),
   )
-  const { mutateAsync: saveComposerDraftOnPageClose } = useMutation(
-    consoleQuery.agent.byAgentId.composer.put.mutationOptions({
-      context: {
-        keepalive: true,
-      },
-      // Best-effort save while the page closes; nothing is left on screen to report to.
-      meta: { errorToast: false },
-    }),
-  )
-  const { mutateAsync: publishAgent } = useMutation(
-    consoleQuery.agent.byAgentId.publish.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-
-  const applySavedDraft = useCallback(
-    ({
-      draftBaseline,
-      draftKey,
-      saveSequence,
-    }: {
-      draftBaseline: AgentSoulConfigFormState
-      draftKey: string
-      saveSequence: number
-    }) => {
-      if (saveSequence < latestAppliedSaveSequenceRef.current) return
-
-      latestAppliedSaveSequenceRef.current = saveSequence
-      setSavedDraft(draftBaseline)
-      lastAutosavedDraftKeyRef.current = draftKey
-    },
-    [setSavedDraft],
-  )
-
-  const saveComposer = useSerialAsyncCallback(
-    async ({
-      configSnapshot,
-      draftBaseline,
-      publish = false,
-      silent = true,
-    }: {
-      configSnapshot: AgentSoulConfig
-      draftBaseline: AgentSoulConfigFormState
-      publish?: boolean
-      silent?: boolean
-    }) => {
-      const permissions = getCurrentPermissions()
-      if (
-        publish
-          ? !publishEnabledRef.current || !permissions.canReleaseAndVersion
-          : !enabledRef.current || !permissions.canEdit
-      )
-        return false
-      const savedDraftKey = JSON.stringify(configSnapshot)
-      const saveSequence = ++nextSaveSequenceRef.current
-      if (enabledRef.current && permissions.canEdit) {
-        try {
-          await saveComposerDraft({
-            params: {
-              agent_id: agentId,
-            },
-            body: {
-              variant: 'agent_app',
-              save_strategy: 'save_to_current_version',
-              agent_soul: omit(configSnapshot, ['config_files']),
-            },
-          })
-        } catch (error) {
-          // Autosave is silent and keeps the local draft intact; explicit commands must stop at this boundary.
-          if (!silent) throw error
-
-          return false
-        }
-
-        applySavedDraft({
-          draftBaseline,
-          draftKey: savedDraftKey,
-          saveSequence,
-        })
-      }
-
-      if (publish) {
-        if (!publishEnabledRef.current || !getCurrentPermissions().canReleaseAndVersion)
-          return false
-        return publishAgent({
-          params: {
-            agent_id: agentId,
-          },
-          body: {},
-        })
-      }
-
-      return true
-    },
-  )
-
-  const saveComposerOnPageClose = useCallback(
-    async ({
-      configSnapshot,
-      draftBaseline,
-      draftKey,
-    }: {
-      configSnapshot: AgentSoulConfig
-      draftBaseline: AgentSoulConfigFormState
-      draftKey: string
-    }) => {
-      if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
-      const saveSequence = ++nextSaveSequenceRef.current
-      try {
-        await saveComposerDraftOnPageClose({
-          params: {
-            agent_id: agentId,
-          },
-          body: {
-            variant: 'agent_app',
-            save_strategy: 'save_to_current_version',
-            agent_soul: omit(configSnapshot, ['config_files']),
-          },
-        })
-      } catch {
-        return false
-      }
-
-      applySavedDraft({
-        draftBaseline,
-        draftKey,
-        saveSequence,
-      })
-      return true
-    },
-    [agentId, applySavedDraft, getCurrentPermissions, saveComposerDraftOnPageClose],
-  )
-
-  const { isPending: isPublishing, mutateAsync: runPublishTransaction } = useMutation(
-    mutationOptions({
-      mutationKey: ['agent-configure', agentId, 'publish'],
-      meta: { errorToast: false },
-      mutationFn: async ({
-        configSnapshot,
-        draftBaseline,
-      }: {
-        configSnapshot: AgentSoulConfig
-        draftBaseline: AgentSoulConfigFormState
-      }) => {
-        return saveComposer({
-          configSnapshot,
-          draftBaseline,
-          publish: true,
-          silent: false,
-        })
-      },
-    }),
-  )
-
-  const latestDraftSaveRef = useRef<() => void>(() => undefined)
-  useEffect(() => {
-    latestDraftSaveRef.current = () => {
-      const draft = store.get(agentComposerDraftAtom)
-
-      void saveComposer({
-        configSnapshot: getAgentSoulDraft(),
-        draftBaseline: draft,
-      })
-    }
-  }, [getAgentSoulDraft, saveComposer, store])
-
-  const debouncedSaveDraft = useMemo(
-    () =>
-      debounce(() => {
-        if (enabledRef.current) latestDraftSaveRef.current()
-      }, DRAFT_AUTOSAVE_WAIT),
-    [],
-  )
-
   const saveDraft = useCallback(async () => {
-    if (!enabledRef.current) return
-
-    const draft = store.get(agentComposerDraftAtom)
-    const configSnapshot = getAgentSoulDraft()
-    const hasEffectiveModelChange = !isEqual(configSnapshot.model, baseConfigRef.current?.model)
-    debouncedSaveDraft.cancel?.()
-    if (!store.get(isAgentComposerDirtyAtom) && !hasEffectiveModelChange) return
-
-    const draftKey = JSON.stringify(configSnapshot)
-    explicitlySavingDraftKeysRef.current.add(draftKey)
     try {
-      await saveComposer({
-        configSnapshot,
-        draftBaseline: draft,
-        silent: false,
-      })
+      await flush()
     } catch (error) {
       toast.error(
         describeRequestError(
@@ -309,111 +81,19 @@ export function useAgentConfigureSync({
         ),
       )
       throw error
-    } finally {
-      explicitlySavingDraftKeysRef.current.delete(draftKey)
     }
-  }, [
-    debouncedSaveDraft,
-    getAgentSoulDraft,
-    saveComposer,
-    store,
-    tCommon,
-    describeRequestError,
-    explicitlySavingDraftKeysRef,
-  ])
-
-  const saveDirtyDraftOnPageClose = useCallback(
-    (allowInFlightDuplicate = false) => {
-      if (!enabledRef.current) return
-
-      const draft = store.get(agentComposerDraftAtom)
-      if (!store.get(isAgentComposerDirtyAtom)) {
-        return
-      }
-
-      const configSnapshot = getAgentSoulDraft()
-      const draftKey = JSON.stringify(configSnapshot)
-      if (
-        lastAutosavedDraftKeyRef.current === draftKey ||
-        pageCloseSavingDraftKeyRef.current === draftKey ||
-        (!allowInFlightDuplicate && explicitlySavingDraftKeysRef.current.has(draftKey))
-      ) {
-        return
-      }
-
-      debouncedSaveDraft.cancel?.()
-      pageCloseSavingDraftKeyRef.current = draftKey
-      void saveComposerOnPageClose({
-        configSnapshot,
-        draftBaseline: draft,
-        draftKey,
-      }).finally(() => {
-        if (pageCloseSavingDraftKeyRef.current === draftKey)
-          pageCloseSavingDraftKeyRef.current = undefined
-      })
-    },
-    [
-      debouncedSaveDraft,
-      getAgentSoulDraft,
-      saveComposerOnPageClose,
-      store,
-      explicitlySavingDraftKeysRef,
-    ],
-  )
-
-  useEffect(() => {
-    return store.sub(agentComposerDraftAtom, () => {
-      const agentSoulDraft = getAgentSoulDraft()
-      const agentSoulDraftKey = JSON.stringify(agentSoulDraft)
-      const isDirty = store.get(isAgentComposerDirtyAtom)
-
-      if (!enabledRef.current || publishInFlightRef.current || !isDirty) {
-        if (!isDirty) debouncedSaveDraft.cancel?.()
-        return
-      }
-
-      if (lastAutosavedDraftKeyRef.current === agentSoulDraftKey) {
-        return
-      }
-
-      debouncedSaveDraft()
-    })
-  }, [debouncedSaveDraft, getAgentSoulDraft, store])
-
-  useEffect(() => {
-    const saveDraftWhenPageHidden = () => {
-      if (document.visibilityState === 'hidden') saveDirtyDraftOnPageClose(true)
-    }
-    const saveDraftBeforeUnload = () => {
-      saveDirtyDraftOnPageClose(true)
-    }
-
-    document.addEventListener('visibilitychange', saveDraftWhenPageHidden)
-    window.addEventListener('beforeunload', saveDraftBeforeUnload)
-
-    return () => {
-      document.removeEventListener('visibilitychange', saveDraftWhenPageHidden)
-      window.removeEventListener('beforeunload', saveDraftBeforeUnload)
-    }
-  }, [saveDirtyDraftOnPageClose])
-
-  useEffect(() => {
-    return () => {
-      saveDirtyDraftOnPageClose()
-    }
-  }, [saveDirtyDraftOnPageClose])
+  }, [describeRequestError, flush, tCommon])
 
   const publishDraft = useCallback(async (): Promise<AgentConfigurePublishResult | false> => {
     if (
-      !publishEnabledRef.current ||
+      !publishEnabled ||
       !getCurrentPermissions().canReleaseAndVersion ||
       publishInFlightRef.current
     )
       return false
-
     const draft = store.get(agentComposerDraftAtom)
     const configSnapshot = formStateToAgentSoulConfig({
-      baseConfig: baseConfigRef.current,
+      baseConfig: sharedConfig ?? baseConfig,
       formState: draft,
       currentModel: draft.model,
     })
@@ -421,7 +101,6 @@ export function useAgentConfigureSync({
       toast.error(tCommon(($) => $['modelProvider.selectModel'], { ns: 'modelProvider' }))
       return false
     }
-
     const toolPublishIssue = getAgentToolPublishIssue(draft.tools, toolProviderCatalog)
     if (toolPublishIssue) {
       const toolName =
@@ -452,12 +131,10 @@ export function useAgentConfigureSync({
 
     publishInFlightRef.current = true
     try {
-      debouncedSaveDraft.cancel?.()
-      const published = await runPublishTransaction({
-        configSnapshot,
-        draftBaseline: draft,
-      })
-      if (!published || published === true) return false
+      // The server serializes publication with edits; only acknowledged updates are guaranteed to be included.
+      await flush()
+      if (!getCurrentPermissions().canReleaseAndVersion) return false
+      const published = await publishAgent({ params: { agent_id: agentId }, body: {} })
       trackEvent('app_published_time', {
         action_mode: 'app',
         app_id: agentId,
@@ -470,15 +147,17 @@ export function useAgentConfigureSync({
       throw error
     } finally {
       publishInFlightRef.current = false
-      if (enabledRef.current && store.get(isAgentComposerDirtyAtom)) debouncedSaveDraft()
     }
   }, [
     agentId,
     agentName,
-    debouncedSaveDraft,
-    getKnowledgeValidationMessage,
+    baseConfig,
+    sharedConfig,
+    flush,
     getCurrentPermissions,
-    runPublishTransaction,
+    getKnowledgeValidationMessage,
+    publishAgent,
+    publishEnabled,
     store,
     tCommon,
     toolProviderCatalog,
@@ -486,9 +165,5 @@ export function useAgentConfigureSync({
     tWorkflow,
   ])
 
-  return {
-    isPublishing,
-    publishDraft,
-    saveDraft,
-  }
+  return { isPublishing, publishDraft, saveDraft }
 }

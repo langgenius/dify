@@ -12,6 +12,76 @@ See [Agent V2 Composer](../agent-v2-composer/spec.md) and [Agent V2 Configuratio
 
 ## Requirements
 
+### Requirement: Show each connected editor tab
+
+The header SHALL count each connected tab separately, including tabs belonging to the same account. Only a focused tab SHALL share its current editing section, Prompt caret and selection. Each section SHALL show one avatar per other account active in that section and exclude all tabs of the viewer's account. Each group SHALL show up to three avatars. Larger groups SHALL show the first two avatars and a count of the remaining entries.
+
+#### Scenario: One account edits in two tabs
+
+- **GIVEN** an editor has the same Agent open in two connected tabs
+- **WHEN** both tabs are active in the same section
+- **THEN** the editor sees both tabs in the header and neither in that section
+- **AND** another account sees the editor once in that section
+- **WHEN** one tab disconnects
+- **THEN** the header loses one avatar and the section still shows the editor to other accounts while the remaining tab is active there
+
+#### Scenario: An editor switches away from a tab
+
+- **WHEN** an editor switches away from the Agent tab
+- **THEN** its header avatar stays online and other accounts no longer see that tab's caret or selection
+- **AND** its section avatar disappears unless another tab of that account is active there
+- **WHEN** the editor returns to the same field
+- **THEN** its section avatar and any current Prompt caret or selection reappear
+
+#### Scenario: More than three tabs share an avatar group
+
+- **GIVEN** seven tabs are connected and four other accounts are active in the viewer's section
+- **THEN** the header shows two avatars and `+5`, and the section shows two avatars and `+2`
+- **WHEN** an editor opens the count in either group
+- **THEN** the header lists every tab and the section lists each other active account once
+- **WHEN** the group shrinks to three entries
+- **THEN** all three avatars appear and the count disappears
+
+### Requirement: Show other editors' Prompt selections
+
+The shared Prompt editor SHALL show carets and selections from other accounts in each collaborator's cursor color. It SHALL suppress collaboration indicators from every tab of the viewer's account and leave the local selection and draft unchanged.
+
+#### Scenario: Another tab selects Prompt text
+
+- **WHEN** another account selects text in either direction, including across lines
+- **THEN** the editor highlights the selected text and shows the collaborator's caret at the moving end
+- **AND** the current tab keeps its own selection without showing carets or highlights from the same account's other tabs
+
+#### Scenario: A collaborator clears a Prompt selection
+
+- **WHEN** a collaborator collapses the selection to a caret
+- **THEN** only the caret remains for that tab
+- **WHEN** a tab leaves the Prompt or disconnects
+- **THEN** its selection and caret disappear without affecting other tabs
+
+### Requirement: Report shared draft save progress
+
+The editor SHALL show pending local edits as syncing until the server confirms them. The saved time SHALL reflect the latest confirmed shared draft, including edits by other collaborators.
+
+#### Scenario: Another edit arrives before a save completes
+
+- **WHEN** an editor makes a second change while the first is syncing
+- **THEN** confirming only the first change leaves the draft marked as syncing
+- **AND** confirming the second change shows the saved time reported by the server
+
+#### Scenario: A pending edit loses its connection
+
+- **WHEN** an edit cannot sync because the connection is lost or the save fails
+- **THEN** the editor marks the change as unsynced
+- **AND** reconnecting alone does not mark the change as saved
+
+#### Scenario: A collaborator saves the draft
+
+- **GIVEN** an editor has no pending changes
+- **WHEN** another collaborator saves the shared draft
+- **THEN** the editor shows the new saved time without a reload
+- **AND** a delayed older draft cannot replace that time
+
 ### Requirement: Preserve Newer Edits During Publication
 
 The editor SHALL preserve changes made after a publication begins as draft edits, rather than including them in that publication or discarding them. Saved Agent configuration SHALL be available when the editor is reopened.

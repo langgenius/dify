@@ -20,6 +20,10 @@ class AgentBuildApplyChangedError(Exception):
     """The prepared Build draft or Sandbox changed before Apply could commit."""
 
 
+class AgentBuildSharedDraftChangedError(AgentBuildApplyChangedError):
+    """The shared configuration or Home changed after the caller checked out Build."""
+
+
 class AgentBuildApplyRolledBackError(Exception):
     """Apply failed before commit and rolled back, so its checkpoint is unattached."""
 
@@ -162,7 +166,9 @@ class AgentBuildSessionStore(Protocol):
         source: AgentBuildApplySource,
         snapshot: AgentBuildHomeSnapshot | None,
     ) -> AgentBuildApplied:
-        """Revalidate the source under lock and commit Apply. None means an image-fresh Home.
+        """Revalidate the Build source and the shared checkout fingerprint under the Agent lock before Apply.
+
+        None means an image-fresh Home.
 
         Known rejections and AgentBuildApplyRolledBackError leave the checkpoint unattached.
         An exception from commit may leave the checkpoint attached.

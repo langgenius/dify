@@ -104,6 +104,7 @@ from events.app_event import app_was_created, app_was_updated
 from extensions.application_services.agent import build_agent_knowledge_authorization
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from extensions.ext_socketio import sio
 from extensions.storage.storage_type import StorageType
 from graphon.variables.segments import StringSegment
 from libs.datetime_utils import naive_utc_now, utc_now
@@ -162,6 +163,7 @@ from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from services.agent.app_composer import AgentAppComposer
+from services.agent.collaboration_document import encode, new_document
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.observability_contracts import AgentLogExportFilters
@@ -1106,6 +1108,43 @@ def test_agent_composer_reads_snapshot_and_commits_only_the_shared_draft(harness
     }
 
 
+def test_shared_draft_conflicts_match_served_error_contract(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reject stale replacements and Build Apply without dropping either draft."""
+    agent_id, _ = harness.create_agent()
+    path = f"/console/api/agent/{agent_id}"
+    emit = MagicMock()
+    monkeypatch.setattr(sio, "emit", emit)
+    with harness.sessions.begin() as session:
+        soul = AgentSoulConfig()
+        draft = AgentConfigDraft(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            config_snapshot=soul,
+            collaboration_snapshot=encode(new_document(soul.model_dump(mode="json"))),
+        )
+        session.add(draft)
+        draft_id = draft.id
+    checkout = harness.client.post(f"{path}/build-draft/checkout", headers=harness.headers, json={})
+    assert checkout.status_code == HTTPStatus.OK, checkout.get_json()
+    with harness.sessions.begin() as session:
+        draft = session.get_one(AgentConfigDraft, draft_id)
+        draft.config_snapshot = AgentSoulConfig(config_note="another editor")
+    replacement = harness.client.put(
+        f"{path}/composer",
+        headers=harness.headers,
+        json={"variant": "agent_app", "save_strategy": "save_to_current_version", "agent_soul": {}},
+    )
+    assert replacement.status_code == HTTPStatus.CONFLICT, replacement.get_json()
+    assert replacement.get_json()["code"] == "agent_shared_draft_required"
+    apply = harness.client.post(f"{path}/build-draft/apply", headers=harness.headers)
+    assert apply.status_code == HTTPStatus.CONFLICT, apply.get_json()
+    assert apply.get_json()["code"] == "agent_build_draft_conflict"
+    assert harness.client.get(f"{path}/build-draft", headers=harness.headers).status_code == HTTPStatus.OK
+    with harness.sessions() as session:
+        assert session.get_one(AgentConfigDraft, draft_id).config_snapshot_dict["config_note"] == "another editor"
+
+
 def test_agent_composer_rejects_a_foreign_agent(harness: Harness) -> None:
     """Check the existing not-found response for a real foreign-workspace Agent."""
     agent_id, _ = harness.create_agent(tenant_id=str(uuid4()))
@@ -1233,7 +1272,9 @@ def test_copy_with_duplicate_agent_name_rolls_back_target_app(harness: Harness) 
         assert session.scalars(select(Agent.id).where(Agent.tenant_id == harness.tenant_id)).all() == [agent_id]
 
 
-def test_publish_and_copy_keep_the_source_and_target_publication_histories_separate(harness: Harness) -> None:
+def test_publish_and_copy_keep_the_source_and_target_publication_histories_separate(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Exercise real publishing, republishing, and copying through the production resources."""
     agent_id, app_id = harness.create_agent()
     model = AgentSoulModelConfig(
@@ -1263,10 +1304,20 @@ def test_publish_and_copy_keep_the_source_and_target_publication_histories_separ
         agent.active_config_snapshot_id = snapshot.id
 
     path = f"/console/api/agent/{agent_id}"
+    emit = MagicMock()
+    monkeypatch.setattr(sio, "emit", emit)
     first = harness.client.post(f"{path}/publish", json={"version_note": "initial release"}, headers=harness.headers)
     assert first.status_code == HTTPStatus.OK, first.get_json()
     first_body = first.get_json()
     assert first_body["publication_kind"] == "first"
+    emit.assert_called_once_with(
+        "agent_published",
+        {
+            "active_config_snapshot_id": first_body["active_config_snapshot_id"],
+            "active_config_snapshot": first_body["active_config_snapshot"],
+        },
+        room=f"agent:{agent_id}",
+    )
     assert first_body["draft"]["base_snapshot_id"] == first_body["active_config_snapshot_id"]
     with harness.sessions.begin() as session:
         source_app = session.get_one(App, app_id)
@@ -4107,8 +4158,12 @@ def test_publication_with_no_spaces_only_clears_agent_bindings(
         assert snapshot.config_snapshot_dict["knowledge"]["spaces"] == []
 
 
-def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness) -> None:
-    """Return the public conflict error when a save completes during publication authorization."""
+def test_publication_rejects_a_draft_changed_after_preparation(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject a concurrent publication without announcing an uncommitted version."""
+    emit = MagicMock()
+    monkeypatch.setattr(sio, "emit", emit)
     agent_id, _ = harness.create_agent()
     soul = AgentSoulConfig(
         model=AgentSoulModelConfig(
@@ -4159,6 +4214,7 @@ def test_publication_rejects_a_draft_changed_after_preparation(harness: Harness)
         app.extensions["application_services"] = services
     assert response.status_code == HTTPStatus.CONFLICT
     assert response.get_json()["code"] == "agent_version_conflict_error"
+    emit.assert_not_called()
     with harness.sessions() as session:
         assert session.get_one(Agent, agent_id).active_config_snapshot_id is None
         assert (

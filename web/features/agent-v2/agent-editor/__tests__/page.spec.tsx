@@ -1,6 +1,7 @@
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { createDeferred } from '@/test/deferred'
 import {
@@ -28,6 +29,137 @@ import {
 
 beforeEach(setupConfigureTest)
 afterEach(cleanupConfigureTest)
+
+describe('Shared draft and private sessions', () => {
+  const draftAt = (updatedAt: number) => ({
+    id: 'draft-1',
+    agent_id: 'agent-1',
+    draft_type: 'draft' as const,
+    updated_at: updatedAt,
+  })
+
+  // spec: agent-v2-authoring/another-edit-arrives-before-a-save-completes
+  it('waits for the last edit before showing the confirmed draft save time', async () => {
+    const env = createEnvironment()
+    const first = createDeferred<ReturnType<typeof createComposer>>()
+    const second = createDeferred<ReturnType<typeof createComposer>>()
+    api.syncSharedDraft.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    env.render()
+    await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
+    await replacePromptEditorText(promptEditor(), 'First edit')
+    await waitFor(() => expect(api.syncSharedDraft).toHaveBeenCalledOnce())
+    expect(screen.getByText(`${prefix}.publishBar.syncing`)).toBeVisible()
+    await replacePromptEditorText(promptEditor(), 'Second edit')
+    await act(async () => first.resolve({ ...createComposer(), draft: draftAt(1710000100) }))
+    await waitFor(() => expect(api.syncSharedDraft).toHaveBeenCalledTimes(2))
+    expect(screen.getByText(`${prefix}.publishBar.syncing`)).toBeVisible()
+    expect(screen.queryByText(/publishBar\.saved/)).not.toBeInTheDocument()
+
+    await act(async () => second.resolve({ ...createComposer(), draft: draftAt(1710000200) }))
+    expect(await screen.findByText(/publishBar\.savedAt/)).toBeVisible()
+    expect(env.queryClient.getQueryData(composerKey)?.draft?.updated_at).toBe(1710000200)
+  })
+
+  // spec: agent-v2-authoring/a-pending-edit-loses-its-connection
+  it('keeps offline edits unsynced until the reconnected editor receives confirmation', async () => {
+    const user = userEvent.setup()
+    const env = createEnvironment()
+    const save = createDeferred<ReturnType<typeof createComposer>>()
+    api.syncSharedDraft.mockReturnValueOnce(save.promise)
+    env.render()
+    await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
+    act(() => {
+      env.disconnectCollaboration()
+    })
+    await replacePromptEditorText(promptEditor(), 'Offline edit')
+    expect(screen.getByText(`${prefix}.publishBar.notSynced`)).toBeVisible()
+    expect(screen.queryByText(/publishBar\.saved/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: `${prefix}.collaboration.reconnect` }))
+    expect(await screen.findByText(`${prefix}.publishBar.syncing`)).toBeVisible()
+    await act(async () => save.resolve({ ...createComposer(), draft: draftAt(1710000300) }))
+    expect(await screen.findByText(/publishBar\.savedAt/)).toBeVisible()
+    expect(promptEditor()).toHaveTextContent('Offline edit')
+  })
+
+  // spec: agent-v2-authoring/a-pending-edit-loses-its-connection
+  it('replaces the previous save time when a shared edit fails', async () => {
+    const env = createEnvironment({ composer: { ...createComposer(), draft: draftAt(1710000100) } })
+    api.syncSharedDraft.mockRejectedValueOnce(new Error('Save failed'))
+    env.render()
+    await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
+    expect(screen.getByText(/publishBar\.savedAt/)).toBeVisible()
+    await replacePromptEditorText(promptEditor(), 'Unconfirmed edit')
+    expect(await screen.findByText(`${prefix}.publishBar.notSynced`)).toBeVisible()
+    expect(screen.queryByText(/publishBar\.saved/)).not.toBeInTheDocument()
+  })
+
+  // spec: agent-v2-authoring/a-collaborator-saves-the-draft
+  it('shows the saved time from a remote draft without refetching the composer', async () => {
+    const env = createEnvironment()
+    env.render()
+    await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
+    act(() => env.updateSharedDraft(createSoul('Remote edit'), draftAt(1710000400)))
+    expect(await screen.findByText(/publishBar\.savedAt/)).toBeVisible()
+    expect(env.queryClient.getQueryData(composerKey)?.draft?.updated_at).toBe(1710000400)
+    expect(api.getComposer).not.toHaveBeenCalled()
+  })
+
+  it('updates shared configuration and publication while preserving the Preview conversation and chat input', async () => {
+    const user = userEvent.setup()
+    const env = createEnvironment()
+    env.render('?mode=preview')
+    await waitFor(() => expect(promptEditor()).toHaveAttribute('contenteditable', 'true'))
+    await send(user, 'preview')
+    await receive(0, 'preview-1', 'My private answer')
+    await complete()
+    await user.type(chatInput('preview'), 'My next question')
+    const remoteSoul = createSoul('Instructions edited by Bob')
+    api.getComposer.mockResolvedValue({
+      ...createComposer(remoteSoul),
+      active_config_is_published: true,
+      active_config_snapshot: { id: 'published-by-bob', version: 3 },
+    })
+
+    await act(async () => {
+      env.updateSharedDraft(remoteSoul)
+      env.notifyPublication()
+    })
+
+    await waitFor(() => expect(promptEditor()).toHaveTextContent('Instructions edited by Bob'))
+    expect(screen.getByText('My private answer')).toBeVisible()
+    expect(chatInput('preview')).toHaveValue('My next question')
+    expect(api.refresh).not.toHaveBeenCalled()
+    expect(api.discard).not.toHaveBeenCalled()
+    await user.click(chatInput('preview'))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(ssePost).toHaveBeenCalledTimes(2))
+    expect(ssePost.mock.calls[1]?.[1].body).toMatchObject({ conversation_id: 'preview-1' })
+  })
+
+  it('stages remote edits and publication without replacing a private Build result or chat input', async () => {
+    const user = userEvent.setup()
+    const env = createEnvironment({ buildDraft: createBuildDraft() })
+    env.render()
+    expect(await screen.findByText('Earlier answer')).toBeVisible()
+    await user.type(chatInput(), 'My private Build request')
+    const remoteSoul = createSoul('Other editors shared instructions')
+    api.getComposer.mockResolvedValue(createComposer(remoteSoul))
+
+    await act(async () => {
+      env.updateSharedDraft(remoteSoul)
+      env.notifyPublication()
+    })
+
+    await waitFor(() => expect(api.getComposer).toHaveBeenCalled())
+    expect(promptEditor()).toHaveTextContent('Built instructions')
+    expect(chatInput()).toHaveValue('My private Build request')
+    expect(screen.getByText('Earlier answer')).toBeVisible()
+    expect(api.refresh).not.toHaveBeenCalled()
+    expect(api.discard).not.toHaveBeenCalled()
+    expect(api.syncSharedDraft).not.toHaveBeenCalled()
+  })
+})
 
 describe('Configure page loading and access', () => {
   it('checks the build draft while waiting for the composer', async () => {

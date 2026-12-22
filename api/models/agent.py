@@ -362,6 +362,10 @@ class AgentConfigDraft(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     home_snapshot_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     agent_workspace_binding_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     config_snapshot: Mapped[Any] = mapped_column(JSONModelColumn(AgentSoulConfig), nullable=False)
+    # CRDT checkpoint belongs only to the normal shared draft, never to presence.
+    collaboration_snapshot: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
+    # Server-private checkout baseline for conflict detection when applying Build.
+    build_base_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     created_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     updated_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 

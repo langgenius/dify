@@ -15,6 +15,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentCollaborationSection, AgentCollaborationStatus } from '../collaboration/presence'
 import { AgentOrchestrateAddActionsProvider } from './add-actions'
 import { AgentAdvancedSettings } from './advanced'
 import { AgentOrchestrateBottomActions } from './bottom-actions'
@@ -140,6 +141,7 @@ export function AgentConfigurationPanel({
         />
       )}
 
+      <AgentCollaborationStatus />
       <ScrollArea
         className={cn(
           'min-h-0 flex-1 overflow-hidden',
@@ -165,7 +167,9 @@ export function AgentConfigurationPanel({
                             : EMPTY_BUILD_DRAFT_CHANGED_KEYS
                         }
                       >
-                        <AgentModelField currentModel={currentModel} onSelect={onSelectModel} />
+                        <AgentCollaborationSection section="model">
+                          <AgentModelField currentModel={currentModel} onSelect={onSelectModel} />
+                        </AgentCollaborationSection>
                         {isTemplatePreview ? (
                           <>
                             <AgentTemplatePromptEditor />
@@ -175,15 +179,29 @@ export function AgentConfigurationPanel({
                           </>
                         ) : (
                           <>
-                            <AgentPromptEditor />
-                            <AgentSkills />
-                            <AgentFiles />
-                            <AgentTools />
+                            <AgentCollaborationSection section="prompt">
+                              <AgentPromptEditor />
+                            </AgentCollaborationSection>
+                            <AgentCollaborationSection section="skills">
+                              <AgentSkills />
+                            </AgentCollaborationSection>
+                            <AgentCollaborationSection section="files">
+                              <AgentFiles />
+                            </AgentCollaborationSection>
+                            <AgentCollaborationSection section="tools">
+                              <AgentTools />
+                            </AgentCollaborationSection>
                           </>
                         )}
-                        <AgentKnowledgeRetrieval />
+                        <AgentCollaborationSection section="knowledge">
+                          <AgentKnowledgeRetrieval />
+                        </AgentCollaborationSection>
                         {!isTemplatePreview && <AgentDifyctlPatCard />}
-                        {!isTemplatePreview && <AgentAdvancedSettings />}
+                        {!isTemplatePreview && (
+                          <AgentCollaborationSection section="advanced">
+                            <AgentAdvancedSettings />
+                          </AgentCollaborationSection>
+                        )}
                       </AgentBuildDraftChangedKeysProvider>
                     </AgentOrchestrateAddActionsProvider>
                   </AgentConfigApiContextProvider>

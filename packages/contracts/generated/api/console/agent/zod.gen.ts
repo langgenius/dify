@@ -324,6 +324,18 @@ export const zPlaintextSecretNotAllowedError = zErrorResponse.and(
 )
 
 /**
+ * AgentBuildDraftConflictError
+ *
+ * The shared draft changed during Build. Your Build result is retained; review it before applying.
+ */
+export const zAgentBuildDraftConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_build_draft_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * AgentVersionConflictError
  *
  * Agent config version changed. Please reload and try again.
@@ -382,6 +394,18 @@ export const zAppSuggestedQuestionsAfterAnswerDisabledError = zErrorResponse.and
   z.object({
     code: z.literal('app_suggested_questions_after_answer_disabled'),
     status: z.literal(403),
+  }),
+)
+
+/**
+ * AgentSharedDraftRequiredError
+ *
+ * This draft uses shared editing. Reconnect the editor before saving.
+ */
+export const zAgentSharedDraftRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_shared_draft_required'),
+    status: z.literal(409),
   }),
 )
 

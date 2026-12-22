@@ -1,10 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
+import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import {
   api,
   applyButton,
+  chatInput,
   cleanupConfigureTest,
   confirm,
   createBuildDraft,
@@ -23,6 +25,33 @@ beforeEach(setupConfigureTest)
 afterEach(cleanupConfigureTest)
 
 describe('Build draft actions', () => {
+  it('keeps the Build result and conversation when the shared draft conflicts with apply', async () => {
+    const user = userEvent.setup()
+    createEnvironment({ buildDraft: createBuildDraft() }).render()
+    await waitFor(() => expect(applyButton()).toBeEnabled())
+    await user.type(
+      await screen.findByRole('textbox', { name: `${prefix}.build.inputPlaceholder` }),
+      'My next Build request',
+    )
+    api.apply.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 409 }), { code: 'agent_build_draft_conflict' }),
+    )
+
+    await user.click(applyButton())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `${prefix}.collaboration.buildConflict`,
+    )
+    expect(promptEditor()).toHaveTextContent('Built instructions')
+    expect(chatInput()).toHaveValue('My next Build request')
+    expect(applyButton()).toBeEnabled()
+    expect(api.finalize).toHaveBeenCalledOnce()
+    expect(api.discard).not.toHaveBeenCalled()
+    expect(api.refresh).not.toHaveBeenCalled()
+    expect(api.getComposer).not.toHaveBeenCalled()
+    expect(api.success).not.toHaveBeenCalled()
+  })
+
   it('keeps the built instructions and loading action until the applied composer refreshes', async () => {
     const user = userEvent.setup()
     createEnvironment({ buildDraft: createBuildDraft() }).render()
@@ -116,9 +145,9 @@ describe('Build draft actions', () => {
     },
   )
 
-  it('offers build actions instead of publishing or opening version history while a build draft is active', () => {
+  it('offers build actions instead of publishing or opening version history while a build draft is active', async () => {
     createEnvironment({ buildDraft: createBuildDraft() }).render()
-    expect(applyButton()).toBeEnabled()
+    await waitFor(() => expect(applyButton()).toBeEnabled())
     expect(discardButton()).toBeEnabled()
     expect(
       screen.queryByRole('button', { name: 'agentV2.agentDetail.publish' }),
@@ -134,7 +163,7 @@ describe('Version restoration', () => {
     const user = userEvent.setup()
     createEnvironment().render('?mode=preview')
     const save = createDeferred<ReturnType<typeof createComposer>>()
-    api.saveComposer.mockReturnValueOnce(save.promise)
+    api.syncSharedDraft.mockReturnValueOnce(save.promise)
     api.getComposer.mockResolvedValue(createComposer(createSoul('Restored instructions')))
     await replacePromptEditorText(promptEditor(), 'Unsaved instructions')
     await user.click(versionsButton())
@@ -143,7 +172,7 @@ describe('Version restoration', () => {
     const dialog = within(await screen.findByRole('alertdialog'))
     expect(api.restore).not.toHaveBeenCalled()
     await user.click(dialog.getByRole('button', { name: /restore/i }))
-    await waitFor(() => expect(api.saveComposer).toHaveBeenCalled())
+    await waitFor(() => expect(api.syncSharedDraft).toHaveBeenCalled())
     expect(api.restore).not.toHaveBeenCalled()
     expect(api.getComposer).not.toHaveBeenCalled()
     await act(async () => save.resolve(createComposer(createSoul('Unsaved instructions'))))

@@ -23,6 +23,18 @@ class AgentVersionConflictError(Conflict):
     description = "Agent config version changed. Please reload and try again."
 
 
+class AgentBuildDraftConflictError(BaseHTTPException):
+    error_code = "agent_build_draft_conflict"
+    description = "The shared draft changed during Build. Your Build result is retained; review it before applying."
+    code = 409
+
+
+class AgentSharedDraftRequiredError(BaseHTTPException):
+    error_code = "agent_shared_draft_required"
+    description = "This draft uses shared editing. Reconnect the editor before saving."
+    code = 409
+
+
 class AgentModelNotConfiguredError(BaseHTTPException):
     error_code = "agent_model_not_configured"
     description = "Agent App requires the Agent Soul model to be configured."

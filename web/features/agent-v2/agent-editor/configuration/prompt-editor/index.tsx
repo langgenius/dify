@@ -51,6 +51,9 @@ import {
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
 import { agentKnowledgeFsEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { consoleQuery } from '@/service/console'
+import { useAgentCollaborationContext } from '../../collaboration/context'
+import { AgentCollaborators } from '../../collaboration/presence'
+import { AgentPromptPresence } from '../../collaboration/prompt-presence'
 import { useAgentOrchestrateAddActions } from '../add-actions-context'
 import { AgentConfigureTipContent } from '../common/tip-content'
 import {
@@ -433,6 +436,7 @@ function AgentPromptSelectionBridge({
 }
 
 export function AgentPromptEditor() {
+  const collaboration = useAgentCollaborationContext()
   const { t } = useTranslation(['agentV2'])
   const readOnly = useAgentOrchestrateReadOnly()
   const { data: enableSkill } = useQuery(
@@ -1117,6 +1121,7 @@ export function AgentPromptEditor() {
             </InfotipContent>
           </Infotip>
         </div>
+        <AgentCollaborators section="prompt" />
         <Tooltip>
           <TooltipTrigger
             closeOnClick={false}
@@ -1169,7 +1174,7 @@ export function AgentPromptEditor() {
               placeholderClassName="top-0! truncate"
               editable={!readOnly}
               value={value}
-              onChange={setValue}
+              onChange={collaboration?.enabled ? undefined : setValue}
               variableBlock={{
                 show: true,
               }}
@@ -1182,6 +1187,7 @@ export function AgentPromptEditor() {
               disableSlashPicker
               disableBracePicker
             >
+              <AgentPromptPresence enabled={!readOnly} />
               <AgentPromptSelectionBridge
                 restoreRequest={selectionRestoreRequest}
                 onSlashRangeChange={handleSlashRangeChange}

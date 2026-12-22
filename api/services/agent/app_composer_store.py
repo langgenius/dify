@@ -15,6 +15,10 @@ class AgentComposerAgentMissingError(Exception):
     """The admitted workspace has no Agent with the requested ID."""
 
 
+class AgentComposerSharedDraftError(Exception):
+    """An activated shared draft cannot be replaced by a whole-document save."""
+
+
 class AgentComposerSnapshotMissingError(Exception):
     """The Agent has no usable draft or active snapshot."""
 
@@ -69,7 +73,7 @@ class AgentAppComposerStore(Protocol):
     def save_composer(
         self, *, tenant_id: str, agent_id: str, account_id: str, soul: AgentSoulConfig
     ) -> AgentComposerState:
-        """Commit the shared draft without modifying the immutable active snapshot."""
+        """Under the Agent lock, reject replacements of a collaborative draft and preserve the active snapshot."""
         ...
 
     def missing_composer_datasets(self, *, tenant_id: str, dataset_ids: list[str]) -> list[str]:

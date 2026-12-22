@@ -28,11 +28,13 @@ from services.agent.build_session_store import (
     AgentBuildDraftNotFoundError,
     AgentBuildInvalidConfigError,
     AgentBuildPlaintextSecretError,
+    AgentBuildSharedDraftChangedError,
     AgentBuildSnapshotFailedError,
     AgentBuildSnapshotTooLargeError,
     AgentBuildSoulLockedError,
 )
 from services.agent.errors import (
+    AgentBuildDraftConflictError,
     AgentBuildSandboxNotFoundError,
     AgentHomeSnapshotCreateFailedError,
     AgentHomeSnapshotTooLargeError,
@@ -208,6 +210,7 @@ class AgentBuildDraftCheckoutApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/build-draft/apply")
 class AgentBuildDraftApplyApi(Resource):
     @error_responses(
+        AgentBuildDraftConflictError,
         AgentBuildSandboxNotFoundError,
         AgentHomeSnapshotCreateFailedError,
         AgentHomeSnapshotTooLargeError,
@@ -234,6 +237,8 @@ class AgentBuildDraftApplyApi(Resource):
             raise AgentVersionNotFoundError from exc
         except AgentBuildBindingUnavailableError as exc:
             raise AgentBuildSandboxNotFoundError from exc
+        except AgentBuildSharedDraftChangedError as exc:
+            raise AgentBuildDraftConflictError from exc
         except AgentBuildApplyChangedError as exc:
             raise AgentVersionConflictError from exc
         except AgentBuildSnapshotFailedError as exc:

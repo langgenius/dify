@@ -5,6 +5,7 @@ from typing import Annotated, cast
 from flask import Request as FlaskRequest
 from pydantic import UUID4, BaseModel, Field, ValidationError
 
+from controllers.console.socketio.agent import disconnect_agent
 from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from extensions.ext_socketio import sio
@@ -128,7 +129,10 @@ def handle_disconnect(sid):
 
     A cleanup TypeError must propagate without Socket.IO retrying the cleanup.
     """
-    _handle_disconnect(sid)
+    try:
+        _handle_disconnect(sid)
+    finally:
+        disconnect_agent(sid)
 
 
 @_sio_on("collaboration_event")

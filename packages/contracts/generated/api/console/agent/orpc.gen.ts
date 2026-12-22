@@ -5,6 +5,7 @@ import * as z from 'zod'
 import {
   zAgentArchivedError,
   zAgentBackendUnreachableError,
+  zAgentBuildDraftConflictError,
   zAgentBuildSandboxNotFoundError,
   zAgentHomeSnapshotCreateFailedError,
   zAgentHomeSnapshotTooLargeError,
@@ -15,6 +16,7 @@ import {
   zAgentNameConflictError,
   zAgentNotFoundError,
   zAgentNotPublishedError,
+  zAgentSharedDraftRequiredError,
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
@@ -480,6 +482,7 @@ export const post5 = oc
   .input(z.object({ params: zPostAgentByAgentIdBuildDraftApplyPath }))
   .output(zPostAgentByAgentIdBuildDraftApplyResponse)
   .errors({
+    agent_build_draft_conflict: { status: 409, data: zAgentBuildDraftConflictError },
     agent_build_sandbox_not_found: { status: 404, data: zAgentBuildSandboxNotFoundError },
     agent_home_snapshot_create_failed: { status: 502, data: zAgentHomeSnapshotCreateFailedError },
     agent_home_snapshot_too_large: { status: 413, data: zAgentHomeSnapshotTooLargeError },
@@ -770,6 +773,7 @@ export const put2 = oc
   .output(zPutAgentByAgentIdComposerResponse)
   .errors({
     agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    agent_shared_draft_required: { status: 409, data: zAgentSharedDraftRequiredError },
     agent_soul_locked_error: { status: 400, data: zAgentSoulLockedError },
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
     invalid_composer_config_error: { status: 400, data: zInvalidComposerConfigError },

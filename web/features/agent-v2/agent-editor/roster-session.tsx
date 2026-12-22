@@ -24,6 +24,9 @@ import {
   trackAgentPreviewModeRun,
 } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { AgentCollaborationContext } from './collaboration/context'
+import { AgentCollaborators } from './collaboration/presence'
+import { useAgentCollaboration } from './collaboration/use-agent-collaboration'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
 import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
@@ -286,7 +289,14 @@ function AgentRosterEditorContent({
     [rebaseComposerDraft],
   )
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
+  const collaboration = useAgentCollaboration({
+    agentId,
+    enabled: capabilities.canEdit && composerQuery.isSuccess,
+    bindComposer: !selectedVersionId && !buildDraft.isActive,
+    baseConfig: agentSoulConfig,
+  })
   const { isPublishing, publishDraft, saveDraft } = useAgentConfigureSync({
+    collaboration,
     agentId,
     agentName: agentQuery.data?.name,
     baseConfig: agentSoulConfig,
@@ -455,7 +465,7 @@ function AgentRosterEditorContent({
   }
 
   return (
-    <>
+    <AgentCollaborationContext value={collaboration}>
       <section
         aria-busy={agentQuery.isFetching || isEnteringBuildMode}
         className="flex h-full min-w-0 flex-1 gap-1 overflow-hidden bg-background-body p-1 max-xl:flex-col max-xl:overflow-y-auto"
@@ -464,11 +474,13 @@ function AgentRosterEditorContent({
           className="max-w-140 min-w-90 flex-[0_0_min(41.08280255%,560px)] max-xl:h-100 max-xl:w-full max-xl:max-w-none max-xl:min-w-0 max-xl:flex-none"
           agentId={agentId}
           agentName={agentQuery.data?.name}
+          headerAction={<AgentCollaborators />}
           currentModel={currentModel}
           isPublishing={isPublishing}
           readOnly={
             !capabilities.canEdit ||
             !composerQuery.isSuccess ||
+            (collaboration.enabled && !collaboration.config) ||
             isViewingVersion ||
             buildDraft.isActive ||
             buildDraftActionsDisabled
@@ -479,19 +491,27 @@ function AgentRosterEditorContent({
           showPublishBar={capabilities.canReleaseAndVersion && !buildDraft.isActive}
           bottomAction={
             showBuildDraftBar ? (
-              <AgentBuildDraftBar
-                changeSummary={buildDraft.changeSummary}
-                changesCount={buildDraft.changesCount}
-                disabled={buildDraftActionsDisabled}
-                isApplying={buildDraftActions.isApplyingBuildDraft}
-                isDiscarding={buildDraftActions.isDiscardingBuildDraft}
-                onApply={() => {
-                  void buildDraftActions.applyBuildDraft()
-                }}
-                onDiscard={() => {
-                  void buildDraftActions.discardBuildDraft()
-                }}
-              />
+              <div>
+                {buildDraftActions.buildApplyConflict && (
+                  <p role="alert" className="px-3 py-2 system-xs-regular text-text-warning">
+                    {t(($) => $['agentDetail.configure.collaboration.buildConflict'])}
+                  </p>
+                )}
+                <AgentBuildDraftBar
+                  changeSummary={buildDraft.changeSummary}
+                  changesCount={buildDraft.changesCount}
+                  disabled={buildDraftActionsDisabled}
+                  applyDisabled={collaboration.enabled && collaboration.status !== 'ready'}
+                  isApplying={buildDraftActions.isApplyingBuildDraft}
+                  isDiscarding={buildDraftActions.isDiscardingBuildDraft}
+                  onApply={() => {
+                    void buildDraftActions.applyBuildDraft()
+                  }}
+                  onDiscard={() => {
+                    void buildDraftActions.discardBuildDraft()
+                  }}
+                />
+              </div>
             ) : undefined
           }
           onSelectModel={setConfigureModel}
@@ -620,6 +640,6 @@ function AgentRosterEditorContent({
           />
         </AlertDialog>
       )}
-    </>
+    </AgentCollaborationContext>
   )
 }

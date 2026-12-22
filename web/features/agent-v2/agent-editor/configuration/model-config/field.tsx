@@ -10,6 +10,7 @@ import ModelParameterModal from '@/app/components/header/account-setting/model-p
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
+import { AgentCollaborators } from '../../collaboration/presence'
 import { isAgentCompatibleModel, isAgentSuggestedModel } from '../../model-compatibility'
 import { useAgentOrchestrateReadOnly } from '../read-only-context'
 
@@ -42,8 +43,9 @@ export function AgentModelField({ currentModel, onSelect }: AgentModelFieldProps
 
   return (
     <Fieldset className="grid gap-1 py-3">
-      <FieldsetLegend className="w-fit py-1 system-sm-semibold-uppercase! text-text-secondary">
+      <FieldsetLegend className="flex w-full items-center justify-between py-1 system-sm-semibold-uppercase! text-text-secondary">
         {t(($) => $['agentDetail.configure.model.label'])}
+        <AgentCollaborators section="model" />
       </FieldsetLegend>
       {readOnly ? (
         <div className="flex h-8 w-full min-w-0 items-center gap-1 rounded-lg bg-components-input-bg-disabled px-1 system-sm-regular text-components-input-text-filled">

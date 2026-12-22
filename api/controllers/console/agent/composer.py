@@ -29,10 +29,15 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
-from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.app_composer_store import (
+    AgentComposerAgentMissingError,
+    AgentComposerSharedDraftError,
+    AgentComposerSnapshotMissingError,
+)
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
+    AgentSharedDraftRequiredError,
     AgentSoulLockedError,
     AgentVersionConflictError,
     AgentVersionNotFoundError,
@@ -496,6 +501,8 @@ def _composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
+    except AgentComposerSharedDraftError as exc:
+        raise AgentSharedDraftRequiredError from exc
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
@@ -513,6 +520,7 @@ class AgentComposerApi(Resource):
 
     @error_responses(
         AgentNotFoundError,
+        AgentSharedDraftRequiredError,
         AgentSoulLockedError,
         AgentVersionNotFoundError,
         InvalidComposerConfigError,

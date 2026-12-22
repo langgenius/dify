@@ -28,6 +28,7 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { useAgentCollaborationContext } from '../../collaboration/context'
 import { AgentVersionRestore } from '../../version-restore'
 import { AgentPublishImpactDetails } from './publish-impact-details'
 import { AgentPublishSuccess } from './publish-success'
@@ -102,6 +103,7 @@ export function AgentConfigurePublishBar({
   const describeRequestError = useRequestErrorDescriber()
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const queryClient = useQueryClient()
+  const collaboration = useAgentCollaborationContext()
   const draft = useAtomValue(agentComposerDraftAtom)
   const barRef = useRef<HTMLDivElement>(null)
   const publishRequestPendingRef = useRef(false)
@@ -314,6 +316,12 @@ export function AgentConfigurePublishBar({
     }
   >
   const currentStateMeta = stateMeta[publishState]
+  const syncLabel =
+    collaboration?.enabled && collaboration.pending
+      ? collaboration.status === 'ready'
+        ? t(($) => $['agentDetail.configure.publishBar.syncing'])
+        : t(($) => $['agentDetail.configure.publishBar.notSynced'])
+      : undefined
   const isConfirmingImpact =
     publishBarMode.status === 'confirmingImpact' && (canPublish || isPublishing)
   const impactReferences =
@@ -355,7 +363,7 @@ export function AgentConfigurePublishBar({
             actionLabel={currentStateMeta.actionLabel}
             dotStatus={currentStateMeta.dotStatus}
             isPublishing={isPublishing}
-            metaLabel={currentStateMeta.metaLabel}
+            metaLabel={syncLabel ?? currentStateMeta.metaLabel}
             showShortcut={currentStateMeta.showShortcut}
             statusLabel={currentStateMeta.statusLabel}
             publishIsAvailable={publishIsAvailable}

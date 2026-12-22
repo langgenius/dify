@@ -43,6 +43,7 @@ from controllers.console.app.app import (
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
 from controllers.console.flask_admission import console_account_admission
+from controllers.console.socketio.agent import notify_agent_publication
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
@@ -649,6 +650,7 @@ class AgentPublishApi(Resource):
         except AgentPublicationHomeUnavailableError as exc:
             raise InvalidComposerConfigError("The Agent draft Home snapshot is unavailable.") from exc
         # The publish endpoint emits the sparse snapshot summary used before the Composer refactor.
+        notify_agent_publication(str(agent_id), published)
         return dict(asdict(published))
 
 

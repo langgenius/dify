@@ -15,6 +15,7 @@ type AgentBuildDraftBarProps = {
   changeSummary?: AgentBuildDraftChangeSummary
   changesCount: number
   disabled?: boolean
+  applyDisabled?: boolean
   isApplying?: boolean
   isDiscarding?: boolean
   onApply: () => void
@@ -25,6 +26,7 @@ export function AgentBuildDraftBar({
   changeSummary,
   changesCount,
   disabled = false,
+  applyDisabled = false,
   isApplying = false,
   isDiscarding = false,
   onApply,
@@ -38,7 +40,7 @@ export function AgentBuildDraftBar({
   const discardDialogActionsRef = useRef<AlertDialogActions>(null)
   const changesPanelId = useId()
   const isActionPending = isApplying || isDiscarding
-  const applyDisabled = disabled || isDiscarding
+  const applyActionDisabled = disabled || applyDisabled || isDiscarding
   const discardDisabled = disabled || isActionPending
   const changesLabel = t(($) => $['agentDetail.configure.buildDraft.changesToApply'], {
     count: changesCount,
@@ -124,7 +126,7 @@ export function AgentBuildDraftBar({
           type="button"
           variant="primary"
           loading={isApplying}
-          disabled={applyDisabled}
+          disabled={applyActionDisabled}
           className="relative z-1 h-8 min-w-20 shrink-0 rounded-lg px-3"
           onClick={onApply}
         >

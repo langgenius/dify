@@ -5,6 +5,9 @@ import type { AgentBuildDraftChangeSection } from '../build-draft-changes-contex
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { use } from 'react'
+import { AgentCollaborationSectionContext } from '../../collaboration/context'
+import { AgentCollaborators } from '../../collaboration/presence'
 import { AgentBuildDraftChangeDot } from '../build-draft-change-dot'
 import { useIsAgentBuildDraftSectionChanged } from '../build-draft-changes-context'
 
@@ -39,6 +42,7 @@ export function ConfigureSection({
   headerClassName,
   panelContentClassName,
 }: ConfigureSectionProps) {
+  const collaborationSection = use(AgentCollaborationSectionContext)
   const Heading = headingLevel
   const hasDescription = description !== undefined && description !== null
   const hasTip = tip !== undefined && tip !== null
@@ -77,6 +81,7 @@ export function ConfigureSection({
           </div>
           {hasDescription && <p className="system-xs-regular text-text-tertiary">{description}</p>}
         </div>
+        {collaborationSection && <AgentCollaborators section={collaborationSection} />}
         {actions}
       </div>
       <CollapsiblePanel id={panelId}>

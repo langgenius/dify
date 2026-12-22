@@ -119,6 +119,14 @@ class AgentAppWorkspaceStore:
         scope: AgentAppSessionScope,
         binding_id: str,
     ) -> AgentWorkspaceBinding:
+        """Resolve the caller's existing participant without resetting a Preview.
+
+        A shared Draft may acquire a new Home while another editor applies Build.
+        Existing Preview workspaces retain their private filesystem and session;
+        the next run still resolves configuration from the same shared Draft row.
+        Snapshot and private Build participants retain strict Home validation.
+        Missing owners or mismatched config identities always fail closed.
+        """
         binding = AgentWorkspaceRepository(session=session).get_active_binding(
             tenant_id=scope.tenant_id,
             binding_id=binding_id,
@@ -128,7 +136,11 @@ class AgentAppWorkspaceStore:
             raise AgentWorkspaceNotFoundError("Caller participant Binding is unavailable")
         validate_binding_generation(
             binding,
-            base_home_snapshot_id=scope.home_snapshot_id,
+            base_home_snapshot_id=(
+                binding.base_home_snapshot_id
+                if scope.agent_config_version_kind == AgentConfigVersionKind.DRAFT
+                else scope.home_snapshot_id
+            ),
             agent_config_version_id=scope.agent_config_snapshot_id,
             agent_config_version_kind=scope.agent_config_version_kind,
         )

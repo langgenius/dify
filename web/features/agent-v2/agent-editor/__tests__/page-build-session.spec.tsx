@@ -52,13 +52,34 @@ async function openPersistedBuild() {
 }
 
 describe('Starting Build', () => {
+  it('continues an existing private Build when shared draft synchronization disconnects', async () => {
+    const user = userEvent.setup()
+    const env = createEnvironment({ buildDraft: createBuildDraft() })
+    env.render()
+    await waitFor(() => expect(applyButton()).toBeEnabled())
+
+    act(() => {
+      env.disconnectCollaboration()
+    })
+
+    expect(applyButton()).toBeDisabled()
+    expect(discardButton()).toBeEnabled()
+    await send(user)
+    await receive()
+    expect(await screen.findByText('Built answer')).toBeVisible()
+    expect(api.syncSharedDraft).not.toHaveBeenCalled()
+    expect(api.checkout).not.toHaveBeenCalled()
+    expect(api.refresh).not.toHaveBeenCalled()
+    expect(promptEditor()).toHaveTextContent('Built instructions')
+  })
+
   it('keeps the composer editable while resetting the session, then saves before forcing checkout and sending', async () => {
     const user = userEvent.setup()
     const env = createEnvironment({ buildDraft: createBuildDraft() })
     const refresh = createDeferred<typeof emptyConversation>()
     const save = createDeferred<ReturnType<typeof createComposer>>()
     api.refresh.mockReturnValueOnce(refresh.promise)
-    api.saveComposer.mockReturnValueOnce(save.promise)
+    api.syncSharedDraft.mockReturnValueOnce(save.promise)
     env.render('?mode=preview')
     await changeMode(user, 'build')
     expect(promptEditor()).toHaveAttribute('contenteditable', 'true')
@@ -69,13 +90,10 @@ describe('Starting Build', () => {
     await waitFor(() => expect(modeButton('build')).toBeChecked())
     await replacePromptEditorText(promptEditor(), 'Edited instructions')
     await send(user)
-    expect(api.saveComposer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          agent_soul: expect.objectContaining({ prompt: { system_prompt: 'Edited instructions' } }),
-        }),
-      }),
+    expect(api.syncSharedDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.any(String) }),
     )
+    expect(api.saveComposer).not.toHaveBeenCalled()
     expect(api.checkout).not.toHaveBeenCalled()
     expect(ssePost).not.toHaveBeenCalled()
     expect(promptEditor()).toHaveAttribute('contenteditable', 'false')
@@ -104,7 +122,7 @@ describe('Starting Build', () => {
   it('preserves edits and does not checkout or send when saving fails', async () => {
     const user = userEvent.setup()
     createEnvironment().render('?mode=preview')
-    api.saveComposer.mockRejectedValue(new Error('save failed'))
+    api.syncSharedDraft.mockRejectedValue(new Error('save failed'))
     await changeMode(user, 'build')
     await waitFor(() => expect(modeButton('build')).toBeChecked())
     await replacePromptEditorText(promptEditor(), 'Unsaved instructions')
@@ -322,7 +340,7 @@ describe('Build stream completion', () => {
       const user = userEvent.setup()
       createEnvironment({ buildDraft: createBuildDraft() }).render()
       if (fails) api.getBuildDraft.mockRejectedValue(new Error('refresh failed'))
-      expect(applyButton()).toBeEnabled()
+      await waitFor(() => expect(applyButton()).toBeEnabled())
       await send(user)
       await receive()
       expect(api.checkout).not.toHaveBeenCalled()

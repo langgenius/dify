@@ -1,5 +1,7 @@
 """Agent App persistence, reusing the roster's canonical app and reference queries."""
 
+import hashlib
+import json
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any, cast
@@ -135,6 +137,7 @@ from services.agent.agent_config_contracts import (
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
     AgentComposerCandidateSource,
+    AgentComposerSharedDraftError,
     AgentComposerSnapshotMissingError,
     AgentComposerState,
     AgentPublication,
@@ -157,6 +160,7 @@ from services.agent.build_session_store import (
     AgentBuildHomeSnapshot,
     AgentBuildRefresh,
     AgentBuildSandbox,
+    AgentBuildSharedDraftChangedError,
 )
 from services.agent.dsl_entities import AgentPackageMetadata
 from services.agent.package_store import PackageSoulFacts
@@ -174,6 +178,12 @@ from services.entities.message_entities import MessageAccount
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
+
+
+def _build_base_fingerprint(draft: AgentConfigDraft) -> str:
+    """Hash the private checkout content and Home; this is never a client draft version."""
+    value = {"soul": draft.config_snapshot_dict, "home_snapshot_id": draft.home_snapshot_id}
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class AgentAppRepository:
@@ -880,6 +890,18 @@ class AgentAppRepository:
         try:
             with self._session_factory.begin() as session, session.no_autoflush:
                 agent = require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+                current = get_or_create_agent_draft(
+                    session=session,
+                    tenant_id=tenant_id,
+                    agent=agent,
+                    draft_type=AgentConfigDraftType.DRAFT,
+                    account_id=None,
+                    created_by=account_id,
+                )
+                if current.collaboration_snapshot is not None:
+                    if soul.model_dump(mode="json") != current.config_snapshot_dict:
+                        raise AgentComposerSharedDraftError
+                    return read_composer_state(session, agent=agent)
                 draft = save_agent_draft(
                     session=session,
                     tenant_id=tenant_id,
@@ -1109,6 +1131,7 @@ class AgentAppRepository:
             )
             draft.config_snapshot = soul
             draft.base_snapshot_id = shared.base_snapshot_id
+            draft.build_base_fingerprint = _build_base_fingerprint(shared)
             draft.home_snapshot_id = shared.home_snapshot_id
             draft.updated_by = account_id
             session.flush()
@@ -1137,6 +1160,20 @@ class AgentAppRepository:
         )
         if draft is None:
             raise AgentBuildDraftNotFoundError
+        # Check before creating a Sandbox checkpoint and again under the parent lock at writeback.
+        shared = find_agent_draft(
+            session,
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            account_id=None,
+            for_update=for_update,
+        )
+        if draft.build_base_fingerprint is not None:
+            if shared is None or draft.build_base_fingerprint != _build_base_fingerprint(shared):
+                raise AgentBuildSharedDraftChangedError
+        elif shared is not None and shared.collaboration_snapshot is not None:
+            raise AgentBuildSharedDraftChangedError
         return agent, draft
 
     def _build_apply_source(
@@ -1225,7 +1262,7 @@ class AgentAppRepository:
             account_id_for_audit=account_id,
             base_snapshot_id=source.base_snapshot_id,
         )
-        retired = self._retire_preview_bindings(session, agent=agent, draft=shared)
+        retired = self._retire_preview_bindings(session, agent=agent, draft=shared, account_id=account_id)
         workspaces = AgentWorkspaceRepository(session=session)
         binding_id = workspaces.retire_binding(tenant_id=tenant_id, binding_id=current.sandbox.binding_id)
         if binding_id is None:
@@ -1248,8 +1285,10 @@ class AgentAppRepository:
         return AgentBuildApplied(project_agent_draft_summary(shared), (*retired, binding_id))
 
     @staticmethod
-    def _retire_preview_bindings(session: Session, *, agent: Agent, draft: AgentConfigDraft) -> list[str]:
-        """Retire participants for the old shared Home and clear their pointers in the apply transaction."""
+    def _retire_preview_bindings(
+        session: Session, *, agent: Agent, draft: AgentConfigDraft, account_id: str
+    ) -> list[str]:
+        """Retire only the applying editor's Previews. Other editors retain their private Home and conversation."""
         conversations = (
             session.scalars(
                 select(Conversation)
@@ -1262,6 +1301,7 @@ class AgentAppRepository:
                     AgentDebugConversation.tenant_id == agent.tenant_id,
                     AgentDebugConversation.agent_id == agent.id,
                     AgentDebugConversation.draft_type == AgentConfigDraftType.DRAFT,
+                    AgentDebugConversation.account_id == account_id,
                     Conversation.is_deleted.is_(False),
                     Conversation.agent_workspace_binding_id.is_not(None),
                 )
@@ -1290,7 +1330,8 @@ class AgentAppRepository:
                 try:
                     validate_binding_generation(
                         binding,
-                        base_home_snapshot_id=draft.home_snapshot_id,
+                        # A previous Apply by another editor may have advanced the shared Home.
+                        base_home_snapshot_id=binding.base_home_snapshot_id,
                         agent_config_version_id=draft.id,
                         agent_config_version_kind=AgentConfigVersionKind.DRAFT,
                     )
