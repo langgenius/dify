@@ -1,4 +1,3 @@
-from unittest.mock import ANY, Mock
 from uuid import UUID
 
 import pytest
@@ -12,9 +11,7 @@ from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow
-from repositories.agent.creation_repository import WorkflowAgentCreationRepository
 from repositories.agent.workflow_binding_repository import binding_record, workflow_binding_scope
-from services.agent.workflow_binding_service import WorkflowAgentPublishService
 from services.agent.workflow_publish_service import (
     WorkflowAgentPublishService as LegacyWorkflowAgentPublishService,
 )
@@ -181,15 +178,11 @@ def _snapshot(*, snapshot_id: str, agent_id: str, version: int = 1) -> AgentConf
     )
 
 
-def test_inline_binding_from_another_node_is_cloned(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_inline_binding_from_another_node_is_cloned(sqlite_session: Session) -> None:
     source_agent = _inline_agent(agent_id="source-agent", workflow_id="workflow-1", node_id="source-node")
     source_snapshot = _snapshot(snapshot_id="source-snapshot", agent_id=source_agent.id)
     sqlite_session.add_all([source_agent, source_snapshot])
     sqlite_session.commit()
-    target_agent = _inline_agent(agent_id="target-agent", workflow_id="workflow-1", node_id="pasted-node")
-    target_snapshot = _snapshot(snapshot_id="target-snapshot", agent_id=target_agent.id)
-    clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr(WorkflowAgentCreationRepository, "create_workflow_agent", clone)
 
     build_workflow_agent_service(sqlite_session)._sync_agent_binding_for_node(
         draft_workflow=workflow_binding_scope(_workflow()),
@@ -205,13 +198,13 @@ def test_inline_binding_from_another_node_is_cloned(monkeypatch: pytest.MonkeyPa
     )
     sqlite_session.flush()
 
-    clone.assert_called_once()
     binding = sqlite_session.scalar(
         select(WorkflowAgentNodeBinding).where(WorkflowAgentNodeBinding.node_id == "pasted-node")
     )
     assert binding is not None
-    assert binding.agent_id == "target-agent"
-    assert binding.current_snapshot_id == "target-snapshot"
+    target = sqlite_session.scalars(select(Agent).where(Agent.workflow_node_id == "pasted-node")).one()
+    assert binding.agent_id == target.id != source_agent.id
+    assert binding.current_snapshot_id == target.active_config_snapshot_id != source_snapshot.id
     assert binding.node_job_config.workflow_prompt == "Summarize the input"
 
 
@@ -535,9 +528,7 @@ def test_inline_binding_reuses_existing_node_owned_agent(sqlite_session: Session
     assert stored.node_job_config.workflow_prompt == "Summarize"
 
 
-def test_resolve_existing_inline_binding_agent_returns_valid_agent_or_none(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
+def test_resolve_existing_inline_binding_agent_returns_valid_agent_or_none(sqlite_session: Session) -> None:
     binding = WorkflowAgentNodeBinding(
         tenant_id="tenant-1",
         app_id="app-1",
@@ -551,24 +542,23 @@ def test_resolve_existing_inline_binding_agent_returns_valid_agent_or_none(
         created_by="account-1",
     )
     resolved = _inline_agent(agent_id="agent-1", workflow_id="workflow-1", node_id="node-1")
-    resolver = Mock(return_value=resolved)
-    monkeypatch.setattr(WorkflowAgentPublishService, "_resolve_inline_agent_graph_binding", resolver)
-
-    assert (
-        build_workflow_agent_service(unbound_session)._resolve_existing_inline_binding_agent(
-            draft_workflow=workflow_binding_scope(_workflow()),
-            node_id="node-1",
-            existing_binding=binding_record(binding),
-        )
-        is resolved
+    snapshot = _snapshot(snapshot_id="snapshot-1", agent_id=resolved.id)
+    sqlite_session.add_all([resolved, snapshot])
+    sqlite_session.flush()
+    service = build_workflow_agent_service(sqlite_session)
+    workflow = workflow_binding_scope(_workflow())
+    existing = binding_record(binding)
+    result = service._resolve_existing_inline_binding_agent(
+        draft_workflow=workflow, node_id="node-1", existing_binding=existing
     )
+    assert result is not None
+    assert result.id == resolved.id
 
-    resolver.side_effect = ValueError("stale")
+    sqlite_session.delete(snapshot)
+    sqlite_session.flush()
     assert (
-        build_workflow_agent_service(unbound_session)._resolve_existing_inline_binding_agent(
-            draft_workflow=workflow_binding_scope(_workflow()),
-            node_id="node-1",
-            existing_binding=binding_record(binding),
+        service._resolve_existing_inline_binding_agent(
+            draft_workflow=workflow, node_id="node-1", existing_binding=existing
         )
         is None
     )
@@ -595,17 +585,11 @@ def test_resolve_roster_binding_rejects_unpublished_agent(sqlite_session: Sessio
         )
 
 
-def test_clone_inline_graph_binding_for_node_clones_source(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_clone_inline_graph_binding_for_node_clones_source(sqlite_session: Session) -> None:
     source_agent = _inline_agent(agent_id="source-agent", workflow_id="source-workflow", node_id="source-node")
     source_snapshot = _snapshot(snapshot_id="source-snapshot", agent_id=source_agent.id)
     sqlite_session.add_all([source_agent, source_snapshot])
     sqlite_session.commit()
-    target_agent = _inline_agent(agent_id="target-agent", workflow_id="workflow-1", node_id="target-node")
-    target_snapshot = _snapshot(snapshot_id="target-snapshot", agent_id=target_agent.id)
-    clone = Mock(return_value=(target_agent, target_snapshot))
-    monkeypatch.setattr(WorkflowAgentCreationRepository, "create_workflow_agent", clone)
 
     result = build_workflow_agent_service(sqlite_session)._clone_inline_graph_binding_for_node(
         draft_workflow=workflow_binding_scope(_workflow()),
@@ -615,17 +599,17 @@ def test_clone_inline_graph_binding_for_node_clones_source(
         account_id="account-1",
     )
 
-    assert result[0].id == target_agent.id
-    assert result[1] == "target-snapshot"
-    clone.assert_called_once_with(
-        workflow=ANY,
-        node_id="target-node",
-        metadata=ANY,
-        soul=AgentSoulConfig(),
-        source=AgentSource.WORKFLOW,
-        operation=ANY,
-        account_id="account-1",
-    )
+    agent, snapshot_id = result
+    target = sqlite_session.scalars(select(Agent).where(Agent.workflow_node_id == "target-node")).one()
+    assert target.id == agent.id != source_agent.id
+    assert target.workflow_id == "workflow-1"
+    assert target.created_by == "account-1"
+    assert target.scope == AgentScope.WORKFLOW_ONLY
+    assert target.source == AgentSource.WORKFLOW
+    snapshot = sqlite_session.get(AgentConfigSnapshot, snapshot_id)
+    assert snapshot is not None
+    assert snapshot.agent_id == target.id
+    assert snapshot.config_snapshot_dict == source_snapshot.config_snapshot_dict
 
 
 @pytest.mark.parametrize("persist_source_agent", [False, True])
