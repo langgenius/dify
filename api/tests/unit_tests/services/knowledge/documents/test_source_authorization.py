@@ -30,7 +30,7 @@ def world() -> CrawlWorld:
 
 
 class _NoActorCredentials:
-    def resolve(self, **_selection: str) -> dict[str, object]:
+    def resolve(self, **_selection: str | None) -> dict[str, object]:
         raise AssertionError("a website source needs no actor credential")
 
 

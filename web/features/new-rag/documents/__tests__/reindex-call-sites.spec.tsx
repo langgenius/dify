@@ -1,9 +1,11 @@
 import type { DocumentDisplayStatus } from '../model'
 import type { LogicalDocument } from '../models'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider } from 'jotai'
-import { DocumentActionsMenu } from '../actions-menu'
+import { useState } from 'react'
+import { DocumentActionsMenu, ReindexDocumentDialogContent } from '../actions-menu'
 import { DocumentBulkActionsToolbar } from '../bulk/toolbar'
 
 // The documents page derives all of this from its queries; here each fact is set directly.
@@ -106,14 +108,41 @@ describe('reindex from a document row', () => {
   const openMenu = (user: ReturnType<typeof userEvent.setup>, title: string) =>
     user.click(screen.getByRole('button', { name: new RegExp(`documentActions.*${title}`) }))
 
+  function DocumentRowsHarness({ documents }: { documents: LogicalDocument[] }) {
+    const [reindexDialog] = useState(() => createDialogHandle<LogicalDocument>())
+    return (
+      <>
+        {documents.map((doc) => (
+          <DocumentActionsMenu
+            key={doc.id}
+            document={doc}
+            onReindex={() => reindexDialog.openWithPayload(doc)}
+            onRemove={vi.fn()}
+            onRename={vi.fn()}
+          />
+        ))}
+        <Dialog handle={reindexDialog}>
+          {({ payload }) => (
+            <DialogContent>
+              {payload && (
+                <ReindexDocumentDialogContent
+                  document={payload}
+                  onClose={() => reindexDialog.close()}
+                />
+              )}
+            </DialogContent>
+          )}
+        </Dialog>
+      </>
+    )
+  }
+
   it('gives a row its confirmation, and the action behind it, only once a reindex is asked for', async () => {
     state.statuses.set('c', 'failed')
     const user = userEvent.setup()
     render(
       <Provider store={createStore()}>
-        <DocumentActionsMenu document={row('a', 'Alpha')} onRemove={vi.fn()} />
-        <DocumentActionsMenu document={row('b', 'Beta')} onRemove={vi.fn()} />
-        <DocumentActionsMenu document={row('c', 'Gamma')} onRemove={vi.fn()} />
+        <DocumentRowsHarness documents={[row('a', 'Alpha'), row('b', 'Beta'), row('c', 'Gamma')]} />
       </Provider>,
     )
     expect(actions.useReindexDocumentAction).not.toHaveBeenCalled()
@@ -146,7 +175,7 @@ describe('reindex from a document row', () => {
     const user = userEvent.setup()
     render(
       <Provider store={createStore()}>
-        <DocumentActionsMenu document={row('a', 'Alpha')} onRemove={vi.fn()} />
+        <DocumentRowsHarness documents={[row('a', 'Alpha')]} />
       </Provider>,
     )
     for (const expectedRuns of [1, 2]) {
@@ -158,12 +187,13 @@ describe('reindex from a document row', () => {
     }
   })
 
+  // spec: knowledge-documents/re-index-becomes-impossible-while-the-confirmation-is-open
   it('withdraws the question when the row can no longer be reindexed', async () => {
     const user = userEvent.setup()
     const store = createStore()
     const view = render(
       <Provider store={store}>
-        <DocumentActionsMenu document={row('a', 'Alpha')} onRemove={vi.fn()} />
+        <DocumentRowsHarness documents={[row('a', 'Alpha')]} />
       </Provider>,
     )
     await openMenu(user, 'Alpha')
@@ -178,7 +208,7 @@ describe('reindex from a document row', () => {
     })
     view.rerender(
       <Provider store={store}>
-        <DocumentActionsMenu document={row('a', 'Alpha')} onRemove={vi.fn()} />
+        <DocumentRowsHarness documents={[row('a', 'Alpha')]} />
       </Provider>,
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -211,6 +241,7 @@ describe('reindex of the selected documents', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-documents/re-index-becomes-impossible-while-the-confirmation-is-open
   it('withdraws the question when the selection can no longer be reindexed, for good', async () => {
     const user = userEvent.setup()
     const store = renderToolbar()

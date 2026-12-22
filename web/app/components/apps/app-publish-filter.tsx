@@ -1,10 +1,12 @@
 'use client'
 
+import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { AppListUrlQuery } from './query-params'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -18,7 +20,7 @@ type AppPublishStatus = AppListUrlQuery['published']
 
 type AppPublishFilterProps = {
   value: AppPublishStatus
-  onValueChange: (value: AppPublishStatus) => void
+  onValueChange: (value: AppPublishStatus, eventDetails: SelectChangeEventDetails) => void
 }
 
 export function AppPublishFilter({ value, onValueChange }: AppPublishFilterProps) {
@@ -55,8 +57,8 @@ export function AppPublishFilter({ value, onValueChange }: AppPublishFilterProps
     <Select<AppPublishStatus>
       items={options}
       value={value}
-      onValueChange={(nextValue) => {
-        if (nextValue !== null) onValueChange(nextValue)
+      onValueChange={(nextValue, eventDetails) => {
+        if (nextValue !== null) onValueChange(nextValue, eventDetails)
       }}
     >
       <span id={scopeHintId} className="sr-only">
@@ -70,6 +72,7 @@ export function AppPublishFilter({ value, onValueChange }: AppPublishFilterProps
         <SelectValue className="text-text-tertiary">
           {isFiltered ? undefined : publishStatusLabel}
         </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent className="w-55">
         <div aria-hidden="true" className="px-2.5 pt-1.5 pb-1 system-xs-regular text-text-tertiary">

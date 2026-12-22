@@ -8,7 +8,6 @@ import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
-import { uninstallPlugin } from '@/service/plugins'
 import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
@@ -61,6 +60,13 @@ const Installed = ({
     consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
   )
 
+  const { mutateAsync: uninstallPlugin } = useMutation(
+    consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions({
+      // The failed step shows the reason itself.
+      meta: { errorToast: false },
+    }),
+  )
+
   const { check, stop } = checkTaskStatus()
 
   const handleCancel = () => {
@@ -76,7 +82,13 @@ const Installed = ({
 
     try {
       if (hasInstalled) {
-        await uninstallPlugin(installedInfoPayload.installedId, { preserveCredentials: true })
+        // Replacing an installed package keeps its credentials for the new version.
+        await uninstallPlugin({
+          body: {
+            plugin_installation_id: installedInfoPayload.installedId,
+            preserve_credentials: true,
+          },
+        })
       }
 
       const response = await installPackageFromLocal({

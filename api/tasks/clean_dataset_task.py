@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
+from core.workflow.file_reference import resolve_local_file_record_id
 from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_storage import storage
 from models import WorkflowType
@@ -33,11 +34,13 @@ from models.dataset import (
     Pipeline,
     SegmentAttachmentBinding,
 )
-from models.enums import TagType
+from models.enums import DataSourceType, TagType
 from models.file_scan import FileScanPolicy
 from models.model import Tag, TagBinding
 from models.workflow import Workflow
 from repositories.file.upload_file_repository import UploadFileRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app_storage_cleanup_service import cleanup_workflow_execution_storage
 from services.dataset_knowledge_fs_upgrade_file_lease import reserve_upgrade_file_cleanup
 from services.file_adapters import build_upload_file_reclaimer
 from services.file_reference_parser import trusted_upload_file_ids
@@ -164,7 +167,11 @@ def _delete_segments(*, tenant_id: str, dataset_id: str) -> None:
 
 
 def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
-    """Delete document batches and reclaim only globally unreferenced source files."""
+    """Delete document batches after their dataset is removed.
+
+    Resolve both import and local pipeline sources before removing the documents.
+    Shared files are retained. A failed reference check rolls back the batch.
+    """
 
     while True:
         with session_factory.create_session() as session, session.begin():
@@ -183,7 +190,9 @@ def _delete_documents(*, tenant_id: str, dataset_id: str) -> None:
                 source_info = document.data_source_info_dict
                 file_ids.extend(pending_upload_cleanup_ids(source_info))
                 file_id = source_info.get("upload_file_id")
-                if isinstance(file_id, str):
+                if document.data_source_type == DataSourceType.LOCAL_FILE:
+                    file_id = resolve_local_file_record_id(source_info) or file_id
+                if isinstance(file_id, str) and file_id:
                     file_ids.append(file_id)
 
             session.execute(
@@ -237,7 +246,32 @@ def _delete_remaining_attachments(*, tenant_id: str, dataset_id: str) -> None:
             _delete_unreferenced_files_in_session(session, tenant_id=tenant_id, file_ids=attachment_ids)
 
 
-def _delete_dataset_scoped_rows(*, tenant_id: str, dataset_id: str, pipeline_id: str | None) -> None:
+def _delete_pipeline(*, tenant_id: str, pipeline_id: str) -> None:
+    """Clean a removed dataset's pipeline before reclaiming its source files.
+
+    Delete the definitions to close admission to new runs. Clean durable run and
+    node data next, keeping storage lookup rows on failure. Retries use the
+    pipeline ID captured before deletion even after the definitions are gone.
+    """
+    with session_factory.create_session() as session, session.begin():
+        session.execute(delete(Pipeline).where(Pipeline.tenant_id == tenant_id, Pipeline.id == pipeline_id))
+        session.execute(
+            delete(Workflow).where(
+                Workflow.tenant_id == tenant_id,
+                Workflow.app_id == pipeline_id,
+                Workflow.type == WorkflowType.RAG_PIPELINE,
+            )
+        )
+
+    cleanup_workflow_execution_storage(tenant_id, pipeline_id)
+    sessions = session_factory.get_session_maker()
+    nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(sessions)
+    runs = WorkflowRepositoryFactory.create_api_workflow_run_repository(sessions)
+    nodes.delete_executions_by_app(tenant_id=tenant_id, app_id=pipeline_id, batch_size=_DELETE_BATCH_SIZE)
+    runs.delete_runs_by_app(tenant_id=tenant_id, app_id=pipeline_id, batch_size=_DELETE_BATCH_SIZE)
+
+
+def _delete_dataset_scoped_rows(*, tenant_id: str, dataset_id: str) -> None:
     """Delete the remaining tenant-scoped relation rows."""
 
     with session_factory.create_session() as session, session.begin():
@@ -294,15 +328,6 @@ def _delete_dataset_scoped_rows(*, tenant_id: str, dataset_id: str, pipeline_id:
                 FileScanPolicy.scope_id == dataset_id,
             )
         )
-        if pipeline_id:
-            session.execute(delete(Pipeline).where(Pipeline.tenant_id == tenant_id, Pipeline.id == pipeline_id))
-            session.execute(
-                delete(Workflow).where(
-                    Workflow.tenant_id == tenant_id,
-                    Workflow.app_id == pipeline_id,
-                    Workflow.type == WorkflowType.RAG_PIPELINE,
-                )
-            )
 
 
 def _run_step(dataset_id: str, name: str, step: Callable[[], None]) -> None:
@@ -365,6 +390,9 @@ def clean_dataset_task(
                 )
             index_cleanup_done = True
 
+        # Pipeline history can still reference the uploads in the dataset.
+        if pipeline_id:
+            _run_step(dataset_id, "pipeline", lambda: _delete_pipeline(tenant_id=tenant_id, pipeline_id=pipeline_id))
         _run_step(dataset_id, "children", lambda: _delete_child_chunks(tenant_id=tenant_id, dataset_id=dataset_id))
         _run_step(dataset_id, "segments", lambda: _delete_segments(tenant_id=tenant_id, dataset_id=dataset_id))
         _run_step(dataset_id, "documents", lambda: _delete_documents(tenant_id=tenant_id, dataset_id=dataset_id))
@@ -376,11 +404,7 @@ def clean_dataset_task(
         _run_step(
             dataset_id,
             "dataset metadata",
-            lambda: _delete_dataset_scoped_rows(
-                tenant_id=tenant_id,
-                dataset_id=dataset_id,
-                pipeline_id=pipeline_id,
-            ),
+            lambda: _delete_dataset_scoped_rows(tenant_id=tenant_id, dataset_id=dataset_id),
         )
     except Exception as exc:
         if self.request.retries >= _MAX_RETRIES:

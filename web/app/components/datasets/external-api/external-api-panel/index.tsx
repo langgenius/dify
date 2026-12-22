@@ -13,8 +13,7 @@ import { ExternalApiDialogContent } from '@/app/components/datasets/external-api
 import { useSaveExternalApi } from '@/app/components/datasets/external-api/external-api-modal/use-save-external-api'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import { consoleQuery } from '@/service/console'
-import { fetchExternalAPI } from '@/service/datasets'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import ExternalKnowledgeAPICard from '../external-knowledge-api-card'
 import DeleteExternalApiDialog from './delete-external-api-dialog'
@@ -33,7 +32,10 @@ const ExternalAPIPanel = ({ canManageExternalKnowledgeApi, onClose }: ExternalAP
   const details = useMutation({
     networkMode: 'always',
     meta: { errorToast: false },
-    mutationFn: (apiTemplateId: string) => fetchExternalAPI({ apiTemplateId }),
+    mutationFn: (apiTemplateId: string) =>
+      consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get({
+        params: { external_knowledge_api_id: apiTemplateId },
+      }),
   })
   const save = useSaveExternalApi()
   const externalKnowledgeApiQueryOptions =

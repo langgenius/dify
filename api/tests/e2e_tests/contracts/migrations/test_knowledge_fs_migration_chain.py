@@ -14,6 +14,7 @@ from tests.helpers.builder_migration import (
     FILE_TRANSFER_REVISION,
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
+    resolve_single_head_after_final_merge,
 )
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
@@ -44,10 +45,10 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
-    head = scripts.get_revision(FINAL_MERGE_REVISION)
-    assert head is not None
-    assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
+    resolve_single_head_after_final_merge(scripts)
+    final_merge = scripts.get_revision(FINAL_MERGE_REVISION)
+    assert final_merge is not None
+    assert final_merge.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
     file_transfer = scripts.get_revision(FILE_TRANSFER_REVISION)
     assert file_transfer is not None
     assert file_transfer.down_revision == EXTERNAL_AGENT_REVISION

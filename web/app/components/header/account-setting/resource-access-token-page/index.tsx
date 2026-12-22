@@ -5,7 +5,7 @@ import type { DeleteTokenParams, DialogState } from './types'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -33,7 +33,7 @@ export default function ResourceAccessTokenPage() {
   const { t } = useTranslation(['common', 'accountSettings'])
   const [page, setPage] = useState(1)
   const [searchText, setSearchText] = useState('')
-  const debouncedSearchText = useDebounce(searchText.trim(), { wait: 300 })
+  const debouncedSearchText = useDebouncedValue(searchText.trim(), 300)
   const [dialogState, setDialogState] = useState<DialogState | null>(null)
   const queryClient = useQueryClient()
   const createButtonRef = useRef<HTMLButtonElement>(null)

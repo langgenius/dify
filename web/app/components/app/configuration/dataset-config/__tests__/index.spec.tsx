@@ -13,7 +13,6 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -26,10 +25,17 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetConfig from '../index'
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: vi.fn().mockResolvedValue({}),
-}))
+const updateDatasetSetting = vi.fn().mockResolvedValue({})
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => updateDatasetSetting(input),
+    }),
+  }
+})
 
 type Configuration = ReturnType<typeof createDebugConfigurationFixture>
 const metadataKey = 'workflowModels.nodes.knowledgeRetrieval.metadata'
@@ -222,7 +228,7 @@ describe('DatasetConfig', () => {
     ])
     expect(updateDatasetSetting).toHaveBeenCalledWith(
       expect.objectContaining({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({ name: 'Updated dataset' }),
       }),
     )

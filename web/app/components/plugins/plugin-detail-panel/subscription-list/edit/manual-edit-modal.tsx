@@ -62,7 +62,7 @@ export const ManualEditModal = ({ open = true, onClose, subscription, pluginDeta
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <ManualEditModalContent
           onClose={onClose}
           subscription={subscription}
@@ -78,10 +78,9 @@ function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
 
   const propertiesSchema = useMemo<ParametersSchema[]>(
     () => detail?.declaration?.trigger?.subscription_schema || [],

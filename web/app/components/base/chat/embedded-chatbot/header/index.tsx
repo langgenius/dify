@@ -13,7 +13,7 @@ import WebAppConnectionControls from '@/app/components/share/connections/webapp-
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { isClient } from '@/utils/client'
 import { useEmbeddedChatbotContext } from '../context'
-import { CssTransform } from '../theme/utils'
+import { cssTransform } from '../theme/utils'
 
 type IHeaderProps = {
   isBelowSm?: boolean
@@ -178,14 +178,17 @@ const Header = ({
 
   return (
     <div
-      className={cn('flex h-14 shrink-0 items-center justify-between rounded-t-2xl px-3')}
-      style={CssTransform(theme?.headerBorderBottomStyle ?? '')}
+      className="flex h-14 shrink-0 items-center justify-between px-3"
+      style={{
+        ...cssTransform(theme?.backgroundHeaderColorStyle ?? ''),
+        ...cssTransform(theme?.headerBorderBottomStyle ?? ''),
+      }}
     >
       <div className="flex grow items-center space-x-3">
         {customerIcon}
         <div
           className="truncate system-md-semibold"
-          style={CssTransform(theme?.colorFontOnHeaderStyle ?? '')}
+          style={cssTransform(theme?.colorFontOnHeaderStyle ?? '')}
         >
           {title}
         </div>

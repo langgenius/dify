@@ -101,7 +101,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
                 variant="ghost"
                 className="h-auto max-w-full min-w-0 gap-0 rounded-full p-0.5 data-popup-open:bg-state-base-hover"
               >
-                <Avatar size="sm" className="rounded-full" aria-hidden="true">
+                <Avatar size="sm" aria-hidden="true">
                   <AvatarImage keepMounted src={accountProfile?.avatar_url ?? undefined} alt="" />
                   <AvatarFallback>{getAvatarInitial(accountProfile?.name)}</AvatarFallback>
                 </Avatar>

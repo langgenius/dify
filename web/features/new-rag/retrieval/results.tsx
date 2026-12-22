@@ -313,13 +313,13 @@ export function FailedResult({
       {recovery ? (
         <Link
           href={recovery.href}
-          className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'shrink-0')}
+          className={cn(buttonVariants({ size: 'sm', variant: 'secondary' }), 'shrink-0')}
         >
           {recovery.label}
         </Link>
       ) : onRetry ? (
         <Button
-          size="small"
+          size="sm"
           variant="secondary"
           className="shrink-0"
           loading={pending}

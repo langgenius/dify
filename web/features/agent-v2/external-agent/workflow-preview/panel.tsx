@@ -253,6 +253,7 @@ export function ExternalAgentWorkflowPreviewPanel({
       />
       <div className="border-b border-divider-subtle">
         <AgentOutputVariables
+          showHelp
           disabled={nodesReadOnly}
           isOutputDefaultValid={isExternalOutputDefaultValid}
           reservedOutputNames={externalReservedOutputNames}

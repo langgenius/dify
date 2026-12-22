@@ -1,9 +1,9 @@
 'use client'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {
   BuiltInMetadataItem,
   MetadataItemWithValueLength,
 } from '@/app/components/datasets/metadata/types'
-import type { SortType } from '@/service/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'

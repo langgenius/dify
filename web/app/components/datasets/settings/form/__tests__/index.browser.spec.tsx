@@ -2,9 +2,10 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import DatasetDetailLayout from '@/app/(console)/datasets/[datasetId]/layout-main'
+import SettingsPage from '@/app/(console)/datasets/[datasetId]/settings/page'
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import app from '@/i18n/locales/en-US/app.json'
@@ -19,7 +20,6 @@ import { apiError, hold, installFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createTestNavigation } from '@/test/next-navigation'
 import { DatasetACLPermission } from '@/utils/permission'
-import Form from '../index'
 
 vi.unmock('react-i18next')
 
@@ -113,9 +113,7 @@ async function setup(
         <NuqsTestingAdapter>
           <div className="flex h-screen flex-col">
             <DatasetDetailLayout datasetId={TEST_DATASET_ID}>
-              <div className="h-full overflow-auto">
-                <Form />
-              </div>
+              <SettingsPage />
             </DatasetDetailLayout>
           </div>
           <AppToaster />
@@ -244,6 +242,35 @@ it('keeps the permission field label and saves the selected visibility', async (
     expect.objectContaining({ body: expect.objectContaining({ permission: 'all_team_members' }) }),
   )
 })
+
+it.each(['policy.onUnavailable', 'policy.onUnscannable'] as const)(
+  'keeps the settings page scrollable after choosing a file scan fallback for %s',
+  async (policy) => {
+    await page.viewport(1100, 520)
+    const screen = await setup({}, { fileScanEnabled: true })
+    const heading = screen.getByRole('heading', { name: datasetSettings.title })
+    await expect.element(heading).toBeInViewport()
+    const scan = screen.getByRole('switch', { name: fileScan['policy.enable'] })
+    await heading.wheel({ delta: { y: 2000 } })
+    await expect.element(scan).toBeInViewport()
+    await scan.click()
+    const group = screen.getByRole('radiogroup', { name: fileScan[policy] })
+    const allow = group.getByRole('radio', { name: fileScan['policy.allow'] })
+    await expect.element(allow).toBeEnabled()
+    await scan.wheel({ delta: { y: 2000 } })
+    await expect.element(heading).not.toBeInViewport()
+    await expect.element(allow).toBeInViewport({ ratio: 1 })
+
+    // Label clicks focus the native input. Clicking only the visible radio misses this path.
+    const top = allow.element().getBoundingClientRect().top
+    await group.getByText(fileScan['policy.allow']).click()
+    await expect.element(allow).toBeChecked()
+    expect(allow.element().getBoundingClientRect().top).toBeCloseTo(top, 0)
+
+    await allow.wheel({ delta: { y: -2000 } })
+    await expect.element(heading).toBeInViewport({ ratio: 1 })
+  },
+)
 
 it('saves the file scan policy with the page Save button', async () => {
   const screen = await setup({}, { fileScanEnabled: true })

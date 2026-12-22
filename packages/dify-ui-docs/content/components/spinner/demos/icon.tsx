@@ -1,15 +1,11 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 export function SpinnerIconDemo() {
   const [loading, setLoading] = React.useState(false)
-
-  React.useEffect(() => {
-    if (!loading) return
-    const timer = setTimeout(() => setLoading(false), 2000)
-    return () => clearTimeout(timer)
-  }, [loading])
+  const loadingTimeout = useTimeout()
 
   return (
     <IconButton
@@ -19,7 +15,10 @@ export function SpinnerIconDemo() {
       size="lg"
       disabled={loading}
       focusableWhenDisabled
-      onClick={() => setLoading(true)}
+      onClick={() => {
+        setLoading(true)
+        loadingTimeout.start(2000, () => setLoading(false))
+      }}
     >
       {loading ? (
         <SpinnerIcon />

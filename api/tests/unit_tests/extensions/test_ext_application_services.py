@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
-from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock, call, create_autospec, patch
 from uuid import uuid4
@@ -58,6 +57,7 @@ from models.provider import Provider, ProviderCredential, TenantDefaultModel
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.site_command_repository import AppSiteCommandRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
@@ -72,13 +72,15 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
+from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
+from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services import audio_provider_gateway, recommended_app_catalog_gateway
+from services import recommended_app_catalog_gateway
 from services.account import forgot_password_service as account_forgot_password_service
 from services.account.adapters import (
     BillingAccountActivationEligibility,
@@ -107,9 +109,12 @@ from services.account.oauth_adapters import (
     RedisOAuthAccountClaimLock,
     WorkspaceProvisioningOAuthGateway,
 )
+from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.api_key_service import AppApiKeyService
+from services.app.audio import provider_gateway as audio_provider_gateway
+from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
 from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
@@ -120,7 +125,6 @@ from services.app_scoped_end_user_query_service import AppScopedEndUserQueryServ
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
 from services.app_tracing_config_service import AppTracingConfigService
-from services.audio_types import AudioAppRef, AudioOutput, AudioUpload
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
 from services.compliance_download_service import ComplianceDownloadService
@@ -139,7 +143,8 @@ from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGat
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
-from services.enterprise.enterprise_service import EnterpriseService
+from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
+from services.entities.message_entities import MessageAccount
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError, EnterpriseServiceError
 from services.file_service import FileService
 from services.file_transfer import (
@@ -184,6 +189,14 @@ from services.oauth_device_application_service import OAuthDeviceApplicationServ
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
+from services.rag_pipeline.dsl.adapters import (
+    KnowledgeConfigurationSettingsReader,
+    PluginPipelineDependencies,
+    RemoteDslSourceFetcher,
+    sync_pipeline_dataset_creator_access,
+)
+from services.rag_pipeline.dsl.exporting import PipelineDslExportService
+from services.rag_pipeline.dsl.importing import PipelineDslImportService
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.tag_application_service import TagApplicationService
@@ -479,6 +492,10 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(transfers, AppTransferGateway)
     assert services.recommended_app_packages._exporter is transfers._agent_packages
     assert services.agent_invite_options._store is transfers._agent_packages._store
+    assert isinstance(services.agent_difyctl_pat, AgentDifyctlPatService)
+    assert isinstance(services.agent_difyctl_pat._store, AgentDifyctlPatRepository)
+    assert services.agent_difyctl_pat._store._sessions is sqlite_session_factory
+    assert services.agent_difyctl_pat._personal_access_tokens is services.personal_access_tokens
 
     assert services.rbac.resources._apps is services.apps.console._apps
     assert services.rbac.queries._apps is services.rbac.resources._apps
@@ -568,6 +585,36 @@ def test_build_application_services_wires_tag_boundary(
     )
 
     assert isinstance(services.tags, TagApplicationService)
+
+
+def test_build_application_services_wires_pipeline_dsl(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    services = ext_application_services.build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=DeploymentEdition.COMMUNITY,
+        initialization_password="",
+        redis=_redis(),
+    )
+
+    importing = services.knowledge.pipeline.importing
+    exporting = services.knowledge.pipeline.exporting
+    assert isinstance(importing, PipelineDslImportService)
+    assert isinstance(exporting, PipelineDslExportService)
+    assert isinstance(importing._pipelines, SQLAlchemyPipelineDslRepository)
+    assert isinstance(importing._pending_imports, RedisPipelineDslImportStore)
+    assert isinstance(importing._dependencies, PluginPipelineDependencies)
+    assert isinstance(importing._knowledge_index_settings, KnowledgeConfigurationSettingsReader)
+    assert isinstance(importing._sources, RemoteDslSourceFetcher)
+    assert importing._grant_creator_access is sync_pipeline_dataset_creator_access
+    # Import and export share one repository and one dependency adapter, whose records are the pending-import store.
+    assert exporting._pipelines is importing._pipelines
+    assert exporting._dependencies is importing._dependencies
+    assert importing._dependencies._records is importing._pending_imports
+
+    dataset_creation = services.knowledge.pipeline.datasets._importer
+    assert dataset_creation._importer is importing
+    assert dataset_creation._restrict_to_creator == importing._initialize_private_dataset
 
 
 def test_build_application_services_wires_api_based_extension_boundary(
@@ -1273,7 +1320,7 @@ def test_build_application_services_groups_dataset_services_and_reuses_repositor
     assert isinstance(actor_credentials, ActorAwareDatasourceCredentialGateway)
     assert actor_credentials is notion_resolver._actor_credentials
     assert services.data_sources.providers._credentials is actor_credentials._credentials
-    assert services.knowledge.pipeline_generator._datasource_providers is services.data_sources.providers
+    assert services.knowledge.pipeline_generator._credentials is actor_credentials
     assert notion_resolver._stored_credentials is not notion_resolver._actor_credentials
     assert services.workspaces.member_queries._members is dataset_access._workspace_roles
 
@@ -1385,7 +1432,10 @@ def test_build_application_services_wires_trial_app_usage(
     app_id = str(uuid4())
     account_id = str(uuid4())
 
-    services.trial_apps.usage.record(app_id=app_id, account_id=account_id)
+    with sqlite_session_factory.begin() as session:
+        session.add(TrialApp(app_id=app_id, tenant_id=str(uuid4())))
+    with services.trial_apps.usage.reserve(app_id=app_id, account_id=account_id):
+        pass
 
     with sqlite_session_factory() as session:
         record = session.scalar(
@@ -1614,7 +1664,7 @@ def test_app_audio_uses_the_configured_database_and_app_owner(
     )
     app_id, tenant_id, account_id = str(uuid4()), str(uuid4()), str(uuid4())
     with sqlite_session_factory.begin() as session:
-        config = AppModelConfig(app_id=app_id, speech_to_text='{"enabled":true}')
+        config = AppModelConfig(app_id=app_id, speech_to_text='{"enabled":true}', text_to_speech='{"enabled":true}')
         session.add(config)
         session.flush()
         session.add(
@@ -1644,16 +1694,14 @@ def test_app_audio_uses_the_configured_database_and_app_owner(
     monkeypatch.setattr(audio_provider_gateway, "speech_to_text", transcribe)
     monkeypatch.setattr(audio_provider_gateway, "text_to_speech", synthesize)
     admitted = services.trial_apps.access.get_access(app_id=app_id, account_id=account_id)
-    assert services.app_audio.transcript_asr(
+    assert services.apps.audio.transcript_asr(
         app=AudioAppRef(admitted.app_id, admitted.tenant_id, admitted.app_mode),
         audio=AudioUpload(stream=BytesIO(b"audio"), mime_type="audio/mp3"),
     ) == {"text": "transcript"}
-    assert services.app_audio.transcript_tts(
+    assert services.apps.audio.transcript_tts(
         app=AudioAppRef(admitted.app_id, admitted.tenant_id, admitted.app_mode),
-        account_id=account_id,
-        text=" read ",
-        voice="voice",
-        message_id=None,
+        actor=MessageAccount(account_id),
+        request=SpeechRequest(" read ", "voice", None),
     ) == AudioOutput(data=b"audio", mime_type="audio/mpeg")
 
 
@@ -1750,7 +1798,7 @@ def test_build_application_services_adapts_enterprise_webapp_access_mode(
         patch("extensions.ext_application_services.SystemFeatureService.is_webapp_auth_enabled", return_value=True),
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-            return_value=SimpleNamespace(access_mode="private_all"),
+            return_value=WebAppSettings(accessMode="private_all"),
         ) as get_access_mode,
     ):
         services = ext_application_services.build_application_services(
@@ -1860,7 +1908,7 @@ def test_build_application_services_wires_webapp_permission(
         ) as enabled,
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.get_app_access_mode_by_id",
-            return_value=SimpleNamespace(access_mode="private"),
+            return_value=WebAppSettings(accessMode="private"),
         ) as get_access_mode,
         patch(
             "extensions.ext_application_services.EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp",
@@ -1878,12 +1926,7 @@ def test_build_application_services_wires_webapp_permission(
 
     assert requires_permission is True
     assert allowed is False
-    enabled.assert_has_calls(
-        [
-            call(deployment_edition=DeploymentEdition.COMMUNITY),
-            call(deployment_edition=DeploymentEdition.COMMUNITY),
-        ]
-    )
+    enabled.assert_called_with(deployment_edition=DeploymentEdition.COMMUNITY)
     get_access_mode.assert_called_once_with("app-1")
     is_user_allowed.assert_called_once_with("user-1", "app-1")
 

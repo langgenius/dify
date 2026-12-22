@@ -15,7 +15,7 @@ export default async function Layout({
   return (
     <Fragment>
       <ConsoleRuntimeProviders>
-        <div className="flex h-dvh flex-col overflow-hidden">
+        <div className="flex h-dvh flex-col overflow-clip">
           <ConsoleContextProviders>
             <MainNavLayout detailSidebar={detailSidebar}>{children}</MainNavLayout>
             <ConsoleGlobalMounts />

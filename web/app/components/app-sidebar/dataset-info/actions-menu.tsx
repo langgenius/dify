@@ -7,6 +7,8 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-dataset-confirmation'
+import RenameDatasetModal from '@/app/components/datasets/rename-modal'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -18,8 +20,6 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
-import { DeleteDatasetConfirmation } from '../../datasets/delete-dataset-confirmation'
-import RenameDatasetModal from '../../datasets/rename-modal'
 
 type DropDownProps = {
   expand: boolean

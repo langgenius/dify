@@ -5,7 +5,7 @@ import { useDocLink } from '@/context/i18n'
 const FailBranchCard = ({
   learnMorePlacement = 'inline',
 }: {
-  learnMorePlacement?: 'inline' | 'below'
+  learnMorePlacement?: 'inline' | 'below' | 'hidden'
 }) => {
   const { t } = useTranslation(['workflow'])
   const docLink = useDocLink()

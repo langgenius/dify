@@ -334,7 +334,7 @@ const TextGenerationSidebar = ({
                       orientation="vertical"
                       className="hidden h-4 not-last:block"
                     />
-                    <BuildAppLink variant="footer" />
+                    <BuildAppLink entryPoint="web_app" variant="footer" />
                   </>
                 )}
               </div>

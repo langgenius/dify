@@ -8,7 +8,8 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { checkJinaReaderTaskStatus, createJinaReaderTask } from '@/service/datasets'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
 import CrawledResult from '../base/crawled-result'
@@ -105,9 +106,12 @@ const JinaReader = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string) => {
+    async function pollCrawlStatus(jobId: string) {
       try {
-        const res = (await checkJinaReaderTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.jinaReader },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -137,7 +141,7 @@ const JinaReader = ({
         })
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (e: any) {
         return {
           isError: true,
@@ -163,9 +167,8 @@ const JinaReader = ({
       setControlFoldOptions(Date.now())
       try {
         const startTime = Date.now()
-        const res = (await createJinaReaderTask({
-          url,
-          options: crawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: crawlOptions, provider: DataSourceProvider.jinaReader },
         })) as any
         if (res.data) {
           const { title, content, description, url } = res.data

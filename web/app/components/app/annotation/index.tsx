@@ -8,7 +8,7 @@ import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
@@ -27,12 +27,12 @@ import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { ANNOTATION_DEFAULT, APP_PAGE_LIMIT } from '@/config'
 import { useDocLink } from '@/context/i18n'
+import { LogPageTitle } from '@/features/logs/log-page-title'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { sleep } from '@/utils'
 import { getErrorMessage } from '@/utils/error-message'
-import PageTitle from '../log-annotation/page-title'
 import Filter from './filter'
 import HeaderOpts from './header-opts'
 import { List } from './list'
@@ -60,7 +60,7 @@ function Annotation({ appDetail }: AnnotationProps) {
   const [currPage, setCurrPage] = useState(0)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const debouncedQueryParams = useDebounce(queryParams, { wait: 500 })
+  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
 
   const annotationSettingInput = { params: { app_id: appDetail.id } }
   const { data: annotationConfig } = useQuery(
@@ -149,7 +149,7 @@ function Annotation({ appDetail }: AnnotationProps) {
 
   return (
     <div className="flex h-full flex-col">
-      <PageTitle
+      <LogPageTitle
         title={t(($) => $.title, { ns: 'appAnnotation' })}
         description={t(($) => $['noData.description'], { ns: 'appAnnotation' })}
         learnMoreHref={docLink('/use-dify/monitor/annotation-reply')}

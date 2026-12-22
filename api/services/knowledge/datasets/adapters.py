@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.helper.name_generator import generate_incremental_name
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from enums import CloudPlan
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -27,7 +26,7 @@ from repositories.knowledge.dataset_read_repository import (
     list_visible_datasets,
     list_visible_datasets_by_ids,
 )
-from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository, _get_dataset
+from repositories.knowledge.dataset_repository import _get_dataset
 from repositories.knowledge.document_query_repository import (
     get_document_segment_counts,
     get_error_documents,
@@ -54,6 +53,7 @@ from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
 from services.rbac import contracts as rbac_contracts
 from services.rbac.members import MemberService
 from services.tag_application_service import TagTargetQuery
+from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
 
 
 def require_dataset(session: Session, ref: DatasetRef) -> Dataset:
@@ -102,13 +102,11 @@ class SQLAlchemyDatasetOperations:
         tags: TagTargetQuery,
         app_queries: RelatedApps,
         members: MemberService,
-        datasets: SQLAlchemyDatasetRepository,
     ) -> None:
         self._sessions = session_factory
         self._tags = tags
         self._app_queries = app_queries
         self._members_service = members
-        self._datasets = datasets
 
     def visibility(self, context: RequestContext) -> DatasetVisibility:
         permissions = self._members_service.permissions(context.active_workspace_id, context.account_id)
@@ -295,11 +293,12 @@ class SQLAlchemyDatasetOperations:
     def initialize_creator_access(context: RequestContext, dataset_id: str) -> None:
         if not dify_config.RBAC_ENABLED:
             return
+        auto_include = dify_config.RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS
         rbac_service.RBACService.DatasetAccess.replace_whitelist(
             context.active_workspace_id,
             context.account_id,
             dataset_id,
-            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=False),
+            rbac_contracts.ReplaceMemberBindings(automatic_include_workspace_members=auto_include),
         )
         rbac_service.sync_creator_access_policy_member_bindings(
             context.active_workspace_id,
@@ -307,6 +306,10 @@ class SQLAlchemyDatasetOperations:
             rbac_contracts.RBACResourceType.DATASET,
             dataset_id,
         )
+        if auto_include:
+            initialize_created_app_rbac_access_task.delay(
+                context.active_workspace_id, context.account_id, dataset_id=dataset_id
+            )
 
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord:
         with self._sessions() as session:
@@ -315,9 +318,6 @@ class SQLAlchemyDatasetOperations:
             if dataset.permission == DatasetPermissionEnum.PARTIAL_TEAM:
                 result["partial_member_list"] = self._members(session, ref)
             return _normalize_provider(result)
-
-    def next_rag_pipeline_dataset_name(self, tenant_id: str) -> str:
-        return generate_incremental_name(self._datasets.list_names(tenant_id), "Untitled")
 
     def is_in_use(self, ref: DatasetRef) -> bool:
         with self._sessions() as session:

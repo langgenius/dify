@@ -1,6 +1,6 @@
 'use client'
 
-import type { DialogPopupProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
+import type { DialogPopupProps, DialogProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { StepByStepTourTaskId, StepByStepTourTaskView } from './types'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -15,8 +15,16 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
-import { createContext, use, useEffect, useId, useRef } from 'react'
-import { waitForAccessibleElement } from './wait-for-accessible-element'
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 type TourChecklistContextValue = {
   popupRef: RefObject<HTMLDivElement | null>
@@ -32,9 +40,7 @@ function useTourChecklistContext() {
   return context
 }
 
-type TourChecklistProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type TourChecklistProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   children: ReactNode
 }
 
@@ -42,18 +48,23 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
   const popupRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
+  const contextValue = useMemo(
+    () => ({ popupRef, titleId, triggerRef }),
+    [popupRef, titleId, triggerRef],
+  )
 
   return (
     <Dialog
       modal={false}
       open={open}
-      onOpenChange={(nextOpen, { event, reason }) => {
+      onOpenChange={(nextOpen, details) => {
         if (nextOpen) {
-          onOpenChange(true)
+          onOpenChange(true, details)
           return
         }
         // Only the checklist's own keyboard exits minimize it: Escape from inside it or its
         // trigger, and Tab past it through a focus guard. Outside presses keep it open.
+        const { event, reason } = details
         const target = event.target instanceof Element ? event.target : null
         const escapedFromChecklist =
           reason === 'escape-key' &&
@@ -62,12 +73,14 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
           )
         const tabbedOut =
           reason === 'focus-out' && Boolean(target?.hasAttribute('data-base-ui-focus-guard'))
-        if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) onOpenChange(false)
+        if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) {
+          onOpenChange(false, details)
+          return
+        }
+        details.cancel()
       }}
     >
-      <TourChecklistContext value={{ popupRef, titleId, triggerRef }}>
-        {children}
-      </TourChecklistContext>
+      <TourChecklistContext value={contextValue}>{children}</TourChecklistContext>
     </Dialog>
   )
 }
@@ -157,6 +170,8 @@ export function TourChecklistBody({
   onStartTask,
   onUncompleteTask,
 }: TourChecklistBodyProps) {
+  const [promptShownOnOpen] = useState(() => Boolean(completionPrompt))
+
   return (
     <>
       <div className="flex w-full shrink-0 flex-col gap-2 px-4 pt-4 pb-1">
@@ -169,7 +184,7 @@ export function TourChecklistBody({
             <>
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className="h-6 px-1.5 text-text-tertiary"
                 onClick={onSkip}
               >
@@ -204,7 +219,11 @@ export function TourChecklistBody({
           />
         ))}
         {completionPrompt && (
-          <TourCompletionPrompt {...completionPrompt} closeButtonRef={closeButtonRef} />
+          <TourCompletionPrompt
+            {...completionPrompt}
+            appearedInOpenChecklist={!promptShownOnOpen}
+            closeButtonRef={closeButtonRef}
+          />
         )}
       </div>
     </>
@@ -212,6 +231,7 @@ export function TourChecklistBody({
 }
 
 function TourCompletionPrompt({
+  appearedInOpenChecklist,
   description,
   dismissLabel,
   label,
@@ -219,14 +239,18 @@ function TourCompletionPrompt({
   title,
   closeButtonRef,
 }: NonNullable<TourChecklistBodyProps['completionPrompt']> & {
+  appearedInOpenChecklist: boolean
   closeButtonRef: RefObject<HTMLButtonElement | null>
 }) {
   const titleId = useId()
   const descriptionId = useId()
-  useEffect(() => {
+  const focusOnAppear = useEffectEvent(() => {
     const button = closeButtonRef.current
-    if (button) return waitForAccessibleElement(button, () => button.focus({ preventScroll: true }))
-  }, [closeButtonRef])
+    if (!button || !appearedInOpenChecklist) return
+    if (button.ownerDocument.activeElement === button.ownerDocument.body)
+      button.focus({ preventScroll: true })
+  })
+  useEffect(() => focusOnAppear(), [])
 
   return (
     <section
@@ -249,7 +273,7 @@ function TourCompletionPrompt({
         ref={closeButtonRef}
         aria-describedby={`${titleId} ${descriptionId}`}
         variant="secondary"
-        size="medium"
+        size="md"
         className="mt-4 min-w-20"
         onClick={onDismiss}
       >
@@ -362,7 +386,7 @@ function TourTaskRow({
               <div className="mt-2 flex items-center gap-1 pb-1">
                 <Button
                   variant="secondary"
-                  size="small"
+                  size="sm"
                   className="min-w-20.75"
                   disabled={disabled}
                   onClick={() => onStartTask(task.id)}

@@ -6,11 +6,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AdvancedMessageInput from '@/app/components/app/configuration/config-prompt/advanced-prompt-input'
 import { MAX_PROMPT_MESSAGE_LENGTH } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { PromptRole } from '@/models/debug'
 import { ModelModeType } from '@/types/app'
+import AdvancedMessageInput from './advanced-prompt-input'
 import SimplePromptInput from './simple-prompt-input'
 
 export type IPromptProps = {

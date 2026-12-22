@@ -7,7 +7,7 @@ import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { importSchemaFromURL } from '@/service/tools'
+import { consoleClient } from '@/service/console'
 import examples from './examples'
 
 type Props = {
@@ -27,7 +27,9 @@ const GetSchema = ({ onChange }: Props) => {
     }
     setIsParsing(true)
     try {
-      const { schema } = await importSchemaFromURL(importUrl)
+      const { schema } = await consoleClient.workspaces.current.toolProvider.api.remote.get({
+        query: { url: importUrl },
+      })
       setImportUrl('')
       onChange(schema)
     } catch (error) {
@@ -41,7 +43,7 @@ const GetSchema = ({ onChange }: Props) => {
   return (
     <div className="flex w-56 justify-end gap-1">
       <Popover open={showImportFromUrl} onOpenChange={setShowImportFromUrl}>
-        <PopoverTrigger render={<Button size="small" />}>
+        <PopoverTrigger render={<Button size="sm" />}>
           <span className="i-ri-add-line size-3" aria-hidden />
           <span className="system-xs-medium text-text-secondary">
             {t(($) => $['createTool.importFromUrl'], { ns: 'tools' })}
@@ -69,10 +71,10 @@ const GetSchema = ({ onChange }: Props) => {
                 value={importUrl}
                 onValueChange={(value) => setImportUrl(value)}
               />
-              <InputGroupAddon align="inline-end" className="pe-1">
+              <InputGroupAddon align="inline-end">
                 <Button
                   type="submit"
-                  size="small"
+                  size="sm"
                   variant="primary"
                   disabled={!importUrl}
                   loading={isParsing}
@@ -85,7 +87,7 @@ const GetSchema = ({ onChange }: Props) => {
         </PopoverContent>
       </Popover>
       <Menu>
-        <MenuTrigger render={<Button size="small" />}>
+        <MenuTrigger render={<Button size="sm" />}>
           <span className="system-xs-medium text-text-secondary">
             {t(($) => $['createTool.examples'], { ns: 'tools' })}
           </span>

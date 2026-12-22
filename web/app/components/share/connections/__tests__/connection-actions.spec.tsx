@@ -10,15 +10,20 @@ import type {
 } from '@dify/contracts/api/web/types.gen'
 import type { WebAppEntryState } from '../../webapp-entry'
 import type { WebAppAddress } from '@/service/webapp-address'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
 import { captureAppAccessScope } from '@/features/app-access-error/state'
-import { useGetWebAppParams } from '@/service/share-queries'
-import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
+import { webAppParamsQueryOptions } from '@/service/share-queries'
+import {
+  getWebAppAuthSessionSnapshot,
+  setWebAppAccessToken,
+  setWebAppPassport,
+  subscribeWebAppAuthSession,
+} from '@/service/webapp-auth'
 import { WebAppEntryContext } from '../../webapp-entry'
 import { WebAppConnectionsProvider } from '../connection-provider'
 import { useWebAppConnections } from '../use-connections'
@@ -297,7 +302,12 @@ function Consumer() {
 }
 
 function ParameterProbe({ currentAddress }: { currentAddress: WebAppAddress }) {
-  const { data } = useGetWebAppParams(currentAddress)
+  const authSession = useSyncExternalStore(
+    subscribeWebAppAuthSession,
+    getWebAppAuthSessionSnapshot,
+    () => 0,
+  )
+  const { data } = useQuery(webAppParamsQueryOptions(currentAddress, authSession))
   return <output aria-label="Connection revision">{data?.connection_revision ?? ''}</output>
 }
 

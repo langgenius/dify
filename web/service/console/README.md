@@ -86,7 +86,9 @@ stale and refetches the observed ones, restarting a read already running; unobse
 mutation of the same domain is pending it waits, so the last one refreshes for all; writes
 that opt out of refreshing (autosaves) count, reads sent as POST (`meta.readOnly`) do not. A read
 that remounts its owner on new data and is kept current by it (a streaming chat's history)
-sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy.
+sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy. A query call site that
+passes its own `meta` replaces the policy's, so it sets the flag itself (an Agent's build draft).
+Restarting an observed first load does not reject a caller that awaits it.
 
 A policy that writes into the cache (`setQueryData`, `setQueriesData`) first awaits
 `cancelQueries` for those keys, so a read that started before the write cannot land over it.

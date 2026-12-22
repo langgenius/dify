@@ -8,7 +8,8 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
 import CrawledResult from '../base/crawled-result'
@@ -109,9 +110,12 @@ const WaterCrawl = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string): Promise<any> => {
+    async function pollCrawlStatus(jobId: string): Promise<any> {
       try {
-        const res = (await checkWatercrawlTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.waterCrawl },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -138,7 +142,7 @@ const WaterCrawl = ({
         })
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (error: unknown) {
         const errorMessage = error instanceof Error ? error.message : ''
         return {
@@ -165,9 +169,8 @@ const WaterCrawl = ({
           ...crawlOptions,
         }
         if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-        const res = (await createWatercrawlTask({
-          url,
-          options: passToServerCrawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.waterCrawl },
         })) as any
         const jobId = res.job_id
         onJobIdChange(jobId)

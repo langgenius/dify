@@ -55,6 +55,7 @@ describe('SyncPolicyField', () => {
     onTestFinished(guardUnexpectedFetch())
   })
 
+  // spec: knowledge-sources/manual-only
   it('shows sync timing for default and preset intervals but not manual sync', async () => {
     const user = userEvent
     await renderWithI18n(<SyncPolicyFieldHarness />)
@@ -89,6 +90,7 @@ describe('SyncPolicyField', () => {
     await expect.element(page.getByRole('option', { name: '每 3 天' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/policy-options-and-default
   it('offers the designed presets and applies a custom day interval explicitly', async () => {
     const user = userEvent
     await renderWithI18n(<SyncPolicyFieldHarness />)
@@ -176,6 +178,7 @@ describe('SyncPolicyField', () => {
     await expect.element(page.getByText('Source submitted')).toBeVisible()
   })
 
+  // spec: knowledge-sources/custom-edit-is-cancelled
   it('closes the custom interval popover on Escape and resets its draft when reopened', async () => {
     const user = userEvent
     await renderWithI18n(<SyncPolicyFieldHarness />)
@@ -197,6 +200,9 @@ describe('SyncPolicyField', () => {
       .toHaveValue('36')
   })
 
+  // spec: knowledge-sources/custom-edit-is-cancelled
+  // spec: knowledge-sources/custom-interval-above-the-maximum
+  // spec: knowledge-sources/custom-interval-range
   it('discards edits on cancel and clamps the value to 30 days', async () => {
     const user = userEvent
     await renderWithI18n(<SyncPolicyFieldHarness />)

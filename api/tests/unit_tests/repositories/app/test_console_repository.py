@@ -8,8 +8,8 @@ from uuid import uuid4
 
 import pytest
 from flask import has_request_context
-from sqlalchemy import Engine, event, func, select, text, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import Engine, event, func, inspect, select, text, update
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
@@ -21,6 +21,7 @@ from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
+from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import ConsumerIdentity
@@ -30,7 +31,9 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.evaluation_service import EvaluationService
 from tests.helpers.end_user_api_key import make_harness
+from tests.helpers.unit.agent_model_factories import make_test_agent
 from tests.helpers.unit.model_factories import make_workflow
 
 WORKSPACE = str(uuid4())
@@ -361,6 +364,44 @@ def test_writes_use_explicit_actor_and_preserve_omitted_icon_type(
     assert persisted.name == "Updated"
 
 
+def test_update_reuses_agent_id_after_commit(sqlite_engine: Engine) -> None:
+    """Project the resolved binding even when commit expires all ORM attributes."""
+    factory = sessionmaker(bind=sqlite_engine, expire_on_commit=True)
+    agent_id = str(uuid4())
+    with factory() as session:
+        app_id = persist_app(session, mode=AppMode.AGENT).id
+        session.add(
+            make_test_agent(agent_id=agent_id, tenant_id=WORKSPACE, app_id=app_id, source=AgentSource.AGENT_APP)
+        )
+        session.commit()
+
+    def reject_agent_read(state: ORMExecuteState) -> None:
+        if state.is_select and state.bind_mapper is inspect(Agent):
+            pytest.fail("Rendering the committed App must not reload the Agent")
+
+    @event.listens_for(factory, "after_commit")
+    def observe_projection(session: Session) -> None:
+        event.listen(session, "do_orm_execute", reject_agent_read)
+
+    repository = ConsoleAppRepository(session_factory=factory)
+    record = repository.update(CONTEXT, app_id, UpdateAppParams(name="Updated"))
+    assert record.bound_agent_id == agent_id
+
+
+def test_delete_rejects_non_agent_app_when_an_agent_is_expected(sqlite_session: Session) -> None:
+    app = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(AgentAppNotFoundError):
+        ConsoleAppRepository.delete_app_record(
+            app,
+            account_id=ACTOR,
+            session=sqlite_session,
+            stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+            expected_agent_id=str(uuid4()),
+        )
+    assert app not in sqlite_session.deleted
+
+
 def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     repository: ConsoleAppRepository, sqlite_session: Session
 ) -> None:
@@ -557,3 +598,24 @@ def test_only_chatflows_hold_conversation_variables_while_workflows_also_hold_en
     assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=workflow.id) == workflow.id
     with pytest.raises(ConsoleAppNotFoundError, match=r"App mode is not in the supported list: \{'advanced-chat'\}"):
         repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=workflow.id)
+
+
+def test_app_list_all_excludes_agent_apps_by_default(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="all"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "apps.mode != :mode_1" in sql
+
+
+def test_app_list_agent_mode_requires_visible_roster_backing_agent(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="agent"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "EXISTS" in sql
+    assert "agents.app_id = apps.id" in sql
+    assert "agents.scope" in sql
+    assert "agents.source" in sql

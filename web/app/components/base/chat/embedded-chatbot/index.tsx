@@ -1,11 +1,8 @@
 'use client'
 import type { AppData } from '@/models/share'
-import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import ChatWrapper from '@/app/components/base/chat/embedded-chatbot/chat-wrapper'
-import Header from '@/app/components/base/chat/embedded-chatbot/header'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import LogoHeader from '@/app/components/base/logo/logo-embedded-chat-header'
@@ -15,10 +12,11 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { AppSourceType } from '@/service/share'
 import { resolveWebAppAddress } from '@/service/webapp-address'
+import ChatWrapper from './chat-wrapper'
 import { EmbeddedChatbotContext, useEmbeddedChatbotContext } from './context'
+import Header from './header'
 import { useEmbeddedChatbot } from './hooks'
 import { createTheme } from './theme/theme'
-import { CssTransform } from './theme/utils'
 import { isDify } from './utils'
 
 const Chatbot = () => {
@@ -44,10 +42,7 @@ const Chatbot = () => {
 
   return (
     <div className="relative">
-      <div
-        className={cn('flex h-screen flex-col rounded-2xl', !isBelowSm && 'bg-chatbot-bg')}
-        style={isBelowSm ? CssTransform(theme?.backgroundHeaderColorStyle ?? '') : {}}
-      >
+      <div className="flex h-screen flex-col overflow-hidden bg-chatbot-bg">
         <Header
           isBelowSm={isBelowSm}
           allowResetChat={allowResetChat}
@@ -56,12 +51,7 @@ const Chatbot = () => {
           theme={theme}
           onCreateNewChat={handleNewConversation}
         />
-        <div
-          className={cn(
-            'flex min-h-0 grow flex-col overflow-hidden',
-            isBelowSm && 'm-[0.5px] rounded-2xl bg-chatbot-bg',
-          )}
-        >
+        <div className="flex min-h-0 grow flex-col overflow-hidden">
           <div className="flex min-h-0 grow flex-col overflow-y-auto">
             {appChatListDataLoading && <LoadingPlaceholder className="h-full" />}
             {!appChatListDataLoading && (

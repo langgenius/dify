@@ -6,9 +6,8 @@ import type {
   MetadataItemWithValue,
 } from '../types'
 import { useMutation } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { t } from 'i18next'
-import { useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { UpdateType } from '../types'
@@ -25,7 +24,9 @@ const useBatchEditDocumentMetadata = ({
   selectedDocumentIds,
   onUpdate,
 }: Props) => {
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
+  const showEditModal = useCallback(() => setIsShowEditModal(true), [])
+  const hideEditModal = useCallback(() => setIsShowEditModal(false), [])
   const metaDataList: MetadataItemWithValue[][] = (() => {
     const res: MetadataItemWithValue[][] = []
     docList.forEach((item) => {

@@ -625,11 +625,29 @@ def test_available_metrics_route_uses_selected_framework() -> None:
     assert "faithfulness" in response["metrics"]
 
 
-def test_template_language_ignores_unsupported_locale_cookie() -> None:
-    account = make_account(interface_language="fr-FR")
+@pytest.mark.parametrize(
+    ("requested_locale", "cookie_locale", "expected_locale"),
+    [
+        ("en-US", None, "en-US"),
+        ("en-US", "zh-Hans", "en-US"),
+        ("unsupported", "zh-Hans", "zh-Hans"),
+        (None, "zh-Hans", "zh-Hans"),
+        (None, "unsupported", "ko-KR"),
+        (None, None, "ko-KR"),
+    ],
+)
+def test_template_language_prefers_the_requested_console_locale(
+    requested_locale: str | None, cookie_locale: str | None, expected_locale: str
+) -> None:
+    """Resolve the workbook language for both new and legacy console requests."""
+    account = make_account(interface_language="ko-KR")
     flask_app = Flask(__name__)
-    with flask_app.test_request_context("/", headers={"Cookie": "locale=unsupported"}):
-        assert controller._evaluation_template_language(account) == "fr-FR"
+    with flask_app.test_request_context(
+        "/",
+        query_string={"locale": requested_locale} if requested_locale is not None else None,
+        headers={"Cookie": f"locale={cookie_locale}"} if cookie_locale is not None else None,
+    ):
+        assert controller._evaluation_template_language(account) == expected_locale
 
 
 def test_app_configuration_and_metadata_routes_use_service_contracts(
@@ -668,7 +686,7 @@ def test_app_configuration_and_metadata_routes_use_service_contracts(
     flask_app = Flask(__name__)
 
     with flask_app.test_request_context(
-        "/?evaluation_framework=ragas", json={"file_id": upload.id}, headers={"Cookie": "locale=ja-JP"}
+        "/?evaluation_framework=ragas&locale=en-US", json={"file_id": upload.id}, headers={"Cookie": "locale=ja-JP"}
     ):
         template = unwrap(controller.EvaluationDatasetTemplateDownloadApi.post)(
             controller.EvaluationDatasetTemplateDownloadApi(), sqlite_session, app, "apps"
@@ -691,7 +709,7 @@ def test_app_configuration_and_metadata_routes_use_service_contracts(
         )
 
     assert template.data == b"template"
-    assert template_languages == ["ja-JP"]
+    assert template_languages == ["en-US"]
     assert saved_config["evaluation_framework"] == "ragas"
     assert columns["columns"] == [{"name": "query", "type": "string"}]
     assert started["id"] == run.id
@@ -807,7 +825,7 @@ def test_dataset_routes_scope_config_runs_and_files_to_the_dataset(
     )
     flask_app = Flask(__name__)
 
-    with flask_app.test_request_context("/?page=1&page_size=10", json={"file_id": upload.id}):
+    with flask_app.test_request_context("/?page=1&page_size=10&locale=zh-Hans", json={"file_id": upload.id}):
         template = unwrap(controller.DatasetEvaluationTemplateDownloadApi.post)(
             controller.DatasetEvaluationTemplateDownloadApi(), sqlite_session, UUID(dataset.id)
         )
@@ -840,7 +858,7 @@ def test_dataset_routes_scope_config_runs_and_files_to_the_dataset(
         )
 
     assert template.data == b"template"
-    assert template_languages == ["fr-FR"]
+    assert template_languages == ["zh-Hans"]
     assert detail["evaluation_framework"] == "ragas"
     assert saved["evaluation_framework"] == "ragas"
     assert logs["data"][0]["id"] == run.id

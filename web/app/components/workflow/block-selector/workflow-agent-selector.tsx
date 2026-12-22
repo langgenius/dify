@@ -9,7 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -58,7 +58,7 @@ export function WorkflowAgentSelectorContent({
       setSearch(value)
     },
   })
-  const keyword = useDebounce(search.trim(), { wait: 300 })
+  const keyword = useDebouncedValue(search.trim(), 300)
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -213,13 +213,13 @@ export function WorkflowAgentSelectorContent({
             aria-label={t(($) => $['roster.searchLabel'])}
             placeholder={t(($) => $['roster.nodeSelector.searchPlaceholder'])}
           />
-          <InputGroupAddon className="ps-1.75 pe-1.25">
+          <InputGroupAddon>
             <span
               aria-hidden
               className="i-ri-search-line size-4 text-components-input-text-placeholder"
             />
           </InputGroupAddon>
-          <InputGroupAddon align="inline-end" className="gap-1 ps-0.75 pe-0.5">
+          <InputGroupAddon align="inline-end" className="gap-1">
             {canClear && (
               <SearchInputClear
                 {...clearProps}
@@ -315,7 +315,7 @@ export function WorkflowAgentSelectorContent({
       )}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href="/agents"
+          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

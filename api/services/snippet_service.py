@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.workflow.node_factory import LATEST_VERSION, NODE_TYPE_CLASSES_MAPPING
 from enums import DeploymentEdition
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from graphon.enums import BuiltinNodeTypes, NodeType
 from libs.helper import escape_like_pattern
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
@@ -42,7 +43,6 @@ from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowN
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.tag_application_service import TagTargetQuery
@@ -457,7 +457,7 @@ class SnippetService:
             tenant_id = snippet.tenant_id
 
             def collect_agent_resources(_session: Session) -> None:
-                WorkflowAgentRetirementService.retire_unowned(
+                retire_unowned_workflow_agents(
                     tenant_id=tenant_id,
                     agent_ids=candidate_agent_ids,
                     account_id=account_id,
@@ -699,7 +699,7 @@ class SnippetService:
                 )
             self._commit_if_owned(session)
         if self._session is None:
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=snippet.tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account.id,
@@ -744,7 +744,7 @@ class SnippetService:
                 app_id=snippet.id,
                 source_workflow=source_workflow,
                 draft_workflow=draft_workflow,
-                account=account,
+                account_id=account.id,
                 updated_at_factory=lambda: datetime.now(UTC).replace(tzinfo=None),
             )
             session.add(draft_workflow)
@@ -759,7 +759,7 @@ class SnippetService:
             )
             self._commit_if_owned(session)
         if self._session is None:
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=snippet.tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account.id,

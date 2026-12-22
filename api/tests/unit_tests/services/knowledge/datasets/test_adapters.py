@@ -48,7 +48,6 @@ from models.resource_access_token import ResourceAccessToken, ResourceAccessToke
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import (
     SQLAlchemyDatasetRepository,
-    SQLAlchemyRagPipelineDatasetUpdates,
 )
 from services.dataset_knowledge_fs_upgrade_service import KnowledgeFSUpgradeModelPreferences
 from services.enterprise import rbac_service
@@ -198,11 +197,12 @@ def _ignore_index_update(
 def rag_pipeline_updates(
     sqlite_session_factory: sessionmaker[Session],
     operations: SQLAlchemyDatasetOperations,
-) -> SQLAlchemyRagPipelineDatasetUpdates:
+) -> SQLAlchemyDatasetRepository:
     del operations
-    return SQLAlchemyRagPipelineDatasetUpdates(
+    return SQLAlchemyDatasetRepository(
         session_factory=sqlite_session_factory,
         index_update_after_commit=_ignore_index_update,
+        revoke_keys_after_commit=lambda _session, _tokens: None,
     )
 
 
@@ -212,7 +212,6 @@ def operations(
     monkeypatch: pytest.MonkeyPatch,
     application_tags: TagApplicationService,
     rbac_domain: RBACDomain,
-    mutations: SQLAlchemyDatasetRepository,
 ) -> SQLAlchemyDatasetOperations:
     apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
     with sqlite_session_factory.begin() as session:
@@ -234,7 +233,6 @@ def operations(
         tags=application_tags,
         app_queries=ConsoleAppRepository(session_factory=sqlite_session_factory),
         members=rbac_domain.rbac.members,
-        datasets=mutations,
     )
 
 
@@ -1079,44 +1077,6 @@ def test_high_quality_create_resolves_embedding_and_validates_reranking(
         assert row.is_multimodal is True
 
 
-def test_rag_pipeline_create_generates_incremental_name_and_initializes_creator_access(
-    service: DatasetApplicationService,
-    sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    with sqlite_session_factory.begin() as session:
-        session.add(dataset(id="untitled", name="Untitled 1"))
-
-    with (
-        patch.object(rbac_service.RBACService.DatasetAccess, "replace_whitelist") as replace_whitelist,
-        patch.object(rbac_service, "sync_creator_access_policy_member_bindings") as sync_creator,
-    ):
-        result = service.create_rag_pipeline_dataset(
-            CONTEXT,
-            values={
-                "name": None,
-                "description": "Pipeline dataset",
-                "permission": "partial_members",
-                "icon_info": {"icon": "📘", "icon_type": "emoji"},
-                "partial_member_list": ["member"],
-            },
-        )
-
-    assert result["name"] == "Untitled 2"
-    replace_whitelist.assert_called_once()
-    sync_creator.assert_called_once()
-    with sqlite_session_factory() as session:
-        row = session.get(Dataset, result["id"])
-        assert row is not None
-        assert row.pipeline_id is not None
-        assert row.permission == DatasetPermissionEnum.PARTIAL_TEAM
-        assert (
-            session.scalar(select(DatasetPermission.account_id).where(DatasetPermission.dataset_id == row.id))
-            == "member"
-        )
-
-
 def test_update_model_provider_calls_run_after_snapshot_session_is_released(
     service: DatasetApplicationService,
     model_configuration: RecordingModelConfiguration,
@@ -1156,7 +1116,7 @@ def test_update_model_provider_calls_run_after_snapshot_session_is_released(
 
 
 def test_prepare_and_stage_rag_pipeline_settings_in_caller_transaction(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1195,7 +1155,7 @@ def test_prepare_and_stage_rag_pipeline_settings_in_caller_transaction(
 
 
 def test_stage_rag_pipeline_settings_rejects_a_changed_snapshot(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1255,7 +1215,7 @@ def test_stage_rag_pipeline_settings_rejects_a_changed_snapshot(
     ],
 )
 def test_published_rag_pipeline_settings_reject_incompatible_changes(
-    rag_pipeline_updates: SQLAlchemyRagPipelineDatasetUpdates,
+    rag_pipeline_updates: SQLAlchemyDatasetRepository,
     model_configuration: RecordingModelConfiguration,
     sqlite_session_factory: sessionmaker[Session],
     dataset_values: dict[str, object],
@@ -1776,3 +1736,58 @@ def test_query_history_pagination_preserves_invalid_image_records(
     assert second.data[0].queries[0].content == "legacy text"
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(DatasetQuery.content).order_by(DatasetQuery.created_at))) == contents
+
+
+@pytest.mark.parametrize(
+    ("rbac_enabled", "auto_include"),
+    [(False, False), (True, False), (True, True)],
+)
+def test_initialize_creator_access_respects_auto_include_config(
+    rbac_domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    auto_include: bool,
+) -> None:
+    from services.knowledge.datasets import adapters as dataset_adapters
+
+    config_overrides(RBAC_ENABLED=rbac_enabled, RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS=auto_include)
+    rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
+        "data": [
+            {
+                "id": "binding-1",
+                "tenant_id": "tenant-1",
+                "resource_type": "dataset",
+                "resource_id": "dataset-1",
+                "account_id": "account-1",
+                "access_policy_id": "policy-creator",
+            }
+        ]
+    }
+    monkeypatch.setattr(dataset_adapters.initialize_created_app_rbac_access_task, "delay", rbac_domain.tasks.delay)
+    context = RequestContext(
+        request_id="req-1",
+        trace_id="trace-1",
+        account_id="account-1",
+        active_workspace_id="tenant-1",
+    )
+
+    SQLAlchemyDatasetOperations.initialize_creator_access(context, "dataset-1")
+
+    if not rbac_enabled:
+        assert rbac_domain.transport.requests == []
+        assert rbac_domain.tasks.queued == []
+        return
+
+    assert [req.endpoint for req in rbac_domain.transport.requests] == [
+        "/rbac/datasets/whitelist",
+        "/rbac/access-policies/creator-member-bindings",
+        "/rbac/datasets/whitelist/members/batch",
+    ]
+    assert rbac_domain.transport.requests[0].json == {"automatic_include_workspace_members": auto_include}
+    if auto_include:
+        assert [(item.tenant_id, item.account_id, item.resources) for item in rbac_domain.tasks.queued] == [
+            ("tenant-1", "account-1", {"dataset_id": "dataset-1"})
+        ]
+    else:
+        assert rbac_domain.tasks.queued == []

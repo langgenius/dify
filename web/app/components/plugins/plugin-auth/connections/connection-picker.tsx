@@ -1,3 +1,4 @@
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import type { CredentialTypeEnum as CredentialType } from '../types'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
@@ -37,7 +38,7 @@ type ConnectionPickerAction = {
   disabled?: boolean
 }
 
-type ConnectionPickerProps = {
+type ConnectionPickerProps = Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   variant?: 'card' | 'inline'
   warning?: boolean
   groups: ConnectionPickerGroup[]
@@ -46,8 +47,6 @@ type ConnectionPickerProps = {
   unavailable?: boolean
   disabled?: boolean
   loadError?: ConnectionPickerLoadError
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onSelect: (id: string) => void
   renderActions?: (id: string) => ReactNode
   actions?: {
@@ -107,8 +106,8 @@ const ConnectionPicker = ({
         >
           <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
             <Avatar size="xs" className="border-[0.5px] border-divider-regular">
-              <AvatarFallback className="bg-components-icon-bg-blue-soft text-xs text-text-accent">
-                {selectedName[0]?.toLocaleUpperCase()}
+              <AvatarFallback className="bg-components-icon-bg-blue-soft text-text-accent">
+                <span className="text-xs">{selectedName[0]?.toLocaleUpperCase()}</span>
               </AvatarFallback>
             </Avatar>
           </span>

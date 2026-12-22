@@ -62,7 +62,7 @@ export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetai
         if (!nextOpen) onClose()
       }}
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <OAuthEditModalContent
           onClose={onClose}
           subscription={subscription}
@@ -78,10 +78,9 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
 
   const parametersSchema = useMemo<ParametersSchema[]>(
     () => detail?.declaration?.trigger?.subscription_constructor?.parameters || [],

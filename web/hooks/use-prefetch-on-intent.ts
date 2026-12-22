@@ -7,6 +7,7 @@ import type {
   QueryMeta,
 } from '@tanstack/react-query'
 import type { FocusEvent, PointerEvent } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 
@@ -71,38 +72,20 @@ export function usePrefetchOnIntent({
   onPrefetch,
 }: UsePrefetchOnIntentOptions): PrefetchIntentHandlers {
   const queryClient = useQueryClient()
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoverTimeout = useTimeout()
+  const focusTimeout = useTimeout()
   const latestStateRef = useRef({ enabled, onPrefetch })
 
   useEffect(() => {
     latestStateRef.current = { enabled, onPrefetch }
   }, [enabled, onPrefetch])
 
-  const clearHoverTimer = useCallback(() => {
-    if (hoverTimerRef.current !== null) {
-      clearTimeout(hoverTimerRef.current)
-      hoverTimerRef.current = null
-    }
-  }, [])
-
-  const clearFocusTimer = useCallback(() => {
-    if (focusTimerRef.current !== null) {
-      clearTimeout(focusTimerRef.current)
-      focusTimerRef.current = null
-    }
-  }, [])
-
-  const cancelAll = useCallback(() => {
-    clearHoverTimer()
-    clearFocusTimer()
-  }, [clearFocusTimer, clearHoverTimer])
-
   useEffect(() => {
-    if (!enabled) cancelAll()
-  }, [cancelAll, enabled])
-
-  useEffect(() => cancelAll, [cancelAll])
+    if (!enabled) {
+      hoverTimeout.clear()
+      focusTimeout.clear()
+    }
+  }, [enabled, focusTimeout, hoverTimeout])
 
   const resolveSilentMeta = useCallback(
     (queryKey: QueryKey, meta: QueryMeta | undefined): QueryMeta | undefined => {
@@ -163,18 +146,15 @@ export function usePrefetchOnIntent({
     () => ({
       onPointerEnter: () => {
         if (!enabled) return
-        clearHoverTimer()
         if (hoverDelayMs <= 0) {
+          hoverTimeout.clear()
           triggerPrefetch()
           return
         }
-        hoverTimerRef.current = setTimeout(() => {
-          hoverTimerRef.current = null
-          triggerPrefetch()
-        }, hoverDelayMs)
+        hoverTimeout.start(hoverDelayMs, triggerPrefetch)
       },
       onPointerLeave: () => {
-        clearHoverTimer()
+        hoverTimeout.clear()
       },
       ...(prefetchOnPointerDown
         ? {
@@ -188,22 +168,20 @@ export function usePrefetchOnIntent({
                 event.altKey
               )
                 return
-              cancelAll()
+              hoverTimeout.clear()
+              focusTimeout.clear()
               triggerPrefetch()
             },
           }
         : {}),
       onFocus: () => {
         if (!enabled) return
-        clearFocusTimer()
         if (focusDelayMs <= 0) {
+          focusTimeout.clear()
           triggerPrefetch()
           return
         }
-        focusTimerRef.current = setTimeout(() => {
-          focusTimerRef.current = null
-          triggerPrefetch()
-        }, focusDelayMs)
+        focusTimeout.start(focusDelayMs, triggerPrefetch)
       },
       onBlur: (event) => {
         const nextFocused = event.relatedTarget
@@ -213,16 +191,15 @@ export function usePrefetchOnIntent({
           event.currentTarget.contains(nextFocused)
         )
           return
-        clearFocusTimer()
+        focusTimeout.clear()
       },
     }),
     [
-      cancelAll,
-      clearFocusTimer,
-      clearHoverTimer,
       enabled,
       focusDelayMs,
+      focusTimeout,
       hoverDelayMs,
+      hoverTimeout,
       prefetchOnPointerDown,
       triggerPrefetch,
     ],

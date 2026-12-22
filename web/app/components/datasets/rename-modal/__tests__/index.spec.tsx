@@ -26,9 +26,16 @@ vi.mock('@/app/notifications', () => ({
 }))
 
 const mockUpdateDatasetSetting = vi.fn()
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: (params: unknown) => mockUpdateDatasetSetting(params),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
+    }),
+  }
+})
 
 // The mock returns 'ns.key' format, e.g., 'common.operation.cancel'
 
@@ -134,7 +141,12 @@ describe('RenameDatasetModal', () => {
     expect(name).toHaveValue('Retry this rename')
     expect(defaultProps.onOpenChange).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-    await waitFor(() => expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
+    await waitFor(() =>
+      expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(
+        false,
+        expect.objectContaining({ reason: 'imperative-action' }),
+      ),
+    )
     expect(defaultProps.onSuccess).toHaveBeenCalledOnce()
     expect(mockUpdateDatasetSetting).toHaveBeenCalledTimes(2)
     expect(mockUpdateDatasetSetting).toHaveBeenLastCalledWith(
@@ -182,7 +194,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             name: 'Test Dataset',
             description: 'Test description',
@@ -211,7 +223,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: {
             name: 'Updated Name',
             description: '多语言描述\nSecond line',
@@ -240,7 +252,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             external_knowledge_id: 'ext-knowledge-1',
             external_knowledge_api_id: 'ext-api-1',
@@ -261,7 +273,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: {
               icon: 'file-id-123',
@@ -363,7 +375,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: {
               icon: '📊',
@@ -403,7 +415,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: {
               icon: '📊',
@@ -441,7 +453,7 @@ describe('RenameDatasetModal', () => {
 
       await waitFor(() => {
         expect(mockUpdateDatasetSetting).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
+          params: { dataset_id: 'dataset-1' },
           body: expect.objectContaining({
             icon_info: expect.objectContaining({
               icon: 'file-id',

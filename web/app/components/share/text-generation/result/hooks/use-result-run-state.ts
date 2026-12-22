@@ -1,7 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { FeedbackType } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
-import { useBoolean } from 'ahooks'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
 import {
@@ -96,8 +95,14 @@ export const useResultRun = ({
   notify,
   onRunControlChange,
 }: UseResultRunStateOptions): ResultRunStateController => {
-  const [isResponding, { setTrue: setRespondingTrue, setFalse: setRespondingFalse }] =
-    useBoolean(false)
+  const [isResponding, setIsResponding] = useState(false)
+  const [prevControlStopResponding, setPrevControlStopResponding] = useState(controlStopResponding)
+  if (prevControlStopResponding !== controlStopResponding) {
+    setPrevControlStopResponding(controlStopResponding)
+    if (controlStopResponding) setIsResponding(false)
+  }
+  const setRespondingTrue = useCallback(() => setIsResponding(true), [])
+  const setRespondingFalse = useCallback(() => setIsResponding(false), [])
   const [completionResState, setCompletionResState] = useState<string>('')
   const completionResRef = useRef<string>('')
   const [workflowProcessDataState, setWorkflowProcessDataState] = useState<WorkflowProcess>()
@@ -227,12 +232,11 @@ export const useResultRun = ({
 
     if (controlStopResponding) {
       abortCurrentRequest()
-      setRespondingFalse()
       resetRunState()
     }
 
     return abortCurrentRequest
-  }, [controlStopResponding, resetRunState, setRespondingFalse])
+  }, [controlStopResponding, resetRunState])
 
   useEffect(() => {
     if (!onRunControlChange) return

@@ -3,13 +3,17 @@
 import re
 
 
+class InvalidProviderIdError(ValueError):
+    """A provider id is neither canonical nor shorthand. A ValueError, as callers have always caught."""
+
+
 def normalize_provider_id(value: str) -> str:
     """Expand shorthand provider IDs; return canonical IDs or raise ValueError without I/O."""
     if re.match(r"^[a-z0-9_-]+\/[a-z0-9_-]+\/[a-z0-9_-]+$", value):
         return value
     if re.match(r"^[a-z0-9_-]+$", value):
         return f"langgenius/{value}/{value}"
-    raise ValueError(f"Invalid plugin id {value}")
+    raise InvalidProviderIdError(f"Invalid plugin id {value}")
 
 
 def normalize_tool_provider_id(value: str) -> str:

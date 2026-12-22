@@ -482,7 +482,7 @@ function Operation({
               )}
             </div>
           )}
-          <DialogContent finalFocus={feedbackRef} backdropProps={{ forceRender: true }}>
+          <DialogContent finalFocus={feedbackRef}>
             <FeedbackForm isSubmitting={isSubmittingFeedback} onSubmit={handleFeedbackSubmit} />
           </DialogContent>
         </Dialog>
@@ -507,7 +507,7 @@ function Operation({
             {hasPublicContent && !humanInputFormDataList?.length && (
               <CopyFeedback content={content} />
             )}
-            {(!noChatInput || showRegenerate) && (
+            {(showRegenerate ?? !noChatInput) && (
               <Tooltip>
                 <TooltipTrigger
                   render={

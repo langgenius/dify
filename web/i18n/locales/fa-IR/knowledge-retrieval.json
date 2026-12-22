@@ -30,6 +30,7 @@
   "retrievalTest.quality": "کیفیت",
   "retrievalTest.queryImages": "تصاویر پرس‌وجو",
   "retrievalTest.queryPlaceholder": "برای آزمایش بازیابی، یک پرس‌وجو وارد کنید…",
+  "retrievalTest.recordCount": "{{count}} قطعه",
   "retrievalTest.recordSummary": "{{count}} قطعه در {{duration}}",
   "retrievalTest.records": "سوابق",
   "retrievalTest.removeImage": "حذف {{name}}",

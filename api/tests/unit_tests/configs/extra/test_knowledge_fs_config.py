@@ -23,6 +23,7 @@ _KNOWLEDGE_FS_DOCKER_VARIABLES = (
     "KNOWLEDGE_FS_ENABLED",
     "KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED",
     "KNOWLEDGE_FS_BASE_URL",
+    "KNOWLEDGE_FS_ALLOW_INSECURE_HTTP",
     "KNOWLEDGE_FS_LIFECYCLE_WORKER_ENABLED",
     "KNOWLEDGE_FS_INTEGRATED_PROVISION_READY",
     "KNOWLEDGE_FS_LEGACY_ACL_FREEZE_READY",
@@ -200,3 +201,28 @@ def test_nonproduction_or_loopback_knowledge_fs_transport_allows_http() -> None:
 
     assert development.KNOWLEDGE_FS_BASE_URL == "http://knowledge-fs.test"
     assert loopback.KNOWLEDGE_FS_BASE_URL == "http://127.0.0.1:8788"
+
+
+def test_production_knowledge_fs_transport_allows_http_only_when_explicitly_enabled() -> None:
+    internal = _DeployedKnowledgeFSConfig(
+        KNOWLEDGE_FS_BASE_URL="http://knowledge-fs-svc.production.svc.cluster.local:8787",
+        KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=True,
+    )
+
+    assert internal.KNOWLEDGE_FS_BASE_URL == "http://knowledge-fs-svc.production.svc.cluster.local:8787"
+    assert _DeployedKnowledgeFSConfig().KNOWLEDGE_FS_ALLOW_INSECURE_HTTP is False
+    with pytest.raises(ValidationError, match="HTTPS in production"):
+        _DeployedKnowledgeFSConfig(
+            KNOWLEDGE_FS_BASE_URL="http://knowledge-fs-svc.production.svc.cluster.local:8787",
+            KNOWLEDGE_FS_ALLOW_INSECURE_HTTP=False,
+        )
+
+
+def test_binding_key_is_optional_and_secret() -> None:
+    assert KnowledgeFSConfig(KNOWLEDGE_TIDB_BINDING_KEY="  ").KNOWLEDGE_TIDB_BINDING_KEY is None
+    secret = bytes(range(32)).hex()
+    config = KnowledgeFSConfig(KNOWLEDGE_TIDB_BINDING_KEY=secret)
+    assert config.KNOWLEDGE_TIDB_BINDING_KEY is not None
+    assert config.KNOWLEDGE_TIDB_BINDING_KEY.get_secret_value() == secret
+    assert secret not in repr(config)
+    assert secret not in config.model_dump_json()

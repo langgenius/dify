@@ -36,6 +36,7 @@ from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceSto
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from enums import CloudPlan, DeploymentEdition
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
@@ -48,6 +49,7 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
     NodeRunSucceededEvent,
 )
+from graphon.entities import WorkflowNodeExecution
 from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -95,7 +97,6 @@ from models.workflow import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services import workflow_service as workflow_service_module
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.billing_client import billing
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
 from services.errors.workflow_service import (
@@ -106,7 +107,7 @@ from services.errors.workflow_service import (
 from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
     _rebuild_file_for_user_inputs_in_start_node,
@@ -797,7 +798,7 @@ class TestWorkflowServiceCases:
                     "services.agent.workflow_publish_service.WorkflowAgentPublishService.sync_agent_bindings_for_draft",
                     return_value={"retired-agent"},
                 ),
-                patch("services.workflow_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.sync_draft_workflow(
                     app_model=app,
@@ -1156,7 +1157,7 @@ class TestWorkflowServiceCases:
                     "services.agent.workflow_publish_service.WorkflowAgentPublishService.restore_agent_node_bindings_to_draft",
                     return_value={"retired-agent"},
                 ),
-                patch("services.workflow_service.WorkflowAgentRetirementService.retire_unowned") as retire_unowned,
+                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
             ):
                 result = workflow_service.restore_published_workflow_to_draft(
                     app_model=app,
@@ -1263,7 +1264,7 @@ class TestWorkflowServiceCases:
             app.workflow_id = current.id
             sqlite_session.commit()
 
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=app.tenant_id,
                 agent_ids=[source_agent.id],
                 account_id=account.id,
@@ -3229,6 +3230,31 @@ class TestWorkflowServiceCases:
             assert node_execution.status == WorkflowNodeExecutionStatus.FAILED
             assert node_execution.error == "catastrophic failure"
 
+        def test_failed_agent_preview_keeps_input_and_truncation_diagnostics(self, service: WorkflowService) -> None:
+            note = {"selector": ["start", "text"], "original_characters": 4001, "limit": 4000, "sent_characters": 4000}
+            result = NodeRunResult(
+                status=WorkflowNodeExecutionStatus.FAILED,
+                inputs={"agent_backend_request": {"prompt": "accepted request"}},
+                error="Agent failed after accepting the request",
+                metadata={WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"input_text_truncations": [note]}},
+            )
+            execution = WorkflowNodeExecution(
+                id="execution",
+                workflow_id="workflow",
+                index=1,
+                node_id="agent",
+                node_type=BuiltinNodeTypes.AGENT,
+                title="Agent",
+                created_at=naive_utc_now(),
+            )
+
+            service._populate_execution_result(execution, result, False, result.error)
+
+            assert execution.status == WorkflowNodeExecutionStatus.FAILED
+            assert execution.error == result.error
+            assert execution.inputs == result.inputs
+            assert execution.metadata == result.metadata
+
         def test_populate_execution_result_should_set_error_field_for_exception_status(
             self, service: WorkflowService
         ) -> None:
@@ -3991,7 +4017,7 @@ class TestWorkflowServiceCases:
                 # Assert
                 # For non-start nodes, bootstrap variables should be loaded into an empty pool.
                 mock_pool_cls.assert_called_once_with()
-                mock_build_system_variables.assert_called_once_with()
+                mock_build_system_variables.assert_called_once_with(query=None)
                 mock_build_bootstrap_variables.assert_called_once_with(
                     system_variables=mock_build_system_variables.return_value,
                     environment_variables=draft_workflow.environment_variables,
@@ -3999,6 +4025,60 @@ class TestWorkflowServiceCases:
                 mock_add_variables_to_pool.assert_called_once_with(
                     mock_pool_cls.return_value, mock_build_bootstrap_variables.return_value
                 )
+
+        def test_run_draft_workflow_node_gives_the_query_to_a_non_start_node_as_sys_query(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
+            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
+            # A question classifier reads sys.query under its own "query" key, not "#sys.query#".
+            draft_workflow = TestWorkflowAssociatedDataFactory.create_workflow(
+                workflow_id="wf-1",
+                tenant_id="tenant-1",
+                app_id="app-1",
+                graph={
+                    "nodes": [
+                        {
+                            "id": "classifier",
+                            "data": {
+                                "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                                "title": "Classifier",
+                                "query_variable_selector": ["sys", "query"],
+                            },
+                        }
+                    ],
+                    "edges": [],
+                },
+            )
+
+            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+            with (
+                patch("services.workflow_service.WorkflowDraftVariableService"),
+                patch("services.workflow_service.DraftVarLoader"),
+                patch(
+                    "services.workflow_service.WorkflowEntry.single_step_run", side_effect=RuntimeError("stop")
+                ) as run,
+                pytest.raises(RuntimeError, match="stop"),
+            ):
+                service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=draft_workflow,
+                    account=account,
+                    node_id="classifier",
+                    user_inputs={},
+                    query="Which plan?",
+                    files=None,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    reject_unread_inputs=True,
+                )
+
+            query = run.call_args.kwargs["variable_pool"].get(["sys", "query"])
+            assert query is not None
+            assert query.value == "Which plan?"
+            assert run.call_args.kwargs["user_inputs"] == {}
 
         @pytest.mark.parametrize("grouped", [False, True], ids=["secret-output", "secret-inside-object"])
         def test_single_step_rerun_preserves_secret_type_for_top_level_outputs(
@@ -5034,9 +5114,8 @@ class TestWorkflowAgentPreviewIdentityCases:
         ("private", "success"),
         ("private_all", "success"),
         ("sso_verified", "success"),
-        ("private", "read_timeout"),
+        ("public", "read_timeout"),
         ("private", "write_error"),
-        ("private", "false_result"),
         ("private", "disabled"),
         ("private", "conversion_error"),
     ],
@@ -5054,6 +5133,7 @@ def test_convert_to_workflow_inherits_webapp_access(
     from events.event_handlers.create_installed_app_when_app_created import handle as create_installation
     from events.event_handlers.create_site_record_when_app_created import handle as create_site
     from models.model import AppModelConfig, InstalledApp, Site
+    from services.app.initial_access import InitialAccessNotSavedError
     from services.enterprise.enterprise_service import EnterpriseRequest
     from services.errors.enterprise import EnterpriseServiceError
     from services.workflow import workflow_converter as converter_module
@@ -5119,11 +5199,11 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert endpoint == "/webapp/access-mode"
             target_id = kwargs["json"]["appId"]
             assert target_id != source_id
-            assert kwargs["json"]["accessMode"] == ("public" if outcome == "read_timeout" else access_mode)
+            assert kwargs["json"]["accessMode"] == ("private" if outcome == "read_timeout" else access_mode)
             if outcome == "write_error":
                 raise write_error
             written[target_id] = kwargs["json"]["accessMode"]
-            return {"result": outcome != "false_result"}
+            return {"message": "success"}
 
         monkeypatch.setattr(EnterpriseRequest, "send_request", request)
         service = WorkflowService(session_maker=sqlite_session_factory)
@@ -5133,9 +5213,9 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert calls == []
             return
         if outcome == "write_error":
-            with pytest.raises(EnterpriseServiceError) as raised:
+            with pytest.raises(InitialAccessNotSavedError) as raised:
                 service.convert_to_workflow(source, account, {"name": "Converted"}, session=session)
-            assert raised.value is write_error
+            assert raised.value.__cause__ is write_error
             assert calls == ["GET", "POST"]
         else:
             target = service.convert_to_workflow(source, account, {"name": "Converted"}, session=session)
@@ -5144,7 +5224,7 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert target.workflow_id is None
             assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
             if outcome != "disabled":
-                assert written == {target.id: "public" if outcome == "read_timeout" else access_mode}
+                assert written == {target.id: "private" if outcome == "read_timeout" else access_mode}
 
     with sqlite_session_factory() as verification:
         target = verification.scalar(select(App).where(App.name == "Converted"))

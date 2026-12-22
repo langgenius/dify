@@ -196,7 +196,9 @@ it.each([
 })
 
 it('restores the external agent and its settings from a serialized draft after remounting the graph', async () => {
-  const { panel, unmount } = await setup()
+  const { panel, unmount } = await setup({
+    graph: createExternalAgentWorkflowGraph({ nodeData: { error_strategy: 'fail-branch' } }),
+  })
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /Document Review Agent/ }).click()
   const changed = page.getByRole('region', {
@@ -411,7 +413,7 @@ it('edits a boolean output fallback through its switch and saves the boolean val
       },
     }),
   })
-  await panel.getByRole('button', { name: 'Fail Branch', exact: true }).click()
+  await panel.getByRole('button', { name: 'None', exact: true }).click()
   await page.getByRole('menuitemradio', { name: /^Default Value/ }).click()
   const approved = panel.getByRole('switch', { name: 'approved', exact: true })
   await expect.element(approved).not.toBeChecked()

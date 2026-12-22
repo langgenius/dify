@@ -320,9 +320,6 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
 def timeout_publications(context: Context, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
     from tasks import human_input_timeout_tasks
 
-    with context.sessions() as session:
-        engine = session.get_bind()
-    monkeypatch.setattr(type(human_input_timeout_tasks.db), "engine", property(lambda _: engine))
     monkeypatch.setattr("core.db.session_factory.session_factory.create_session", context.sessions)
     publications: list[dict[str, str]] = []
 
@@ -2503,7 +2500,12 @@ def test_im_card_updates_do_not_depend_on_attempt_history(context: Context, crea
         attempts = session.scalars(
             sa.select(HumanInputDeliveryAttempt).where(HumanInputDeliveryAttempt.delivery_id.in_(deliveries))
         ).all()
-        assert {attempt.response.root["message_locator"] for attempt in attempts} == {
+        response_locators: set[str] = set()
+        for attempt in attempts:
+            locator = attempt.response.root["message_locator"]
+            assert isinstance(locator, str)
+            response_locators.add(locator)
+        assert response_locators == {
             "opaque-card-one",
             "opaque-card-two",
         }

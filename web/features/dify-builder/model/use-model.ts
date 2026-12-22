@@ -53,10 +53,11 @@ export const useDifyBuilderModel = ({ enabled = true }: { enabled?: boolean } = 
     if (!targetModel || targetModel.status !== ModelStatusEnum.active) return null
 
     if (explicitModel) return explicitModel
+    const mode = targetModel.model_properties.mode
     return {
       provider,
       name,
-      mode: String(targetModel.model_properties.mode ?? ''),
+      mode: typeof mode === 'string' ? mode : '',
       completion_params: {},
     }
   }, [activeTextGenerationModelList, defaultModel, explicitModel])
