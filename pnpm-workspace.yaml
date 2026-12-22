@@ -209,9 +209,7 @@ catalog:
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
   tailwindcss: 4.3.5
   tldts: 7.6.8
-  tsrs: 7.1.0-beta.tsrs9
   # JavaScript Compiler API for codegen/lint/i18n tools; type checks still use tsrs.
-  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- Compiler API tools require TS 6; the mapper uses TS 7.1.
   typescript: npm:@typescript/typescript6@6.0.2
   uglify-js: 3.19.3
   undici: 8.14.1
@@ -249,8 +247,6 @@ catalogs:
     tailwindcss: ^4.3.4
   public-vite:
     vite: ^8.3.8
-  ts71:
-    typescript: 7.1.0-beta
 dedupeDirectDeps: true
 engineStrict: true
 minimumReleaseAge: 0
@@ -275,6 +271,8 @@ overrides:
   '@tsslint/core>minimatch': 11.0.13
   css-select@6.0.0>css-what: 8.1.0
   fflate@>=0.7.0 <0.7.5: 0.7.5
+  # It pins the official TypeScript 7.1 beta; tsrs provides the same APIs. Match the tsrs version Vite+ uses.
+  fumadocs-typescript>typescript: npm:tsrs@7.1.0-rc.5
   # The ESM SVG importer uses the unchanged synchronous APIs; tools v5 removes extract-zip.
   iconify-import-svg>@iconify/tools: 5.0.14
   js-yaml@<=4.3.1: ^4.3.2
@@ -296,6 +294,9 @@ patchedDependencies:
   # re-enable a skipped query, and give skipped queries their own key (middleapi/orpc#2210).
   # Drop when an oRPC release ships both; see web/service/console/__tests__/skip-token.spec.ts.
   '@orpc/tanstack-query@1.17.3': patches/@orpc__tanstack-query@1.17.3.patch
+# Type checks run the tsrs that Vite+ ships, so they share one checker build with type-aware lint.
+publicHoistPattern:
+  - tsrs
 resolutionMode: time-based
 saveExact: true
 shellEmulator: true
@@ -305,7 +306,4 @@ trustPolicyExclude:
   - chokidar@4.0.3
   - reselect@5.1.1
   - semver@6.3.1
-  # tsrs is published by oxc-project GitHub Actions with npm provenance; pnpm
-  # reports a downgrade against the historical publisher of this package name.
-  - tsrs@7.1.0-beta.tsrs9
 verifyDepsBeforeRun: install

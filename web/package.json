@@ -175,7 +175,6 @@
     "playwright": "catalog:",
     "postcss": "catalog:",
     "tailwindcss": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "uglify-js": "catalog:",
     "vite": "catalog:",

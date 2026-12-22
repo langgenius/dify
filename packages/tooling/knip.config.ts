@@ -7,6 +7,8 @@ const config: KnipConfig = {
   compilers: {
     mdx: true,
   },
+  // Shipped by `vite-plus` and hoisted to the root through `publicHoistPattern`.
+  ignoreBinaries: ['tsrs'],
   workspaces: {
     web: {
       entry: [
@@ -62,8 +64,9 @@ const config: KnipConfig = {
         'scripts/check-static-output.ts',
         'scripts/export-package-docs.ts',
       ],
-      // Loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/styles/icons.ts`.
-      ignoreDependencies: ['@iconify-json/ri'],
+      // Icons are loaded dynamically by `@egoist/tailwindcss-icons` `getIconCollections(['ri'])` in `src/styles/icons.ts`.
+      // tsrs is shipped by `vite-plus` and hoisted to the root through `publicHoistPattern`.
+      ignoreDependencies: ['@iconify-json/ri', 'tsrs'],
     },
     'packages/image-resources': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
