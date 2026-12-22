@@ -54,7 +54,7 @@ const SnippetTagsFilter = ({ embedded = false, value, onChange }: SnippetTagsFil
         render={
           <Button
             variant="ghost"
-            size="small"
+            size="sm"
             aria-label={triggerLabel}
             className={cn(
               'relative text-text-tertiary select-none focus-visible:-outline-offset-2',
@@ -103,7 +103,7 @@ const SnippetTagsFilter = ({ embedded = false, value, onChange }: SnippetTagsFil
               onValueChange={setSearchText}
               placeholder={t(($) => $.searchTags, { ns: 'pluginTags' })}
             />
-            <InputGroupAddon className="ps-1.75 pe-0.75">
+            <InputGroupAddon>
               <span
                 className="i-ri-search-line size-4 text-components-input-text-placeholder"
                 aria-hidden="true"

@@ -36,6 +36,8 @@ type CheckboxListProps = {
   maxHeight?: string | number
 }
 
+const EMPTY_VALUE: string[] = []
+
 export const CheckboxList = ({
   name,
   'aria-labelledby': ariaLabelledBy,
@@ -45,7 +47,7 @@ export const CheckboxList = ({
   label,
   description,
   options,
-  value = [],
+  value = EMPTY_VALUE,
   onChange,
   disabled = false,
   containerClassName,
@@ -161,11 +163,7 @@ export const CheckboxList = ({
                     <span className="system-sm-regular text-text-secondary">
                       {t(($) => $['operation.noSearchResults'], { ns: 'common', content: title })}
                     </span>
-                    <Button
-                      variant="secondary-accent"
-                      size="small"
-                      onClick={() => setSearchQuery('')}
-                    >
+                    <Button variant="secondary-accent" size="sm" onClick={() => setSearchQuery('')}>
                       {t(($) => $['operation.resetKeywords'], { ns: 'common' })}
                     </Button>
                   </div>

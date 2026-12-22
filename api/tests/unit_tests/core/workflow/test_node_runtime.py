@@ -4,7 +4,7 @@ import json
 import os
 import time
 import uuid
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -12,23 +12,40 @@ from typing import override
 from unittest.mock import MagicMock, Mock, create_autospec, patch, sentinel
 from uuid import uuid4
 
+import httpx
 import pytest
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
+from core.credit_usage import CreditUsageAppType
+from core.entities.provider_entities import (
+    CustomProviderConfiguration,
+    ProviderQuotaType,
+    QuotaConfiguration,
+    QuotaUnit,
+    RestrictModel,
+    SystemConfiguration,
+)
+from core.errors.error import InsufficientHostedCreditsError
 from core.helper.ssrf_proxy import graphon_ssrf_proxy
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import _parse_structured_output
-from core.model_manager import QuotaManagedModelInstance
+from core.model_context import get_credit_usage_metadata
+from core.model_manager import HostedCreditFallbackModelInstance, ModelInstance, QuotaManagedModelInstance
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginInvokeError, PluginLLMPollingUnsupportedError
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
+from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
-from core.tools.entities.tool_entities import ToolInvokeMessage
+from core.tools.__base.tool import Tool
+from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
+from core.tools.entities.common_entities import I18nObject as CoreI18nObject
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.entities.tool_entities import ToolProviderType as CoreToolProviderType
 from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
@@ -38,6 +55,7 @@ from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from core.workflow import node_runtime
 from core.workflow.file_reference import parse_file_reference
 from core.workflow.human_input_adapter import (
+    BoundRecipient,
     DeliveryMethodType,
     EmailDeliveryConfig,
     EmailDeliveryMethod,
@@ -55,6 +73,7 @@ from core.workflow.node_runtime import (
     DifyRetrieverAttachmentLoader,
     DifyToolFileManager,
     DifyToolNodeRuntime,
+    _WorkflowToolRuntimeBinding,
     apply_dify_debug_email_recipient,
     build_dify_llm_file_saver,
     resolve_dify_run_context,
@@ -70,7 +89,7 @@ from graphon.model_runtime.entities import (
 )
 from graphon.model_runtime.entities import UserPromptMessage
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.llm_entities import LLMPollingResult, LLMPollingStatus, LLMUsage
+from graphon.model_runtime.entities.llm_entities import LLMMode, LLMPollingResult, LLMPollingStatus, LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage as _node_runtime_AssistantPromptMessage,
 )
@@ -78,6 +97,7 @@ from graphon.model_runtime.entities.message_entities import PromptMessage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelFeature, ModelType
 from graphon.model_runtime.memory.prompt_message_memory import PromptMessageMemory
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from graphon.model_runtime.protocols.llm_runtime import LLMModelRuntime
 from graphon.node_events import StreamCompletedEvent
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.node import LLMNode
@@ -94,7 +114,10 @@ from models.base import TypeBase
 from models.dataset import SegmentAttachmentBinding
 from models.enums import CreatorUserRole
 from models.model import StorageType, UploadFile
+from models.provider import ProviderType
 from models.tools import ToolFile
+from services.billing_client import transport
+from services.credit_pool_service import CreditPoolService
 from services.file_service import UploadFileCreator
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
@@ -102,7 +125,12 @@ from services.moderation_invocation_errors import (
 )
 from services.moderation_service import ModerationPhase
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
-from tests.helpers.unit.core.model_moderation_fixtures import RecordingPollingRuntime, make_failing_moderated_model
+from tests.helpers.unit.core.model_moderation_fixtures import (
+    RecordingPollingRuntime,
+    RecordingQuotaModelInstance,
+    make_failing_moderated_model,
+    make_moderated_model,
+)
 from tests.helpers.unit.core.workflow.nodes.parameter_extractor.fixtures.model import get_mocked_fetch_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_run_context, build_test_variable_pool
@@ -1102,7 +1130,8 @@ class TestToolNodeRuntimeCases:
 
         run_context = resolve_dify_run_context(_build_run_context(invoke_from=InvokeFrom.WEB_APP))
         node_data = _build_tool_node_data(credential_source=source)
-        graph = {"nodes": [{"id": "tool-node", "data": node_data.model_dump()}], "edges": []}
+        edges: list[object] = []
+        graph = {"nodes": [{"id": "tool-node", "data": node_data.model_dump()}], "edges": edges}
         runtime = DifyToolNodeRuntime(
             run_context, graph=graph, workflow_id="workflow-id", knowledge_retrieval=make_knowledge_retriever()
         )
@@ -1136,7 +1165,7 @@ class TestToolNodeRuntimeCases:
         assert supplied["graph"] == graph
         assert supplied["spec"].provider_id == node_data.provider_id
         assert supplied["spec"].tool_name == node_data.tool_name
-        assert handle.raw.tool is tool
+        assert _tool_binding(handle).tool is tool
         assert tool.runtime.dify_run_context is run_context
         resolve_workspace.assert_not_called()
 
@@ -1165,7 +1194,12 @@ class TestToolNodeRuntimeCases:
         resolve_workspace.assert_not_called()
 
     @staticmethod
-    def test_invoke_creates_callback_and_converts_messages(runtime: DifyToolNodeRuntime) -> None:
+    @pytest.mark.parametrize("app_type", [None, CreditUsageAppType.CHATFLOW, CreditUsageAppType.WORKFLOW])
+    def test_invoke_creates_callback_and_converts_messages(
+        runtime: DifyToolNodeRuntime, app_type: CreditUsageAppType | None
+    ) -> None:
+        runtime._run_context.app_type = app_type
+        previous_metadata = get_credit_usage_metadata()
         core_message = ToolInvokeMessage(
             type=ToolInvokeMessage.MessageType.LINK,
             message=ToolInvokeMessage.TextMessage(text="https://dify.ai"),
@@ -1176,9 +1210,16 @@ class TestToolNodeRuntimeCases:
         )
         workflow_tool = MagicMock()
 
+        def tool_messages() -> Generator[ToolInvokeMessage]:
+            metadata = get_credit_usage_metadata()
+            assert metadata is not None
+            assert metadata["app_id"] == "app-id"
+            assert metadata.get("app_type") == app_type
+            yield core_message
+
         with (
             patch.object(ToolManager, "get_workflow_tool_runtime", return_value=workflow_tool),
-            patch.object(ToolEngine, "generic_invoke", return_value=iter([core_message])) as generic_invoke_mock,
+            patch.object(ToolEngine, "generic_invoke", return_value=tool_messages()) as generic_invoke_mock,
             patch.object(
                 ToolFileMessageTransformer,
                 "transform_tool_invoke_messages",
@@ -1199,6 +1240,7 @@ class TestToolNodeRuntimeCases:
                 )
             )
 
+        assert get_credit_usage_metadata() is previous_metadata
         assert not hasattr(tool_runtime, "conversation_id")
         assert len(messages) == 1
         graph_message = messages[0]
@@ -1261,8 +1303,7 @@ class TestToolNodeRuntimeCases:
                 workflow_execution_id="workflow-run-id",
             )
         )
-        workflow_runtime = MagicMock()
-        workflow_runtime.runtime.runtime_parameters = {}
+        workflow_runtime = _build_tool()
         node_data = ToolNodeData.model_validate(
             {
                 "type": "tool",
@@ -1285,7 +1326,9 @@ class TestToolNodeRuntimeCases:
                 node_execution_id="node-execution-id",
             )
 
-        assert tool_runtime.raw.parent_trace_context.model_dump() == {
+        binding = _tool_binding(tool_runtime)
+        assert binding.parent_trace_context is not None
+        assert binding.parent_trace_context.model_dump() == {
             "parent_workflow_run_id": "workflow-run-id",
             "parent_node_execution_id": "node-execution-id",
         }
@@ -1301,8 +1344,7 @@ class TestToolNodeRuntimeCases:
                 workflow_execution_id="workflow-run-id",
             )
         )
-        workflow_runtime = MagicMock()
-        workflow_runtime.runtime.runtime_parameters = {}
+        workflow_runtime = _build_tool()
         runtime._run_context.trace_session_id = "session-1"
         node_data = ToolNodeData.model_validate(
             {
@@ -1326,7 +1368,8 @@ class TestToolNodeRuntimeCases:
                 node_execution_id="node-execution-id",
             )
 
-        assert tool_runtime.raw.trace_session_id == "session-1"
+        binding = _tool_binding(tool_runtime)
+        assert binding.trace_session_id == "session-1"
         assert workflow_runtime.runtime.runtime_parameters == {}
 
     @staticmethod
@@ -1339,8 +1382,7 @@ class TestToolNodeRuntimeCases:
                 workflow_execution_id="workflow-run-id",
             )
         )
-        builtin_runtime = MagicMock()
-        builtin_runtime.runtime.runtime_parameters = {}
+        builtin_runtime = _build_tool()
 
         with patch.object(ToolManager, "get_workflow_tool_runtime", return_value=builtin_runtime):
             runtime.get_runtime(
@@ -1416,7 +1458,7 @@ class TestToolNodeRuntimeCases:
     )
     def test_convert_message_payload_supports_runtime_message_types(
         runtime: DifyToolNodeRuntime,
-        payload: object,
+        payload: _ToolMessagePayload,
         expected_type: type[object],
     ) -> None:
         message = runtime._convert_message_payload(payload)
@@ -1424,9 +1466,8 @@ class TestToolNodeRuntimeCases:
         assert isinstance(message, expected_type)
 
     @staticmethod
-    def test_convert_message_payload_rejects_unknown_types(runtime: DifyToolNodeRuntime) -> None:
-        with pytest.raises(TypeError, match="unsupported tool message payload"):
-            runtime._convert_message_payload(object())
+    def test_convert_message_payload_passes_through_absent_payload(runtime: DifyToolNodeRuntime) -> None:
+        assert runtime._convert_message_payload(None) is None
 
     @staticmethod
     def test_resolve_provider_icons_prefers_builtin_tool_icons(runtime: DifyToolNodeRuntime) -> None:
@@ -1460,7 +1501,7 @@ class TestToolNodeRuntimeCases:
             patch("core.workflow.node_runtime.PluginInstaller") as installer_cls,
             patch("core.workflow.node_runtime.BuiltinToolManageService.list_builtin_tools", return_value=[]),
         ):
-            installer_cls.return_value.list_plugins.return_value = []
+            installer_cls.return_value.list_plugins.return_value = list[object]()
 
             icon, icon_dark = runtime.resolve_provider_icons(provider_name="unknown", default_icon="fallback")
 
@@ -1538,19 +1579,52 @@ def _build_model_schema(*, features: list[ModelFeature] | None = None) -> AIMode
     )
 
 
+type _ToolMessagePayload = (
+    ToolInvokeMessage.BlobChunkMessage
+    | ToolInvokeMessage.BlobMessage
+    | ToolInvokeMessage.FileMessage
+    | ToolInvokeMessage.JsonMessage
+    | ToolInvokeMessage.LogMessage
+    | ToolInvokeMessage.RetrieverResourceMessage
+    | ToolInvokeMessage.TextMessage
+    | ToolInvokeMessage.VariableMessage
+    | None
+)
+
+
 class _ModelTypeInstanceStub(LargeLanguageModel):
+    """Real ``LargeLanguageModel`` carrying a mock schema lookup.
+
+    ``AIModel.model_runtime`` is declared as ``RuntimeT`` (never optional), so the stub has to
+    supply a real ``LLMModelRuntime`` implementation when the test does not inject a fake one.
+    """
+
+    get_model_schema: Mock
+
     def __init__(
         self,
         *,
         model_schema: AIModelEntity | None,
-        model_runtime: object | None = None,
+        model_runtime: LLMModelRuntime | None = None,
     ) -> None:
-        self.model_runtime = model_runtime
+        self.model_runtime = (
+            model_runtime if model_runtime is not None else create_plugin_model_runtime(tenant_id="test-tenant-id")
+        )
         self.get_model_schema = Mock(return_value=model_schema)
 
 
-class _ModelInstanceStub:
+class _ModelInstanceStub(ModelInstance):
+    """Real ``ModelInstance`` whose provider calls are replaced by mocks.
+
+    Production code type-checks ``model_instance`` as ``ModelInstance`` and ``DifyPreparedPollingLLM``
+    inspects it for quota support, so the stub is a genuine instance rather than a look-alike object.
+    """
+
+    get_llm_num_tokens: Mock
+    invoke_llm: Mock
+
     @property
+    @override
     def moderation(self) -> None:
         return None
 
@@ -1558,15 +1632,18 @@ class _ModelInstanceStub:
         self,
         *,
         model_schema: AIModelEntity | None,
-        model_runtime: object | None = None,
-        invoke_llm_result: object = sentinel.result,
+        model_runtime: LLMModelRuntime | None = None,
+        invoke_llm_result: LLMResult = sentinel.result,
         get_llm_num_tokens_result: int = 32,
     ) -> None:
-        self.provider = "langgenius/openai/openai"
-        self.model_name = "gpt-4o-mini"
+        config = make_model_config(provider="langgenius/openai/openai", model="gpt-4o-mini", mode="chat")
+        super().__init__(
+            provider_model_bundle=config.provider_model_bundle,
+            model="gpt-4o-mini",
+            credentials={"api_key": "secret"},
+        )
         self.parameters = {"temperature": 0.2}
         self.stop = ("stop",)
-        self.credentials = {"api_key": "secret"}
         self.model_type_instance = _ModelTypeInstanceStub(
             model_schema=model_schema,
             model_runtime=model_runtime,
@@ -1576,9 +1653,44 @@ class _ModelInstanceStub:
 
 
 class _QuotaManagedModelInstanceStub(_ModelInstanceStub, QuotaManagedModelInstance):
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+    reserve_quota: Mock
+
+    def __init__(
+        self,
+        *,
+        model_schema: AIModelEntity | None,
+        model_runtime: LLMModelRuntime | None = None,
+        invoke_llm_result: LLMResult = sentinel.result,
+        get_llm_num_tokens_result: int = 32,
+    ) -> None:
+        super().__init__(
+            model_schema=model_schema,
+            model_runtime=model_runtime,
+            invoke_llm_result=invoke_llm_result,
+            get_llm_num_tokens_result=get_llm_num_tokens_result,
+        )
         self.reserve_quota = Mock()
+
+
+def _tool_binding(handle: ToolRuntimeHandle) -> _WorkflowToolRuntimeBinding:
+    """Narrow the opaque graph handle to the workflow-private binding it carries."""
+    binding = handle.raw
+    assert isinstance(binding, _WorkflowToolRuntimeBinding)
+    return binding
+
+
+def _build_tool() -> Tool:
+    """Build the real ``CurrentTimeTool`` production code resolves for a built-in tool node."""
+    entity = ToolEntity(
+        identity=ToolIdentity(
+            author="author",
+            name="tool",
+            label=CoreI18nObject(en_US="Tool"),
+            provider="provider",
+        )
+    )
+    runtime = ToolRuntime(tenant_id="tenant-id")
+    return CurrentTimeTool(provider="time", entity=entity, runtime=runtime)
 
 
 def _build_run_context(*, invoke_from: InvokeFrom | str = InvokeFrom.DEBUGGER) -> dict[str, object]:
@@ -1609,7 +1721,11 @@ class TestNodeRuntimeCases:
     def attachment_session(sqlite_engine: Engine) -> Iterator[Session]:
         """Provide real attachment and upload-file persistence to node runtime tests."""
 
-        TypeBase.metadata.create_all(sqlite_engine, tables=[SegmentAttachmentBinding.__table__, UploadFile.__table__])
+        attachment_table = SegmentAttachmentBinding.__table__
+        upload_file_table = UploadFile.__table__
+        assert isinstance(attachment_table, Table)
+        assert isinstance(upload_file_table, Table)
+        TypeBase.metadata.create_all(sqlite_engine, tables=[attachment_table, upload_file_table])
         with Session(sqlite_engine, expire_on_commit=False) as session:
             yield session
 
@@ -1634,7 +1750,9 @@ class TestNodeRuntimeCases:
         assert isinstance(updated, EmailDeliveryMethod)
         assert updated.config.recipients.include_bound_group is False
         assert len(updated.config.recipients.items) == 1
-        assert updated.config.recipients.items[0].reference_id == "actor-id"
+        recipient = updated.config.recipients.items[0]
+        assert isinstance(recipient, BoundRecipient)
+        assert recipient.reference_id == "actor-id"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1647,7 +1765,7 @@ class TestNodeRuntimeCases:
     )
     def test_apply_dify_debug_email_recipient_noops_when_override_is_not_needed(
         enabled: bool,
-        method: object,
+        method: EmailDeliveryMethod | WebAppDeliveryMethod,
     ) -> None:
         assert apply_dify_debug_email_recipient(method, enabled=enabled, actor_id="actor-id") is method
 
@@ -1691,6 +1809,7 @@ class TestNodeRuntimeCases:
             is sentinel.result
         )
 
+        assert isinstance(model_type_instance.get_model_schema, Mock)
         model_type_instance.get_model_schema.assert_called_once_with("gpt-4o-mini", {"api_key": "secret"})
         model_instance.invoke_llm.assert_called_once_with(
             prompt_messages=[],
@@ -1740,13 +1859,15 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_prepared_llm_identifies_structured_output_errors() -> None:
-        prepared = DifyPreparedLLM(SimpleNamespace())
+        prepared = DifyPreparedLLM(make_model_instance(provider="langgenius/openai/openai", model="gpt-4o-mini"))
 
         assert prepared.is_structured_output_parse_error(OutputParserError("bad json")) is True
         assert prepared.is_structured_output_parse_error(ValueError("other")) is False
 
     @staticmethod
-    def test_dify_prepared_polling_llm_delegates_to_plugin_runtime() -> None:
+    def test_dify_prepared_polling_llm_delegates_to_plugin_runtime(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         polling_result = LLMPollingResult(
             status=LLMPollingStatus.RUNNING,
             plugin_state={"task_id": "poll-1"},
@@ -1758,8 +1879,8 @@ class TestNodeRuntimeCases:
             client=PluginModelClient(),
             plugin_service=PluginService,
         )
-        plugin_runtime.start_llm_polling = Mock(return_value=polling_result)  # type: ignore[method-assign]
-        plugin_runtime.check_llm_polling = Mock(return_value=polling_result)  # type: ignore[method-assign]
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", Mock(return_value=polling_result))
+        monkeypatch.setattr(plugin_runtime, "check_llm_polling", Mock(return_value=polling_result))
         model_instance = _ModelInstanceStub(
             model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
             model_runtime=plugin_runtime,
@@ -1784,6 +1905,7 @@ class TestNodeRuntimeCases:
             )
             == polling_result
         )
+        assert isinstance(plugin_runtime.start_llm_polling, Mock)
         plugin_runtime.start_llm_polling.assert_called_once_with(
             provider="langgenius/openai/openai",
             model="gpt-4o-mini",
@@ -1794,6 +1916,7 @@ class TestNodeRuntimeCases:
             stop=("END",),
             json_schema={"type": "object"},
         )
+        assert isinstance(plugin_runtime.check_llm_polling, Mock)
         plugin_runtime.check_llm_polling.assert_called_once_with(
             provider="langgenius/openai/openai",
             model="gpt-4o-mini",
@@ -1802,7 +1925,9 @@ class TestNodeRuntimeCases:
         )
 
     @staticmethod
-    def test_dify_prepared_polling_llm_commits_successful_reservation() -> None:
+    def test_dify_prepared_polling_llm_commits_successful_reservation(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         running_result = LLMPollingResult(
             status=LLMPollingStatus.RUNNING,
             plugin_state={"task_id": "poll-1"},
@@ -1823,8 +1948,8 @@ class TestNodeRuntimeCases:
             client=PluginModelClient(),
             plugin_service=PluginService,
         )
-        plugin_runtime.start_llm_polling = Mock(return_value=running_result)  # type: ignore[method-assign]
-        plugin_runtime.check_llm_polling = Mock(return_value=succeeded_result)  # type: ignore[method-assign]
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", Mock(return_value=running_result))
+        monkeypatch.setattr(plugin_runtime, "check_llm_polling", Mock(return_value=succeeded_result))
         reservation = MagicMock()
         model_instance = _QuotaManagedModelInstanceStub(
             model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
@@ -1887,7 +2012,9 @@ class TestNodeRuntimeCases:
         assert len(started_pollings) == 1
 
     @staticmethod
-    def test_dify_prepared_polling_llm_releases_previous_reservation_on_restart() -> None:
+    def test_dify_prepared_polling_llm_releases_previous_reservation_on_restart(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         running_result = LLMPollingResult(
             status=LLMPollingStatus.RUNNING,
             plugin_state={"task_id": "poll-1"},
@@ -1898,7 +2025,7 @@ class TestNodeRuntimeCases:
             client=PluginModelClient(),
             plugin_service=PluginService,
         )
-        plugin_runtime.start_llm_polling = Mock(return_value=running_result)  # type: ignore[method-assign]
+        monkeypatch.setattr(plugin_runtime, "start_llm_polling", Mock(return_value=running_result))
         first_reservation = MagicMock()
         second_reservation = MagicMock()
         model_instance = _QuotaManagedModelInstanceStub(
@@ -1983,7 +2110,9 @@ class TestNodeRuntimeCases:
         reservation.release.assert_called_once_with()
 
     @staticmethod
-    def test_dify_prepared_polling_llm_raise_exception_when_polling_is_unsupported() -> None:
+    def test_dify_prepared_polling_llm_raise_exception_when_polling_is_unsupported(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         llm_result = node_runtime.LLMResult(
             model="gpt-4o-mini",
             prompt_messages=[],
@@ -1996,7 +2125,11 @@ class TestNodeRuntimeCases:
             client=Mock(),
             plugin_service=Mock(),
         )
-        plugin_runtime.start_llm_polling = Mock(side_effect=PluginLLMPollingUnsupportedError("Polling unsupported"))  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            plugin_runtime,
+            "start_llm_polling",
+            Mock(side_effect=PluginLLMPollingUnsupportedError("Polling unsupported")),
+        )
         model_instance = _ModelInstanceStub(
             model_schema=_build_model_schema(features=[ModelFeature.POLLING]),
             model_runtime=plugin_runtime,
@@ -2020,13 +2153,13 @@ class TestNodeRuntimeCases:
         monkeypatch.setattr(node_runtime.PromptMessageUtil, "prompt_messages_to_prompt_for_saving", serialize)
 
         result = DifyPromptMessageSerializer().serialize(
-            model_mode="chat",
+            model_mode=LLMMode.CHAT,
             prompt_messages=[],
         )
 
         assert result == {"prompt": "value"}
         serialize.assert_called_once_with(
-            model_mode="chat",
+            model_mode=LLMMode.CHAT,
             prompt_messages=[],
         )
 
@@ -2049,7 +2182,9 @@ class TestNodeRuntimeCases:
         assert mapping["id"] == "upload-file-id"
         assert mapping["transfer_method"] == FileTransferMethod.LOCAL_FILE
         assert mapping["type"] == FileType.IMAGE
-        assert parse_file_reference(mapping["reference"]).storage_key is None
+        parsed = parse_file_reference(mapping["reference"])
+        assert parsed is not None
+        assert parsed.storage_key is None
 
     @staticmethod
     def test_dify_retriever_attachment_loader_grants_upload_files_for_allowed_segment(
@@ -2286,12 +2421,14 @@ class TestNodeRuntimeCases:
         handle = runtime.get_runtime(
             node_id="tool-node",
             node_data=node_data,
-            variable_pool=object(),
+            variable_pool=build_test_variable_pool(),
             node_execution_id="node-execution-id",
         )
 
-        assert handle.raw.tool is runtime_tool
-        assert handle.raw.parent_trace_context.model_dump() == {
+        binding = _tool_binding(handle)
+        assert binding.tool is runtime_tool
+        assert binding.parent_trace_context is not None
+        assert binding.parent_trace_context.model_dump() == {
             "parent_workflow_run_id": "outer-workflow-run-id",
             "parent_node_execution_id": "node-execution-id",
         }
@@ -2314,7 +2451,9 @@ class TestNodeRuntimeCases:
         )
 
         run_context = _build_run_context()
-        run_context[DIFY_RUN_CONTEXT_KEY].trace_session_id = "session-1"
+        dify_run_context = run_context[DIFY_RUN_CONTEXT_KEY]
+        assert isinstance(dify_run_context, DifyRunContext)
+        dify_run_context.trace_session_id = "session-1"
         runtime = node_runtime.DifyToolNodeRuntime(
             run_context,
             knowledge_retrieval=make_knowledge_retriever(),
@@ -2334,11 +2473,11 @@ class TestNodeRuntimeCases:
         handle = runtime.get_runtime(
             node_id="tool-node",
             node_data=node_data,
-            variable_pool=object(),
+            variable_pool=build_test_variable_pool(),
             node_execution_id="node-execution-id",
         )
 
-        assert handle.raw.trace_session_id == "session-1"
+        assert _tool_binding(handle).trace_session_id == "session-1"
         assert runtime_tool.runtime.runtime_parameters == {}
 
     @staticmethod
@@ -2369,10 +2508,10 @@ class TestNodeRuntimeCases:
         handle = runtime.get_runtime(
             node_id="tool-node",
             node_data=node_data,
-            variable_pool=object(),
+            variable_pool=build_test_variable_pool(),
         )
 
-        assert handle.raw.tool is runtime_tool
+        assert _tool_binding(handle).tool is runtime_tool
         assert runtime_tool.runtime.dify_run_context.tenant_id == "tenant-id"
         assert runtime_tool.runtime.dify_run_context.app_id == "app-id"
         assert "outer_workflow_run_id" not in runtime_tool.runtime.runtime_parameters
@@ -2427,8 +2566,8 @@ class TestNodeRuntimeCases:
 
         assert payload.model_dump() == {
             "version": "1",
-            "source_app_id": str(tool.workflow_app_id),
-            "source_workflow_id": str(tool.workflow_id),
+            "source_app_id": tool.workflow_app_id,
+            "source_workflow_id": tool.workflow_id,
             "source_workflow_version": "published-version",
             "inputs": {"amount": 1.25},
             "system_files": [{"id": "file-id", "name": "input.txt"}],
@@ -2603,7 +2742,9 @@ class TestNodeRuntimeCases:
         assert params.delivery_methods[1].config.recipients.include_bound_group is True
 
     @staticmethod
-    def test_dify_human_input_runtime_restore_submitted_data_rehydrates_files() -> None:
+    def test_dify_human_input_runtime_restore_submitted_data_rehydrates_files(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         runtime = DifyHumanInputNodeRuntime(_build_run_context())
         file_value = File(
             file_id="file-1",
@@ -2637,7 +2778,11 @@ class TestNodeRuntimeCases:
                 size=96,
             ),
         ]
-        runtime._file_reference_factory.build_from_mapping = MagicMock(side_effect=[file_value, *file_list_value])  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            runtime._file_reference_factory,
+            "build_from_mapping",
+            MagicMock(side_effect=[file_value, *file_list_value]),
+        )
 
         restored = runtime.restore_submitted_data(
             inputs=[
@@ -2680,6 +2825,278 @@ class TestNodeRuntimeCases:
         assert isinstance(tool_file_manager, DifyToolFileManager)
         assert isinstance(file_reference_factory, DifyFileReferenceFactory)
         assert file_saver_cls.call_args.kwargs["http_client"] is http_client
+
+
+@pytest.fixture
+def hosted_polling_model(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> HostedCreditFallbackModelInstance:
+    config = make_model_config(provider="langgenius/openai/openai", model="gpt-4o-mini", mode="chat")
+    bundle = config.provider_model_bundle
+    configuration = bundle.configuration
+    config_overrides(
+        HOSTED_CREDITS_METERED_TENANT_IDS=configuration.tenant_id,
+        HOSTED_CREDITS_METERED_MODELS=f"{config.provider}:{config.model}",
+    )
+    schema = AIModelEntity.model_validate(
+        {
+            "model": config.model,
+            "label": {"en_US": "GPT-4o mini"},
+            "model_type": "llm",
+            "fetch_from": "predefined-model",
+            "features": [ModelFeature.POLLING],
+            "model_properties": {"mode": "chat"},
+            "parameter_rules": [{"name": "max_tokens", "label": {"en_US": "Output"}, "type": "int", "max": 32}],
+        }
+    )
+    configuration.provider.models = [schema]
+    configuration.using_provider_type = ProviderType.SYSTEM
+    configuration.system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.PAID,
+        credentials={"api_key": "hosted"},
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_type=ProviderQuotaType.PAID,
+                quota_unit=QuotaUnit.CREDITS,
+                quota_limit=100,
+                quota_used=0,
+                is_valid=True,
+            )
+        ],
+    )
+    model = bundle.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+    runtime = model.model_runtime
+    assert isinstance(runtime, PluginModelRuntime)
+    configuration.bind_model_runtime(runtime)
+    monkeypatch.setattr(runtime, "get_model_schema", lambda **_: schema)
+    return HostedCreditFallbackModelInstance(bundle, config.model, credentials={"api_key": "hosted"})
+
+
+@pytest.mark.parametrize(
+    "status", [LLMPollingStatus.SUCCEEDED, LLMPollingStatus.FAILED, None], ids=["success", "failure", "cancel"]
+)
+def test_hosted_polling_settles_raw_usage_once(
+    hosted_polling_model: HostedCreditFallbackModelInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    status: LLMPollingStatus | None,
+) -> None:
+    model = hosted_polling_model.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+    invocation_id = str(uuid4())
+    app_id = str(uuid4())
+    admissions: list[dict[str, object]] = []
+    settlements: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        CreditPoolService, "prepare_hosted_model_invocation", lambda **kwargs: admissions.append(kwargs)
+    )
+    monkeypatch.setattr(
+        CreditPoolService, "finish_hosted_model_invocation", lambda **kwargs: settlements.append(kwargs)
+    )
+
+    usage = LLMUsage.from_metadata({"prompt_tokens": 7, "completion_tokens": 2})
+    result = LLMResult(
+        model=hosted_polling_model.model_name,
+        message=_node_runtime_AssistantPromptMessage(content="output"),
+        usage=usage,
+    )
+    running = LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"}, result=result)
+    terminal = (
+        LLMPollingResult(status=LLMPollingStatus.SUCCEEDED, result=result)
+        if status == LLMPollingStatus.SUCCEEDED
+        else LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+    )
+
+    def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
+        assert len(admissions) == 1
+        assert admissions[0]["output_token_cap"] == 32
+        meta = admissions[0]["meta"]
+        assert isinstance(meta, dict)
+        assert meta["app_id"] == app_id
+        assert model_parameters == {"max_tokens": 32}
+        assert credentials == {"api_key": "hosted", "__dify_strict_actual_usage__": True}
+        return running
+
+    def check(*, credentials: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "hosted", "__dify_strict_actual_usage__": True}
+        return terminal
+
+    monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
+    monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
+    bound_model = HostedCreditFallbackModelInstance(
+        hosted_polling_model.provider_model_bundle,
+        hosted_polling_model.model_name,
+        credentials=hosted_polling_model.credentials,
+        request_metadata={"app_id": app_id.upper()},
+    )
+    prepared = DifyPreparedPollingLLM(bound_model, request_metadata={"invocation_id": invocation_id})
+    assert (
+        prepared.start_llm_polling(
+            prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
+        )
+        == running
+    )
+    assert not settlements
+
+    if status is None:
+        usage.prompt_tokens = 99  # Later mutation must not affect the usage captured during polling.
+    else:
+        assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}) == terminal
+        assert len(settlements) == 1
+
+    prepared.finalize_llm_polling()
+    prepared.finalize_llm_polling()
+
+    (settlement,) = settlements
+    assert admissions[0]["invocation_id"] == settlement["invocation_id"] == invocation_id
+    assert settlement["usage_missing"] is False
+    assert settlement["actual_input_tokens"] == 7
+    assert settlement["actual_output_tokens"] == 2
+    assert hosted_polling_model.credentials == {"api_key": "hosted"}
+
+
+def test_hosted_polling_credit_denial_uses_custom_credentials_for_the_task(
+    hosted_polling_model: HostedCreditFallbackModelInstance, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configuration = hosted_polling_model.provider_model_bundle.configuration
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    model = hosted_polling_model.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+
+    def deny(**_: object) -> None:
+        raise InsufficientHostedCreditsError("hosted credits exhausted")
+
+    def finish(**_: object) -> None:
+        pytest.fail("A task running on custom credentials must not settle hosted quota")
+
+    def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "custom"}
+        assert model_parameters == {"max_tokens": 64}
+        return LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"})
+
+    def check(*, credentials: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": "custom"}
+        return LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+
+    monkeypatch.setattr(CreditPoolService, "prepare_hosted_model_invocation", deny)
+    monkeypatch.setattr(CreditPoolService, "finish_hosted_model_invocation", finish)
+    monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
+    monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
+    prepared = DifyPreparedPollingLLM(hosted_polling_model)
+    assert (
+        prepared.start_llm_polling(
+            prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
+        ).status
+        == LLMPollingStatus.RUNNING
+    )
+    assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}).status == LLMPollingStatus.FAILED
+    prepared.finalize_llm_polling()
+    assert hosted_polling_model.credentials == {"api_key": "hosted"}
+
+
+@pytest.mark.parametrize("missing_rule", [False, True])
+@pytest.mark.parametrize("admission", ["available", "cached_exhaustion", "reserve_denied"])
+@pytest.mark.parametrize("cancel", [False, True])
+def test_unpriced_polling_uses_byok_only_after_fixed_credit_denial(
+    hosted_polling_model: HostedCreditFallbackModelInstance,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    missing_rule: bool,
+    admission: str,
+    cancel: bool,
+) -> None:
+    config_overrides(
+        HOSTED_CREDITS_METERED_TENANT_IDS="*",
+        HOSTED_CREDITS_METERED_MODELS="*",
+        HOSTED_CREDITS_UNPRICED_FALLBACK_TO_LEGACY=True,
+        HOSTED_MODEL_CREDIT_CONFIG="gpt-4o-mini:3",
+        BILLING_QUOTA_API_URL="http://quota.test/v1",
+    )
+    configuration = hosted_polling_model.provider_model_bundle.configuration
+    configuration.preferred_provider_type = ProviderType.SYSTEM
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    quota = configuration.system_configuration.quota_configurations[0]
+    quota.restrict_models = [RestrictModel(model=hosted_polling_model.model_name, model_type=ModelType.LLM)]
+    if admission == "cached_exhaustion":
+        quota.is_valid = False
+        quota.quota_used = quota.quota_limit
+    expected_key = "hosted" if admission == "available" else "custom"
+    model = hosted_polling_model.model_type_instance
+    assert isinstance(model, LargeLanguageModel)
+    if missing_rule:
+        hosted_polling_model.get_model_schema().parameter_rules.clear()
+    paths: list[str] = []
+
+    def dispatch(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        body = json.loads(request.content)
+        if request.url.path == "/v1/hosted-credits/prepare":
+            return httpx.Response(404, json={"reason": "HOSTED_CREDITS_PRICE_NOT_FOUND"})
+        if request.url.path == "/v1/quota/reserve":
+            assert body["amount"] == 3
+            if admission == "reserve_denied":
+                return httpx.Response(200, json={"reservation_id": "", "available": 0, "reserved": 0})
+            return httpx.Response(200, json={"reservation_id": "fixed", "available": 97, "reserved": 3})
+        assert body["reservation_id"] == "fixed"
+        if request.url.path == "/v1/quota/commit":
+            assert body["actual_amount"] == 3
+            return httpx.Response(200, json={"available": 97, "reserved": 0, "refunded": 0})
+        assert request.url.path == "/v1/quota/release"
+        return httpx.Response(200, json={"available": 100, "reserved": 0, "released": 3})
+
+    def start(*, credentials: dict[str, object], model_parameters: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": expected_key}
+        assert model_parameters == {"max_tokens": 64}
+        return LLMPollingResult(status=LLMPollingStatus.RUNNING, plugin_state={"task_id": "task-1"})
+
+    def check(*, credentials: dict[str, object], **_: object) -> LLMPollingResult:
+        assert credentials == {"api_key": expected_key}
+        result = LLMResult(
+            model=hosted_polling_model.model_name,
+            message=_node_runtime_AssistantPromptMessage(content="done"),
+            usage=LLMUsage.empty_usage(),
+        )
+        return LLMPollingResult(status=LLMPollingStatus.SUCCEEDED, result=result)
+
+    monkeypatch.setattr(model.model_runtime, "start_llm_polling", start)
+    monkeypatch.setattr(model.model_runtime, "check_llm_polling", check)
+    prepared = DifyPreparedPollingLLM(hosted_polling_model)
+    with httpx.Client(transport=httpx.MockTransport(dispatch)) as client:
+        monkeypatch.setattr(transport, "_http_client", client)
+        running = prepared.start_llm_polling(
+            prompt_messages=[], model_parameters={"max_tokens": 64}, tools=None, stop=None, json_schema=None
+        )
+        assert running.status == LLMPollingStatus.RUNNING
+        expected = [] if missing_rule else ["/v1/hosted-credits/prepare"]
+        if admission != "cached_exhaustion":
+            expected.append("/v1/quota/reserve")
+        assert paths == expected
+        if not cancel:
+            assert prepared.check_llm_polling(plugin_state={"task_id": "task-1"}).status == LLMPollingStatus.SUCCEEDED
+        prepared.finalize_llm_polling()
+        prepared.finalize_llm_polling()
+        if admission == "available":
+            expected.append("/v1/quota/release" if cancel else "/v1/quota/commit")
+        assert paths == expected
+        assert hosted_polling_model.credentials == {"api_key": "hosted"}
+
+
+def test_failed_polling_releases_legacy_reservation() -> None:
+    instance, model = make_moderated_model(quota=True, parts=[])
+    assert isinstance(instance, RecordingQuotaModelInstance)
+    failed = LLMPollingResult(status=LLMPollingStatus.FAILED, error="provider failed")
+    model.model_runtime = RecordingPollingRuntime(initial=failed, terminal=failed)
+
+    prepared = DifyPreparedPollingLLM(instance)
+    assert (
+        prepared.start_llm_polling(prompt_messages=[], model_parameters={}, tools=None, stop=None, json_schema=None)
+        == failed
+    )
+
+    (reservation,) = instance.reservations
+    assert reservation.released
+    assert not reservation.commits
 
 
 @pytest.mark.parametrize("phase", ["input", "output"])

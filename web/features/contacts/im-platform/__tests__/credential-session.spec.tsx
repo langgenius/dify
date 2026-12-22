@@ -23,20 +23,20 @@ it.each(['feishu', 'resend'] as const)(
     }
     const content = (open: boolean) => (
       <QueryClientTestProvider queryClient={client}>
-        <Dialog open={open}>
+        <Dialog open={open} onOpenChange={close}>
           <DialogContent>
             {provider === 'feishu' ? (
               <ContactImBindingContent
                 integration={null}
                 provider={definition}
                 replaceActiveProvider={false}
-                onOpenChange={close}
+                onClose={vi.fn()}
               />
             ) : (
               <ContactEmailConfigContent
                 integration={null}
                 provider={definition}
-                onOpenChange={close}
+                onClose={vi.fn()}
               />
             )}
           </DialogContent>
@@ -51,7 +51,7 @@ it.each(['feishu', 'resend'] as const)(
     const input = await screen.findByLabelText(label)
     await user.type(input, 'unsaved-secret')
     await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
-    expect(close).toHaveBeenCalledWith(false)
+    expect(close).toHaveBeenCalledWith(false, expect.anything())
     expect(input).toHaveValue('unsaved-secret')
     view.rerender(content(false))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

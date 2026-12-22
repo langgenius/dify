@@ -134,19 +134,17 @@ const Authorize = ({
   }, [notAllowCustomCredential, apiKeyButtonProps, canCreateCredential, onUpdate, t])
 
   return (
-    <>
-      <div className="flex items-center space-x-1.5">
-        {canOAuth && OAuthButton}
-        {showDivider && canOAuth && canApiKey && (
-          <div className="flex shrink-0 flex-col items-center justify-between system-2xs-medium-uppercase text-text-tertiary">
-            <div className="h-2 w-px bg-divider-subtle"></div>
-            or
-            <div className="h-2 w-px bg-divider-subtle"></div>
-          </div>
-        )}
-        {canApiKey && ApiKeyButton}
-      </div>
-    </>
+    <div className="flex items-center space-x-1.5">
+      {canOAuth && OAuthButton}
+      {showDivider && canOAuth && canApiKey && (
+        <div className="flex shrink-0 flex-col items-center justify-between system-2xs-medium-uppercase text-text-tertiary">
+          <div className="h-2 w-px bg-divider-subtle"></div>
+          or
+          <div className="h-2 w-px bg-divider-subtle"></div>
+        </div>
+      )}
+      {canApiKey && ApiKeyButton}
+    </div>
   )
 }
 

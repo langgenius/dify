@@ -47,11 +47,11 @@ const IntegrationSectionRenderer = ({
   title,
 }: IntegrationSectionRendererProps) => {
   const compactFrameClassName = `${toolsContentFrameClassNames.compact} ${toolsContentInsetClassNames.compact}`
-  const renderHeader = (toolbar?: ReactNode) => (
+  const renderHeader = (toolbar?: ReactNode, heading?: ReactNode) => (
     <IntegrationPageHeader
       align="start"
-      title={title}
-      description={description}
+      title={heading ?? title}
+      description={heading ? undefined : description}
       descriptionClassName="system-xs-regular"
       frameClassName={compactFrameClassName}
       toolbar={toolbar}
@@ -65,9 +65,17 @@ const IntegrationSectionRenderer = ({
       {body}
     </IntegrationSectionLayout>
   )
-  const renderScrollableLayout = ({ body, toolbar }: { body: ReactNode; toolbar: ReactNode }) => (
+  const renderScrollableLayout = ({
+    body,
+    toolbar,
+    heading,
+  }: {
+    body: ReactNode
+    toolbar: ReactNode
+    heading?: ReactNode
+  }) => (
     <>
-      {renderHeader(toolbar)}
+      {renderHeader(toolbar, heading)}
       {renderScrollBody(body)}
     </>
   )

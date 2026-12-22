@@ -17,6 +17,7 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_app_type,
     get_credit_usage_created_by,
 )
+from core.app.llm.quota import HostedMeteredInvocationManager
 from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, SystemConfiguration
 from events.message_event import message_was_created
 from extensions.ext_database import db
@@ -145,12 +146,17 @@ def handle(sender: Message, **kwargs):
         "request_id": message.id or None,
         "metadata": credit_deduction_metadata,
     }
-    agent_gateway_metered = (
+    invocation_owns_quota = (
         isinstance(application_generate_entity, AgentAppGenerateEntity)
         and application_generate_entity.agent_llm_gateway_enabled
+    ) or (
+        HostedMeteredInvocationManager.metered_route(
+            provider_configuration, model_type=ModelType.LLM, model_name=model_config.model
+        )
+        is not None
     )
     if (
-        not agent_gateway_metered
+        not invocation_owns_quota
         and provider_configuration.using_provider_type == ProviderType.SYSTEM
         and provider_configuration.system_configuration
         and provider_configuration.system_configuration.current_quota_type is not None

@@ -33,7 +33,7 @@ class QuotaExceededError(ValueError):
 
 
 class InsufficientHostedCreditsError(QuotaExceededError):
-    """Billing declined the full hosted-credit reservation without charging or reserving credits."""
+    """The selected credit pool is exhausted or Billing denied admission without reserving credits."""
 
 
 class AppInvokeQuotaExceededError(ValueError):

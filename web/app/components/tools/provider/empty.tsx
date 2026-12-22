@@ -3,9 +3,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
+import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { useDocLink } from '@/context/i18n'
 import Link from '@/next/link'
-import { ToolType } from '../../workflow/block-selector/types'
 
 type Props = {
   type?: ToolType

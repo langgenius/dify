@@ -24,11 +24,14 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { getEditorResourceId, isChatflow } from '@/app/components/workflow/editor-resource/resource'
 import {
   getNodeInfoById,
+  toNodeOutputVars,
+} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import {
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import AgentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import Assigner from '@/app/components/workflow/nodes/assigner/default'
 import CodeDefault from '@/app/components/workflow/nodes/code/default'
@@ -166,6 +169,9 @@ const createNodeValidator =
     checkValid(payload as unknown as T, t as unknown as TTranslator, moreDataForCheckValid as TMore)
 
 const checkValidFns: Partial<Record<BlockEnum, SingleRunNodeValidator>> = {
+  // External agents share the catalog entry but have their own input contract.
+  [BlockEnum.AgentV2]: (payload, t) =>
+    isAgentV2NodeData(payload) ? AgentV2Default.checkValid(payload, t) : { isValid: true },
   [BlockEnum.LLM]: createNodeValidator(LLMDefault.checkValid),
   [BlockEnum.KnowledgeRetrieval]: createNodeValidator(KnowledgeRetrievalDefault.checkValid),
   [BlockEnum.KnowledgeRetrievalV2]: createNodeValidator(KnowledgeRetrievalV2Default.checkValid),
@@ -1197,7 +1203,7 @@ const useOneStepRun = <T>({
     workflowStore,
   ])
 
-  const toVarInputs = (variables: Variable[]): InputVar[] => {
+  const toVarInputs = (variables: Variable[], useSourceMetadata = false): InputVar[] => {
     if (!variables) return []
 
     const varInputs = variables
@@ -1220,15 +1226,18 @@ const useOneStepRun = <T>({
             options: item.options,
           }
         }
+        const label = item.label || item.variable
         return {
           label:
-            (typeof item.label === 'object' ? item.label.variable : item.label) || item.variable,
+            !useSourceMetadata && typeof label === 'object'
+              ? label.variable || item.variable
+              : label,
           variable: item.variable,
           type: varTypeToInputVarType(originalVar.type, {
             isSelect: !!originalVar.isSelect,
             isParagraph: !!originalVar.isParagraph,
           }),
-          required: item.required !== false,
+          required: item.required ?? (useSourceMetadata ? originalVar.required : undefined) ?? true,
           options: originalVar.options,
         }
       })
@@ -1236,12 +1245,10 @@ const useOneStepRun = <T>({
     return varInputs
   }
 
-  const getInputVars = (textList: string[]) => {
-    const valueSelectors: ValueSelector[] = []
-    textList.forEach((text) => {
-      valueSelectors.push(...doGetInputVars(text))
-    })
-
+  const getInputVarsFromSelectors = (
+    valueSelectors: ValueSelector[],
+    useSourceMetadata = false,
+  ) => {
     const variables = unionBy(valueSelectors, (item) => item.join('.')).map((item) => {
       const varInfo = getNodeInfoById(availableNodesIncludeParent, item[0]!)?.data
 
@@ -1257,8 +1264,11 @@ const useOneStepRun = <T>({
       }
     })
 
-    const varInputs = toVarInputs(variables)
-    return varInputs
+    return toVarInputs(variables, useSourceMetadata)
+  }
+
+  const getInputVars = (textList: string[]) => {
+    return getInputVarsFromSelectors(textList.flatMap(doGetInputVars))
   }
 
   const varSelectorsToVarInputs = (valueSelectors: ValueSelector[] | string[]): InputVar[] => {
@@ -1280,6 +1290,7 @@ const useOneStepRun = <T>({
     toVarInputs,
     varSelectorsToVarInputs,
     getInputVars,
+    getInputVarsFromSelectors,
     runningStatus,
     isCompleted,
     handleRun,

@@ -572,10 +572,15 @@ class DeploymentWorkspaceFeatureGateway(WorkspaceFeatureGateway):
         billing = ProviderCatalogBilling(workspace_id).subscription
         if billing is None:
             return EffectiveCreditPool()
-        return self._credit_pool(workspace_id, CloudPlan(billing.subscription.plan), billing.next_credit_reset_date)
+        return self._credit_pool(
+            workspace_id, CloudPlan(billing.subscription.plan), billing.next_credit_reset_date, include_metered=True
+        )
 
     @staticmethod
-    def _credit_pool(workspace_id: str, plan: CloudPlan, reset_date: int | None) -> EffectiveCreditPool:
+    def _credit_pool(
+        workspace_id: str, plan: CloudPlan, reset_date: int | None, *, include_metered: bool = False
+    ) -> EffectiveCreditPool:
+        """Retain legacy quota and attach a metered wallet only on Console balance reads."""
         # In Cloud, CreditPoolService reads the billing quota API, without an ORM Session.
         credit_pool_type = FeatureService.get_credit_pool_type(workspace_id, plan=plan)
         if credit_pool_type is None:
@@ -584,6 +589,9 @@ class DeploymentWorkspaceFeatureGateway(WorkspaceFeatureGateway):
             plan=plan,
             pool_type="paid" if credit_pool_type == ProviderQuotaType.PAID else "trial",
             next_credit_reset_date=reset_date,
+            metered_balance=CreditPoolService.get_metered_balance(tenant_id=workspace_id, bucket=credit_pool_type.value)
+            if include_metered
+            else None,
         )
         pool = CreditPoolService.get_pool_if_available(tenant_id=workspace_id, pool_type=credit_pool_type)
         if pool is None:

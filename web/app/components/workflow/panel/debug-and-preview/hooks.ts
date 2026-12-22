@@ -500,8 +500,8 @@ export const useChat = (
           const { workflowRunningData } = workflowStore.getState()
           handleResponding(false)
           if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
-            fetchInspectVars({})
-            invalidAllLastRun()
+            void fetchInspectVars({})
+            void invalidAllLastRun()
 
             if (hasError) {
               if (errorMessage) {
@@ -815,8 +815,8 @@ export const useChat = (
           handleResponding(false)
 
           if (workflowRunningData?.result.status !== WorkflowRunningStatus.Paused) {
-            fetchInspectVars({})
-            invalidAllLastRun()
+            void fetchInspectVars({})
+            void invalidAllLastRun()
 
             if (hasError) return
 

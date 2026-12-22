@@ -4,7 +4,7 @@ import { act, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { renderEditorHook as renderHook } from '@/app/components/workflow/editor-resource/__tests__/render'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError, httpErrorFromResponse } from '@/service/http-error'
@@ -82,8 +82,7 @@ vi.mock('@/utils/download', () => ({
 }))
 
 function EventObserver({ children }: { children: ReactNode }) {
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription(mockEmit)
+  useEventEmitterSubscription(mockEmit)
   return children
 }
 

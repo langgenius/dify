@@ -1,3 +1,10 @@
+from services.entities.app_list_entities import AppListMode
+
+
+class ConsoleAppNotFoundError(Exception):
+    pass
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
@@ -30,12 +37,31 @@ class DraftChangedError(Exception):
     """The draft no longer matches the export an overwrite is based on."""
 
 
+class AppImportListModeMismatchError(Exception):
+    """The imported app is not one the app list the caller imports into shows."""
+
+    def __init__(self, *, list_mode: AppListMode, app_mode: str) -> None:
+        super().__init__(f"An app of type '{app_mode}' is not listed in mode '{list_mode}'.")
+        self.list_mode = list_mode
+        self.app_mode = app_mode
+
+
 class IsDraftWorkflowError(Exception):
     pass
 
 
 class WorkflowNotFoundError(Exception):
     pass
+
+
+class WorkflowNotPublishedError(ValueError):
+    """The app has no published workflow to run.
+
+    A ValueError so surfaces that still map any ValueError keep their response.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Workflow not published")
 
 
 class WorkflowIdFormatError(Exception):

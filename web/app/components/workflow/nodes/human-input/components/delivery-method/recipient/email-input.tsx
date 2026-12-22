@@ -27,11 +27,15 @@ type Props = {
   value: RecipientItem[]
   list: AccountWithRoleResponse[]
   labelId?: string
-  onDelete: (recipient: RecipientItem) => void
+  onDelete: (recipients: RecipientItem[]) => void
   onSelect: (value: string) => void
   onAdd: (email: string) => void
   disabled?: boolean
 }
+
+type Option =
+  | { type: 'member'; account: AccountWithRoleResponse }
+  | { type: 'email'; email: string }
 
 const getRecipientKey = (recipient: RecipientItem) =>
   (recipient.type === 'member' ? recipient.user_id : recipient.email) ?? ''
@@ -50,61 +54,73 @@ const EmailInput = ({
 }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [highlighted, setHighlighted] = useState<string>()
+
+  const typedEmail = query.trim()
+  const isAdded = (emailAddress: string) => {
+    const member = list.find((item) => item.email === emailAddress)
+    return value.some(
+      (item) => item.email === emailAddress || (!!member && item.user_id === member.id),
+    )
+  }
+  const offersTypedEmail =
+    checkEmailValid(typedEmail) &&
+    !list.some((item) => item.email === typedEmail) &&
+    !isAdded(typedEmail)
 
   const items = useMemo(
     () =>
-      createComboboxItems(list, {
-        getValue: (account) => account.id,
-        getLabel: (account) => account.name,
-      }),
-    [list],
+      createComboboxItems<Option, string>(
+        [
+          ...list.map((account) => ({ type: 'member' as const, account })),
+          ...(offersTypedEmail ? [{ type: 'email' as const, email: typedEmail }] : []),
+        ],
+        {
+          getValue: (option) => (option.type === 'member' ? option.account.id : option.email),
+          getLabel: (option) => (option.type === 'member' ? option.account.name : option.email),
+        },
+      ),
+    [list, offersTypedEmail, typedEmail],
   )
-  const searchValue = query.trim()
-  const popupOpen =
-    open && searchValue !== '' && list.some((account) => memberMatches(account, searchValue))
 
-  const handleEmailAdd = (input: string) => {
-    const emailAddress = input.trim()
-    if (!checkEmailValid(emailAddress)) return
-    const member = list.find((item) => item.email === emailAddress)
-    if (value.some((item) => item.email === emailAddress || (member && item.user_id === member.id)))
-      return
+  const addTypedEmail = () => {
+    if (!checkEmailValid(typedEmail) || isAdded(typedEmail)) return
+    const member = list.find((item) => item.email === typedEmail)
     if (member) onSelect(member.id)
-    else onAdd(emailAddress)
+    else onAdd(typedEmail)
     setQuery('')
   }
 
+  const addLabel = t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.add`], {
+    ns: 'workflowHumanInput',
+  })
+
   return (
     <div className="p-1 pt-0">
-      <Combobox<string, true, AccountWithRoleResponse>
+      <Combobox<string, true, Option>
         multiple
-        modal={false}
+        autoHighlight
         openOnInputClick={false}
         readOnly={disabled}
         items={items}
-        filter={(account, search) => memberMatches(account, search.trim())}
+        filter={(option, search) =>
+          option.type === 'email' || memberMatches(option.account, search.trim())
+        }
         value={value.map(getRecipientKey)}
         inputValue={query}
-        open={popupOpen}
-        onOpenChange={setOpen}
         onInputValueChange={setQuery}
-        onItemHighlighted={setHighlighted}
-        onValueChange={(next, details) => {
-          if (details.reason === 'escape-key') {
-            details.cancel()
-            return
-          }
+        onOpenChange={(open, details) => {
+          if (!open && (details.reason === 'focus-out' || details.reason === 'outside-press'))
+            addTypedEmail()
+        }}
+        onValueChange={(next) => {
           const added = next.find((key) => !value.some((item) => getRecipientKey(item) === key))
           if (added) {
-            setQuery('')
-            setOpen(false)
-            onSelect(added)
+            if (list.some((account) => account.id === added)) onSelect(added)
+            else onAdd(added)
             return
           }
-          const removed = value.find((item) => !next.includes(getRecipientKey(item)))
-          if (removed) onDelete(removed)
+          const removed = value.filter((item) => !next.includes(getRecipientKey(item)))
+          if (removed.length) onDelete(removed)
         }}
       >
         <ComboboxInputGroup className="max-h-24 min-h-16 items-start overflow-y-auto p-2">
@@ -133,15 +149,12 @@ const EmailInput = ({
                   'h-6 min-w-41.5 py-1',
                   value.length > 0 && 'not-focus:placeholder:text-transparent',
                 )}
-                onBlur={(event) => handleEmailAdd(event.currentTarget.value)}
                 onKeyDown={(event) => {
                   event.stopPropagation()
                   if (isImeComposing(event)) return
-                  if (event.key === 'Enter' && popupOpen && highlighted) return
-                  if (event.key === 'Enter' || event.key === ' ' || event.key === ',') {
+                  if (event.key === ',' || event.key === ' ') {
                     event.preventDefault()
-                    event.preventBaseUIHandler()
-                    handleEmailAdd(query)
+                    addTypedEmail()
                   }
                 }}
               />
@@ -149,10 +162,33 @@ const EmailInput = ({
           </ComboboxChips>
         </ComboboxInputGroup>
         <ComboboxPortal>
-          <ComboboxPositioner>
+          <ComboboxPositioner className="data-empty:hidden">
             <ComboboxPopup>
-              <ComboboxList<AccountWithRoleResponse>>
-                {(account) => {
+              <ComboboxList<Option>>
+                {(option) => {
+                  if (option.type === 'email') {
+                    return (
+                      <ComboboxItem
+                        key={`email:${option.email}`}
+                        value={option.email}
+                        className="group flex py-1 ps-2 pe-3"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex size-6 shrink-0 items-center justify-center text-text-tertiary"
+                        >
+                          <span className="i-ri-mail-line size-4" />
+                        </span>
+                        <div className="grow truncate system-sm-medium text-text-secondary">
+                          {option.email}
+                        </div>
+                        <div className="hidden system-xs-medium text-text-accent group-data-highlighted:block">
+                          {addLabel}
+                        </div>
+                      </ComboboxItem>
+                    )
+                  }
+                  const { account } = option
                   const isSelected = value.some((item) => item.user_id === account.id)
                   return (
                     <ComboboxItem
@@ -172,11 +208,7 @@ const EmailInput = ({
                         </div>
                       ) : (
                         <div className="hidden system-xs-medium text-text-accent group-hover:block group-data-highlighted:block">
-                          {t(
-                            ($) =>
-                              $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.add`],
-                            { ns: 'workflowHumanInput' },
-                          )}
+                          {addLabel}
                         </div>
                       )}
                     </ComboboxItem>

@@ -129,7 +129,7 @@ const LastRun = ({
         : null
     },
   })
-  // The native run response can include warnings before they appear in saved history.
+  // Prefer the native Agent response until saved history has a newer execution.
   const currentNativeSingleRun =
     isNativeAgent && isRunAfterSingleRun && singleRunResult?.node_id === nodeId
       ? singleRunResult

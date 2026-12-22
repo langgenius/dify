@@ -196,6 +196,38 @@ export const zEndpointUpdatePayload = z.object({
 })
 
 /**
+ * HostedCreditsAppsResponse
+ */
+export const zHostedCreditsAppsResponse = z.object({
+  apps: z.record(z.string(), z.string()),
+  next_cursor: z.string().nullable(),
+})
+
+/**
+ * BillingOperationFailedError
+ *
+ * We couldn't complete this request. Please try again. If the problem persists, contact support.
+ */
+export const zBillingOperationFailedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('billing_operation_failed'),
+    status: z.literal(502),
+  }),
+)
+
+/**
+ * BillingUnavailableError
+ *
+ * This operation is temporarily unavailable. Please try again later.
+ */
+export const zBillingUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('billing_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * ChannelProviderBadRequestResponse
  *
  * HTTP failure with only provider-supplied diagnostic identifiers.
@@ -299,6 +331,66 @@ export const zCreateImBindingRequest = z.object({
 export const zSetContactImOverrideRequest = z.object({
   identity_id: z.string(),
 })
+
+/**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AgentNotFoundError
+ *
+ * Agent not found.
+ */
+export const zAgentNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_not_found_error'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * AppNotFoundError
+ *
+ * App not found.
+ */
+export const zAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportResultNotFoundError
+ *
+ * The failed log export is no longer available.
+ */
+export const zLogExportResultNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_result_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportLimitReachedError
+ *
+ * There is already an active log export for this requester and app.
+ */
+export const zLogExportLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_limit_reached'),
+    status: z.literal(429),
+  }),
+)
 
 /**
  * MemberInvitePayload
@@ -467,18 +559,6 @@ export const zCannotOperateSelfError = zErrorResponse.and(
 )
 
 /**
- * ForbiddenError
- *
- * You don't have the permission to access the requested resource.
- */
-export const zForbiddenError = zErrorResponse.and(
-  z.object({
-    code: z.literal('forbidden'),
-    status: z.literal(403),
-  }),
-)
-
-/**
  * MemberNotFoundError
  *
  * Member not found.
@@ -539,20 +619,6 @@ export const zRoleAlreadyAssignedError = zErrorResponse.and(
     status: z.literal(400),
   }),
 )
-
-/**
- * ModelProviderCreditsResponse
- */
-export const zModelProviderCreditsResponse = z.object({
-  exhausted_at: z.int().nullable(),
-  is_exhausted: z.boolean(),
-  is_unlimited: z.boolean(),
-  next_credit_reset_date: z.int().nullable(),
-  pool_type: z.enum(['paid', 'trial']).nullable(),
-  quota_limit: z.int().nullable(),
-  quota_used: z.int().nullable(),
-  remaining_credits: z.int().nullable(),
-})
 
 /**
  * ModelProviderPaymentCheckoutUrlResponse
@@ -662,30 +728,6 @@ export const zNetworkAccessRoleDeniedError = zErrorResponse.and(
   z.object({
     code: z.literal('network_access_role_denied'),
     status: z.literal(403),
-  }),
-)
-
-/**
- * BillingOperationFailedError
- *
- * We couldn't complete this request. Please try again. If the problem persists, contact support.
- */
-export const zBillingOperationFailedError = zErrorResponse.and(
-  z.object({
-    code: z.literal('billing_operation_failed'),
-    status: z.literal(502),
-  }),
-)
-
-/**
- * BillingUnavailableError
- *
- * This operation is temporarily unavailable. Please try again later.
- */
-export const zBillingUnavailableError = zErrorResponse.and(
-  z.object({
-    code: z.literal('billing_unavailable'),
-    status: z.literal(503),
   }),
 )
 
@@ -1818,7 +1860,7 @@ export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'fa
 /**
  * DslImportWarning
  *
- * Portable DSL reference that could not be restored in the target workspace.
+ * Something an import could not carry over as written, such as a reference missing in the target workspace.
  */
 export const zDslImportWarning = z.object({
   code: z.string(),
@@ -2051,6 +2093,11 @@ export const zDebugChannel = z.enum([
 export const zHumanInputTestChannelsResponse = z.object({
   channels: z.array(zDebugChannel),
 })
+
+/**
+ * LogExportStatus
+ */
+export const zLogExportStatus = z.enum(['canceled', 'failed', 'pending', 'processing', 'ready'])
 
 /**
  * MemberInviteSuccessResponse
@@ -2671,17 +2718,6 @@ export const zTenantListResponse = z.object({
 export const zTenantAccountRole = z.enum(['admin', 'dataset_operator', 'editor', 'normal', 'owner'])
 
 /**
- * CurrentWorkspaceSummaryResponse
- */
-export const zCurrentWorkspaceSummaryResponse = z.object({
-  credits: z.int().nullable(),
-  id: z.string(),
-  name: z.string(),
-  plan: zCloudPlan.nullable(),
-  role: zTenantAccountRole,
-})
-
-/**
  * ToolEmojiIcon
  */
 export const zToolEmojiIcon = z.object({
@@ -2856,22 +2892,6 @@ export const zI18nObject = z.object({
   ja_JP: z.string().nullish(),
   pt_BR: z.string().nullish(),
   zh_Hans: z.string().nullish(),
-})
-
-/**
- * PluginParameterOption
- */
-export const zPluginParameterOption = z.object({
-  icon: z.string().nullish(),
-  label: zI18nObject,
-  value: z.string(),
-})
-
-/**
- * PluginDynamicOptionsResponse
- */
-export const zPluginDynamicOptionsResponse = z.object({
-  options: z.array(zPluginParameterOption),
 })
 
 /**
@@ -3127,6 +3147,153 @@ export const zWorkspaceMemberListResponse = z.object({
   accounts: z.array(zAccountWithRoleResponse),
   pending_total: z.int().nullish(),
   total: z.int().nullish(),
+})
+
+export const zProtoJsonInt64 = z.string()
+
+/**
+ * HostedCreditsBucket
+ */
+export const zHostedCreditsBucket = z.enum(['paid', 'trial'])
+
+/**
+ * MeteredCreditBalanceResponse
+ *
+ * The exact v2 wallet for the Console alongside legacy credit totals.
+ */
+export const zMeteredCreditBalanceResponse = z.object({
+  available_for_reserve: z.string(),
+  bucket: zHostedCreditsBucket,
+  debt_amount: z.string(),
+  display_debt_amount: z.string(),
+  display_effective_quota: z.string(),
+  display_signed_balance: z.string(),
+  effective_quota: z.string(),
+  exhausted_at: z.string().nullish(),
+  in_flight_reserved: z.string(),
+  is_metered_v2: z.literal(true),
+  is_unlimited: z.boolean(),
+  period_end: z.string().nullish(),
+  signed_balance: z.string(),
+  unit_version: z.literal('v2_micro_1e6'),
+})
+
+/**
+ * ModelProviderCreditsResponse
+ */
+export const zModelProviderCreditsResponse = z.object({
+  exhausted_at: z.int().nullable(),
+  is_exhausted: z.boolean(),
+  is_unlimited: z.boolean(),
+  metered_balance: zMeteredCreditBalanceResponse.nullish(),
+  next_credit_reset_date: z.int().nullable(),
+  pool_type: z.enum(['paid', 'trial']).nullable(),
+  quota_limit: z.int().nullable(),
+  quota_used: z.int().nullable(),
+  remaining_credits: z.int().nullable(),
+})
+
+/**
+ * CurrentWorkspaceSummaryResponse
+ */
+export const zCurrentWorkspaceSummaryResponse = z.object({
+  credits: z.int().nullable(),
+  id: z.string(),
+  metered_balance: zMeteredCreditBalanceResponse.nullish(),
+  name: z.string(),
+  plan: zCloudPlan.nullable(),
+  role: zTenantAccountRole,
+})
+
+/**
+ * HostedCreditsLedgerEntryType
+ */
+export const zHostedCreditsLedgerEntryType = z.enum([
+  'admin_adjust',
+  'cycle_rollover_debt',
+  'debt_offset',
+  'grant',
+  'invocation_commit',
+  'test_grant',
+])
+
+/**
+ * HostedCreditsLedgerInvocation
+ */
+export const zHostedCreditsLedgerInvocation = z.object({
+  actual_amount: zProtoJsonInt64,
+  actual_input_tokens: zProtoJsonInt64.nullish(),
+  actual_output_tokens: zProtoJsonInt64.nullish(),
+  actual_tier_index: z.int().nullish(),
+  app_id: z.string().nullish(),
+  applied_input_rate: z.string().nullish(),
+  applied_output_rate: z.string().nullish(),
+  calculated_amount: zProtoJsonInt64,
+  display_actual_amount: z.string(),
+  invocation_id: z.string(),
+  model_name: z.string(),
+  price_version_id: z.string(),
+  provider: z.string(),
+  released_amount: zProtoJsonInt64,
+  reserved_amount: zProtoJsonInt64,
+})
+
+/**
+ * HostedCreditsLedgerSourceType
+ */
+export const zHostedCreditsLedgerSourceType = z.enum([
+  'annual_reload',
+  'education_grant',
+  'hosted_cross_bucket_debt_in',
+  'hosted_cross_bucket_debt_out',
+  'hosted_cycle_debt_offset',
+  'hosted_cycle_rollover',
+  'hosted_invocation',
+  'hosted_invocation_rollover',
+  'hosted_late_trial_debt_in',
+  'hosted_late_trial_debt_out',
+  'hosted_upgrade_carry_in',
+  'sandbox_upgrade',
+  'stripe_invoice',
+  'test_grant',
+])
+
+/**
+ * HostedCreditsLedgerEntryResponse
+ *
+ * Only an app in the admitted workspace can contribute a name.
+ */
+export const zHostedCreditsLedgerEntryResponse = z.object({
+  amount_delta: zProtoJsonInt64,
+  app_id: z.string().nullish(),
+  app_name: z.string().nullish(),
+  balance_after: zProtoJsonInt64,
+  bucket: zHostedCreditsBucket,
+  created_at: z.iso.datetime(),
+  cycle_id: z.string(),
+  debt_offset_amount: zProtoJsonInt64.nullish(),
+  detail_meta: z.record(z.string(), z.string()).optional(),
+  display_amount_delta: z.string(),
+  display_balance_after: z.string(),
+  display_debt_offset_amount: z.string().nullish(),
+  entry_type: zHostedCreditsLedgerEntryType,
+  id: z.string(),
+  invocation: zHostedCreditsLedgerInvocation.nullish(),
+  source_id: z.string(),
+  source_type: zHostedCreditsLedgerSourceType,
+  tenant_id: z.string(),
+  unit_version: z.literal('v2_micro_1e6'),
+})
+
+/**
+ * HostedCreditsLedgerResponse
+ *
+ * A page of ledger entries with exact amounts and an opaque pagination cursor.
+ */
+export const zHostedCreditsLedgerResponse = z.object({
+  entries: z.array(zHostedCreditsLedgerEntryResponse),
+  has_more: z.boolean(),
+  next_cursor: z.string(),
 })
 
 /**
@@ -3680,6 +3847,66 @@ export const zGetLatestImSyncRunResponse = z.object({
 })
 
 /**
+ * LogExportKind
+ */
+export const zLogExportKind = z.enum(['agent', 'conversation', 'workflow'])
+
+/**
+ * LogExportResultStatus
+ *
+ * Only ready and failed task states are exposed as result notifications.
+ */
+export const zLogExportResultStatus = z.enum(['failed', 'ready'])
+
+/**
+ * LogExportResultResponse
+ */
+export const zLogExportResultResponse = z.object({
+  app_id: z.string(),
+  app_name: z.string(),
+  end: z.iso.datetime().nullable(),
+  expires_at: z.iso.datetime(),
+  kind: zLogExportKind,
+  start: z.iso.datetime().nullable(),
+  status: zLogExportResultStatus,
+  task_id: z.string(),
+})
+
+/**
+ * LogExportResultsResponse
+ */
+export const zLogExportResultsResponse = z.object({
+  has_active: z.boolean(),
+  next_offset: z.int().nullable(),
+  results: z.array(zLogExportResultResponse),
+})
+
+/**
+ * LogExportStage
+ */
+export const zLogExportStage = z.enum(['preparing', 'uploading', 'writing'])
+
+/**
+ * LogExportProgressResponse
+ *
+ * The last reported stage and CSV data-row count for the current attempt.
+ */
+export const zLogExportProgressResponse = z.object({
+  rows_written: z.int().gte(0),
+  stage: zLogExportStage,
+})
+
+/**
+ * LogExportRetryResponse
+ */
+export const zLogExportRetryResponse = z.object({
+  estimated_rows: z.int().gte(0).nullish(),
+  progress: zLogExportProgressResponse.nullish(),
+  status: zLogExportStatus,
+  task_id: z.string(),
+})
+
+/**
  * ConfigurateMethod
  *
  * Enum class for configurate method of provider model.
@@ -4116,6 +4343,36 @@ export const zPluginTasksResponse = z.object({
  */
 export const zPluginTaskResponse = z.object({
   task: zPluginInstallTask,
+})
+
+/**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * PluginParameterOption
+ */
+export const zPluginParameterOption = z.object({
+  icon: z.string().nullish(),
+  label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
+  value: z.string(),
+})
+
+/**
+ * PluginDynamicOptionsResponse
+ */
+export const zPluginDynamicOptionsResponse = z.object({
+  options: z.array(zPluginParameterOption),
 })
 
 /**
@@ -5717,6 +5974,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -5931,6 +6189,7 @@ export const zAgentStrategyParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zAgentStrategyParameterType,
 })
@@ -6926,6 +7185,40 @@ export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTarge
 export const zGetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
   zEvaluationAssociatedTargetListResponse
 
+export const zGetWorkspacesCurrentHostedCreditsAppsQuery = z.object({
+  after: z.uuid().optional(),
+  limit: z.int().gte(1).lte(100).optional().default(100),
+})
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHostedCreditsAppsResponse = zHostedCreditsAppsResponse
+
+export const zGetWorkspacesCurrentHostedCreditsLedgerQuery = z.object({
+  app_id: z.string().optional(),
+  bucket: z.enum(['paid', 'trial']).optional(),
+  cursor: z.string().optional(),
+  end_time: z.string().optional(),
+  entry_type: z
+    .enum([
+      'admin_adjust',
+      'cycle_rollover_debt',
+      'debt_offset',
+      'grant',
+      'invocation_commit',
+      'test_grant',
+    ])
+    .optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  start_time: z.string().optional(),
+})
+
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHostedCreditsLedgerResponse = zHostedCreditsLedgerResponse
+
 /**
  * Success
  */
@@ -7270,6 +7563,54 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
  * Success
  */
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
+
+export const zGetWorkspacesCurrentLogExportsResultsQuery = z.object({
+  account_id: z.uuid(),
+  offset: z.int().gte(0).lte(2147483647).optional().default(0),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export results
+ */
+export const zGetWorkspacesCurrentLogExportsResultsResponse = zLogExportResultsResponse
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object(
+  {
+    export_kind: z.string(),
+    target_id: z.uuid(),
+    task_id: z.uuid(),
+  },
+)
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery =
+  z.object({
+    account_id: z.uuid(),
+    workspace_id: z.uuid(),
+  })
+
+/**
+ * Export result dismissed
+ */
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  z.void()
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object({
+  export_kind: z.string(),
+  target_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery = z.object({
+  account_id: z.uuid(),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export retry accepted
+ */
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  zLogExportRetryResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
   keyword: z.string().max(255).optional(),

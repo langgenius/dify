@@ -379,7 +379,9 @@ def test_console_missing_plugin_token_error_propagates_but_invocation_returns_em
         assert response.status_code == HTTPStatus.OK
         assert payload == {"data": []}
         assert requests[0].extensions["timeout"] == {"connect": 30.0, "read": 30.0, "write": 30.0, "pool": 30.0}
-        assert metadata == [{"app_type": "chatbot", "created_by": "suggested_questions"}]
+        assert metadata == [
+            {"app_id": scenario.context.app_id, "app_type": "chatbot", "created_by": "suggested_questions"}
+        ]
 
 
 def test_console_token_counting_reports_credentials_in_cooldown(

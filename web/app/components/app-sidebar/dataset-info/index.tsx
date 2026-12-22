@@ -3,11 +3,11 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import AppIcon from '@/app/components/base/app-icon'
 import { toChunkingMode } from '@/app/components/datasets/dataset-fields'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import { DOC_FORM_TEXT } from '@/models/datasets'
-import AppIcon from '../../base/app-icon'
 import ActionsMenu from './actions-menu'
 
 type DatasetInfoProps = {

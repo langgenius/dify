@@ -8,11 +8,14 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
+import { parseAsStringLiteral, useQueryState } from 'nuqs'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
+import { HostedCreditsLedger } from '@/app/components/billing/hosted-credits/ledger'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -21,6 +24,7 @@ import { canConfigureModelsAtom } from './atoms'
 import { ModelTypeEnum } from './declarations'
 import { useDefaultModel } from './hooks'
 import ModelProviderPageBody from './model-provider-page-body'
+import QuotaPanel from './provider-added-card/quota-panel'
 import { useTrialCredits } from './provider-added-card/use-trial-credits'
 import { SystemModelTrigger } from './system-model-selector/trigger'
 
@@ -34,12 +38,14 @@ type SystemModelConfigStatus =
   | 'fully-configured'
 
 type Props = {
-  layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+  layout?: (parts: { body: ReactNode; toolbar: ReactNode; heading?: ReactNode }) => ReactNode
   onOpenMarketplace?: () => void
   onSearchTextChange?: (value: string) => void
   searchText: string
   stickyToolbar?: boolean
 }
+
+const usageView = parseAsStringLiteral(['usage'] as const)
 
 const FixedModelProvider = ['langgenius/openai/openai', 'langgenius/anthropic/anthropic']
 
@@ -56,7 +62,9 @@ const ModelProviderPage = ({
   stickyToolbar,
 }: Props) => {
   const debouncedSearchText = useDebouncedValue(searchText, 500)
-  const { t } = useTranslation(['modelProvider'])
+  const { t } = useTranslation(['modelProvider', 'billing', 'navigation'])
+  const [view, setView] = useQueryState('view', usageView)
+  const isManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const { canSetPluginPreferences } = usePluginSettingsAccess()
   const canConfigureModels = useAtomValue(canConfigureModelsAtom)
   const defaultModelQueryOptions = { enabled: canConfigureModels }
@@ -85,7 +93,8 @@ const ModelProviderPage = ({
   const { isPending: isTrialModelsPending } = useQuery(
     consoleQuery.trialModels.get.queryOptions({ enabled: isCloud }),
   )
-  const { isLoading: isTrialCreditsLoading } = useTrialCredits()
+  const { isLoading: isTrialCreditsLoading, meteredBalance } = useTrialCredits()
+  const canViewUsage = isCloud && isManager && !!meteredBalance
   const isLoadingModelProviders =
     isProviderSummaryLoading || (isCloud && (isTrialModelsPending || isTrialCreditsLoading))
   const providers = providerSummary?.data ?? EMPTY_MODEL_PROVIDERS
@@ -261,8 +270,46 @@ const ModelProviderPage = ({
     </div>
   )
 
+  if (canViewUsage && view === 'usage') {
+    const heading = (
+      <span className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-md text-text-tertiary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+          onClick={() => void setView(null)}
+        >
+          <span aria-hidden className="i-ri-arrow-left-line size-4 rtl:rotate-180" />
+          {t(($) => $['settings.provider'], { ns: 'navigation' })}
+        </button>
+        <span aria-hidden className="text-text-quaternary">
+          /
+        </span>
+        {t(($) => $['hostedCredits.usage'], { ns: 'billing' })}
+      </span>
+    )
+    const usage = (
+      <>
+        <QuotaPanel providers={providers} />
+        <HostedCreditsLedger />
+      </>
+    )
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {layout ? (
+          layout({ heading, body: usage, toolbar: null })
+        ) : (
+          <>
+            <h1>{heading}</h1>
+            {usage}
+          </>
+        )}
+      </div>
+    )
+  }
+
   const body = (
     <ModelProviderPageBody
+      onViewUsage={canViewUsage ? () => void setView('usage', { history: 'push' }) : undefined}
       providers={providers}
       filteredConfiguredProviders={filteredConfiguredProviders}
       filteredNotConfiguredProviders={filteredNotConfiguredProviders}

@@ -1,5 +1,6 @@
 'use client'
 
+import { buttonVariants } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import Link from '@/next/link'
 import { newKnowledgeAddSourcePath } from '../routes'
@@ -104,7 +105,7 @@ export function SourcesEmpty({
       {canAddSource && (
         <Link
           href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
-          className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-components-button-primary-bg px-3.5 system-sm-medium text-components-button-primary-text shadow-sm outline-hidden hover:bg-components-button-primary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          className={buttonVariants({ variant: 'primary' })}
         >
           <span aria-hidden className="i-ri-add-line size-4" />
           {t(($) => $.addSource)}

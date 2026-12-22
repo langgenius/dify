@@ -7,8 +7,6 @@ import { produce } from 'immer'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
-import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
-import useAnnotationConfig from '@/app/components/base/features/new-feature-panel/annotation-reply/use-annotation-config'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
 import { toast } from '@/app/notifications'
@@ -16,6 +14,8 @@ import { ANNOTATION_DEFAULT } from '@/config'
 import Link from '@/next/link'
 import { usePathname } from '@/next/navigation'
 import { getErrorMessage } from '@/utils/error-message'
+import ConfigParamModal from './config-param-modal'
+import useAnnotationConfig from './use-annotation-config'
 
 type Props = {
   disabled?: boolean
@@ -65,6 +65,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
     setAnnotationConfig: updateAnnotationReply,
   })
 
+  const embeddingModel = annotationReply?.embedding_model
   const handleSwitch = useCallback(
     async (enabled: boolean) => {
       if (isDisabling) return
@@ -72,7 +73,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
       else {
         setIsDisabling(true)
         try {
-          await handleDisableAnnotation(annotationReply?.embedding_model as any)
+          await handleDisableAnnotation(embeddingModel as any)
         } catch (error) {
           toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
         } finally {
@@ -80,13 +81,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
         }
       }
     },
-    [
-      annotationReply?.embedding_model,
-      handleDisableAnnotation,
-      isDisabling,
-      setIsShowAnnotationConfigInit,
-      t,
-    ],
+    [embeddingModel, handleDisableAnnotation, isDisabling, setIsShowAnnotationConfigInit, t],
   )
 
   const [isHovering, setIsHovering] = useState(false)

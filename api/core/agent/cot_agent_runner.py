@@ -41,6 +41,14 @@ class ActionDict(TypedDict):
     action_input: dict[str, Any] | str
 
 
+class CotAgentRequestMetadata(TypedDict):
+    """Credit-usage metadata attached to a CoT agent model request."""
+
+    app_id: str
+    app_type: CreditUsageAppType
+    created_by: CreditUsageCreatedBy
+
+
 class CotAgentRunner(BaseAgentRunner, ABC):
     _is_first_iteration = True
     _ignore_observation_providers = ["wenxin"]
@@ -139,7 +147,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             session.close()
 
             # invoke model
-            request_metadata: dict[str, object] = {
+            request_metadata: CotAgentRequestMetadata = {
                 "app_id": self.app_config.app_id,
                 "app_type": CreditUsageAppType.AGENT,
                 "created_by": CreditUsageCreatedBy.APP,
@@ -166,31 +174,34 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 action=None,
             )
 
-            # publish agent thought if it's first iteration
-            if iteration_step == 1:
-                self.queue_manager.publish(
-                    QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
-                )
-
-            for chunk in react_chunks:
-                if isinstance(chunk, AgentScratchpadUnit.Action):
-                    action = chunk
-                    # detect action
-                    assert scratchpad.agent_response is not None
-                    scratchpad.agent_response += json.dumps(chunk.model_dump())
-                    scratchpad.action_str = json.dumps(chunk.model_dump())
-                    scratchpad.action = action
-                else:
-                    assert scratchpad.agent_response is not None
-                    scratchpad.agent_response += chunk
-                    assert scratchpad.thought is not None
-                    scratchpad.thought += chunk
-                    yield LLMResultChunk(
-                        model=self.model_config.model,
-                        prompt_messages=prompt_messages,
-                        system_fingerprint="",
-                        delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content=chunk), usage=None),
+            with contextlib.closing(chunks) if isinstance(chunks, Generator) else contextlib.nullcontext():
+                # publish agent thought if it's first iteration
+                if iteration_step == 1:
+                    self.queue_manager.publish(
+                        QueueAgentThoughtEvent(agent_thought_id=agent_thought_id), PublishFrom.APPLICATION_MANAGER
                     )
+
+                for chunk in react_chunks:
+                    if isinstance(chunk, AgentScratchpadUnit.Action):
+                        action = chunk
+                        # detect action
+                        assert scratchpad.agent_response is not None
+                        scratchpad.agent_response += json.dumps(chunk.model_dump())
+                        scratchpad.action_str = json.dumps(chunk.model_dump())
+                        scratchpad.action = action
+                    else:
+                        assert scratchpad.agent_response is not None
+                        scratchpad.agent_response += chunk
+                        assert scratchpad.thought is not None
+                        scratchpad.thought += chunk
+                        yield LLMResultChunk(
+                            model=self.model_config.model,
+                            prompt_messages=prompt_messages,
+                            system_fingerprint="",
+                            delta=LLMResultChunkDelta(
+                                index=0, message=AssistantPromptMessage(content=chunk), usage=None
+                            ),
+                        )
 
             assert scratchpad.thought is not None
             scratchpad.thought = scratchpad.thought.strip() or "I am thinking about how to help you"
@@ -346,7 +357,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 tool_call_args = json.loads(tool_call_args)
 
         # invoke tool
-        with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
+        with use_credit_usage_metadata({"app_id": self.app_config.app_id, "app_type": CreditUsageAppType.AGENT}):
             tool_invoke_response, message_files, tool_invoke_meta = ToolEngine.agent_invoke(
                 session=session,
                 tool=tool_instance,
@@ -357,6 +368,7 @@ class CotAgentRunner(BaseAgentRunner, ABC):
                 invoke_from=self.application_generate_entity.invoke_from,
                 agent_tool_callback=self.agent_callback,
                 trace_scope=trace_scope,
+                app_id=self.app_config.app_id,
             )
         session.commit()
         session.close()

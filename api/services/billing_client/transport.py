@@ -30,11 +30,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, TypeAdapter, ValidationError
 from tenacity import retry, retry_if_exception_type, stop_before_delay, wait_fixed
 
 from configs import dify_config
@@ -64,6 +64,10 @@ ENFORCED_RESPONSE_PATHS: frozenset[str] = frozenset(
         "/quota/release",
         "/quota/balance",
         "/quota/consume-capped",
+        "/hosted-credits/prepare",
+        "/hosted-credits/finish",
+        "/hosted-credits/balance",
+        "/hosted-credits/ledger",
         # A salvaged `status` or `expire_at` would misreport eligibility or break the expiry timestamp.
         "/education/verify",
         "/education/status",
@@ -113,6 +117,23 @@ class BillingModel(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_by_name=True, validate_by_alias=True, serialize_by_alias=True)
 
 
+def _parse_proto_int64(value: object) -> int:
+    """Accept exact integer values or decimal strings, never bools or fractional numbers."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value):
+        return int(value)
+    raise ValueError("Expected an int64 integer or decimal string")
+
+
+type ProtoJSONInt64 = Annotated[
+    int,
+    BeforeValidator(_parse_proto_int64),
+    Field(ge=-(2**63), le=2**63 - 1),
+    PlainSerializer(str, return_type=str, when_used="json"),
+]
+
+
 def _base_url(upstream: Upstream) -> str:
     billing_url = dify_config.BILLING_API_URL
     if upstream == Upstream.BILLING_QUOTA:
@@ -149,7 +170,9 @@ def request[ResponseT: BillingModel](
 ) -> ResponseT:
     resolved_path = path.format_map({name: quote(value, safe="") for name, value in path_params.items()})
     url = f"{_base_url(upstream)}{resolved_path}"
-    request_json = body.model_dump(mode="json") if body is not None else None
+    request_json = (
+        body.model_dump(mode="json", exclude_none=path.startswith("/hosted-credits/")) if body is not None else None
+    )
     try:
         response = _send(method, url, params=params, json=request_json)
     except httpx.RequestError as error:

@@ -132,6 +132,14 @@ describe('Run NodePanel', () => {
     ).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('names a retrying node before it is expanded', () => {
+    render(<NodePanel nodeInfo={createNodeInfo({ status: NodeRunningStatus.Retry })} />)
+
+    expect(
+      screen.getByRole('button', { name: /Code Node.*workflow.nodes.common.retry.retrying/ }),
+    ).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('keeps process details unavailable when they are hidden', async () => {
     const user = userEvent.setup()
     render(
@@ -284,7 +292,7 @@ describe('Run NodePanel', () => {
     )
 
     const trigger = await screen.findByRole('button', {
-      name: /workflowLogic.nodes.iteration.iteration/,
+      name: /workflowLogic.nodes.iteration.iterations/,
     })
     await user.click(trigger)
 
@@ -315,7 +323,7 @@ describe('Run NodePanel', () => {
     )
 
     const trigger = await screen.findByRole('button', {
-      name: /workflow.nodes.common.retry.retries/,
+      name: /workflow.nodes.common.retry.retriesLabel/,
     })
     await user.click(trigger)
 

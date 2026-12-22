@@ -1,6 +1,8 @@
+import { Field } from '@langgenius/dify-ui/field'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -33,21 +35,22 @@ function renderSelected(value: readonly FileType[] | null) {
 
 export function SelectMultipleDemo() {
   return (
-    <Select<FileType, true> multiple items={fileTypes} defaultValue={['pdf', 'markdown']}>
-      <div className="flex w-full max-w-64 flex-col gap-1">
+    <Field className="w-full max-w-64">
+      <Select<FileType, true> multiple items={fileTypes} defaultValue={['pdf', 'markdown']}>
         <SelectLabel>Allowed file types</SelectLabel>
         <SelectTrigger>
           <SelectValue<FileType, true>>{renderSelected}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
-      </div>
-      <SelectContent>
-        {fileTypes.map((fileType) => (
-          <SelectItem<FileType> key={fileType.value} value={fileType.value}>
-            <SelectItemText>{fileType.label}</SelectItemText>
-            <SelectItemIndicator />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <SelectContent>
+          {fileTypes.map((fileType) => (
+            <SelectItem<FileType> key={fileType.value} value={fileType.value}>
+              <SelectItemText>{fileType.label}</SelectItemText>
+              <SelectItemIndicator />
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }

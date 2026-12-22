@@ -6,9 +6,9 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from json import JSONDecodeError
-from typing import Any, override
+from typing import Any, Self, override
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, model_validator
 from sqlalchemy import String, func, literal, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import BindParameter
@@ -63,6 +63,35 @@ logger = logging.getLogger(__name__)
 original_provider_configurate_methods: dict[str, list[ConfigurateMethod]] = {}
 
 
+class ProviderConfigurateMethodsRegistry:
+    """Keep the first provider configurate-method snapshot for each provider ID.
+
+    Production validation uses the module registry to preserve the existing catalog-level snapshot,
+    while callers can supply an isolated registry through Pydantic validation context.
+    """
+
+    def __init__(self, methods_by_provider: dict[str, list[ConfigurateMethod]] | None = None) -> None:
+        """Use ``methods_by_provider`` as backing storage, or create a fresh isolated mapping.
+
+        Preconditions: supplied entries map provider IDs to their original configurate methods.
+        Postconditions: the registry keeps the mapping by reference so production can preserve its
+        module-level storage and tests can own a fresh mapping.
+        """
+        self.methods_by_provider: dict[str, list[ConfigurateMethod]] = (
+            methods_by_provider if methods_by_provider is not None else {}
+        )
+
+    def register_initial_methods(self, *, provider_id: str, methods: Sequence[ConfigurateMethod]) -> None:
+        """Record the first method snapshot for ``provider_id`` without replacing it.
+
+        Preconditions: ``methods`` is the provider's original configure-method sequence.
+        Postconditions: the mapping contains a copy of that sequence only if this provider has not
+        already been registered; later tenant/request configurations cannot overwrite the snapshot.
+        """
+        if provider_id not in self.methods_by_provider:
+            self.methods_by_provider[provider_id] = list(methods)
+
+
 def _model_type_db_values(model_type: ModelType) -> tuple[str, ...]:
     """Return DB values that may represent ``model_type`` after pre-1.15 upgrades.
 
@@ -109,6 +138,22 @@ def configuration_for_model(
     capability, not another price or allowlist. A missing hosted offer keeps the Custom route;
     a workspace-disabled hosted offer is rejected.
     """
+    if (
+        model_type == ModelType.LLM
+        and dify_config.HOSTED_CREDITS_METERED_TENANT_IDS.strip()
+        and configuration.using_provider_type == ProviderType.CUSTOM
+        and dify_config.is_hosted_credits_metered_tenant_enabled(configuration.tenant_id)
+        and configuration.preferred_provider_type == ProviderType.SYSTEM
+    ):
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        system_route = configuration.model_copy(update={"using_provider_type": ProviderType.SYSTEM})
+        if HostedMeteredInvocationManager.metered_route(
+            system_route, model_type=model_type, model_name=model
+        ) and system_route._system_offers_model(system_route.require_current_system_quota(), model_type, model):
+            system_route._require_model_enabled(model_type, model)
+            return system_route
+
     if not dify_config.HOSTED_MODEL_CREDIT_CONFIG or dify_config.get_model_credits(model) != 0:
         return configuration
     if configuration.using_provider_type == ProviderType.SYSTEM:
@@ -143,6 +188,11 @@ class ProviderConfiguration(BaseModel):
     lookups instead of refetching the full provider catalog from the runtime on
     every request-scoped lookup.
 
+    Original configurate methods are snapshotted per instance before schema
+    normalization. Their first provider-level snapshot is retained in the
+    production registry by default; explicit validation context can supply an
+    isolated registry without changing the Pydantic fields or schema.
+
     TODO: lots of logic in a BaseModel entity should be separated, the exceptions should be classified
     """
 
@@ -161,14 +211,47 @@ class ProviderConfiguration(BaseModel):
     _original_provider_configurate_methods: tuple[ConfigurateMethod, ...] = PrivateAttr(default_factory=tuple)
     _policy_checked_credential_ids: set[str] = PrivateAttr(default_factory=set)
 
+    @classmethod
+    def model_validate_with_configurate_methods_registry(
+        cls,
+        *,
+        registry: ProviderConfigurateMethodsRegistry,
+        tenant_id: str,
+        provider: ProviderEntity,
+        preferred_provider_type: ProviderType,
+        using_provider_type: ProviderType,
+        system_configuration: SystemConfiguration,
+        custom_configuration: CustomConfiguration,
+        model_settings: list[ModelSettings],
+    ) -> Self:
+        """Validate the configuration fields with a caller-owned snapshot registry."""
+        return cls.model_validate(
+            {
+                "tenant_id": tenant_id,
+                "provider": provider,
+                "preferred_provider_type": preferred_provider_type,
+                "using_provider_type": using_provider_type,
+                "system_configuration": system_configuration,
+                "custom_configuration": custom_configuration,
+                "model_settings": model_settings,
+            },
+            context=registry,
+        )
+
     @model_validator(mode="after")
-    def _(self):
+    def _record_original_provider_configurate_methods(self, info: ValidationInfo) -> Self:
+        """Snapshot provider methods per instance and register the provider's first global snapshot.
+
+        The configuration's snapshot is taken before normalization. A registry supplied as
+        validation context receives the first snapshot for each provider; otherwise the module
+        registry retains the existing production behavior.
+        """
         self._original_provider_configurate_methods = tuple(self.provider.configurate_methods)
 
-        if self.provider.provider not in original_provider_configurate_methods:
-            original_provider_configurate_methods[self.provider.provider] = []
-            for configurate_method in self.provider.configurate_methods:
-                original_provider_configurate_methods[self.provider.provider].append(configurate_method)
+        registry = info.context
+        if not isinstance(registry, ProviderConfigurateMethodsRegistry):
+            registry = ProviderConfigurateMethodsRegistry(original_provider_configurate_methods)
+        registry.register_initial_methods(provider_id=self.provider.provider, methods=self.provider.configurate_methods)
 
         if list(self._original_provider_configurate_methods) == [ConfigurateMethod.CUSTOMIZABLE_MODEL]:
             if (

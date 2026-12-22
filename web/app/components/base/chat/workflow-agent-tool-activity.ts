@@ -16,7 +16,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 const asString = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-export function isWorkflowAgentToolLog(event: AgentLogStreamData): boolean {
+function isWorkflowAgentToolLog(event: AgentLogStreamData): boolean {
   const metadata = asRecord(event.metadata)
   return metadata?.agent_node_version === '2' && metadata?.kind === 'tool'
 }

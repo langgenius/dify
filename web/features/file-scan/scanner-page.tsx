@@ -1,7 +1,8 @@
 'use client'
 
 import type { FileScanProviderResponse } from '@dify/contracts/api/console/file-scan/types.gen'
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
+import type { AlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import {
   AlertDialog,
@@ -13,11 +14,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -27,18 +30,70 @@ import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { ProviderTypeIcon } from './provider-type-icon'
 import { isFileScanProviderType, useFileScanProviderTypeLabel } from './provider-types'
-import { FileScanProviderDialog } from './scanner-dialog'
+import { FileScanProviderDialogContent } from './scanner-dialog'
 
-type DialogState = { mode: 'create' } | { mode: 'edit'; provider: FileScanProviderResponse } | null
+function DeleteScannerConfirm({
+  onDeleted,
+  provider,
+}: {
+  onDeleted: () => void
+  provider: FileScanProviderResponse
+}) {
+  const { t } = useTranslation(['fileScan'])
+  const { t: tCommon } = useTranslation(['common'])
+  const deleteMutation = useMutation(
+    consoleQuery.fileScan.providers.byProviderId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {t(($) => $['scanner.deleteTitle'], { name: provider.name })}
+        </AlertDialogTitle>
+        <AlertDialogDescription>{t(($) => $['scanner.deleteDescription'])}</AlertDialogDescription>
+        {deleteMutation.isError && (
+          <p
+            role="alert"
+            className="rounded-lg bg-state-destructive-hover px-3 py-2 system-xs-regular text-text-destructive"
+          >
+            {getErrorMessage(deleteMutation.error) ?? t(($) => $['scanner.deleteFailed'])}
+          </p>
+        )}
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancelButton disabled={deleteMutation.isPending}>
+          {tCommon(($) => $['operation.cancel'])}
+        </AlertDialogCancelButton>
+        <AlertDialogConfirmButton
+          loading={deleteMutation.isPending}
+          onClick={() => {
+            if (deleteMutation.isPending) return
+            deleteMutation.mutate(
+              { params: { provider_id: provider.id } },
+              { onSuccess: onDeleted },
+            )
+          }}
+        >
+          {tCommon(($) => $['operation.delete'])}
+        </AlertDialogConfirmButton>
+      </AlertDialogFooter>
+    </>
+  )
+}
 
 function ScannerItem({
   canManage,
-  onEdit,
+  deleteDialogHandle,
   provider,
+  scannerDialogHandle,
 }: {
   canManage: boolean
-  onEdit: (provider: FileScanProviderResponse) => void
+  deleteDialogHandle: AlertDialogHandle<FileScanProviderResponse>
   provider: FileScanProviderResponse
+  scannerDialogHandle: DialogHandle<FileScanProviderResponse | undefined>
 }) {
   const { t } = useTranslation(['fileScan'])
   const { t: tCommon } = useTranslation(['common'])
@@ -49,14 +104,8 @@ function ScannerItem({
   const testLabelId = useId()
   const editLabelId = useId()
   const deleteLabelId = useId()
-  const deleteActionsRef = useRef<AlertDialogActions>(null)
   const testMutation = useMutation(
     consoleQuery.fileScan.providers.byProviderId.test.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const deleteMutation = useMutation(
-    consoleQuery.fileScan.providers.byProviderId.delete.mutationOptions({
       meta: { errorToast: false },
     }),
   )
@@ -115,66 +164,28 @@ function ScannerItem({
           <div className="flex shrink-0 items-center gap-1">
             <Button
               aria-labelledby={`${testLabelId} ${nameId}`}
-              size="small"
+              size="sm"
               loading={testMutation.isPending}
               onClick={() => testMutation.mutate({ params: { provider_id: provider.id } })}
             >
               <span id={testLabelId}>{t(($) => $['scanner.test'])}</span>
             </Button>
-            <Button
+            <DialogTrigger
+              handle={scannerDialogHandle}
+              payload={provider}
               aria-labelledby={`${editLabelId} ${nameId}`}
-              size="small"
-              onClick={() => onEdit(provider)}
+              render={<Button size="sm" />}
             >
               <span id={editLabelId}>{tCommon(($) => $['operation.edit'])}</span>
-            </Button>
-            <AlertDialog
-              actionsRef={deleteActionsRef}
-              onOpenChange={(open) => {
-                if (!open) deleteMutation.reset()
-              }}
+            </DialogTrigger>
+            <AlertDialogTrigger
+              handle={deleteDialogHandle}
+              payload={provider}
+              aria-labelledby={`${deleteLabelId} ${nameId}`}
+              render={<Button size="sm" />}
             >
-              <AlertDialogTrigger
-                aria-labelledby={`${deleteLabelId} ${nameId}`}
-                render={<Button size="small" />}
-              >
-                <span id={deleteLabelId}>{tCommon(($) => $['operation.delete'])}</span>
-              </AlertDialogTrigger>
-              <AlertDialogContent backdropProps={{ forceRender: true }}>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    {t(($) => $['scanner.deleteTitle'], { name: provider.name })}
-                  </AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {t(($) => $['scanner.deleteDescription'])}
-                  </AlertDialogDescription>
-                  {deleteMutation.isError && (
-                    <p
-                      role="alert"
-                      className="rounded-lg bg-state-destructive-hover px-3 py-2 system-xs-regular text-text-destructive"
-                    >
-                      {getErrorMessage(deleteMutation.error) ?? t(($) => $['scanner.deleteFailed'])}
-                    </p>
-                  )}
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancelButton>
-                    {tCommon(($) => $['operation.cancel'])}
-                  </AlertDialogCancelButton>
-                  <AlertDialogConfirmButton
-                    loading={deleteMutation.isPending}
-                    onClick={() =>
-                      deleteMutation.mutate(
-                        { params: { provider_id: provider.id } },
-                        { onSuccess: () => deleteActionsRef.current?.close() },
-                      )
-                    }
-                  >
-                    {tCommon(($) => $['operation.delete'])}
-                  </AlertDialogConfirmButton>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+              <span id={deleteLabelId}>{tCommon(($) => $['operation.delete'])}</span>
+            </AlertDialogTrigger>
           </div>
         )}
       </div>
@@ -200,21 +211,37 @@ export function FileScanProvidersPage({ layout }: FileScanProvidersPageProps) {
   const { data: providerTypes } = useQuery(
     consoleQuery.fileScan.providerTypes.get.queryOptions({ enabled: canManage }),
   )
-  const [dialogState, setDialogState] = useState<DialogState>(null)
+  const [scannerDialogHandle] = useState(() =>
+    createDialogHandle<FileScanProviderResponse | undefined>(),
+  )
+  const [deleteDialogHandle] = useState(() => createAlertDialogHandle<FileScanProviderResponse>())
+  const addButtonRef = useRef<HTMLButtonElement>(null)
+  const deletedScannerRef = useRef(false)
+  const isSavingProvider =
+    useIsMutating({
+      mutationKey: consoleQuery.fileScan.providers.post.key({ type: 'mutation' }),
+    }) +
+      useIsMutating({
+        mutationKey: consoleQuery.fileScan.providers.byProviderId.patch.key({ type: 'mutation' }),
+      }) >
+    0
+  const isDeletingProvider =
+    useIsMutating({
+      mutationKey: consoleQuery.fileScan.providers.byProviderId.delete.key({ type: 'mutation' }),
+    }) > 0
   const providers = providersQuery.data?.data ?? []
-  const closeDialog = () => setDialogState(null)
 
   // Only owners and admins get an action; everyone else sees the read-only notice in the body.
   const toolbar = canManage ? (
     <div className="flex w-full justify-end">
-      <Button
-        variant="secondary"
-        disabled={!providerTypes}
-        onClick={() => setDialogState({ mode: 'create' })}
+      <DialogTrigger
+        handle={scannerDialogHandle}
+        payload={undefined}
+        render={<Button ref={addButtonRef} variant="secondary" disabled={!providerTypes} />}
       >
         <span aria-hidden className="i-ri-add-line size-4" />
         {t(($) => $['scanner.add'])}
-      </Button>
+      </DialogTrigger>
     </div>
   ) : null
 
@@ -253,24 +280,67 @@ export function FileScanProvidersPage({ layout }: FileScanProvidersPageProps) {
             <ScannerItem
               key={provider.id}
               canManage={canManage}
+              deleteDialogHandle={deleteDialogHandle}
               provider={provider}
-              onEdit={(edited) => setDialogState({ mode: 'edit', provider: edited })}
+              scannerDialogHandle={scannerDialogHandle}
             />
           ))}
         </ul>
       )}
 
-      {dialogState && providerTypes && (
-        <FileScanProviderDialog
-          open
-          provider={dialogState.mode === 'edit' ? dialogState.provider : undefined}
-          providerTypes={providerTypes.data}
-          onOpenChange={(open) => {
-            if (!open) closeDialog()
-          }}
-          onSaved={closeDialog}
-        />
-      )}
+      <Dialog
+        handle={scannerDialogHandle}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (open && !providerTypes) {
+            details.cancel()
+            return
+          }
+          if (!open && isSavingProvider && details.reason !== 'imperative-action') {
+            details.cancel()
+          }
+        }}
+      >
+        {({ payload: provider }) =>
+          providerTypes && (
+            <FileScanProviderDialogContent
+              provider={provider}
+              providerTypes={providerTypes.data}
+              onSaved={() => scannerDialogHandle.close()}
+            />
+          )
+        }
+      </Dialog>
+
+      <AlertDialog
+        handle={deleteDialogHandle}
+        onOpenChange={(open, details) => {
+          if (open) {
+            deletedScannerRef.current = false
+          } else if (isDeletingProvider && details.reason !== 'imperative-action') {
+            details.cancel()
+          } else if (!details.trigger?.isConnected) {
+            deletedScannerRef.current = true
+          }
+        }}
+      >
+        {({ payload: provider }) =>
+          provider && (
+            <AlertDialogContent
+              backdropProps={{ forceRender: true }}
+              finalFocus={() => (deletedScannerRef.current ? (addButtonRef.current ?? true) : true)}
+            >
+              <DeleteScannerConfirm
+                provider={provider}
+                onDeleted={() => {
+                  deletedScannerRef.current = true
+                  deleteDialogHandle.close()
+                }}
+              />
+            </AlertDialogContent>
+          )
+        }
+      </AlertDialog>
     </div>
   )
 

@@ -1,7 +1,5 @@
 import type { ReactFlowInstance } from 'reactflow'
 import type { AgentV2NodeType } from '../types'
-import { createInstance } from 'i18next'
-import { I18nextProvider } from 'react-i18next'
 import ReactFlow, { ReactFlowProvider, useNodes, useReactFlow } from 'reactflow'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -17,10 +15,6 @@ import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ExternalAgentTaskField } from '@/features/agent-v2/external-agent/workflow-preview/task-field'
-import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
-import common from '@/i18n/locales/en-US/common.json'
-import workflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
-import workflow from '@/i18n/locales/en-US/workflow.json'
 import { consoleQuery } from '@/service/console'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
@@ -29,36 +23,35 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { AgentV2Panel } from '../panel'
 
-// boundary: use real locale resources to verify the formatted description announced by the editor.
-vi.mock('react-i18next', async (importOriginal) => importOriginal())
+// boundary: preserve the locale's actual limit text while using translation keys for the existing editor scenarios.
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const { default: workflowAgent } = await import('@/i18n/locales/en-US/workflow-agent.json')
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
+  return {
+    ...actual,
+    ...createReactI18nextMock({
+      'workflowAgent.nodes.agent.task.textVariableCharacterLimit':
+        workflowAgent['nodes.agent.task.textVariableCharacterLimit'],
+    }),
+  }
+})
 
+const outputPrefix = 'workflowAgent.nodes.agent.outputVars'
 const report = { name: 'report', type: 'string' as const, required: false }
 const reportTask = `Generate ${getAgentOutputToken('report')}`
 
-async function setup({
-  nodeData = {},
+async function setup(
+  nodeData: Partial<AgentV2NodeType> = {},
   canEdit = true,
-  external = false,
-  limit,
-}: {
-  nodeData?: Partial<AgentV2NodeType>
-  canEdit?: boolean
-  external?: boolean
-  limit?: number
-} = {}) {
-  const i18n = createInstance()
-  await i18n.init({
-    lng: 'en-US',
-    resources: { 'en-US': { agentRoster, common, workflow, workflowAgent } },
-    keySeparator: false,
-    interpolation: { escapeValue: false },
-  })
+  { external = false, limit }: { external?: boolean; limit?: number } = { limit: 4000 },
+) {
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper()
   onTestFinished(() => queryClient.clear())
   const features = createFeaturesFixture(
     limit === undefined ? {} : { workflow_agent_text_variable_character_limit: limit },
   )
-  // An older server's decoded response omits the field that the current contract requires.
+  // A decoded response from an earlier server can omit the limit.
   if (limit === undefined)
     Reflect.deleteProperty(features, 'workflow_agent_text_variable_character_limit')
   queryClient.setQueryData(consoleQuery.features.get.queryKey(), features)
@@ -121,33 +114,32 @@ async function setup({
     ) : null
   }
   const initialNodes = [createNode({ id: 'agent-node', data })]
-  const workflowElement = (hooksStore: ReturnType<typeof createHooksStore>) => (
-    <I18nextProvider i18n={i18n}>
-      <QueryProvider>
-        <EditorResourceScope resource={{ kind: 'snippet', snippetId: 'output-test' }}>
-          <WorkflowContext value={store}>
-            <HooksStoreContext value={hooksStore}>
-              <EventEmitterContextProvider>
-                <ReactFlowProvider>
-                  <ReactFlow defaultNodes={initialNodes} />
-                  <Panel />
-                </ReactFlowProvider>
-              </EventEmitterContextProvider>
-            </HooksStoreContext>
-          </WorkflowContext>
-        </EditorResourceScope>
-      </QueryProvider>
-    </I18nextProvider>
+  const workflow = (hooksStore: ReturnType<typeof createHooksStore>) => (
+    <QueryProvider>
+      <EditorResourceScope resource={{ kind: 'snippet', snippetId: 'output-test' }}>
+        <WorkflowContext value={store}>
+          <HooksStoreContext value={hooksStore}>
+            <EventEmitterContextProvider>
+              <ReactFlowProvider>
+                <ReactFlow defaultNodes={initialNodes} />
+                <Panel />
+              </ReactFlowProvider>
+            </EventEmitterContextProvider>
+          </HooksStoreContext>
+        </WorkflowContext>
+      </EditorResourceScope>
+    </QueryProvider>
   )
-  const screen = await render(workflowElement(createHooks(canEdit)))
-  const task = screen.getByRole('textbox', { name: 'Agent task' })
-  const editor = screen.getByRole('dialog', { name: 'Output variable editor' })
+  const screen = await render(workflow(createHooks(canEdit)))
+  const task = screen.getByRole('textbox', { name: 'workflowAgent.nodes.agent.task.label' })
+  const editor = screen.getByRole('dialog', { name: `${outputPrefix}.editorLabel` })
   return {
     screen,
     task,
     editor,
-    editName: editor.getByRole('textbox', { name: 'Field name' }),
-    outputToken: (name: string) => task.getByRole('button', { name: `Edit ${name}` }),
+    editName: editor.getByRole('textbox', { name: `${outputPrefix}.nameLabel` }),
+    outputToken: (name: string) =>
+      task.getByRole('button', { name: `${outputPrefix}.edit:${JSON.stringify({ name })}` }),
     getNodeData: () => flow.getNode('agent-node')!.data,
     updateNodeData: (patch: Partial<AgentV2NodeType>) =>
       flow.setNodes((nodes) =>
@@ -155,12 +147,13 @@ async function setup({
           node.id === 'agent-node' ? { ...node, data: { ...node.data, ...patch } } : node,
         ),
       ),
-    setCanEdit: (editable: boolean) => screen.rerender(workflowElement(createHooks(editable))),
+    setCanEdit: (editable: boolean) => screen.rerender(workflow(createHooks(editable))),
   }
 }
 
+// spec: agent-v2-workflow-execution/show-the-agent-task-text-limit
 it('describes the native Agent task with the formatted workspace text limit', async () => {
-  const { screen, task } = await setup({ limit: 4321 })
+  const { screen, task } = await setup({}, true, { limit: 4321 })
   const description =
     'The agent receives up to 4,321 characters from each referenced text variable. Text you type or paste here is sent separately as task instructions.'
 
@@ -168,11 +161,12 @@ it('describes the native Agent task with the formatted workspace text limit', as
   await expect.element(task).toHaveAccessibleDescription(description)
 })
 
+// spec: agent-v2-workflow-execution/omit-a-task-limit-when-unavailable
 it.each([
   { external: false, limit: undefined },
   { external: true, limit: 4321 },
 ])('omits the task text limit for external=$external and limit=$limit', async (options) => {
-  const { screen, task } = await setup(options)
+  const { screen, task } = await setup({}, true, options)
 
   await expect.element(task).toBeVisible()
   await expect.element(task).not.toHaveAccessibleDescription()
@@ -181,12 +175,35 @@ it.each([
     .not.toBeInTheDocument()
 })
 
+// spec: agent-v2-workflow-execution/correct-an-unsupported-task-reference
+it('keeps an existing task editable and clears its warning after correction', async () => {
+  const originalTask = 'Review {{#sys.user_id#}}{{#sys.user_id#}}'
+  const { screen, task, getNodeData } = await setup({ agent_task: originalTask })
+  const warning = screen.getByText(
+    'workflow.nodes.agent.task.unsupportedVariables:{"variables":"sys.user_id"}',
+  )
+  await expect.element(warning).toBeVisible()
+  await expect.element(task).toHaveAttribute('aria-invalid', 'true')
+  expect(getNodeData().agent_task).toBe(originalTask)
+
+  const references = task.getByText('sys.user_id')
+  await references.first().click()
+  await userEvent.keyboard('{Backspace}')
+  await expect.poll(() => getNodeData().agent_task).toBe('Review {{#sys.user_id#}}')
+  await expect.element(warning).toBeVisible()
+  await references.click()
+  await userEvent.keyboard('{Backspace}')
+  await expect.poll(() => getNodeData().agent_task).toBe('Review ')
+  await expect.element(warning).not.toBeInTheDocument()
+  await expect.element(task).not.toHaveAttribute('aria-invalid')
+})
+
 it('keeps a newly inserted output focused until its declaration is saved', async () => {
   const { screen, task, getNodeData } = await setup()
   await task.fill('Generate ')
   await userEvent.keyboard('/')
-  await screen.getByRole('button', { name: 'New output' }).click()
-  const name = screen.getByRole('textbox', { name: 'Field name' })
+  await screen.getByRole('button', { name: `${outputPrefix}.newOutput` }).click()
+  const name = screen.getByRole('textbox', { name: `${outputPrefix}.nameLabel` })
   await expect.element(name).toHaveFocus()
   await name.fill('report')
   await userEvent.keyboard('{Enter}')
@@ -197,10 +214,8 @@ it('keeps a newly inserted output focused until its declaration is saved', async
 
 it('discards an unsaved rename on Escape and returns focus to the output token', async () => {
   const { editor, editName, outputToken } = await setup({
-    nodeData: {
-      agent_task: reportTask,
-      agent_declared_outputs: [report],
-    },
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
   const token = outputToken('report')
   await token.click()
@@ -215,14 +230,12 @@ it('discards an unsaved rename on Escape and returns focus to the output token',
 
 it('saves an output rename to the task and declaration and reopens with the new name', async () => {
   const { editor, editName, outputToken, getNodeData } = await setup({
-    nodeData: {
-      agent_task: reportTask,
-      agent_declared_outputs: [report],
-    },
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
   await outputToken('report').click()
   await editName.fill('summary')
-  await editor.getByRole('button', { name: 'Confirm' }).click()
+  await editor.getByRole('button', { name: `${outputPrefix}.confirm` }).click()
   await expect.element(editor).not.toBeInTheDocument()
   await expect
     .poll(() => getNodeData().agent_declared_outputs)
@@ -236,9 +249,7 @@ it('saves an output rename to the task and declaration and reopens with the new 
 
 it('shows reserved output references as non-interactive task text', async () => {
   const { task, editor, outputToken } = await setup({
-    nodeData: {
-      agent_task: `Generate ${getAgentOutputToken('text')}`,
-    },
+    agent_task: `Generate ${getAgentOutputToken('text')}`,
   })
   await expect.element(task.getByText('text', { exact: true })).toBeVisible()
   await expect.element(outputToken('text')).not.toBeInTheDocument()
@@ -247,23 +258,23 @@ it('shows reserved output references as non-interactive task text', async () => 
 })
 
 it('lets a read-only viewer inspect the task and outputs without editing either', async () => {
-  const { screen, task, outputToken } = await setup({
-    nodeData: { agent_task: reportTask, agent_declared_outputs: [report] },
-    canEdit: false,
-  })
+  const { screen, task, outputToken } = await setup(
+    { agent_task: reportTask, agent_declared_outputs: [report] },
+    false,
+  )
   await expect.element(task).toHaveAttribute('contenteditable', 'false')
   await expect.element(task.getByText('report', { exact: true })).toBeVisible()
   await expect.element(outputToken('report')).not.toBeInTheDocument()
-  await screen.getByRole('button', { name: 'Output Variables' }).click()
-  await expect.element(screen.getByRole('button', { name: 'New output' })).toBeDisabled()
+  await screen.getByRole('button', { name: 'workflow.nodes.common.outputVars' }).click()
+  await expect
+    .element(screen.getByRole('button', { name: `${outputPrefix}.newOutput` }))
+    .toBeDisabled()
 })
 
 it('closes the open output editor when editing access is revoked', async () => {
   const { task, editor, outputToken, setCanEdit } = await setup({
-    nodeData: {
-      agent_task: reportTask,
-      agent_declared_outputs: [report],
-    },
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
   const token = outputToken('report')
   await token.click()
@@ -279,10 +290,8 @@ it('closes the open output editor when editing access is revoked', async () => {
 
 it('closes the output editor when a graph update replaces the task and its token', async () => {
   const { task, editor, editName, outputToken, updateNodeData } = await setup({
-    nodeData: {
-      agent_task: reportTask,
-      agent_declared_outputs: [report],
-    },
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
   await outputToken('report').click()
   await expect.element(editName).toHaveFocus()
@@ -295,10 +304,8 @@ it('closes the output editor when a graph update replaces the task and its token
 
 it('keeps the open output editor focused when the graph updates output declarations', async () => {
   const { editor, editName, outputToken, updateNodeData } = await setup({
-    nodeData: {
-      agent_task: reportTask,
-      agent_declared_outputs: [report],
-    },
+    agent_task: reportTask,
+    agent_declared_outputs: [report],
   })
   const token = outputToken('report')
   await token.click()

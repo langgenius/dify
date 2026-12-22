@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import logging
 import posixpath
@@ -51,7 +51,7 @@ DEFAULT_RECONNECT_BACKOFF_SECONDS: tuple[float, ...] = (0.2, 0.5, 1.0, 2.0)
 DEFAULT_CLOSE_DRAIN_SECONDS = 2.0
 _MAX_WS_MESSAGE_BYTES = 2 * 1024 * 1024
 _FIXED_INTERNAL_HOST = b"agent-stub.internal"
-_ALLOWED_PATH_PREFIX = "/agent-stub/"
+_ALLOWED_PATH_PREFIXES: tuple[str, ...] = ("/agent-stub/", "/difyctl/")
 
 _STRIPPED_REQUEST_HEADERS = frozenset(
     {
@@ -532,9 +532,8 @@ class AgentStubTunnelClient:
         principal = self._principal_resolver()
         if principal.token_id or self._tunnel_id is None:
             return principal
-        return AgentStubPrincipal(
-            execution_context=principal.execution_context,
-            session_id=principal.session_id,
+        return replace(
+            principal,
             scope=list(principal.scope),
             token_id=f"tunnel:{self._tunnel_id}",
         )
@@ -802,7 +801,8 @@ def _parse_and_validate_request_headers(
 
 
 def _is_safe_agent_stub_path(path: str) -> bool:
-    if not path.startswith(_ALLOWED_PATH_PREFIX):
+    matched_prefix = next((prefix for prefix in _ALLOWED_PATH_PREFIXES if path.startswith(prefix)), None)
+    if matched_prefix is None:
         return False
     if "\\" in path or "\x00" in path or "\r" in path or "\n" in path:
         return False
@@ -814,7 +814,7 @@ def _is_safe_agent_stub_path(path: str) -> bool:
     normalized = posixpath.normpath(path)
     if path.endswith("/") and not normalized.endswith("/"):
         normalized = f"{normalized}/"
-    return normalized.startswith(_ALLOWED_PATH_PREFIX)
+    return normalized.startswith(matched_prefix)
 
 
 __all__ = [

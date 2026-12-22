@@ -241,6 +241,29 @@ export type EvaluationAssociatedTargetListResponse = {
   items: Array<EvaluationAssociatedTargetResponse>
 }
 
+export type HostedCreditsAppsResponse = {
+  apps: {
+    [key: string]: string
+  }
+  next_cursor: string | null
+}
+
+export type HostedCreditsLedgerResponse = {
+  entries: Array<HostedCreditsLedgerEntryResponse>
+  has_more: boolean
+  next_cursor: string
+}
+
+export type BillingOperationFailedError = ErrorResponse & {
+  code: 'billing_operation_failed'
+  status: 502
+}
+
+export type BillingUnavailableError = ErrorResponse & {
+  code: 'billing_unavailable'
+  status: 503
+}
+
 export type ListChannelProvidersResponse = {
   email_providers: Array<ChannelProvider>
   im_providers: Array<ChannelProvider>
@@ -473,6 +496,44 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type LogExportResultsResponse = {
+  has_active: boolean
+  next_offset: number | null
+  results: Array<LogExportResultResponse>
+}
+
+export type ForbiddenError = ErrorResponse & {
+  code: 'forbidden'
+  status: 403
+}
+
+export type AgentNotFoundError = ErrorResponse & {
+  code: 'agent_not_found_error'
+  status: 404
+}
+
+export type AppNotFoundError = ErrorResponse & {
+  code: 'app_not_found'
+  status: 404
+}
+
+export type LogExportRetryResponse = {
+  estimated_rows?: number | null
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type LogExportResultNotFoundError = ErrorResponse & {
+  code: 'log_export_result_not_found'
+  status: 404
+}
+
+export type LogExportLimitReachedError = ErrorResponse & {
+  code: 'log_export_limit_reached'
+  status: 429
+}
+
 export type WorkspaceMemberListResponse = {
   accounts: Array<AccountWithRoleResponse>
   pending_total?: number | null
@@ -569,11 +630,6 @@ export type CannotOperateSelfError = ErrorResponse & {
   status: 400
 }
 
-export type ForbiddenError = ErrorResponse & {
-  code: 'forbidden'
-  status: 403
-}
-
 export type MemberNotFoundError = ErrorResponse & {
   code: 'member_not_found'
   status: 404
@@ -610,6 +666,7 @@ export type ModelProviderCreditsResponse = {
   exhausted_at: number | null
   is_exhausted: boolean
   is_unlimited: boolean
+  metered_balance?: MeteredCreditBalanceResponse | null
   next_credit_reset_date: number | null
   pool_type: 'paid' | 'trial' | null
   quota_limit: number | null
@@ -772,16 +829,6 @@ export type NetworkAccessNotEntitledError = ErrorResponse & {
 export type NetworkAccessRoleDeniedError = ErrorResponse & {
   code: 'network_access_role_denied'
   status: 403
-}
-
-export type BillingOperationFailedError = ErrorResponse & {
-  code: 'billing_operation_failed'
-  status: 502
-}
-
-export type BillingUnavailableError = ErrorResponse & {
-  code: 'billing_unavailable'
-  status: 503
 }
 
 export type NetworkAccessGroupCreatePayload = {
@@ -1362,6 +1409,7 @@ export type SkillVersionUpdatePayload = {
 export type CurrentWorkspaceSummaryResponse = {
   credits: number | null
   id: string
+  metered_balance?: MeteredCreditBalanceResponse | null
   name: string
   plan: CloudPlan | null
   role: TenantAccountRole
@@ -2053,6 +2101,30 @@ export type EvaluationAssociatedTargetResponse = {
   target_type: string
 }
 
+export type HostedCreditsLedgerEntryResponse = {
+  amount_delta: ProtoJsonInt64
+  app_id?: string | null
+  app_name?: string | null
+  balance_after: ProtoJsonInt64
+  bucket: HostedCreditsBucket
+  created_at: string
+  cycle_id: string
+  debt_offset_amount?: ProtoJsonInt64 | null
+  detail_meta?: {
+    [key: string]: string
+  }
+  display_amount_delta: string
+  display_balance_after: string
+  display_debt_offset_amount?: string | null
+  entry_type: HostedCreditsLedgerEntryType
+  id: string
+  invocation?: HostedCreditsLedgerInvocation | null
+  source_id: string
+  source_type: HostedCreditsLedgerSourceType
+  tenant_id: string
+  unit_version: 'v2_micro_1e6'
+}
+
 export type ChannelProvider = {
   connection_mode?: 'custom_app'
   provider: EmailProviderType | ImProvider
@@ -2272,6 +2344,24 @@ export type DebugChannel =
   | 'slack'
   | 'we_com'
 
+export type LogExportResultResponse = {
+  app_id: string
+  app_name: string
+  end: string | null
+  expires_at: string
+  kind: LogExportKind
+  start: string | null
+  status: LogExportResultStatus
+  task_id: string
+}
+
+export type LogExportProgressResponse = {
+  rows_written: number
+  stage: LogExportStage
+}
+
+export type LogExportStatus = 'canceled' | 'failed' | 'pending' | 'processing' | 'ready'
+
 export type MemberInviteSuccessResponse = {
   email: string
   status: 'success'
@@ -2306,6 +2396,23 @@ export type ProviderResponse = {
   supported_model_types: Array<ModelType>
   system_configuration: SystemConfigurationResponse
   tenant_id: string
+}
+
+export type MeteredCreditBalanceResponse = {
+  available_for_reserve: string
+  bucket: HostedCreditsBucket
+  debt_amount: string
+  display_debt_amount: string
+  display_effective_quota: string
+  display_signed_balance: string
+  effective_quota: string
+  exhausted_at?: string | null
+  in_flight_reserved: string
+  is_metered_v2: true
+  is_unlimited: boolean
+  period_end?: string | null
+  signed_balance: string
+  unit_version: 'v2_micro_1e6'
 }
 
 export type ModelProviderSummaryResponse = {
@@ -2517,6 +2624,7 @@ export type LatestPluginCache = {
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
 }
 
@@ -3001,6 +3109,52 @@ export type EndpointProviderDeclarationResponse = {
   settings?: Array<EndpointProviderConfigResponse>
 }
 
+export type ProtoJsonInt64 = string
+
+export type HostedCreditsBucket = 'paid' | 'trial'
+
+export type HostedCreditsLedgerEntryType =
+  | 'admin_adjust'
+  | 'cycle_rollover_debt'
+  | 'debt_offset'
+  | 'grant'
+  | 'invocation_commit'
+  | 'test_grant'
+
+export type HostedCreditsLedgerInvocation = {
+  actual_amount: ProtoJsonInt64
+  actual_input_tokens?: ProtoJsonInt64 | null
+  actual_output_tokens?: ProtoJsonInt64 | null
+  actual_tier_index?: number | null
+  app_id?: string | null
+  applied_input_rate?: string | null
+  applied_output_rate?: string | null
+  calculated_amount: ProtoJsonInt64
+  display_actual_amount: string
+  invocation_id: string
+  model_name: string
+  price_version_id: string
+  provider: string
+  released_amount: ProtoJsonInt64
+  reserved_amount: ProtoJsonInt64
+}
+
+export type HostedCreditsLedgerSourceType =
+  | 'annual_reload'
+  | 'education_grant'
+  | 'hosted_cross_bucket_debt_in'
+  | 'hosted_cross_bucket_debt_out'
+  | 'hosted_cycle_debt_offset'
+  | 'hosted_cycle_rollover'
+  | 'hosted_invocation'
+  | 'hosted_invocation_rollover'
+  | 'hosted_late_trial_debt_in'
+  | 'hosted_late_trial_debt_out'
+  | 'hosted_upgrade_carry_in'
+  | 'sandbox_upgrade'
+  | 'stripe_invoice'
+  | 'test_grant'
+
 export type EmailProviderType = 'resend'
 
 export type ImProvider = 'ding_talk' | 'feishu' | 'lark' | 'ms_teams' | 'slack' | 'we_com'
@@ -3230,6 +3384,12 @@ export type HumanInputNodeData = {
   user_actions?: Array<UserActionConfig>
   version?: string
 }
+
+export type LogExportKind = 'agent' | 'conversation' | 'workflow'
+
+export type LogExportResultStatus = 'failed' | 'ready'
+
+export type LogExportStage = 'preparing' | 'uploading' | 'writing'
 
 export type ConfigurateMethod = 'customizable-model' | 'predefined-model'
 
@@ -3487,6 +3647,11 @@ export type PluginDeclarationResponse = {
   version: string
 }
 
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
+}
+
 export type PluginBundleDependencyType = 'github' | 'marketplace' | 'package'
 
 export type PluginBundleDependencyGithub = {
@@ -3579,6 +3744,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -3692,6 +3858,7 @@ export type AgentStrategyParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: AgentStrategyParameterType
 }
@@ -5222,6 +5389,67 @@ export type GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargets
 export type GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponse =
   GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponses[keyof GetWorkspacesCurrentEvaluationWorkflowsByWorkflowIdAssociatedTargetsResponses]
 
+export type GetWorkspacesCurrentHostedCreditsAppsData = {
+  body?: never
+  path?: never
+  query?: {
+    after?: string
+    limit?: number
+  }
+  url: '/workspaces/current/hosted-credits/apps'
+}
+
+export type GetWorkspacesCurrentHostedCreditsAppsErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsAppsError =
+  GetWorkspacesCurrentHostedCreditsAppsErrors[keyof GetWorkspacesCurrentHostedCreditsAppsErrors]
+
+export type GetWorkspacesCurrentHostedCreditsAppsResponses = {
+  200: HostedCreditsAppsResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsAppsResponse =
+  GetWorkspacesCurrentHostedCreditsAppsResponses[keyof GetWorkspacesCurrentHostedCreditsAppsResponses]
+
+export type GetWorkspacesCurrentHostedCreditsLedgerData = {
+  body?: never
+  path?: never
+  query?: {
+    app_id?: string
+    bucket?: 'paid' | 'trial'
+    cursor?: string
+    end_time?: string
+    entry_type?:
+      | 'admin_adjust'
+      | 'cycle_rollover_debt'
+      | 'debt_offset'
+      | 'grant'
+      | 'invocation_commit'
+      | 'test_grant'
+    limit?: number
+    start_time?: string
+  }
+  url: '/workspaces/current/hosted-credits/ledger'
+}
+
+export type GetWorkspacesCurrentHostedCreditsLedgerErrors = {
+  502: BillingOperationFailedError | ErrorResponse
+  503: BillingUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsLedgerError =
+  GetWorkspacesCurrentHostedCreditsLedgerErrors[keyof GetWorkspacesCurrentHostedCreditsLedgerErrors]
+
+export type GetWorkspacesCurrentHostedCreditsLedgerResponses = {
+  200: HostedCreditsLedgerResponse
+}
+
+export type GetWorkspacesCurrentHostedCreditsLedgerResponse =
+  GetWorkspacesCurrentHostedCreditsLedgerResponses[keyof GetWorkspacesCurrentHostedCreditsLedgerResponses]
+
 export type GetWorkspacesCurrentHumanInputV2ChannelProvidersData = {
   body?: never
   path?: never
@@ -6052,6 +6280,93 @@ export type GetWorkspacesCurrentHumanInputV2TestChannelsResponses = {
 
 export type GetWorkspacesCurrentHumanInputV2TestChannelsResponse =
   GetWorkspacesCurrentHumanInputV2TestChannelsResponses[keyof GetWorkspacesCurrentHumanInputV2TestChannelsResponses]
+
+export type GetWorkspacesCurrentLogExportsResultsData = {
+  body?: never
+  path?: never
+  query: {
+    account_id: string
+    offset?: number
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results'
+}
+
+export type GetWorkspacesCurrentLogExportsResultsErrors = {
+  403: ForbiddenError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentLogExportsResultsError =
+  GetWorkspacesCurrentLogExportsResultsErrors[keyof GetWorkspacesCurrentLogExportsResultsErrors]
+
+export type GetWorkspacesCurrentLogExportsResultsResponses = {
+  200: LogExportResultsResponse
+}
+
+export type GetWorkspacesCurrentLogExportsResultsResponse =
+  GetWorkspacesCurrentLogExportsResultsResponses[keyof GetWorkspacesCurrentLogExportsResultsResponses]
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdData = {
+  body?: never
+  path: {
+    export_kind: string
+    target_id: string
+    task_id: string
+  }
+  query: {
+    account_id: string
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}'
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdError =
+  DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors[keyof DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors]
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses = {
+  204: void
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses[keyof DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses]
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdData = {
+  body?: never
+  path: {
+    export_kind: string
+    target_id: string
+    task_id: string
+  }
+  query: {
+    account_id: string
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}'
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | AppNotFoundError | LogExportResultNotFoundError | ErrorResponse
+  429: LogExportLimitReachedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdError =
+  PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors[keyof PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors]
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses = {
+  202: LogExportRetryResponse
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses[keyof PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses]
 
 export type GetWorkspacesCurrentMembersData = {
   body?: never

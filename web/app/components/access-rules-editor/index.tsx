@@ -22,11 +22,14 @@ import {
   PaginationPageSize,
   PaginationPrevious,
 } from '@/app/components/base/pagination'
-import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS } from '@/service/access-control/constants'
 import AddAccessSubjectMenu from './add-access-subject-menu'
 import AutomaticIncludeWorkspaceMembersSection from './automatic-include-workspace-members-section'
 import AccessRulesBatchAction from './batch-action'
-import { ACCESS_RULE_TABLE_GRID, DEFAULT_ACCESS_POLICY_ID } from './constants'
+import {
+  ACCESS_RULE_TABLE_GRID,
+  DEFAULT_ACCESS_POLICY_ID,
+  RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS,
+} from './constants'
 import { isWorkspaceAdminRole } from './is-workspace-admin-role'
 import UserAccessPolicyRow from './user-access-policy-row'
 
@@ -218,7 +221,7 @@ function AccessRulesEditor({
             onAddAccessSubject={onAddAccessSubject}
           />
         ) : (
-          <Button variant="primary" size="medium" disabled>
+          <Button variant="primary" size="md" disabled>
             <span className="i-ri-add-line size-3.5" aria-hidden />
             <span>{t(($) => $['operation.add'], { ns: 'common' })}</span>
           </Button>

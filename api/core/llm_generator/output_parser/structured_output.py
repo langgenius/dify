@@ -1,5 +1,6 @@
 import json
 from collections.abc import Generator, Mapping, Sequence
+from contextlib import closing, nullcontext
 from copy import deepcopy
 from enum import StrEnum
 from typing import Any, Literal, NotRequired, cast, overload
@@ -185,25 +186,26 @@ def invoke_llm_with_structured_output(
             result_text: str = ""
             prompt_messages: Sequence[PromptMessage] = []
             system_fingerprint: str | None = None
-            for event in llm_result:
-                if isinstance(event, LLMResultChunk):
-                    prompt_messages = event.prompt_messages
-                    system_fingerprint = event.system_fingerprint
+            with closing(llm_result) if isinstance(llm_result, Generator) else nullcontext():
+                for event in llm_result:
+                    if isinstance(event, LLMResultChunk):
+                        prompt_messages = event.prompt_messages
+                        system_fingerprint = event.system_fingerprint
 
-                    match event.delta.message.content:
-                        case str():
-                            result_text += event.delta.message.content
-                        case list():
-                            for item in event.delta.message.content:
-                                if isinstance(item, TextPromptMessageContent):
-                                    result_text += item.data
+                        match event.delta.message.content:
+                            case str():
+                                result_text += event.delta.message.content
+                            case list():
+                                for item in event.delta.message.content:
+                                    if isinstance(item, TextPromptMessageContent):
+                                        result_text += item.data
 
-                yield LLMResultChunkWithStructuredOutput(
-                    model=model_schema.model,
-                    prompt_messages=prompt_messages,
-                    system_fingerprint=system_fingerprint,
-                    delta=event.delta,
-                )
+                    yield LLMResultChunkWithStructuredOutput(
+                        model=model_schema.model,
+                        prompt_messages=prompt_messages,
+                        system_fingerprint=system_fingerprint,
+                        delta=event.delta,
+                    )
 
             yield LLMResultChunkWithStructuredOutput(
                 structured_output=_parse_structured_output(result_text),

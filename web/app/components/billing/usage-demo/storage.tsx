@@ -66,7 +66,7 @@ export function StorageDetails() {
             {active.delta !== '—' && <DeltaPill delta={`${active.delta} MB`} />}
           </div>
           <SegmentedControl<number>
-            aria-label={t(($) => $['export.timeRange'], { ns: 'appLog' })}
+            aria-label={t(($) => $['filter.timeRange'], { ns: 'appLog' })}
             className="max-sm:w-full"
             value={range}
             onValueChange={(value) => {

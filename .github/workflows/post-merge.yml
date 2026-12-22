@@ -26,7 +26,6 @@ jobs:
           filters: |
             external_e2e:
               - 'e2e/features/agent-v2/**'
-              - 'openspec/specs/*/spec.md'
               - 'e2e/features/step-definitions/agent-v2/**'
               - 'e2e/features/step-definitions/common/**'
               - 'e2e/features/support/**'
@@ -72,12 +71,10 @@ jobs:
               - 'api/controllers/service_api/wraps.py'
               - 'api/controllers/web/completion.py'
               - 'api/controllers/web/wraps.py'
-              - 'api/services/agent_llm_inner_service.py'
-              - 'api/services/agent_tool_inner_service.py'
               - 'api/services/audio_service.py'
               - 'api/services/entities/agent_llm_inner.py'
               - 'api/services/entities/agent_tool_inner.py'
-              - 'api/services/errors/agent_tool_inner.py'
+              - 'api/services/errors/agent_inner.py'
               - 'api/services/agent/**'
               - 'api/repositories/agent/**'
               - 'api/extensions/application_services/agent.py'

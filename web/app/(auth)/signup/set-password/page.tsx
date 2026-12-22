@@ -11,6 +11,7 @@ import {
 import { Form } from '@langgenius/dify-ui/form'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -89,6 +90,7 @@ const ChangePasswordForm = () => {
             {
               method: 'email',
               ...utmInfo,
+              entry_mode: 'console',
             },
           )
           Cookies.remove('utm_info') // Clean up: remove utm_info cookie
@@ -129,16 +131,18 @@ const ChangePasswordForm = () => {
           >
             <FieldLabel>{t(($) => $['account.newPassword'], { ns: 'accountSettings' })}</FieldLabel>
             <PasswordField>
-              <PasswordFieldInput
-                required
-                autoComplete="new-password"
-                onValueChange={() => {
-                  if (confirmPasswordRef.current?.value)
-                    formActionsRef.current?.validate('confirmPassword')
-                }}
-                placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
-              />
-              <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              <PasswordFieldGroup>
+                <PasswordFieldInput
+                  required
+                  autoComplete="new-password"
+                  onValueChange={() => {
+                    if (confirmPasswordRef.current?.value)
+                      formActionsRef.current?.validate('confirmPassword')
+                  }}
+                  placeholder={t(($) => $.passwordPlaceholder, { ns: 'login' })}
+                />
+                <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              </PasswordFieldGroup>
             </PasswordField>
             <FieldValidity>
               {({ validity }) =>
@@ -175,13 +179,15 @@ const ChangePasswordForm = () => {
               {t(($) => $['account.confirmPassword'], { ns: 'accountSettings' })}
             </FieldLabel>
             <PasswordField>
-              <PasswordFieldInput
-                required
-                autoComplete="new-password"
-                ref={confirmPasswordRef}
-                placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
-              />
-              <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              <PasswordFieldGroup>
+                <PasswordFieldInput
+                  required
+                  autoComplete="new-password"
+                  ref={confirmPasswordRef}
+                  placeholder={t(($) => $.confirmPasswordPlaceholder, { ns: 'login' })}
+                />
+                <PasswordFieldToggle aria-label={t(($) => $.showPassword, { ns: 'login' })} />
+              </PasswordFieldGroup>
             </PasswordField>
             <FieldError>{t(($) => $['account.notEqual'], { ns: 'accountSettings' })}</FieldError>
           </Field>

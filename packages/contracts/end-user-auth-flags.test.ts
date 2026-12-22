@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { zGetFeaturesResponse } from './generated/api/console/features/zod.gen.ts'
 
-const workflowFeatures = {
+const workflowAgentFeatures = {
   workflow_agent_text_variable_character_limit: 4000,
   workflow_max_tree_depth: null,
 }
@@ -13,12 +13,12 @@ describe('Console EndUser auth configuration contract', () => {
   ])('preserves independent EndUser availability: %s and %s', (toolAuth, accountLogin) => {
     expect(
       zGetFeaturesResponse.parse({
-        ...workflowFeatures,
+        ...workflowAgentFeatures,
         end_user_auth_enabled: toolAuth,
         webapp_account_login_enabled: accountLogin,
       }),
     ).toMatchObject({
-      ...workflowFeatures,
+      ...workflowAgentFeatures,
       end_user_auth_enabled: toolAuth,
       webapp_account_login_enabled: accountLogin,
     })
@@ -27,7 +27,7 @@ describe('Console EndUser auth configuration contract', () => {
   it('does not infer Console availability from WebApp policies or a missing flag', () => {
     expect(
       zGetFeaturesResponse.safeParse({
-        ...workflowFeatures,
+        ...workflowAgentFeatures,
         webapp_account_login_enabled: true,
         account_login_enabled: true,
         allow_anonymous_end_user_auth: true,
@@ -38,7 +38,7 @@ describe('Console EndUser auth configuration contract', () => {
   it('requires Web App Account login availability even when tool auth is enabled', () => {
     expect(
       zGetFeaturesResponse.safeParse({
-        ...workflowFeatures,
+        ...workflowAgentFeatures,
         end_user_auth_enabled: true,
       }).success,
     ).toBe(false)
@@ -47,7 +47,7 @@ describe('Console EndUser auth configuration contract', () => {
   it.each([null, 'true', 'false', 0, 1])('rejects a non-boolean Console flag: %j', (value) => {
     expect(
       zGetFeaturesResponse.safeParse({
-        ...workflowFeatures,
+        ...workflowAgentFeatures,
         end_user_auth_enabled: value,
         webapp_account_login_enabled: true,
       }).success,

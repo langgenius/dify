@@ -107,7 +107,7 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import StringVariable
 from models import Account, UploadFile
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import CreatorUserRole, MessageStatus, WorkflowRunTriggeredFrom
 from models.execution_extra_content import HumanInputContent
 from models.human_input import HumanInputForm
 from models.model import AppMode
@@ -122,7 +122,7 @@ from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.model_factories import make_workflow
 from tests.unit_tests.core.app.apps.advanced_chat.test_generate_task_pipeline import (
     _build_generate_entity,
-    _build_pipeline,
+    _build_message_pipeline,
 )
 from tests.unit_tests.core.app.apps.common.test_workflow_response_converter import (
     _workflow_response_converter_human_input_build_converter as _build_converter,
@@ -1844,9 +1844,8 @@ class TestWorkflowHumanInputCompletionCases:
 
     @staticmethod
     def test_chat_history_keeps_repeated_forms_by_form_id(sqlite_session: Session) -> None:
-        pipeline = _build_pipeline()
-        pipeline._workflow_tenant_id = "tenant"
-        pipeline._application_generate_entity = _build_generate_entity()
+        pipeline = _build_message_pipeline(_build_generate_entity(), MessageStatus.NORMAL, "")
+        pipeline._workflow_run_id = "run-1"
         pipeline._workflow_response_converter = _build_converter()
         pipeline._workflow_response_converter.workflow_start_to_stream_response(
             task_id="task-1", workflow_run_id="run-1", workflow_id="workflow-1", reason=WorkflowStartReason.INITIAL

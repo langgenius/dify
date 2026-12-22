@@ -49,6 +49,7 @@ from graphon.engine_events import (
     NodeRunStartedEvent,
     NodeRunSucceededEvent,
 )
+from graphon.entities import WorkflowNodeExecution
 from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -3237,7 +3238,15 @@ class TestWorkflowServiceCases:
                 error="Agent failed after accepting the request",
                 metadata={WorkflowNodeExecutionMetadataKey.AGENT_LOG: {"input_text_truncations": [note]}},
             )
-            execution = MagicMock()
+            execution = WorkflowNodeExecution(
+                id="execution",
+                workflow_id="workflow",
+                index=1,
+                node_id="agent",
+                node_type=BuiltinNodeTypes.AGENT,
+                title="Agent",
+                created_at=naive_utc_now(),
+            )
 
             service._populate_execution_result(execution, result, False, result.error)
 
@@ -4008,7 +4017,7 @@ class TestWorkflowServiceCases:
                 # Assert
                 # For non-start nodes, bootstrap variables should be loaded into an empty pool.
                 mock_pool_cls.assert_called_once_with()
-                mock_build_system_variables.assert_called_once_with()
+                mock_build_system_variables.assert_called_once_with(query=None)
                 mock_build_bootstrap_variables.assert_called_once_with(
                     system_variables=mock_build_system_variables.return_value,
                     environment_variables=draft_workflow.environment_variables,
@@ -4016,6 +4025,60 @@ class TestWorkflowServiceCases:
                 mock_add_variables_to_pool.assert_called_once_with(
                     mock_pool_cls.return_value, mock_build_bootstrap_variables.return_value
                 )
+
+        def test_run_draft_workflow_node_gives_the_query_to_a_non_start_node_as_sys_query(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
+            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
+            # A question classifier reads sys.query under its own "query" key, not "#sys.query#".
+            draft_workflow = TestWorkflowAssociatedDataFactory.create_workflow(
+                workflow_id="wf-1",
+                tenant_id="tenant-1",
+                app_id="app-1",
+                graph={
+                    "nodes": [
+                        {
+                            "id": "classifier",
+                            "data": {
+                                "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                                "title": "Classifier",
+                                "query_variable_selector": ["sys", "query"],
+                            },
+                        }
+                    ],
+                    "edges": [],
+                },
+            )
+
+            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+            with (
+                patch("services.workflow_service.WorkflowDraftVariableService"),
+                patch("services.workflow_service.DraftVarLoader"),
+                patch(
+                    "services.workflow_service.WorkflowEntry.single_step_run", side_effect=RuntimeError("stop")
+                ) as run,
+                pytest.raises(RuntimeError, match="stop"),
+            ):
+                service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=draft_workflow,
+                    account=account,
+                    node_id="classifier",
+                    user_inputs={},
+                    query="Which plan?",
+                    files=None,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    reject_unread_inputs=True,
+                )
+
+            query = run.call_args.kwargs["variable_pool"].get(["sys", "query"])
+            assert query is not None
+            assert query.value == "Which plan?"
+            assert run.call_args.kwargs["user_inputs"] == {}
 
         @pytest.mark.parametrize("grouped", [False, True], ids=["secret-output", "secret-inside-object"])
         def test_single_step_rerun_preserves_secret_type_for_top_level_outputs(

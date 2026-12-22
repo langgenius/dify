@@ -8,6 +8,7 @@ import pytest
 
 from enums import CloudPlan
 from machinery.context import RequestContext
+from services.entities.hosted_credits import MeteredCreditBalance
 from services.errors.file import UnsupportedFileTypeError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.workspace.contracts import (
@@ -75,6 +76,32 @@ def test_archived_workspace_does_not_read_billing(dependencies: tuple[WorkspaceS
     with pytest.raises(WorkspaceArchivedError):
         service.current_summary(CONTEXT)
     features.get_effective_credit_pool.assert_not_called()
+
+
+def test_workspace_summary_keeps_legacy_credits_alongside_the_metered_wallet(
+    dependencies: tuple[WorkspaceService, Mock, Mock, Mock],
+) -> None:
+    service, _, features, _ = dependencies
+    wallet = MeteredCreditBalance(
+        bucket="paid",
+        signed_balance="99996848",
+        display_signed_balance="99.996848",
+        effective_quota="100000000",
+        display_effective_quota="100.000000",
+        debt_amount="0",
+        display_debt_amount="0.000000",
+        in_flight_reserved="0",
+        available_for_reserve="99996848",
+        is_unlimited=False,
+    )
+    features.get_effective_credit_pool.return_value = EffectiveCreditPool(
+        plan=CloudPlan.TEAM, quota_limit=100, quota_used=0, metered_balance=wallet
+    )
+
+    summary = service.current_summary(CONTEXT)
+
+    assert summary["credits"] == 100
+    assert summary["metered_balance"] == wallet
 
 
 def test_missing_workspace(dependencies: tuple[WorkspaceService, Mock, Mock, Mock]) -> None:

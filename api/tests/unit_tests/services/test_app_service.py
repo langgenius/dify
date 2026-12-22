@@ -42,7 +42,7 @@ from models.model import App, AppMode, AppModelConfig, IconType, UploadFile
 from models.provider import TenantDefaultModel
 from models.workflow import Workflow, WorkflowType
 from repositories.app.console_repository import ConsoleAppRepository
-from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
 from services.app_service import AppResponseView, AppService, CreateAppParams
 from services.entities.app_entities import AppListParams
 from services.rbac import contracts as rbac_contracts
@@ -326,7 +326,7 @@ class TestCreateAppTransactionBoundary:
         rollback_events: list[str] = []
         event.listen(sqlite_session, "after_rollback", lambda _session: rollback_events.append("rollback"))
 
-        with pytest.raises(AgentNameConflictError):
+        with pytest.raises(AgentAppNameConflictError):
             AppService().create_app(
                 tenant_id,
                 CreateAppParams(name="Existing Agent", mode=AppMode.AGENT.value),
@@ -478,7 +478,7 @@ def test_unpublished_agent_app_access_cannot_be_enabled(
     commits: list[str] = []
     event.listen(sqlite_session, "after_commit", lambda _session: commits.append("commit"))
 
-    with pytest.raises(AgentAccessNotReadyError):
+    with pytest.raises(AgentAppAccessNotReadyError):
         update_status(AppService(), app, True, session=sqlite_session)
 
     assert app.enable_site is False
@@ -841,7 +841,7 @@ class TestAgentAppType:
             patch("services.app_service.current_user", _account_identity(str(uuid4()))),
             patch("services.app_service.app_was_updated.send"),
         ):
-            with pytest.raises(AgentNameConflictError):
+            with pytest.raises(AgentAppNameConflictError):
                 AppService().update_app(
                     app,
                     {

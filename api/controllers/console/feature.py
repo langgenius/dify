@@ -83,9 +83,10 @@ class FeatureApi(Resource):
 
         Preconditions: an admitted Console account has an active workspace, and
         trusted deployment configuration supplies the EndUser feature flags.
-        Postconditions: report workspace features, the independent workflow tool
-        configuration and Web App Account login gates, and the Workflow Agent text
-        variable limit. Feature-query failures propagate unchanged.
+        Postconditions: preserve workspace features and report the independent
+        workflow tool configuration and Web App Account login gates and the text
+        limit enforced by Workflow Agent. Issue no credentials and change no state.
+        Feature-query failures propagate unchanged.
         """
         return dump_response(
             ConsoleFeatureResponse,

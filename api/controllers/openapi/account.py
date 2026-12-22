@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import UUID
 
 from flask import request
@@ -25,12 +26,14 @@ from controllers.openapi.auth.subjects import AccountSubject
 from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import to_utc_iso
-from libs.rate_limit import LIMIT_ME_PER_ACCOUNT, enforce
+from libs.rate_limit import RateLimit, RateLimitScope, enforce
 from machinery.context import AccountRequestContext
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountSessionNotFoundError
 from services.entities.account_access_entities import AccountSessionSnapshot, AccountWorkspaceSnapshot
 from services.entities.account_entities import AccountSnapshot
+
+LIMIT_ME_PER_ACCOUNT = RateLimit(60, timedelta(minutes=1), (RateLimitScope.ACCOUNT,))
 
 
 @openapi_ns.route("/account")

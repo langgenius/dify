@@ -9,6 +9,8 @@ from dataclasses import replace
 from typing import BinaryIO, Literal, Protocol
 from uuid import UUID, uuid4
 
+import yaml
+
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
@@ -39,14 +41,13 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PackagedWorkflowTool,
+    dsl_app_mode,
+    ensure_import_listed,
 )
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_tool_references import WorkflowToolTarget, retarget_workflow_tool_dsl
 
 logger = logging.getLogger(__name__)
-
-
-class ConsoleAppNotFoundError(Exception):
-    pass
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):
@@ -98,6 +99,14 @@ class ConsoleAppAccess(Protocol):
 
 
 class ConsoleApps(Protocol):
+    def app_names(self, tenant_id: str, app_ids: set[str]) -> dict[str, str]:
+        """In one scoped read return only names matching the tenant and requested IDs."""
+        ...
+
+    def app_name_page(self, tenant_id: str, after: str | None, limit: int) -> dict[str, str]:
+        """Read at most limit workspace apps in ID order after an optional exclusive cursor."""
+        ...
+
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage: ...
 
     def recent(self, context: RequestContext, params: AppListParams) -> list[RecentAppListItem]: ...
@@ -247,7 +256,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "template mode requires template_id and version_id without other sources"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_template(context, params))
         if params.mode == "ifpkg-url":
             if (
@@ -259,7 +268,7 @@ class ConsoleAppService:
                 raise InvalidRosterAgentPackageError(
                     "ifpkg-url requires package_url and does not accept YAML or app_id"
                 )
-            self._access.require_import(context, "agent")
+            self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_package_url(context, params))
         if params.mode == "yaml-url" and params.yaml_url:
             self._access.require_import(context, "url")
@@ -269,6 +278,10 @@ class ConsoleAppService:
                     return self._import_package(context, params, downloaded)
                 params = params.model_copy(update={"mode": "yaml-content", "yaml_content": content, "yaml_url": None})
         return self._import_dsl(context, params)
+
+    def _require_agent_import(self, context: RequestContext, params: AppImportParams) -> None:
+        self._access.require_import(context, "agent")
+        ensure_import_listed(params.list_mode, AppMode.AGENT)
 
     def _import_package(self, context: RequestContext, params: AppImportParams, source: BinaryIO) -> Import:
         package = self._transfers.read_app_package(source)
@@ -281,7 +294,7 @@ class ConsoleAppService:
                     params.model_copy(update={"mode": "yaml-content", "yaml_content": package.dsl, "yaml_url": None}),
                     package=package,
                 )
-        self._access.require_import(context, "agent")
+        self._require_agent_import(context, params)
         if params.app_id:
             raise InvalidRosterAgentPackageError("Roster Agent package import does not support overwriting an App")
         result = self._transfers.import_agent_package(context, source)
@@ -297,6 +310,8 @@ class ConsoleAppService:
         created before a failure are deleted.
         """
         self._access.require_import(context, "dsl")
+        # The root App is imported last, so reject a mismatched one before any Workflow Tool is created.
+        ensure_import_listed(params.list_mode, dsl_app_mode(yaml.safe_load(package.dsl)))
         targets = self._transfers.plan_workflow_tools(
             context, package.workflow_tools, creates_root_app=not params.app_id
         )
@@ -416,6 +431,20 @@ class ConsoleAppService:
     def check_import_dependencies(self, context: RequestContext, app_id: str) -> CheckDependenciesResult:
         self._apps.get_reference(context, app_id)
         return self._transfers.check_dependencies(context, app_id)
+
+    def ledger_app_names(self, context: RequestContext, app_ids: set[str]) -> dict[str, str]:
+        """For an admitted billing reader resolve only current workspace apps, skipping empty pages."""
+        return self._apps.app_names(context.active_workspace_id, app_ids) if app_ids else {}
+
+    def ledger_app_page(
+        self, context: RequestContext, after: str | None, limit: int
+    ) -> tuple[dict[str, str], str | None]:
+        """Page an admitted billing reader's workspace by ID across all modes, without counting apps."""
+        names = self._apps.app_name_page(context.active_workspace_id, after, limit + 1)
+        if len(names) <= limit:
+            return names, None
+        names.popitem()
+        return names, next(reversed(names))
 
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage:
         permissions = self._access.permissions(context)

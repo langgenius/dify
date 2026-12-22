@@ -1,27 +1,23 @@
 'use client'
 
-import type { CSSProperties } from 'react'
+import type { ComponentProps, MouseEvent } from 'react'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { PremiumBadgeButton } from '../../base/premium-badge'
 
-type Props = {
-  className?: string
-  style?: CSSProperties
-  isFull?: boolean
+type Props = Omit<ComponentProps<'button'>, 'color'> & {
   size?: 's' | 'm' | 'custom'
   isPlain?: boolean
   isShort?: boolean
-  onClick?: () => void
   loc?: string
   labelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | 'triggerLimitModal.upgrade'
 }
@@ -37,6 +33,7 @@ const UpgradeBtn = ({
   onClick: _onClick,
   loc,
   labelKey,
+  ...props
 }: Props) => {
   const { t } = useTranslation(['billing'])
   const { data: deploymentEdition } = useSuspenseQuery({
@@ -47,12 +44,9 @@ const UpgradeBtn = ({
 
   if (deploymentEdition !== 'CLOUD') return null
 
-  const handleClick = () => {
-    if (_onClick) _onClick()
-    else setPricing('open')
-  }
-  const onClick = () => {
-    handleClick()
+  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    _onClick?.(event)
+    void setPricing('open')
     const gtag = (window as Window & { gtag?: GtagHandler }).gtag
     if (loc && gtag) {
       gtag('event', 'click_upgrade_btn', {
@@ -69,7 +63,7 @@ const UpgradeBtn = ({
 
   if (isPlain) {
     return (
-      <Button className={className} style={style} onClick={onClick}>
+      <Button {...props} className={className} style={style} onClick={onClick}>
         {labelKey ? label : t(($) => $['upgradeBtn.plain'], { ns: 'billing' })}
       </Button>
     )
@@ -77,6 +71,7 @@ const UpgradeBtn = ({
 
   return (
     <PremiumBadgeButton
+      {...props}
       size={size}
       color="blue"
       onClick={onClick}

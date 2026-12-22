@@ -121,7 +121,9 @@ class SuggestedQuestionsGenerator:
 
         with (
             measure_time() as timer,
-            use_credit_usage_metadata({"app_type": get_credit_usage_app_type(context.app_mode)}),
+            use_credit_usage_metadata(
+                {"app_id": context.app_id, "app_type": get_credit_usage_app_type(context.app_mode)}
+            ),
         ):
             model = self._prepare_model(tenant_id=context.tenant_id, model_config=model_config)
             db.session.remove()

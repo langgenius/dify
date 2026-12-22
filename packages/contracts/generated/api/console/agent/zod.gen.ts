@@ -182,18 +182,6 @@ export const zProviderNotInitializeError = zErrorResponse.and(
 )
 
 /**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * ProviderQuotaExceededError
  *
  * Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
@@ -458,6 +446,18 @@ export const zAgentDebugConversationRefreshResponse = z.object({
 })
 
 /**
+ * AgentArchivedError
+ *
+ * Archived agent cannot be modified.
+ */
+export const zAgentArchivedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_archived_error'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * AppMessageFeedbackPayload
  */
 export const zAppMessageFeedbackPayload = z.object({
@@ -697,18 +697,6 @@ export const zTextToSpeechPayload = z.object({
   text: z.string(),
   voice: z.string().nullish(),
 })
-
-/**
- * ProviderNotSupportTextToSpeechError
- *
- * Provider does not support text to speech.
- */
-export const zProviderNotSupportTextToSpeechError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_text_to_speech'),
-    status: z.literal(400),
-  }),
-)
 
 /**
  * AppTraceResponse
@@ -1321,6 +1309,25 @@ export const zAgentConfigSkillInspectResponse = z.object({
 })
 
 /**
+ * AgentDifyctlPatHealth
+ *
+ * Derived health of a bound managed ``difyctl`` PAT.
+ */
+export const zAgentDifyctlPatHealth = z.enum(['access_issue', 'active', 'revoked'])
+
+/**
+ * AgentDifyctlPatResponse
+ */
+export const zAgentDifyctlPatResponse = z.object({
+  enabled: z.boolean(),
+  is_owner: z.boolean().nullish(),
+  issuer_name: z.string().nullish(),
+  last_used_at: z.iso.datetime().nullish(),
+  secret_last_four: z.string().nullish(),
+  status: zAgentDifyctlPatHealth.nullish(),
+})
+
+/**
  * AgentFeatureToggleConfig
  */
 export const zAgentFeatureToggleConfig = z.object({
@@ -1414,6 +1421,7 @@ export const zAgentLogConversationItemResponse = z.object({
   conversation_id: z.string(),
   created_at: z.int().nullish(),
   end_user_id: z.string().nullish(),
+  end_user_session_id: z.string().nullish(),
   id: z.string(),
   message_count: z.int(),
   operation_rate: z.number().nullish(),
@@ -4801,6 +4809,33 @@ export const zPostAgentByAgentIdDebugConversationRefreshPath = z.object({
 export const zPostAgentByAgentIdDebugConversationRefreshResponse =
   zAgentDebugConversationRefreshResponse
 
+export const zDeleteAgentByAgentIdDifyctlPatPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent difyctl PAT disabled and revoked
+ */
+export const zDeleteAgentByAgentIdDifyctlPatResponse = zAgentDifyctlPatResponse
+
+export const zGetAgentByAgentIdDifyctlPatPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent difyctl PAT status
+ */
+export const zGetAgentByAgentIdDifyctlPatResponse = zAgentDifyctlPatResponse
+
+export const zPostAgentByAgentIdDifyctlPatPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent difyctl PAT enabled or rotated
+ */
+export const zPostAgentByAgentIdDifyctlPatResponse = zAgentDifyctlPatResponse
+
 export const zPostAgentByAgentIdFeaturesBody = zAgentAppFeaturesPayload
 
 export const zPostAgentByAgentIdFeaturesPath = z.object({
@@ -5086,9 +5121,9 @@ export const zPostAgentByAgentIdTextToAudioPath = z.object({
 /**
  * Generated audio bytes in the provider audio format
  */
-export const zPostAgentByAgentIdTextToAudioResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
+export const zPostAgentByAgentIdTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
 export const zGetAgentByAgentIdTextToAudioVoicesPath = z.object({
   agent_id: z.uuid(),

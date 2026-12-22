@@ -25,6 +25,7 @@ type RosterToolbarProps = {
   tagIds: string[]
   onTagIdsChange: (tagIds: string[]) => void
   onOpenTagManagement: () => void
+  onImportDSL?: () => void
 }
 
 type RosterFilterItemProps = {
@@ -90,7 +91,7 @@ function RosterSearchFilter() {
   return (
     <SearchInput
       aria-label={t(($) => $['roster.searchLabel'], { ns: 'agentRoster' })}
-      className="h-8 w-full min-w-0 sm:w-50"
+      className="w-full min-w-0 sm:w-50"
       placeholder={t(($) => $['roster.searchPlaceholder'], { ns: 'agentRoster' })}
       value={keyword}
       onValueChange={(value) => {
@@ -128,6 +129,7 @@ export function RosterToolbar({
   tagIds,
   onTagIdsChange,
   onOpenTagManagement,
+  onImportDSL,
 }: RosterToolbarProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -147,7 +149,7 @@ export function RosterToolbar({
       </div>
       <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         <RosterSortSelect />
-        <RosterCreateMenu />
+        <RosterCreateMenu onImportDSL={onImportDSL} />
       </div>
     </div>
   )

@@ -150,19 +150,12 @@ export const AppCard = memo(
       <>
         <AppCardSummary
           app={app}
+          headerClassName={
+            publishStatusId && !isPreviewOnly ? '[@media(hover:none)]:pe-22' : undefined
+          }
           nameId={appNameId}
           descriptionId={appDescriptionId}
-          typeLabel={
-            publishStatusId ? (
-              <span className="wrap-anywhere whitespace-normal">
-                {appModeLabel}
-                <span aria-hidden="true"> · </span>
-                <AppPublishStatus id={publishStatusId} />
-              </span>
-            ) : (
-              appModeLabel
-            )
-          }
+          typeLabel={appModeLabel}
         >
           {onlinePresenceUsers.length > 0 && (
             <div className="ms-3 flex shrink-0 items-start">
@@ -197,6 +190,7 @@ export const AppCard = memo(
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
+        {publishStatusId && <AppPublishStatus id={publishStatusId} />}
         {isPreviewOnly ? (
           <button
             type="button"

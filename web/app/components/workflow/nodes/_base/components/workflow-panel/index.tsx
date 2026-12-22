@@ -356,7 +356,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
-  const externalDocLink = useDocLink({ product: 'self-host' })
+  const docLink = useDocLink()
   const externalBindingEpoch = externalRun
     ? (externalRun.agent_binding?.binding_epoch ?? null)
     : undefined
@@ -742,9 +742,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
                 ))}
               <HelpLink
                 nodeType={nodeMetaType}
-                href={
-                  externalRun ? externalDocLink('/use-dify/nodes/agent#external-agents') : undefined
-                }
+                href={externalRun ? docLink('/use-dify/nodes/agent#external-agents') : undefined}
               />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />

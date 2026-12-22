@@ -46,7 +46,7 @@ export function UsageChart({ dates, source, day, onDay, onSource, onRange }: Cha
           </span>
         </div>
         <SegmentedControl<number>
-          aria-label={t(($) => $['export.timeRange'], { ns: 'appLog' })}
+          aria-label={t(($) => $['filter.timeRange'], { ns: 'appLog' })}
           className="max-sm:w-full"
           value={dates.length}
           onValueChange={onRange}

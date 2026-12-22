@@ -11,10 +11,12 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dif
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
@@ -25,7 +27,6 @@ import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/mo
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { VarType } from '@/app/components/workflow/types'
@@ -47,6 +48,7 @@ import {
 } from './form-input-item.helpers'
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
+import VarReferencePicker from './variable/var-reference-picker'
 
 type Props = {
   readOnly: boolean
@@ -405,8 +407,11 @@ const FormInputItem = ({
           disabled={readOnly}
           onValueChange={(value) => value && handleValueChange(value)}
         >
-          <SelectTrigger className="h-8 min-w-0 grow">
-            {selectedStaticOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+          <SelectTrigger className="min-w-0 grow">
+            <SelectValue>
+              {selectedStaticOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {staticSelectItems.map((item) => (
@@ -435,9 +440,14 @@ const FormInputItem = ({
           disabled={readOnly || isLoadingOptions}
           onValueChange={(value) => value && handleValueChange(value)}
         >
-          <SelectTrigger className="h-8 min-w-0 grow">
-            {selectedDynamicOption?.name ??
-              (isLoadingOptions ? 'Loading...' : (placeholder?.[language] ?? placeholder?.en_US))}
+          <SelectTrigger className="min-w-0 grow">
+            <SelectValue>
+              {selectedDynamicOption?.name ??
+                (isLoadingOptions
+                  ? 'Loading...'
+                  : (placeholder?.[language] ?? placeholder?.en_US ?? ''))}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {dynamicSelectItems.map((item) => (

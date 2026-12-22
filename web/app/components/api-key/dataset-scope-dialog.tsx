@@ -124,7 +124,7 @@ function PickerPagination({
       >
         <span className="min-w-0">{errorLabel}</span>
         <Button
-          size="small"
+          size="sm"
           className="shrink-0"
           loading={query.isRefetching || query.isFetchingNextPage}
           onClick={() => void retry()}
@@ -141,7 +141,7 @@ function PickerPagination({
     <div className="px-1 pb-1">
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         className="w-full"
         loading={query.isFetchingNextPage}
         disabled={query.isFetchingNextPage}
@@ -381,7 +381,7 @@ function DatasetScopeContent({
                   render={
                     <Button
                       variant="secondary"
-                      size="small"
+                      size="sm"
                       className="w-full data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
                     />
                   }

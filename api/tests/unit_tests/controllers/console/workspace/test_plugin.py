@@ -76,7 +76,6 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from enums import CloudPlan, DeploymentEdition
-from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
@@ -1572,9 +1571,7 @@ def _make_plugin_session_harness(
         account_id, tenant_id = account.id, tenant.id
 
     app = Flask(__name__)
-    # The workspace permission decorator still reads db.engine on the SaaS branch.
-    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_session_factory.kw["bind"].url))
-    db.init_app(app)
+    app.config["TESTING"] = True
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
     login_manager = DifyLoginManager()

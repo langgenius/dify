@@ -3,7 +3,6 @@ import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/syst
 import type { DeepPartial } from '@/test/console/system-features'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { toast } from '@/app/notifications'
 import {
   getAnonymousWebAppPassport,
@@ -24,10 +23,6 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
   basePath: '/portal',
 }))
-const tracking = vi.hoisted(() => ({
-  sendGAEvent: vi.fn(),
-  rememberRegistrationSuccess: vi.fn(),
-}))
 
 vi.mock('@/utils/var', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/var')>()),
@@ -36,16 +31,6 @@ vi.mock('@/utils/var', async (importOriginal) => ({
   },
 }))
 vi.mock('@/utils/login-redirect.client', () => ({ replaceLoginRedirect: mocks.redirect }))
-// boundary: isolates the analytics transport from the login handoff.
-vi.mock('@/utils/gtag', () => ({ sendGAEvent: tracking.sendGAEvent }))
-// boundary: isolates durable analytics persistence from the login handoff.
-vi.mock(
-  import('@/app/components/base/amplitude/registration-tracking'),
-  async (importOriginal) => ({
-    ...(await importOriginal()),
-    rememberRegistrationSuccess: tracking.rememberRegistrationSuccess,
-  }),
-)
 // boundary: keeps real login requests independent of analytics.
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // boundary: selects a fixed locale for the sign-in form.
@@ -54,6 +39,7 @@ vi.mock('#i18n', () => ({ useLocale: () => 'en-US' }))
 const address = { kind: 'default', code: 'personal-login-test' } as const
 const destination = '/my-apps?search=hello%20world&tag=workflow#recent'
 const accountDestination = () => `${mocks.basePath}${destination}`
+const accountDestinationHref = () => new URL(accountDestination(), location.origin).href
 const appLoginTarget = {
   is_end_user: '1',
   app_code: 'my-app',
@@ -63,6 +49,14 @@ const appLoginTarget = {
 }
 const appReturnUrl = `https://apps.example/web${appLoginTarget.redirect_url}`
 const appFeatures = { webapp_url: 'https://apps.example/web' }
+function appLoginCallback(loginCode: string) {
+  const callback = new URL(`${appFeatures.webapp_url}/webapp-signin`)
+  callback.searchParams.set('mode', 'end_user')
+  callback.searchParams.set('redirect_url', appReturnUrl)
+  callback.searchParams.set('login_code', loginCode)
+  return callback
+}
+
 let requests: { method: 'GET' | 'POST'; query?: GetLoginData['query']; body?: unknown }[]
 let authenticated: boolean
 let navigation: ReturnType<typeof createTestNavigation>
@@ -108,6 +102,12 @@ async function showSignin(
   )
 }
 
+async function expectSignInUnavailable(screen: Awaited<ReturnType<typeof showSignin>>) {
+  const signIn = screen.getByRole('button', { name: 'login.signBtn' })
+  await expect.element(screen.getByText('share.common.appUnknownError')).toBeVisible()
+  await expect.element(signIn).not.toBeInTheDocument()
+}
+
 beforeEach(() => {
   mocks.basePath = '/portal'
   mocks.searchParams = new URLSearchParams({ is_end_user: '1', redirect_url: destination })
@@ -116,9 +116,6 @@ beforeEach(() => {
   requests = []
   authenticated = false
   window.localStorage.clear()
-  window.sessionStorage.removeItem('oauth_registration_ga_sent')
-  setAnalyticsConsent('granted')
-  tracking.rememberRegistrationSuccess.mockReturnValue(true)
   loginStatus.mockReset().mockImplementation((query) => ({
     logged_in: authenticated,
     redirect_url: authenticated ? (query?.redirect_url ?? null) : null,
@@ -127,8 +124,6 @@ beforeEach(() => {
 
 afterEach(() => {
   window.localStorage.clear()
-  window.sessionStorage.removeItem('oauth_registration_ga_sent')
-  setAnalyticsConsent('unknown')
 })
 
 it.each(['Console path', 'absolute Webapp URL'])(
@@ -190,7 +185,7 @@ it('signs in with password then establishes a cookie account session before retu
   await expect.poll(() => mocks.redirect.mock.calls.length).toBe(2)
   expect(mocks.redirect.mock.calls[1]![0]).toEqual({
     kind: 'absolute',
-    href: new URL(accountDestination(), location.origin).href,
+    href: accountDestinationHref(),
   })
   expect(requests[2]!.query).toEqual({
     mode: 'end_user',
@@ -218,9 +213,7 @@ it('returns email-code login through signin with its personal destination intact
   mocks.searchParams = resume.searchParams
   await showSignin()
   await expect.poll(() => mocks.redirect.mock.calls.length).toBe(2)
-  expect(mocks.redirect.mock.calls[1]![0].href).toBe(
-    new URL(accountDestination(), location.origin).href,
-  )
+  expect(mocks.redirect.mock.calls[1]![0].href).toBe(accountDestinationHref())
 })
 
 it('preserves the My Apps challenge across password login and returns the one-use code', async () => {
@@ -263,34 +256,6 @@ it('preserves the My Apps challenge across password login and returns the one-us
   expect(getWebAppAccessToken()).toBe('legacy-bearer')
 })
 
-async function resumeOAuthSignIn(newAccount: boolean) {
-  authenticated = true
-  mocks.searchParams.set('oauth_new_user', String(newAccount))
-  window.history.replaceState(null, '', `/signin?${mocks.searchParams}`)
-  await showSignin()
-  await expect
-    .poll(() => mocks.redirect.mock.calls[0]?.[0].href)
-    .toBe(new URL(accountDestination(), location.origin).href)
-  expect(window.location.search).not.toContain('oauth_new_user')
-}
-
-it('records a new OAuth registration before the personal handoff', async () => {
-  await resumeOAuthSignIn(true)
-  expect(tracking.sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
-    method: 'oauth',
-  })
-  expect(tracking.rememberRegistrationSuccess).toHaveBeenCalledExactlyOnceWith({
-    method: 'oauth',
-    utmInfo: null,
-  })
-})
-
-it('does not track a returning OAuth user before the personal handoff', async () => {
-  await resumeOAuthSignIn(false)
-  expect(tracking.sendGAEvent).not.toHaveBeenCalled()
-  expect(tracking.rememberRegistrationSuccess).not.toHaveBeenCalled()
-})
-
 it('preserves personal mode and the complete return URL across OAuth', async () => {
   const screen = await showSignin()
   const github = screen.getByRole('link', { name: 'login.withGitHub' })
@@ -306,19 +271,12 @@ it('preserves personal mode and the complete return URL across OAuth', async () 
   mocks.searchParams = resume.searchParams
   await showSignin()
   await expect.poll(() => mocks.redirect.mock.calls.length).toBe(1)
-  expect(mocks.redirect.mock.calls[0]![0].href).toBe(
-    new URL(accountDestination(), location.origin).href,
-  )
+  expect(mocks.redirect.mock.calls[0]![0].href).toBe(accountDestinationHref())
 })
 
 it('preserves the App PKCE handoff without starting a personal session early', async () => {
   mocks.searchParams = new URLSearchParams(appLoginTarget)
-  const callback = new URL('https://apps.example/web/webapp-signin')
-  callback.search = new URLSearchParams({
-    mode: 'end_user',
-    login_code: 'single-use',
-    redirect_url: appReturnUrl,
-  }).toString()
+  const callback = appLoginCallback('single-use')
   loginStatus.mockReturnValue({ logged_in: true, redirect_url: callback.href })
   setWebAppAccessToken('legacy-app-session')
   await showSignin(false, appFeatures)
@@ -340,12 +298,7 @@ it('preserves the App PKCE handoff without starting a personal session early', a
 
 it('returns password login through Account sign-in with the complete App PKCE handoff intact', async () => {
   mocks.searchParams = new URLSearchParams(appLoginTarget)
-  const callback = new URL('https://apps.example/web/webapp-signin')
-  callback.search = new URLSearchParams({
-    mode: 'end_user',
-    redirect_url: appReturnUrl,
-    login_code: 'one-use-code',
-  }).toString()
+  const callback = appLoginCallback('one-use-code')
   loginStatus.mockImplementation(() => ({
     logged_in: authenticated,
     redirect_url: authenticated ? callback.href : null,
@@ -390,10 +343,7 @@ it('shows the Account handoff error without a duplicate toast', async () => {
   })
   const screen = await showSignin(false, appFeatures)
 
-  await expect.element(screen.getByText('share.common.appUnknownError')).toBeVisible()
-  await expect
-    .element(screen.getByRole('button', { name: 'login.signBtn' }))
-    .not.toBeInTheDocument()
+  await expectSignInUnavailable(screen)
   expect(requests).toHaveLength(1)
   expect(requests[0]!.method).toBe('GET')
   expect(errorToast).not.toHaveBeenCalled()
@@ -404,13 +354,9 @@ it.each(['return URL', 'origin'] as const)(
   'rejects an App Account callback with a mismatched %s',
   async (mismatch) => {
     mocks.searchParams = new URLSearchParams(appLoginTarget)
-    const callback = new URL('https://apps.example/web/webapp-signin')
-    callback.search = new URLSearchParams({
-      mode: 'end_user',
-      redirect_url:
-        mismatch === 'return URL' ? 'https://apps.example/web/chat/another-app' : appReturnUrl,
-      login_code: 'unexpected-code',
-    }).toString()
+    const callback = appLoginCallback('unexpected-code')
+    if (mismatch === 'return URL')
+      callback.searchParams.set('redirect_url', 'https://apps.example/web/chat/another-app')
     if (mismatch === 'origin') callback.hostname = 'untrusted.example'
     loginStatus.mockReturnValue({ logged_in: true, redirect_url: callback.href })
     const screen = await showSignin(false, appFeatures)
@@ -462,10 +408,7 @@ it.each(['redirect_url', 'code_challenge'])(
     mocks.searchParams.delete(missing)
     const screen = await showSignin(false, appFeatures)
 
-    await expect.element(screen.getByText('share.common.appUnknownError')).toBeVisible()
-    await expect
-      .element(screen.getByRole('button', { name: 'login.signBtn' }))
-      .not.toBeInTheDocument()
+    await expectSignInUnavailable(screen)
     expect(requests).toHaveLength(0)
     expect(navigation.router.replace).not.toHaveBeenCalled()
   },

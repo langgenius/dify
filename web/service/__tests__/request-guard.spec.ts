@@ -1,4 +1,4 @@
-import type { RequestGuard } from '../request-guard'
+import type { RequestGuard } from '@/service/request-guard'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 const guard = (overrides: Partial<RequestGuard> = {}): RequestGuard => ({
@@ -10,7 +10,7 @@ const guard = (overrides: Partial<RequestGuard> = {}): RequestGuard => ({
 
 const loadRegistry = async () => {
   vi.resetModules()
-  return import('../request-guard')
+  return import('@/service/request-guard')
 }
 
 describe('request guards', () => {

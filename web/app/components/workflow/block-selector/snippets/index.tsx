@@ -14,11 +14,11 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
 import { BlockSelectorPreviewCardContent } from '../preview-card'
 import SnippetDetailCard from './snippet-detail-card'
@@ -64,7 +64,7 @@ const LoadingSkeleton = () => {
 }
 
 const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }: SnippetsProps) => {
-  const { t } = useTranslation(['workflow'])
+  const { t } = useTranslation(['common', 'workflow'])
   const { handleInsertSnippet } = useInsertSnippet()
   const deferredSearchText = useDeferredValue(searchText)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -173,7 +173,7 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
             })}
             {isFetchingNextPage && (
               <div className="flex justify-center px-3 py-2">
-                <LoadingPlaceholder />
+                <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
               </div>
             )}
             {hasNextPage && (

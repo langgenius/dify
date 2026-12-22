@@ -36,13 +36,14 @@ import { useCallback, useEffect, useRef } from 'react'
 import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { consoleQuery } from '@/service/console'
+import { hasPermission } from '@/utils/permission'
+import { consoleQuery } from './console'
 import {
   pluginTaskListInput,
   rememberStartedTaskIcon,
   upsertStartedPluginTask,
-} from '@/service/console/plugin-task-cache'
-import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
+} from './console/plugin-task-cache'
+import { pluginTaskListQueryOptions } from './plugin-install-queries'
 import {
   getBoolean,
   getRecord,
@@ -55,10 +56,9 @@ import {
   normalizeTriggerCredentialSchema,
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
-} from '@/service/plugin-normalizers'
-import { refreshPluginList } from '@/service/plugin-refresh'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { hasPermission } from '@/utils/permission'
+} from './plugin-normalizers'
+import { refreshPluginList } from './plugin-refresh'
+import { invalidateQueryKeys } from './query-invalidation'
 
 const TRIGGER_OPTION_CONFIG = { fallbackLabelToValue: true } as const
 

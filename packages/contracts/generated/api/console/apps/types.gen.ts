@@ -70,6 +70,16 @@ export type AppImportPayload = {
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
+  list_mode?:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
+    | null
   mode: string
   name?: string | null
   package_url?: string | null
@@ -89,6 +99,12 @@ export type Import = {
   permission_keys?: Array<string>
   status: ImportStatus
   warnings?: Array<DslImportWarning>
+}
+
+export type AppImportListModeMismatchError = ErrorResponse & {
+  code: 'app_import_list_mode_mismatch'
+  details?: AppImportListModeMismatchDetails
+  status: 400
 }
 
 export type InvalidRosterAgentPackageError = ErrorResponse & {
@@ -507,11 +523,6 @@ export type NoAudioUploadedError = ErrorResponse & {
 
 export type ProviderNotInitializeError = ErrorResponse & {
   code: 'provider_not_initialize'
-  status: 400
-}
-
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
   status: 400
 }
 
@@ -1046,11 +1057,6 @@ export type TextToSpeechPayload = {
   streaming?: boolean | null
   text: string
   voice?: string | null
-}
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
 }
 
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
@@ -2015,6 +2021,19 @@ export type DslImportWarning = {
   }
   message: string
   path: string
+}
+
+export type AppImportListModeMismatchDetails = {
+  app_mode: AppMode
+  list_mode:
+    | 'advanced-chat'
+    | 'agent'
+    | 'agent-chat'
+    | 'all'
+    | 'channel'
+    | 'chat'
+    | 'completion'
+    | 'workflow'
 }
 
 export type PluginDependency = {
@@ -4392,7 +4411,7 @@ export type AppMetadataConditionPayload = {
   id?: string
   metadata_id?: string
   name: string
-  value?: string | Array<string> | number | number | null
+  value?: string | number | number | Array<string> | null
   [key: string]:
     | AppConfigJsonValue
     | '<'
@@ -4415,9 +4434,9 @@ export type AppMetadataConditionPayload = {
     | '≥'
     | string
     | string
+    | number
+    | number
     | Array<string>
-    | number
-    | number
     | null
     | undefined
 }
@@ -5359,6 +5378,15 @@ export type PostAppsImportsData = {
         icon?: string
         icon_background?: string
         icon_type?: string
+        list_mode?:
+          | 'advanced-chat'
+          | 'agent'
+          | 'agent-chat'
+          | 'all'
+          | 'channel'
+          | 'chat'
+          | 'completion'
+          | 'workflow'
         name?: string
       }
   path?: never
@@ -5367,7 +5395,7 @@ export type PostAppsImportsData = {
 }
 
 export type PostAppsImportsErrors = {
-  400: Import | InvalidRosterAgentPackageError | ErrorResponse
+  400: Import | AppImportListModeMismatchError | InvalidRosterAgentPackageError | ErrorResponse
   403: ErrorResponse
   404: RecommendedAppNotFoundError | ErrorResponse
   409: AgentNameConflictError | ErrorResponse
@@ -6706,7 +6734,6 @@ export type PostAppsByAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -8130,7 +8157,6 @@ export type PostAppsByAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   404: AppNotFoundError | ErrorResponse
@@ -8141,9 +8167,7 @@ export type PostAppsByAppIdTextToAudioError =
   PostAppsByAppIdTextToAudioErrors[keyof PostAppsByAppIdTextToAudioErrors]
 
 export type PostAppsByAppIdTextToAudioResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: null | Blob | File
 }
 
 export type PostAppsByAppIdTextToAudioResponse =

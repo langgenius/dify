@@ -5,12 +5,13 @@ import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { BlockEnum } from '../types'
 import { AgentInputTruncationContext } from './agent-input-truncation-context'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
+import { ToolCallsPanel } from './tool-calls/tool-calls-panel'
 import TracingList from './tracing-list'
+import formatNodeList from './utils/format-log'
 import { getIterationDurationMap, getIterationResultList } from './utils/format-log/iteration'
 import WorkflowToolTracing from './workflow-tool-tracing'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
@@ -58,6 +59,7 @@ const TracingPanel = ({
   const container = containerId ? findExecution(treeNodes, containerId) : undefined
   const iteration = container?.node_type === BlockEnum.Iteration ? container : undefined
   const loop = container?.node_type === BlockEnum.Loop ? container : undefined
+  const toolCallsNode = container && !iteration && !loop ? container : undefined
   // Keep parallel collapse state above TracingList so it survives unmounting during detail navigation.
   const { collapsedNodes, toggleCollapse } = useCollapsedNodes()
 
@@ -72,6 +74,8 @@ const TracingPanel = ({
         onBack={() => setWorkflowTool(null)}
         renderTracingPanel={renderTracingPanel}
       />
+    ) : toolCallsNode ? (
+      <ToolCallsPanel nodeInfo={toolCallsNode} onBack={() => setContainerId(null)} />
     ) : container || logs.showSpecialResultPanel ? (
       <SpecialResultPanel
         {...logs}
@@ -107,6 +111,7 @@ const TracingPanel = ({
           onShowIterationDetail={setContainerId}
           onShowLoopDetail={setContainerId}
           onShowRetryDetail={logs.handleShowRetryResultList}
+          onShowToolCalls={setContainerId}
           onShowAgentOrToolLog={logs.handleShowAgentOrToolLog}
         />
       </div>
