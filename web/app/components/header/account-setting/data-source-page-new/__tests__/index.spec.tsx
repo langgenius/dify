@@ -174,7 +174,6 @@ it('shows empty-state guidance and marketplace recommendations when enabled', as
   })
   const url = new URL(link.getAttribute('href')!, window.location.href)
   expect(url.pathname).toBe('/plugins/datasource')
-  expect(url.searchParams.get('source')).toBe(window.location.origin)
   expect(link).toHaveAttribute('target', '_blank')
   await expectAutoUpdateDialogOpens(user)
 })

@@ -228,7 +228,6 @@ function renderPage({
 function expectMarketplaceLink(link: HTMLElement, path: string) {
   const url = new URL(link.getAttribute('href')!, window.location.origin)
   expect(url.pathname).toBe(path)
-  expect(Object.fromEntries(url.searchParams)).toEqual({ source: window.location.origin })
   expect(link).toHaveAttribute('target', '_blank')
   expect(link).toHaveAttribute('rel', 'noopener noreferrer')
 }

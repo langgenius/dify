@@ -7,10 +7,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
-import { useIntegrationMarketplaceHref } from '@/app/components/integrations/hooks/use-integration-marketplace-href'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { useMarketplaceAllPlugins } from './hooks'
 
@@ -25,7 +26,7 @@ const InstallFromMarketplace = ({
   stepByStepTourTarget,
 }: InstallFromMarketplaceProps) => {
   const { t } = useTranslation(['plugin', 'modelProvider'])
-  const marketplaceHref = useIntegrationMarketplaceHref('provider')
+  const theme = useResolvedTheme()
   const { canInstallPlugin } = usePluginSettingsAccess()
   const [collapse, setCollapse] = useState(false)
   const [hasEnteredViewport, setHasEnteredViewport] = useState(
@@ -115,7 +116,11 @@ const InstallFromMarketplace = ({
             <span className="system-sm-regular text-text-tertiary">
               {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
             </span>
-            <TextLink target="_blank" href={marketplaceHref} className="system-sm-medium">
+            <TextLink
+              target="_blank"
+              href={marketplace.category(PluginCategoryEnum.model, { theme })}
+              className="system-sm-medium"
+            >
               {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
             </TextLink>
           </div>

@@ -8,10 +8,11 @@ import { useTranslation } from 'react-i18next'
 import DebugInfo from '@/app/components/plugins/plugin-page/debug-info'
 import InstallPluginMenu from '@/app/components/plugins/plugin-page/install-plugin-menu'
 import PluginTasks from '@/app/components/plugins/plugin-page/plugin-tasks'
-import { useIntegrationMarketplaceHref } from './hooks/use-integration-marketplace-href'
+import { useMarketplace } from '@/features/marketplace/client'
 import { getPluginCategoryBySection } from './hooks/use-integration-nav'
 import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { PermissionQuickPanel } from './permission-quick-panel'
+import { buildMarketplaceUrlPathByIntegrationSection } from './routes'
 
 type IntegrationInstallActionsProps = {
   isAtLeastMd?: boolean
@@ -24,7 +25,7 @@ export function IntegrationInstallActions({
 }: IntegrationInstallActionsProps) {
   const { t } = useTranslation(['plugin'])
   const { canInstallPlugin } = useIntegrationPermissions(section)
-  const marketplaceHref = useIntegrationMarketplaceHref(section)
+  const marketplace = useMarketplace()
   const actionRowRef = useRef<HTMLDivElement>(null)
   if (!canInstallPlugin) return null
 
@@ -40,7 +41,7 @@ export function IntegrationInstallActions({
         triggerLabel={installLabel}
         popupAlign={isAtLeastMd ? 'start' : 'end'}
         installContextCategory={installContextCategory}
-        marketplaceHref={marketplaceHref}
+        marketplaceHref={marketplace?.page(buildMarketplaceUrlPathByIntegrationSection(section))}
       />
       <PluginTasks animatedSlot anchor={() => actionRowRef.current} />
     </div>
