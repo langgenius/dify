@@ -1072,8 +1072,8 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
     problems.extend(
         FolderProblem(
             APP_FILE,
-            f"Agent {name!r}: {setting} is not set in the folder. Accounts, secret values, approvals and settings this "
-            "folder does not show stay as they are; a person changes them in Dify",
+            f"Agent {name!r}: {setting} cannot be set in the folder. Accounts, secret values, approvals and settings "
+            "this folder does not show stay as they are; a person changes them in Dify",
         )
         for name, package in _mapping(sent_app.get(_AGENT_PACKAGES_KEY)).items()
         for setting in refused_settings(_mapping(_mapping(package).get(_SOUL_KEY)))

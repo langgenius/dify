@@ -59,6 +59,7 @@ from services.agent.errors import (
 )
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentSummary
 from services.entities.app_entities import CreateAppParams
+from services.feature_service import FeatureService
 
 
 def _roster_agent(ctx: RequestContext, app_id: str) -> RosterAgentSummary:
@@ -82,8 +83,14 @@ def _export_hint(app_id: str) -> Hint:
 
 def _next_step(agent: RosterAgentSummary) -> Hint:
     """What gets this Agent running from where it is now."""
-    if not agent.published:
+    if not agent.published and FeatureService.is_agent_preview_enabled():
         return draft_test_hint(AppMode.AGENT, app_id=agent.app_id, summary="Test the draft")
+    if not agent.published:
+        return Hint(
+            summary="Publish the draft, which running it needs",
+            op=op_of(RosterAgentPublishApi.post),
+            input={"app_id": agent.app_id},
+        )
     if not agent.service_api_enabled:
         return Hint(
             summary="Switch its API on, which running it needs",

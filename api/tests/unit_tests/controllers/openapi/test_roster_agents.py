@@ -20,6 +20,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.roster_agents import RosterAgentDescribeApi, RosterAgentPublishApi, RosterAgentsApi
 from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
+from enums import DeploymentEdition
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import AgentAppNameConflictError, AgentAppNotFoundError
@@ -206,12 +207,23 @@ def test_a_published_agent_shows_what_a_run_takes() -> None:
 
 
 @pytest.mark.parametrize(
-    ("published", "service_api_enabled", "next_step"),
-    [(False, False, "test.roster_agent"), (True, False, "set.service_api.agent"), (True, True, "run.roster_agent")],
+    ("published", "service_api_enabled", "edition", "next_step"),
+    [
+        (False, False, DeploymentEdition.ENTERPRISE, "test.roster_agent"),
+        (False, False, DeploymentEdition.COMMUNITY, "publish.roster_agent"),
+        (True, False, DeploymentEdition.COMMUNITY, "set.service_api.agent"),
+        (True, True, DeploymentEdition.COMMUNITY, "run.roster_agent"),
+    ],
 )
 def test_describe_names_the_step_that_gets_the_agent_running(
-    agents: _AgentApps, published: bool, service_api_enabled: bool, next_step: str
+    agents: _AgentApps,
+    config_overrides: Callable[..., None],
+    published: bool,
+    service_api_enabled: bool,
+    edition: DeploymentEdition,
+    next_step: str,
 ) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
     agents.directory.agent = replace(_AGENT, published=published, service_api_enabled=service_api_enabled)
 
     response = _describe()

@@ -384,7 +384,7 @@ def test_a_folder_that_sets_an_approval_is_refused_and_names_it() -> None:
     assert [
         setting
         for setting in ("approved", "added_later")
-        if not any(f"tools.cli_tools[0].{setting} is not set" in issue.message for issue in result.check.issues)
+        if not any(f"tools.cli_tools[0].{setting} cannot be set" in issue.message for issue in result.check.issues)
     ] == []
 
 
@@ -455,7 +455,11 @@ def test_a_package_the_reader_refuses_is_one_error_for_the_whole_package() -> No
     result = _check(sent)
 
     assert result.issues == [
-        FolderIssue(FolderIssueCode.PACKAGE_INVALID, "App package Agent references are invalid", None)
+        FolderIssue(
+            FolderIssueCode.PACKAGE_INVALID,
+            "App package Agent reference is invalid: unsupported Agent Soul schema version",
+            None,
+        )
     ]
 
 

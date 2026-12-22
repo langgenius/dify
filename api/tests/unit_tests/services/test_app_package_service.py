@@ -1178,7 +1178,7 @@ class TestAppPackageServiceCases:
     def test_roster_only_package_rejects_bad_references_when_accepted(
         binding: dict[str, object], agent_job: dict[str, object] | None
     ) -> None:
-        with pytest.raises(InvalidRosterAgentPackageError, match="Agent references are invalid"):
+        with pytest.raises(InvalidRosterAgentPackageError, match="Agent reference is invalid"):
             AppPackageService().read_package(_roster_archive(binding, agent_job), accept_roster_references=True)
 
     @staticmethod

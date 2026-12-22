@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, BinaryIO, Literal, Self, cast
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import select
 
 from configs import dify_config
@@ -47,7 +47,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
     validate_icon_references,
 )
-from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.roster_package_reader import RosterAgentPackageReader, invalid_part
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app_dsl_service import AppDslService
 from services.dsl_content import DSL_MAX_SIZE
@@ -59,6 +59,7 @@ from services.workflow_tool_references import iter_workflow_tool_references
 _COPY_CHUNK_SIZE = 1024 * 1024
 
 _AGENT_ID_KEY = "agent_id"
+_AGENT_PACKAGES = TypeAdapter(dict[str, AgentPackage])
 NOT_AN_APP_PACKAGE = "The folder is not an App folder"
 
 
@@ -415,7 +416,10 @@ class AppPackageService(RosterAgentPackageReader):
             if data["app"]["mode"] not in agent_modes:
                 raise ValueError("Agent resources require a workflow App")
             packages = (data.get("agent_packages") or {}) if accept_roster_references else data["agent_packages"]
-            agents = {ref: AgentPackage.model_validate(value) for ref, value in packages.items()}
+            try:
+                agents = _AGENT_PACKAGES.validate_python(packages)
+            except ValidationError as exc:
+                raise invalid_part("App package agent_packages", exc) from exc
             references: set[str] = set()
             for _, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
                 binding = node_data["agent_binding"]
@@ -437,8 +441,10 @@ class AppPackageService(RosterAgentPackageReader):
             for ref, group in manifest.agent_resources.items():
                 group.validate_packages([agents[ref]])
             return agents
-        except (KeyError, TypeError, AttributeError, ValueError) as exc:
-            raise InvalidRosterAgentPackageError("App package Agent references are invalid") from exc
+        except ValueError as exc:
+            raise invalid_part("App package Agent reference", exc) from exc
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise InvalidRosterAgentPackageError("App package Agent reference is invalid") from exc
 
     @staticmethod
     def _is_roster_reference(binding_type: WorkflowAgentBindingType, binding: Mapping[str, Any]) -> bool:

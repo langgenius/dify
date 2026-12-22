@@ -424,13 +424,14 @@ class AgentNotPublished(OpenApiError):  # noqa: N818
     code = 409
     error_code = OpenApiErrorCode.AGENT_NOT_PUBLISHED
     description = "This Agent has never been published, so it has no version to run."
-    hint = "Test the draft with test.roster_agent, or publish it first."
+    hint = "Publish it with publish.roster_agent, or test the draft with test.roster_agent."
 
 
 class AgentPreviewUnavailable(OpenApiError):  # noqa: N818
     code = 403
     error_code = OpenApiErrorCode.AGENT_PREVIEW_UNAVAILABLE
     description = "Testing an Agent's draft is not available in this edition."
+    hint = "Publish the draft with publish.roster_agent and run that version with run.roster_agent."
 
 
 class RunNotFound(OpenApiError):  # noqa: N818

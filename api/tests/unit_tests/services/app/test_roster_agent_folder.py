@@ -409,6 +409,16 @@ def test_an_unfinished_agent_is_reported_and_still_saved(desk: _Desk) -> None:
     assert {FolderIssueCode.NOT_PUBLISHABLE, FolderIssueCode.MENTION_MISSING} <= _codes(result.check)
 
 
+def test_a_setting_of_the_wrong_kind_is_named_without_its_value(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    folder = _with_soul(desk.export(app_id), config_note=["not-a-note"])
+
+    [issue] = desk.check(app_id, folder).issues
+
+    assert "agent_packages.agent_1.soul.config_note: " in issue.message
+    assert "not-a-note" not in issue.message
+
+
 def test_a_build_copy_is_mentioned(desk: _Desk) -> None:
     app_id = desk.add_agent()
     agent = desk.agent(app_id)
