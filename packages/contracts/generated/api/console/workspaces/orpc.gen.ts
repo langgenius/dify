@@ -537,6 +537,7 @@ import {
   zPostWorkspacesCurrentPluginUploadPkgResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesBody,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+  zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesResponse,
   zPostWorkspacesCurrentRbacRolesBody,
@@ -3609,7 +3610,12 @@ export const post59 = oc
     successStatus: 201,
     tags: ['console'],
   })
-  .input(z.object({ params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath }))
+  .input(
+    z.object({
+      params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+      query: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery.optional(),
+    }),
+  )
   .output(zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse)
 
 export const copy = {
