@@ -1,7 +1,7 @@
 'use client'
 
 import type { AccessPoint } from '@/models/app-access-point'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { SuspensionNotice } from '@/app/components/app/deploy/shared/suspension-notice'
 import { useEnvironmentSuspended } from '@/app/components/app/deploy/shared/use-environment-suspended'
@@ -32,6 +32,10 @@ export function DeployedEnvironmentAccessPoints({
 }: DeployedEnvironmentAccessPointsProps) {
   const { t } = useTranslation(['common', 'deployments'])
   const docLink = useDocLink()
+  const { data: appInfo } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  )
+  const isWorkflowApp = appInfo.mode === 'workflow'
   // Whether the serving version starts from triggers; the MCP card reads the same query.
   const { data: servesTriggers = false } = useQuery(
     consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryOptions({
@@ -73,14 +77,16 @@ export function DeployedEnvironmentAccessPoints({
           highlighted={highlightedAccessPoint === 'mcp'}
           paused={paused}
         />
-        <EnvironmentTriggerCard
-          appId={appId}
-          environmentId={environmentId}
-          environmentName={environmentName}
-          canManageAccessPoint={canManageAccessPoint}
-          highlighted={highlightedAccessPoint === 'trigger'}
-          paused={paused}
-        />
+        {isWorkflowApp && (
+          <EnvironmentTriggerCard
+            appId={appId}
+            environmentId={environmentId}
+            environmentName={environmentName}
+            canManageAccessPoint={canManageAccessPoint}
+            highlighted={highlightedAccessPoint === 'trigger'}
+            paused={paused}
+          />
+        )}
       </div>
 
       {servesTriggers && (

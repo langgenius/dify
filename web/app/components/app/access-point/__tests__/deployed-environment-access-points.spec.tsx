@@ -130,4 +130,26 @@ describe('DeployedEnvironmentAccessPoints', () => {
     expect(screen.getByText('https://staging.api.example.com/v1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'navigation.settings.settings' })).toBeEnabled()
   })
+
+  it('omits the trigger card for deployed Chatflow apps', () => {
+    const queryClient = createTestQueryClient()
+    seedAccessPointQueries(queryClient, 'app-1', ['staging'])
+    queryClient.setQueryData(
+      consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
+      createAppDetailFixture({ id: 'app-1', mode: 'advanced-chat', site: createAppSiteFixture() }),
+    )
+    renderWithConsoleQuery(
+      <NuqsTestingAdapter>
+        <DeployedEnvironmentAccessPoints
+          appId="app-1"
+          environmentId="staging"
+          canManageAccessPoint
+        />
+      </NuqsTestingAdapter>,
+      { queryClient },
+    )
+
+    expect(screen.getByRole('region', { name: /mcp\.server\.title/ })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /settings\.trigger/ })).not.toBeInTheDocument()
+  })
 })

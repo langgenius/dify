@@ -13,7 +13,7 @@ import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { memo, useCallback, useRef, useState } from 'react'
@@ -21,7 +21,6 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { PauseConfirmDialogContent } from '../shared/pause-confirm-dialog'
 import {
   appEnvironmentDeploymentsAtom,
@@ -120,13 +119,8 @@ export const EnvironmentTable = memo(
       },
       [appDetail.name],
     )
-    const queryClient = useQueryClient()
     const suspend = useMutation(
       consoleQuery.enterprise.appDeploy.deploymentService.suspendDeployment.mutationOptions({
-        onSuccess: () =>
-          invalidateQueryKeys(queryClient, [
-            consoleQuery.enterprise.appDeploy.deploymentService.key(),
-          ]),
         onSettled: () => {
           pauseSubmittingRef.current = false
         },

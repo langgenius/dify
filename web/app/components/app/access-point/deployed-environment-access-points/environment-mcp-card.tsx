@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
@@ -37,8 +37,10 @@ export function EnvironmentMcpCard({
   paused = false,
 }: EnvironmentMcpCardProps) {
   const { t } = useTranslation(['appOverview', 'common', 'deployments', 'tools'])
-  const queryClient = useQueryClient()
-  const [showForm, setShowForm] = useState(false)
+  const [formSession, setFormSession] = useState<{ open: boolean; createdOnOpen: boolean }>({
+    open: false,
+    createdOnOpen: false,
+  })
   const [showRegenerate, setShowRegenerate] = useState(false)
   const params = { app_id: appId, environment_id: environmentId }
   const access = consoleQuery.enterprise.appDeploy.accessService
@@ -48,9 +50,6 @@ export function EnvironmentMcpCard({
   // The setting row exists once a server code was issued; until then GET returns no code.
   const created = Boolean(server?.server_code)
   const errorMessage = t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
-  // Responses carry the serving revision's inputs; keep them when an update answers.
-  const saveServer = (updated: typeof server) =>
-    queryClient.setQueryData(serverQueryOptions.queryKey, updated)
   const createMutation = useMutation(
     access.createEnvironmentMcpServer.mutationOptions({ meta: { errorMessage } }),
   )
@@ -58,15 +57,13 @@ export function EnvironmentMcpCard({
     access.updateEnvironmentMcpServer.mutationOptions({
       meta: { errorMessage },
       scope: { id: `environment-mcp-toggle:${appId}:${environmentId}` },
-      onSuccess: saveServer,
     }),
   )
   const refreshMutation = useMutation(
-    access.refreshEnvironmentMcpServer.mutationOptions({
-      meta: { errorMessage },
-      onSuccess: saveServer,
-    }),
+    access.refreshEnvironmentMcpServer.mutationOptions({ meta: { errorMessage } }),
   )
+  const openForm = () => setFormSession({ open: true, createdOnOpen: created })
+  const closeForm = () => setFormSession((session) => ({ ...session, open: false }))
 
   const pendingEnabled = updateMutation.variables?.body.enabled
   const enabled =
@@ -92,7 +89,7 @@ export function EnvironmentMcpCard({
     if (!canManageAccessPoint) return
     // A new server needs its description first, as in the Built-in environment.
     if (nextEnabled && !created) {
-      setShowForm(true)
+      openForm()
       return
     }
     updateMutation.mutate({
@@ -110,13 +107,17 @@ export function EnvironmentMcpCard({
       if (!created) await createMutation.mutateAsync({ params })
       await updateMutation.mutateAsync({
         params,
-        body: { enabled: created ? Boolean(server?.enabled) : true, description, parameters },
+        body: {
+          enabled: formSession.createdOnOpen ? Boolean(server?.enabled) : true,
+          description,
+          parameters,
+        },
       })
     } catch {
       // The mutation cache reports the error; keep the form open for retry.
       return
     }
-    setShowForm(false)
+    closeForm()
   }
 
   return (
@@ -135,7 +136,7 @@ export function EnvironmentMcpCard({
           <Button
             variant="secondary"
             disabled={!usable || !canManageAccessPoint}
-            onClick={() => setShowForm(true)}
+            onClick={openForm}
             className="flex items-center gap-1 px-3"
           >
             <span aria-hidden className="i-ri-draft-line size-4" />
@@ -163,15 +164,15 @@ export function EnvironmentMcpCard({
         />
       </AccessPointCard>
 
-      {showForm && (
+      {formSession.open && (
         <MCPServerForm
           show
-          editing={created}
+          editing={formSession.createdOnOpen}
           defaultDescription={server?.description ?? ''}
           defaultParameters={server?.parameters}
           latestParams={server?.inputs}
           pending={createMutation.isPending || updateMutation.isPending}
-          onHide={() => setShowForm(false)}
+          onHide={closeForm}
           onSubmit={handleSubmit}
         />
       )}

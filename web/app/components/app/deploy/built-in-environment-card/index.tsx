@@ -6,7 +6,7 @@ import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +16,6 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { AccessPointIcon } from '../shared/access-point-icon'
 import { PauseConfirmDialogContent } from '../shared/pause-confirm-dialog'
@@ -53,21 +52,15 @@ export const BuiltInEnvironmentCard = memo(
       appId: string
       appName: string
     }>()
-    const queryClient = useQueryClient()
-    const invalidate = () =>
-      invalidateQueryKeys(queryClient, [consoleQuery.enterprise.appDeploy.deploymentService.key()])
     const suspend = useMutation(
       consoleQuery.enterprise.appDeploy.deploymentService.suspendBuiltInApp.mutationOptions({
-        onSuccess: invalidate,
         onSettled: () => {
           pauseSubmittingRef.current = false
         },
       }),
     )
     const resume = useMutation(
-      consoleQuery.enterprise.appDeploy.deploymentService.resumeBuiltInApp.mutationOptions({
-        onSuccess: invalidate,
-      }),
+      consoleQuery.enterprise.appDeploy.deploymentService.resumeBuiltInApp.mutationOptions(),
     )
     const suspendedAt = builtInSuspension?.suspended_at
     const suspended = Boolean(builtInSuspension?.suspended || suspendedAt)

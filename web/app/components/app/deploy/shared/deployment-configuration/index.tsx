@@ -65,7 +65,6 @@ export function DeploymentConfiguration({
       errors={fieldErrors}
       onSubmit={handleSubmit}
     >
-      <SuspensionNotice appId={appId} environmentId={request.environmentId} className="px-4 pt-2" />
       {!embedded && (
         <DialogClose
           render={
@@ -105,6 +104,12 @@ export function DeploymentConfiguration({
           </div>
         )}
       </header>
+      <SuspensionNotice
+        appId={appId}
+        environmentId={request.environmentId}
+        canDeploy={embedded}
+        className={embedded ? 'px-4 pt-2' : 'px-6 pt-2'}
+      />
 
       <DeploymentConfigurationContent
         compact={embedded}

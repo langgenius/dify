@@ -688,8 +688,11 @@ const uploadHumanInputFormFile = async (
   // Remote URLs finish only after the server fetches the file.
   const context = { onUploadProgress, timeout: false as const }
 
-  if (uploadToken.startsWith('hitl_v2_upload_'))
+  if (uploadToken.startsWith('hitl_v2_upload_')) {
+    if ('url' in body)
+      return webAppClient.humanInput.v2.files.remote.post({ body, headers }, { context })
     return webAppClient.humanInput.v2.files.post({ body, headers }, { context })
+  }
   return webAppClient.humanInputForms.files.post({ body }, { context: { ...context, headers } })
 }
 

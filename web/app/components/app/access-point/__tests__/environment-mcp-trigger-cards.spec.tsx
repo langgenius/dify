@@ -26,6 +26,7 @@ let server: EnvironmentMcpServer | null
 let serving: Pick<EnvironmentMcpServer, 'inputs' | 'trigger_workflow'>
 let triggers: EnvironmentTrigger[]
 let requests: string[]
+let failNextPut: boolean
 
 function renderCard(ui: ReactElement) {
   return render(
@@ -40,6 +41,7 @@ beforeEach(() => {
   serving = { inputs: [], trigger_workflow: false }
   triggers = []
   requests = []
+  failNextPut = false
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
@@ -56,15 +58,20 @@ beforeEach(() => {
       case 'GET server':
         return Response.json({ ...server, ...serving })
       case 'POST server':
+        if (server) return Response.json({ code: 409 }, { status: 409 })
         server = {
           server_code: 'code-1',
           url: 'https://api.test/environment/mcp/code-1/mcp',
-          enabled: true,
+          enabled: false,
           description: '',
         }
         return Response.json({ ...server, ...serving })
       case 'PUT server':
         if (!server) return Response.json({ code: 404 }, { status: 404 })
+        if (failNextPut) {
+          failNextPut = false
+          return Response.json({ code: 500 }, { status: 500 })
+        }
         server = { ...server, ...body }
         return Response.json({ ...server, ...serving })
       case 'GET triggers':
@@ -108,6 +115,33 @@ describe('EnvironmentMcpCard', () => {
       'PUT server {"enabled":true,"description":"Searches the docs","parameters":{"topic":"What to search for"}}',
     ])
     expect(screen.getByText('https://api.test/environment/mcp/code-1/mcp')).toBeInTheDocument()
+  })
+
+  it('retries only PUT when initial creation succeeds and update fails', async () => {
+    failNextPut = true
+    renderCard(<EnvironmentMcpCard appId="app-1" environmentId="staging" canManageAccessPoint />)
+    const toggle = await screen.findByRole('switch', { name: 'tools.mcp.server.title' })
+
+    await userEvent.click(toggle)
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(
+      within(dialog).getByLabelText('tools.mcp.server.modal.description'),
+      'Searches the docs',
+    )
+    const confirm = within(dialog).getByRole('button', { name: 'tools.mcp.server.modal.confirm' })
+    await userEvent.click(confirm)
+
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+    await userEvent.click(confirm)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(writes()).toEqual([
+      'POST server',
+      'PUT server {"enabled":true,"description":"Searches the docs","parameters":{}}',
+      'PUT server {"enabled":true,"description":"Searches the docs","parameters":{}}',
+    ])
+    expect(toggle).toBeChecked()
   })
 
   it('edits an existing server without changing whether it serves', async () => {

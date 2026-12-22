@@ -7,12 +7,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Fragment, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getEnvironmentDeploymentActions } from '../utils/environment-deployment'
 import { toDeploymentVersion } from '../utils/version'
 
@@ -108,13 +107,8 @@ export function EnvironmentRowActions({
   })
   const primaryTriggerRef = useRef<HTMLButtonElement | null>(null)
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const queryClient = useQueryClient()
-  const invalidate = () =>
-    invalidateQueryKeys(queryClient, [consoleQuery.enterprise.appDeploy.deploymentService.key()])
   const resume = useMutation(
-    consoleQuery.enterprise.appDeploy.deploymentService.resumeDeployment.mutationOptions({
-      onSuccess: invalidate,
-    }),
+    consoleQuery.enterprise.appDeploy.deploymentService.resumeDeployment.mutationOptions(),
   )
   const deployment = row.deployment
   const workflowId =
