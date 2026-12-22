@@ -4,8 +4,8 @@ import { normalizeLocale } from '@/i18n/locale'
 import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
 
-/** Loads every console translation next to the page code, before any console page renders. */
-export const consoleTranslations: Pick<RouteObject, 'loader' | 'shouldRevalidate'> = {
+/** Loads every translation next to the page code, so a page never hides itself for a late one. */
+export const bundledTranslations: Pick<RouteObject, 'loader' | 'shouldRevalidate'> = {
   loader: async () => {
     const i18n = getRootI18n()
     try {
