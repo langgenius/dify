@@ -211,11 +211,11 @@ def portable_ref(prefix: str, value: str) -> str:
     return f"{prefix}-{digest}"
 
 
-def _strip_sensitive_values(value: Any) -> Any:
+def strip_sensitive_values(value: Any) -> Any:
     """Remove nested credential, secret, and uploaded-file locators."""
 
     if isinstance(value, list):
-        return [_strip_sensitive_values(item) for item in value]
+        return [strip_sensitive_values(item) for item in value]
     if not isinstance(value, dict):
         return value
 
@@ -230,7 +230,7 @@ def _strip_sensitive_values(value: Any) -> Any:
             or normalized_key.endswith("file_id")
             or normalized_key == "upload_file_id"
         )
-        result[key] = None if is_sensitive else _strip_sensitive_values(item)
+        result[key] = None if is_sensitive else strip_sensitive_values(item)
     return result
 
 
@@ -250,7 +250,7 @@ def make_portable_agent_soul(agent_soul: AgentSoulConfig) -> AgentSoulConfig:
     for tool in soul_data.get("tools", {}).get("dify_tools", []):
         tool["credential_type"] = "unauthorized"
         tool["credential_ref"] = None
-        tool["runtime_parameters"] = _strip_sensitive_values(tool.get("runtime_parameters", {}))
+        tool["runtime_parameters"] = strip_sensitive_values(tool.get("runtime_parameters", {}))
 
     for tool in soul_data.get("tools", {}).get("cli_tools", []):
         env = tool.get("env") or {}

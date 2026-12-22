@@ -1860,6 +1860,30 @@ class TestInPlaceUpdateCases:
         assert [name for name in old_ids if old_ids[name] != new_ids[name]] == ["research"]
 
     @staticmethod
+    def test_an_agents_approval_and_unknown_settings_are_hidden_and_stay(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        tool = {"id": "cli-1", "name": "search", "command": "rg", "approved": True, "added_later": "tool-extra"}
+        binding = _bindings_by_node(sqlite_session, app_id)["node-1"]
+        snapshot = sqlite_session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+        soul = snapshot.config_snapshot_dict
+        soul["tools"] = {**soul["tools"], "cli_tools": [tool]}
+        soul["app_features"] = {"opening_statement": "Hi", "added_later": "feature-extra"}
+        snapshot.config_snapshot = AgentSoulConfig.model_validate(soul)
+        sqlite_session.commit()
+        exported = _export_folder(sqlite_session, storage, app_id)
+        assert [hidden for hidden in (b"approved", b"added_later") if hidden in exported[APP_FILE]] == []
+
+        result = _save_in_place(sqlite_session, _edited(exported, _set_prompt("Answer in French.")), app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        saved = _soul(sqlite_session, app_id).model_dump(mode="json")
+        assert saved["prompt"]["system_prompt"] == "Answer in French."
+        [kept] = saved["tools"]["cli_tools"]
+        assert {name: kept[name] for name in tool} == tool
+        assert saved["app_features"]["added_later"] == "feature-extra"
+
+    @staticmethod
     def test_a_typed_key_is_not_sent_to_another_address(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str
     ) -> None:

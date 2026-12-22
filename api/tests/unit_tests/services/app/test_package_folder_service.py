@@ -19,6 +19,7 @@ from services.app.package_folder import (
     dump_yaml,
     folder_of_package,
     package_of_folder,
+    unpacked_folder,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_rules import SavedSignIns, StepAccount
@@ -315,6 +316,83 @@ def test_check_lists_what_saving_would_change() -> None:
         FolderChange(ChangeKind.ADDED, "agents/helper/skills/research/scripts/run.py"),
     ]
     assert result.valid
+
+
+def _helper_soul(folder: Mapping[str, bytes]) -> dict[str, object]:
+    return yaml.safe_load(folder[APP_FILE])["agent_packages"]["helper"]["soul"]
+
+
+def _soul_with(*cli_tools: dict[str, object]) -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "config_skills": [{"name": "research"}],
+        "config_files": [],
+        "config_note": "Keep it short",
+        "tools": {"cli_tools": list(cli_tools)},
+    }
+
+
+_APPROVED: dict[str, object] = {"id": "cli-1", "name": "search", "command": "rg", "approved": True, "added_later": "x"}
+_SHOWN: dict[str, object] = {"id": "cli-1", "name": "search", "command": "rg"}
+
+
+def test_an_agents_hidden_settings_are_left_out_of_the_folder_and_kept_by_a_save() -> None:
+    app = _Exports(folder=_folder(soul=_soul_with(_APPROVED)))
+    saves = _Saves()
+    service = _service(app, saves=saves)
+    with zipfile.ZipFile(io.BytesIO(service.export_folder(_CONTEXT, _APP_ID).content)) as archive:
+        sent = {name: archive.read(name) for name in archive.namelist()}
+    assert _helper_soul(sent)["tools"] == {"cli_tools": [_SHOWN]}
+    assert service.check_folder(_CONTEXT, _APP_ID, sent) == FolderCheck(changes=[], issues=[])
+
+    # Without the id, the note and the command, which are all kept.
+    renamed = _soul_with({"name": "search", "description": "Finds text"})
+    del renamed["config_note"]
+    result = service.import_folder(_CONTEXT, _APP_ID, _folder(soul=renamed))
+
+    assert (result.saved, result.check.issues) == (True, [])
+    [saved] = saves.saved
+    soul = _helper_soul(unpacked_folder(saved))
+    assert soul["config_note"] == "Keep it short"
+    assert soul["tools"] == {"cli_tools": [{**_APPROVED, "description": "Finds text"}]}
+
+
+def test_a_tool_with_another_command_is_saved_without_the_approval_and_the_check_says_so() -> None:
+    saves = _Saves()
+    service = _service(_Exports(folder=_folder(soul=_soul_with(_APPROVED))), saves=saves)
+
+    result = service.import_folder(
+        _CONTEXT, _APP_ID, _folder(soul=_soul_with({"name": "search", "command": "rm"}, {"name": "new"}))
+    )
+
+    assert result.saved
+    assert [issue.code for issue in result.check.issues] == [FolderIssueCode.NEEDS_CONNECTING]
+    assert "tools.cli_tools[0], tools.cli_tools[1]" in result.check.issues[0].message
+    [changed, new] = yaml.safe_load(unpacked_folder(saves.saved[0])[APP_FILE])["agent_packages"]["helper"]["soul"][
+        "tools"
+    ]["cli_tools"]
+    assert changed == {"id": "cli-1", "name": "search", "command": "rm"}
+    assert new["id"] not in {None, "", "cli-1"}
+
+
+def test_a_folder_that_sets_an_approval_is_refused_and_names_it() -> None:
+    saves = _Saves()
+    service = _service(_Exports(folder=_folder(soul=_soul_with(_SHOWN))), saves=saves)
+
+    result = service.import_folder(_CONTEXT, _APP_ID, _folder(soul=_soul_with(_APPROVED)))
+
+    assert (result.saved, saves.saved) == (False, [])
+    assert [
+        setting
+        for setting in ("approved", "added_later")
+        if not any(f"tools.cli_tools[0].{setting} is not set" in issue.message for issue in result.check.issues)
+    ] == []
+
+
+def test_an_agent_left_as_it_was_saved_before_tools_had_ids_is_no_change() -> None:
+    folder = _folder(soul=_soul_with({"name": "search", "command": "rg"}))
+
+    assert _service(_Exports(folder=folder)).check_folder(_CONTEXT, _APP_ID, folder).changes == []
 
 
 def test_check_reports_graph_issues_against_app_yaml() -> None:

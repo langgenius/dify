@@ -13,6 +13,7 @@ Invariants:
 - Every folder path is accounted for: packing either uses it or reports it. Nothing is dropped silently.
 - Server-made values never travel in the folder: resource ids, sizes, checksums, Agent session generations
   and the web page's settings (``site``). Packing refuses them instead of ignoring them.
+- What an Agent's settings show is decided by ``services.agent.editing_view`` alone.
 - Folder paths obey the folder upload's path rules (``StrictPathPolicy``), on export as on check.
 """
 
@@ -29,6 +30,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Final, override
+from uuid import uuid4
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -37,6 +39,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from enums import IconType
 from libs.archive_writer import ArchiveEntry, ArchivePathError, StrictPathPolicy
+from services.agent.editing_view import refused_settings, shown_settings, unconnected_settings, with_hidden_settings
 from services.agent.package_resource import package_file_extension
 from services.agent.package_store import package_icon_ids
 from services.agent.roster_package_entities import (
@@ -77,6 +80,13 @@ _AGENT_PACKAGES_KEY: Final = "agent_packages"
 _DEPENDENCIES_KEY: Final = "dependencies"
 _SOUL_KEY: Final = "soul"
 _METADATA_KEY: Final = "metadata"
+_TOOLS_KEY: Final = "tools"
+_DIFY_TOOLS_KEY: Final = "dify_tools"
+_CLI_TOOLS_KEY: Final = "cli_tools"
+_ID_KEY: Final = "id"
+# A folder never says which account a tool uses, so a packed tool says it has none.
+_CREDENTIAL_TYPE_KEY: Final = "credential_type"
+_NO_CREDENTIAL: Final = "unauthorized"
 _CONFIG_SKILLS_KEY: Final = "config_skills"
 _CONFIG_FILES_KEY: Final = "config_files"
 _WORKSPACE_SKILLS_KEY: Final = "workspace_skills"
@@ -322,7 +332,107 @@ def _retained_icon_ids(app: Mapping[str, Any], packages: Mapping[str, Any]) -> s
 
 
 def folder_of_package(package: bytes, *, like: Mapping[str, Any] | None = None) -> dict[str, bytes]:
-    """The folder of an App package this server exported or packed.
+    """The folder of an App package, as an agent gets it: ``unpacked_folder`` without what Agents hide."""
+    return shown_folder(unpacked_folder(package, like=like))
+
+
+def shown_folder(folder: Folder) -> dict[str, bytes]:
+    """``folder`` without the Agent settings the folder does not show. Its ``app.yaml`` is one the server made."""
+    app = load_app_document(folder)
+    packages = _mapping(app.get(_AGENT_PACKAGES_KEY))
+    if not packages:
+        return dict(folder)
+    shown = {
+        ref: {**package, _SOUL_KEY: shown_settings(_mapping(package.get(_SOUL_KEY)))}
+        for ref, package in packages.items()
+    }
+    return {**folder, APP_FILE: dump_yaml({**app, _AGENT_PACKAGES_KEY: shown})}
+
+
+def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:
+    """``sent`` with the settings each step's Agent hides, or the sent folder leaves out, as ``saved`` has them.
+
+    ``saved`` is the app's ``unpacked_folder``. An Agent two steps use follows the first of them. A new CLI tool gets
+    its id here, and one sent without its id takes the id of the saved tool of that name.
+    Precondition: both have a readable ``app.yaml``. A folder with no well-formed Agent comes back as sent.
+    """
+    app, saved_app = load_app_document(sent), load_app_document(saved)
+    packages, saved_souls = _mapping(app.get(_AGENT_PACKAGES_KEY)), _saved_souls(app, saved_app)
+    completed = {
+        ref: {**package, _SOUL_KEY: _completed_soul(package[_SOUL_KEY], saved_souls.get(ref, {}))}
+        if isinstance(package, dict) and isinstance(package.get(_SOUL_KEY), dict)
+        else package
+        for ref, package in packages.items()
+    }
+    return {**sent, APP_FILE: dump_yaml({**app, _AGENT_PACKAGES_KEY: completed})} if packages else dict(sent)
+
+
+def unconnected_agent_settings(folder: Folder, saved: Folder) -> dict[str, list[str]]:
+    """By Agent, each tool, secret or contact of ``folder`` that is none of its saved ones, so nothing private stays.
+
+    ``folder`` is a ``with_hidden_agent_settings`` over ``saved``.
+    """
+    app = load_app_document(folder)
+    saved_souls = _saved_souls(app, load_app_document(saved))
+    found = {
+        ref: unconnected_settings(saved_souls.get(ref, {}), _mapping(_mapping(package).get(_SOUL_KEY)))
+        for ref, package in _mapping(app.get(_AGENT_PACKAGES_KEY)).items()
+    }
+    return {ref: settings for ref, settings in found.items() if settings}
+
+
+def _saved_souls(app: Mapping[str, Any], saved_app: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The saved settings of each Agent in ``app``, found through the steps that use it."""
+    saved_refs = _node_agent_refs(saved_app)
+    saved_packages = _mapping(saved_app.get(_AGENT_PACKAGES_KEY))
+    souls: dict[str, dict[str, Any]] = {}
+    for step_id, ref in _node_agent_refs(app).items():
+        if step_id in saved_refs:
+            souls.setdefault(ref, _mapping(_mapping(saved_packages.get(saved_refs[step_id])).get(_SOUL_KEY)))
+    return souls
+
+
+def _completed_soul(sent: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:
+    saved_tools = _cli_tools(saved)
+    named = _with_cli_tool_ids(sent, _ids_by_name(_cli_tools(sent), saved_tools))
+    soul = with_hidden_settings(saved, named)
+    new = {
+        position: str(uuid4())
+        for position, tool in enumerate(_cli_tools(soul))
+        # One still as it was saved without an id is left alone.
+        if isinstance(tool, dict) and not tool.get(_ID_KEY) and tool not in saved_tools
+    }
+    return _with_cli_tool_ids(soul, new)
+
+
+def _ids_by_name(tools: list[Any], saved: list[Any]) -> dict[int, str]:
+    """The id of the saved tool of the same name for each of ``tools`` sent without one, by position."""
+    taken = {str(tool.get(_ID_KEY)) for tool in tools if isinstance(tool, dict)}
+    free = {
+        str(tool.get(_NAME_KEY)): str(tool[_ID_KEY])
+        for tool in saved
+        if tool.get(_ID_KEY) and tool[_ID_KEY] not in taken
+    }
+    return {
+        position: free.pop(name)
+        for position, tool in enumerate(tools)
+        if isinstance(tool, dict) and not tool.get(_ID_KEY) and (name := str(tool.get(_NAME_KEY))) in free
+    }
+
+
+def _with_cli_tool_ids(soul: dict[str, Any], ids: Mapping[int, str]) -> dict[str, Any]:
+    if not ids:
+        return soul
+    tools = [{**tool, _ID_KEY: ids[at]} if at in ids else tool for at, tool in enumerate(_cli_tools(soul))]
+    return {**soul, _TOOLS_KEY: {**_mapping(soul.get(_TOOLS_KEY)), _CLI_TOOLS_KEY: tools}}
+
+
+def _cli_tools(soul: Mapping[str, Any]) -> list[Any]:
+    return _items(_mapping(soul.get(_TOOLS_KEY)).get(_CLI_TOOLS_KEY))
+
+
+def unpacked_folder(package: bytes, *, like: Mapping[str, Any] | None = None) -> dict[str, bytes]:
+    """The folder of an App package this server exported or packed, with what its Agents hide still in it.
 
     ``like`` is the ``app.yaml`` of a folder already sent: its Agents keep their folder names, so a renamed
     Agent compares as a change, not as a removed and an added folder. Bundled workflow tools are left out;
@@ -518,6 +628,9 @@ def _pack_agent(packing: _Packing, *, ref: str, package: dict[str, Any]) -> dict
     """
     home, where = f"{AGENTS_DIR}/{ref}", f"Agent {ref!r}"
     soul = package[_SOUL_KEY]
+    for tool in _items(_mapping(soul.get(_TOOLS_KEY)).get(_DIFY_TOOLS_KEY)):
+        if isinstance(tool, dict):
+            tool.setdefault(_CREDENTIAL_TYPE_KEY, _NO_CREDENTIAL)
     listed = {
         PackageSkillScope.AGENT_CONFIG: _entries(
             soul.get(_CONFIG_SKILLS_KEY), where=where, key=_CONFIG_SKILLS_KEY, packing=packing
@@ -793,6 +906,15 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
         if current_links.get(node_id, object()) != agent_id
     )
     problems.extend(_shared_skill_problems(current, sent))
+    problems.extend(
+        FolderProblem(
+            APP_FILE,
+            f"Agent {name!r}: {setting} is not set in the folder. Accounts, secret values, approvals and settings this "
+            "folder does not show stay as they are; a person changes them in Dify",
+        )
+        for name, package in _mapping(sent_app.get(_AGENT_PACKAGES_KEY)).items()
+        for setting in refused_settings(_mapping(_mapping(package).get(_SOUL_KEY)))
+    )
     return problems
 
 

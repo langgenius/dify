@@ -39,6 +39,10 @@ from services.app.package_folder import (
     load_app_document,
     package_of_folder,
     path_problems,
+    shown_folder,
+    unconnected_agent_settings,
+    unpacked_folder,
+    with_hidden_agent_settings,
     with_kept_app_settings,
     zip_folder,
 )
@@ -51,6 +55,7 @@ from services.app.package_folder_rules import (
     StepSignIns,
     kept_setting_issues,
     rule_issues,
+    unconnected_issues,
     unreadable_parts,
 )
 from services.app_package_service import PackageValidation
@@ -314,7 +319,8 @@ class AppPackageFolderService:
         except FolderRefusedError as error:
             refused = FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems])
             return _Checked(refused, None, saved.token)
-        current = folder_of_package(saved.package, like=sent_app)
+        saved_folder = unpacked_folder(saved.package, like=sent_app)
+        current = shown_folder(saved_folder)
         sign_ins = self._sign_ins.saved(context, app_id)
         folder, named_accounts = without_accounts_sent(with_kept_app_settings(folder, current), current)
         issues = [
@@ -324,6 +330,8 @@ class AppPackageFolderService:
         sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
         unreadable = unreadable_parts(sent_graph)
         if not unreadable:
+            folder = with_hidden_agent_settings(folder, saved_folder)
+            issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
             tools = self._tools.defaults(context)
             folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=sign_ins.typed_keys)
             issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))

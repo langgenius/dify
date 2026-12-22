@@ -259,6 +259,18 @@ def kept_setting_issues(kept: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
     ]
 
 
+def unconnected_issues(unconnected: Mapping[str, Sequence[str]]) -> list[FolderIssue]:
+    """One warning for each Agent with tools, secrets or contacts the saved Agent does not have."""
+    return [
+        _issue(
+            FolderIssueCode.NEEDS_CONNECTING,
+            f"Agent {agent!r}: {', '.join(settings)} is new or changed, so it has no account, secret value or "
+            "approval. If it needs one, a person sets it in Dify",
+        )
+        for agent, settings in unconnected.items()
+    ]
+
+
 def rule_issues(
     context: RequestContext,
     *,

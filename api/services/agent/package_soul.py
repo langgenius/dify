@@ -6,20 +6,15 @@ from pydantic import BaseModel
 
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul, portable_ref
+from services.agent.editing_view import with_hidden_settings
 from services.agent.package_store import PackageSoulFacts
 from services.entities.dsl_entities import DslImportWarning
-from services.workflow.kept_values import keep_hidden
 
 
 def keep_hidden_soul_values(saved: AgentSoulConfig, sent: AgentSoulConfig) -> AgentSoulConfig:
-    """``sent`` with the Agent's saved accounts, secrets and contacts wherever the editor left what export showed.
-
-    Export shows a Soul as ``make_portable_agent_soul`` makes it, so that function alone decides what is private.
-    """
-    saved_data, shown, sent_data = (
-        soul.model_dump(mode="json", by_alias=True) for soul in (saved, make_portable_agent_soul(saved), sent)
-    )
-    return AgentSoulConfig.model_validate(keep_hidden(saved_data, shown, sent_data))
+    """``sent`` with everything the app folder hides as ``saved`` has it, such as accounts, secrets and approvals."""
+    saved_data, sent_data = (soul.model_dump(mode="json", by_alias=True) for soul in (saved, sent))
+    return AgentSoulConfig.model_validate(with_hidden_settings(saved_data, sent_data))
 
 
 def _needs_reconnecting(item: BaseModel, shown: BaseModel, *, in_place: bool) -> bool:

@@ -3,8 +3,8 @@ import pytest
 from services.workflow.kept_values import keep_hidden
 
 
-def _tool(provider: str, account: str | None) -> dict[str, object]:
-    return {"provider_id": provider, "tool_name": "post", "credential_ref": account}
+def _step(step_id: str, account: str | None, **data: object) -> dict[str, object]:
+    return {"id": step_id, "data": {"type": "tool", "credential_id": account, **data}}
 
 
 def test_a_value_left_as_shown_keeps_the_saved_one() -> None:
@@ -33,17 +33,17 @@ def test_a_replaced_item_gets_none_of_the_saved_items_private_values() -> None:
 
 
 def test_reordered_items_keep_their_own_private_values() -> None:
-    saved = {"dify_tools": [_tool("slack", "acct-1"), _tool("github", "acct-2")]}
-    shown = {"dify_tools": [_tool("slack", None), _tool("github", None)]}
-    sent = {"dify_tools": [_tool("github", None), _tool("slack", None)]}
+    saved = {"nodes": [_step("slack", "acct-1"), _step("github", "acct-2")]}
+    shown = {"nodes": [_step("slack", None), _step("github", None)]}
+    sent = {"nodes": [_step("github", None), _step("slack", None)]}
 
-    assert keep_hidden(saved, shown, sent) == {"dify_tools": [_tool("github", "acct-2"), _tool("slack", "acct-1")]}
+    assert keep_hidden(saved, shown, sent) == {"nodes": [_step("github", "acct-2"), _step("slack", "acct-1")]}
 
 
 def test_two_items_of_one_identity_that_changed_keep_nothing() -> None:
-    saved = {"dify_tools": [_tool("slack", "acct-1"), _tool("slack", "acct-2")]}
-    shown = {"dify_tools": [_tool("slack", None), _tool("slack", None)]}
-    sent = {"dify_tools": [{**_tool("slack", None), "enabled": False}, {**_tool("slack", None), "enabled": True}]}
+    saved = {"nodes": [_step("slack", "acct-1"), _step("slack", "acct-2")]}
+    shown = {"nodes": [_step("slack", None), _step("slack", None)]}
+    sent = {"nodes": [_step("slack", None, enabled=False), _step("slack", None, enabled=True)]}
 
     assert keep_hidden(saved, shown, sent) == sent
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
 from services.workflow.http_keys import key_place
@@ -27,11 +27,6 @@ _IDENTITY: Final[Mapping[str, tuple[str, ...]]] = {
     "nodes": ("id",),
     _STEP_DATA: ("type", "provider_type", "provider_id", "plugin_id", "tool_name"),
     "environment_variables": ("id", "value_type"),
-    "model": ("plugin_id", "model_provider"),
-    "dify_tools": ("provider_type", "provider_id", "plugin_id", "provider", "tool_name"),
-    "cli_tools": ("id", "name"),
-    "secret_refs": ("name", "key", "env_name", "variable"),
-    "contacts": ("name", "email", "channel"),
     "value": ("type", "provider_name", "tool_name"),
 }
 _ABSENT: Final = object()
@@ -94,35 +89,38 @@ def _keep_hidden_fields(
 
 def _keep_hidden_items(saved: list[Any], shown: list[Any], sent: list[Any], key: str) -> list[Any]:
     # Export keeps list positions, so saved and shown items line up only when the lists are the same length.
-    matches = _match_items(shown, sent, key) if len(saved) == len(shown) else {}
+    matches = (
+        match_items(shown, sent, lambda one, other: _identity(key, one) == _identity(key, other))
+        if len(saved) == len(shown)
+        else {}
+    )
     return [
         keep_hidden(saved[matches[position]], shown[matches[position]], item, key) if position in matches else item
         for position, item in enumerate(sent)
     ]
 
 
-def _match_items(shown: Sequence[Any], sent: Sequence[Any], key: str) -> dict[int, int]:
-    """Each sent position matched to the shown item it is, first by equal value, then by a unique identity.
+def match_items(shown: Sequence[Any], sent: Sequence[Any], is_same: Callable[[object, object], bool]) -> dict[int, int]:
+    """Each sent position matched to the shown item it is, first by equal value, then by ``is_same``.
 
-    Two candidates of one identity could hold different accounts, so such a sent item is left unmatched.
+    Two candidates could hold different accounts, so such a sent item is left unmatched. Items that show the same
+    are told apart by their order, which only holds while there are as many of them.
     """
     free = list(range(len(shown)))
     matches: dict[int, int] = {}
-    shown_forms = [canonical(item) for item in shown]
-    for position, item in enumerate(sent):
-        form = canonical(item)
-        found = next((index for index in free if shown_forms[index] == form), None)
+    shown_forms, sent_forms = ([canonical(item) for item in items] for items in (shown, sent))
+    for position, form in enumerate(sent_forms):
+        same_form = [index for index in free if shown_forms[index] == form]
+        ambiguous = shown_forms.count(form) > 1 and shown_forms.count(form) != sent_forms.count(form)
+        found = same_form[0] if same_form and not ambiguous else None
         if found is not None:
             matches[position] = found
             free.remove(found)
+    unequal = tuple(free)
+    rest = [item for position, item in enumerate(sent) if position not in matches]
+    claims = {index: sum(is_same(shown[index], item) for item in rest) for index in unequal}
     for position, item in enumerate(sent):
-        same = [index for index in free if _identity(key, shown[index]) == _identity(key, item)]
-        rivals = [
-            other
-            for other in range(len(sent))
-            if other not in matches and _identity(key, sent[other]) == _identity(key, item)
-        ]
-        if position not in matches and len(same) == len(rivals) == 1:
-            matches[position] = same[0]
-            free.remove(same[0])
+        candidates = [index for index in unequal if is_same(shown[index], item)] if position not in matches else []
+        if len(candidates) == 1 and claims[candidates[0]] == 1:
+            matches[position] = candidates[0]
     return matches
