@@ -101,7 +101,10 @@ const FEATURE_QUERIES: Partial<
 
 const pageRoutes = Object.keys(PAGE_QUERIES).map((path) => ({ path: path as PageDataRoute }))
 
-/** The queries of the page behind a navigation link. Empty for a link to anything else. */
+/**
+ * The queries of the page behind a main navigation link. Empty for a link to anything else. A page
+ * inside a layout with its own entry would need the queries of both.
+ */
 export function getLinkQueries(
   href: string,
   { queryClient, locale }: { queryClient: QueryClient; locale: Locale },
