@@ -1,3 +1,12 @@
+import {
+  AlertDialog,
+  AlertDialogCancelButton,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  createAlertDialogHandle,
+} from '@langgenius/dify-ui/alert-dialog'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AccessPointUrl } from '@/app/components/base/access-point/url'
@@ -126,5 +135,67 @@ describe('AccessPointUrl', () => {
     expect(regenerate).toHaveAttribute('aria-disabled', 'true')
     await user.keyboard('{Enter}')
     expect(onRegenerate).toHaveBeenCalledTimes(1)
+  })
+
+  it('connects the regenerate trigger to an alert dialog handle and blocks activation when disabled', async () => {
+    const user = userEvent.setup()
+    const handle = createAlertDialogHandle()
+    const { rerender } = render(
+      <>
+        <AccessPointUrl
+          {...endpointProps}
+          enabled
+          showRegenerate
+          regenerateLabel="Regenerate URL"
+          regenerateDialogHandle={handle}
+        />
+        <AlertDialog handle={handle}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirm regenerate</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton>Cancel</AlertDialogCancelButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>,
+    )
+
+    const regenerate = screen.getByRole('button', { name: 'Regenerate URL' })
+    expect(regenerate).toHaveAttribute('aria-haspopup', 'dialog')
+    await user.click(regenerate)
+    expect(screen.getByRole('alertdialog', { name: 'Confirm regenerate' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(regenerate).toHaveFocus()
+
+    rerender(
+      <>
+        <AccessPointUrl
+          {...endpointProps}
+          enabled
+          showRegenerate
+          regenerateLabel="Regenerate URL"
+          regenerateDisabled
+          regenerateDialogHandle={handle}
+        />
+        <AlertDialog handle={handle}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirm regenerate</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton>Cancel</AlertDialogCancelButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>,
+    )
+
+    expect(regenerate).toHaveAttribute('aria-disabled', 'true')
+    await user.click(regenerate)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 })

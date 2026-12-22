@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   buildEvaluationRunRequest: vi.fn(),
   downloadBlob: vi.fn(),
   downloadTemplate: vi.fn(),
+  locale: 'en-US',
   runEvaluation: vi.fn(),
   setBatchTab: vi.fn(),
   setSelectedRunId: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('@tanstack/react-query', () => ({
 }))
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: () => 'translated' }),
+  useTranslation: () => ({ t: () => 'translated', i18n: { language: mocks.locale } }),
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -99,6 +100,7 @@ vi.mock('../../../../store-utils', () => ({
 describe('useInputFieldsActions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.locale = 'en-US'
     mocks.uploadedFileId = null
     mocks.downloadTemplate.mockResolvedValue(new Blob(['template']))
     mocks.templateColumnsQuery.mockReturnValue({
@@ -108,8 +110,8 @@ describe('useInputFieldsActions', () => {
     })
   })
 
-  it('downloads the template with the current evaluation config', async () => {
-    const { result } = renderHook(() =>
+  it('downloads the template with the current page language and evaluation config', async () => {
+    const { result, rerender } = renderHook(() =>
       useInputFieldsActions({
         isPanelReady: true,
         isRunnable: true,
@@ -121,7 +123,13 @@ describe('useInputFieldsActions', () => {
 
     await act(result.current.handleDownloadTemplate)
 
-    expect(mocks.downloadTemplate).toHaveBeenCalledWith(configPayload)
+    expect(mocks.downloadTemplate).toHaveBeenNthCalledWith(1, 'en-US', configPayload)
+
+    mocks.locale = 'zh-Hans'
+    rerender()
+    await act(result.current.handleDownloadTemplate)
+
+    expect(mocks.downloadTemplate).toHaveBeenNthCalledWith(2, 'zh-Hans', configPayload)
     expect(mocks.downloadBlob).toHaveBeenCalledWith({
       data: expect.any(Blob),
       fileName: 'evaluation-template.xlsx',
@@ -150,7 +158,7 @@ describe('useInputFieldsActions', () => {
       { resourceId: 'app-1', resourceType: 'apps' },
       configPayload,
     )
-    expect(mocks.downloadTemplate).toHaveBeenCalledWith(configPayload)
+    expect(mocks.downloadTemplate).toHaveBeenCalledWith('en-US', configPayload)
   })
 
   it('reports a failed template download with its translated failure, not the server text', async () => {
@@ -202,6 +210,10 @@ describe('useInputFieldsActions', () => {
 
   it.each([
     ['evaluation_dataset_invalid', "Dataset input 'temperature' must be a number; invalid row: 7."],
+    [
+      'evaluation_dataset_invalid',
+      'Dataset headers must not be empty. Check columns B, D in the header row.',
+    ],
     ['evaluation_framework_not_configured', 'The selected evaluation framework is not installed.'],
     ['evaluation_config_invalid', 'answer_relevancy needs a default embedding model.'],
   ])('shows the reason a run was rejected with %s', async (code, message) => {

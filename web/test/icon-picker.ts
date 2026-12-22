@@ -1,5 +1,5 @@
 import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
-import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from './console/query-data'
 
 export const defaultIcon = { type: 'emoji' as const, icon: '😀', background: '#FEF3F2' }
 

@@ -144,7 +144,7 @@ function RetrievalResultSession() {
           <button
             type="button"
             aria-pressed={selectedResearchExpanded}
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={toggleSelectedResearchProcess}
           >
             <span aria-hidden className="i-ri-search-eye-line size-3.5" />
@@ -154,7 +154,7 @@ function RetrievalResultSession() {
         {selectedResearchTask?.stage === 'completed' && (
           <Link
             href={newKnowledgeQualityPath(knowledgeSpaceId)}
-            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
             {t(($) => $['retrievalTest.quality'], { ns: 'knowledgeRetrieval' })}
@@ -301,7 +301,7 @@ function RetrievalResultSession() {
         <div className="shrink-0 ps-1">
           <button
             type="button"
-            className="flex items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+            className="flex items-center gap-1 rounded-md px-1.5 py-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setShowAll(true)}
           >
             {t(($) => $['retrievalTest.showAllChunks'], {

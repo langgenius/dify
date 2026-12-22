@@ -15,7 +15,11 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Fieldset } from '@langgenius/dify-ui/fieldset'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { isDefinedError } from '@orpc/client'
@@ -26,9 +30,18 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { Suspense, useRef, useState } from 'react'
+import { Suspense, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
@@ -41,6 +54,7 @@ import {
 } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
+import { canManageContactsAtom } from '@/features/contacts/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getAccessControlTemplateLanguage, LanguagesSupported } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
@@ -54,14 +68,17 @@ import { MemberDetailsContent } from './member-details-content'
 import { MemberRow } from './member-row'
 import { MembersHeaderCard } from './members-header-card'
 import { MembersPageSkeleton } from './members-page-skeleton'
+import { keepPlatformContactField, useMemberRemoval } from './use-member-removal'
 
 const revealRow = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ block: 'nearest' })
 
 type MembersLanguage = ReturnType<typeof getAccessControlTemplateLanguage>
 
-const membersQueryOptions = (language: MembersLanguage) =>
+const PAGE_SIZE = 50
+
+const membersQueryOptions = (language: MembersLanguage, page = 1) =>
   consoleQuery.workspaces.current.members.get.queryOptions({
-    input: { query: { language } },
+    input: { query: { language, page, limit: PAGE_SIZE } },
     staleTime: 0,
   })
 
@@ -74,6 +91,54 @@ const pendingInvitationsQueryOptions = (workspaceId: string) =>
 const PendingInvitationsPrefetch = ({ workspaceId }: { workspaceId: string }) => {
   usePrefetchQuery(pendingInvitationsQueryOptions(workspaceId))
   return null
+}
+
+type MemberRemovalContactDetailsProps = {
+  memberName: string
+  workspaceName: string
+  imCentrallyManaged: boolean
+  canAddPlatformContact: boolean
+  isPending: boolean
+}
+
+function MemberRemovalContactDetails({
+  memberName,
+  workspaceName,
+  imCentrallyManaged,
+  canAddPlatformContact,
+  isPending,
+}: MemberRemovalContactDetailsProps) {
+  const { t } = useTranslation(['contacts'])
+  const [addPlatformContact, setAddPlatformContact] = useState(false)
+  const showAddOption = imCentrallyManaged && canAddPlatformContact
+
+  return (
+    <>
+      <AlertDialogDescription render={<div />}>
+        <p>{t(($) => $['memberRemoval.accessImpact'], { memberName })}</p>
+        <p>{t(($) => $['memberRemoval.contentImpact'])}</p>
+        {imCentrallyManaged && (
+          <p aria-live="polite" className="mt-2">
+            {showAddOption && addPlatformContact
+              ? t(($) => $['memberRemoval.platformContactImpact'], { memberName, workspaceName })
+              : t(($) => $['memberRemoval.contactRemovalImpact'], { memberName })}
+          </p>
+        )}
+      </AlertDialogDescription>
+      {showAddOption && (
+        <Field
+          className="flex items-center gap-2"
+          name={keepPlatformContactField}
+          disabled={isPending}
+        >
+          <Checkbox checked={addPlatformContact} onCheckedChange={setAddPlatformContact} />
+          <FieldLabel className="system-sm-regular">
+            {t(($) => $['memberRemoval.addPlatformContact'], { memberName })}
+          </FieldLabel>
+        </Field>
+      )}
+    </>
+  )
 }
 
 type MembersPageContentProps = {
@@ -100,14 +165,22 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   })
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
-  const { accounts, features } = useSuspenseQueries({
-    queries: [membersQueryOptions(language), consoleQuery.features.get.queryOptions()],
+  const canManageContacts = useAtomValue(canManageContactsAtom)
+  const [page, setPage] = useState(1)
+  const [isPaging, startTransition] = useTransition()
+  const { accounts, total, pendingTotal, features } = useSuspenseQueries({
+    queries: [membersQueryOptions(language, page), consoleQuery.features.get.queryOptions()],
     combine: ([members, featureResult]) => ({
       accounts: members.data.accounts,
+      total: members.data.total ?? members.data.accounts.length,
+      pendingTotal:
+        members.data.pending_total ??
+        members.data.accounts.filter((account) => account.status === 'pending').length,
       features: {
         plan: featureResult.data.billing.subscription.plan,
         members: getCountQuota(featureResult.data.members),
         is_allow_transfer_workspace: featureResult.data.is_allow_transfer_workspace,
+        imCentrallyManaged: featureResult.data.im_centrally_managed,
       },
     }),
   })
@@ -123,18 +196,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
   const [invitedEmails, setInvitedEmails] = useState<ReadonlySet<string>>(() => new Set())
   const workspaceNameInputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const [removeDialog] = useState(() =>
-    createAlertDialogHandle<{
-      member: AccountWithRoleResponse
-      adjacentFocusTargets: HTMLElement[]
-      fallbackFocus: { current: HTMLElement | null }
-    }>(),
-  )
-  const removal = useMutation(
-    consoleQuery.workspaces.current.members.byMemberId.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+  const removal = useMemberRemoval(listRef)
   const joinedAccounts = accounts.filter((account) => account.status !== 'pending')
 
   const memberLimit =
@@ -143,6 +205,16 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
       : null
   const detailsActionsRef = useRef<DialogActions>(null)
 
+  const joinedTotal = total - pendingTotal
+  const invitedTotal = pendingTotal + invitations.length
+  const usedSeats = total + invitations.length
+  const totalPages = Math.max(1, Math.ceil(usedSeats / PAGE_SIZE))
+  if (page > totalPages) setPage(totalPages)
+  const firstInvitation = Math.max(0, (page - 1) * PAGE_SIZE - total)
+  const visibleInvitations = invitations.slice(
+    firstInvitation,
+    Math.max(0, page * PAGE_SIZE - total),
+  )
   const invitees: Invitee[] = [
     ...accounts
       .filter((account) => account.status === 'pending')
@@ -151,14 +223,13 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
         role: account.roles?.[0]?.id ?? account.role,
         roleName: account.roles?.[0]?.name ?? account.role,
       })),
-    ...invitations.map((invitation) => ({
+    ...visibleInvitations.map((invitation) => ({
       email: invitation.email,
       role: invitation.role,
       roleName: invitation.role,
       expiresAt: invitation.expires_at,
     })),
   ]
-  const usedSeats = joinedAccounts.length + invitees.length
   const isMemberFull =
     features.plan !== 'team' && isQuotaReached({ usage: usedSeats, limit: features.members.limit })
   const [revokeDialog] = useState(() => createAlertDialogHandle<Invitee>())
@@ -232,10 +303,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                               {t(($) => $['account.editWorkspaceInfo'], { ns: 'accountSettings' })}
                             </TooltipContent>
                           </Tooltip>
-                          <DialogContent
-                            initialFocus={workspaceNameInputRef}
-                            backdropProps={{ forceRender: true }}
-                          >
+                          <DialogContent initialFocus={workspaceNameInputRef}>
                             <EditWorkspaceContent inputRef={workspaceNameInputRef} />
                           </DialogContent>
                         </Dialog>
@@ -254,29 +322,29 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                           <span>/</span>
                           <span>{memberLimit}</span>
                         </div>
-                        {invitees.length > 0 && (
+                        {invitedTotal > 0 && (
                           <div>
                             ·{' '}
                             {t(($) => $['members.seatsIncludingInvited'], {
                               ns: 'workspaceMembers',
-                              count: invitees.length,
+                              count: invitedTotal,
                             })}
                           </div>
                         )}
                       </div>
                     ) : (
                       <div className="flex gap-x-1">
-                        <div className="shrink-0">{joinedAccounts.length}</div>
+                        <div className="shrink-0">{joinedTotal}</div>
                         <div>
                           {t(($) => $['plansCommon.memberAfter'], { ns: 'billing' })}
-                          {locale !== LanguagesSupported[1] && joinedAccounts.length > 1 && 's'}
+                          {locale !== LanguagesSupported[1] && joinedTotal > 1 && 's'}
                         </div>
-                        {invitees.length > 0 && (
+                        {invitedTotal > 0 && (
                           <div>
                             ·{' '}
                             {t(($) => $['members.invitedCount'], {
                               ns: 'workspaceMembers',
-                              count: invitees.length,
+                              count: invitedTotal,
                             })}
                           </div>
                         )}
@@ -301,7 +369,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <table className="w-full min-w-150 table-fixed text-start">
+              <table className="w-full min-w-150 table-fixed">
                 <colgroup>
                   <col className="w-65" />
                   <col className="w-30" />
@@ -310,19 +378,22 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 </colgroup>
                 <thead>
                   <tr className="border-b border-divider-regular">
-                    <th className="px-3 py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['members.name'], { ns: 'workspaceMembers' })}
                     </th>
-                    <th className="py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
                     </th>
-                    <th className="px-3 py-1.75 text-start system-xs-medium-uppercase text-text-tertiary">
+                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
                       {roleColumnLabel}
                     </th>
                     {canManageMembers && <td />}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody
+                  aria-busy={isPaging || undefined}
+                  className={cn(isPaging && 'opacity-60 transition-opacity')}
+                >
                   {joinedAccounts.map((account) => (
                     <MemberRow
                       key={account.id}
@@ -334,7 +405,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                             'button[aria-haspopup="dialog"]',
                           ),
                         )
-                        removeDialog.openWithPayload({
+                        removal.dialog.openWithPayload({
                           member: account,
                           adjacentFocusTargets,
                           fallbackFocus: { current: null },
@@ -363,6 +434,22 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                 </tbody>
               </table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                onPageChange={(next) => startTransition(() => setPage(next))}
+              >
+                <PaginationContent>
+                  <PaginationNavigation>
+                    <PaginationPrevious />
+                    <PaginationPageJump />
+                    <PaginationNext />
+                  </PaginationNavigation>
+                  <PaginationPageList />
+                </PaginationContent>
+              </Pagination>
+            )}
           </div>
           <AlertDialog
             handle={revokeDialog}
@@ -373,7 +460,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
           >
             {({ payload: invitee }) => (
               <AlertDialogContent
-                backdropProps={{ forceRender: true }}
                 finalFocus={() => {
                   if (!revocation.isSuccess) return true
                   listRef.current?.focus({ preventScroll: true })
@@ -436,7 +522,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
             )}
           </AlertDialog>
           <AlertDialog
-            handle={removeDialog}
+            handle={removal.dialog}
             onOpenChange={(open, details) => {
               if (!open && removal.isPending && details.reason !== 'imperative-action')
                 details.cancel()
@@ -454,7 +540,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               const memberName = payload?.member.name || payload?.member.email || ''
               return (
                 <AlertDialogContent
-                  backdropProps={{ forceRender: true }}
                   className={showContactsRemovalDesign ? 'w-110' : undefined}
                   finalFocus={() => {
                     const fallback = payload?.fallbackFocus.current
@@ -466,7 +551,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     return false
                   }}
                 >
-                  <>
+                  <form className="contents" onSubmit={removal.getSubmitHandler(payload)}>
                     {showContactsRemovalDesign && payload ? (
                       <>
                         <AlertDialogHeader>
@@ -503,15 +588,15 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                               </div>
                             </div>
                           </div>
-                          <AlertDialogDescription render={<div />}>
-                            <p>
-                              {t(($) => $['memberRemoval.accessImpact'], {
-                                ns: 'contacts',
-                                memberName,
-                              })}
-                            </p>
-                            <p>{t(($) => $['memberRemoval.contentImpact'], { ns: 'contacts' })}</p>
-                          </AlertDialogDescription>
+                          <MemberRemovalContactDetails
+                            memberName={memberName}
+                            workspaceName={currentWorkspace.name}
+                            imCentrallyManaged={features.imCentrallyManaged}
+                            canAddPlatformContact={
+                              canManageContacts && payload.member.status === 'active'
+                            }
+                            isPending={removal.isPending}
+                          />
                           {removal.isError && (
                             <p role="alert" className="text-text-destructive">
                               {describeRequestError(
@@ -553,32 +638,18 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                       <AlertDialogCancelButton disabled={removal.isPending}>
                         {t(($) => $['operation.cancel'], { ns: 'common' })}
                       </AlertDialogCancelButton>
-                      <AlertDialogConfirmButton
-                        loading={removal.isPending}
-                        onClick={() => {
-                          if (!payload || removal.isPending) return
-                          removal.mutate(
-                            { params: { member_id: payload.member.id } },
-                            {
-                              onSuccess: () => {
-                                payload.fallbackFocus.current = listRef.current
-                                removeDialog.close()
-                              },
-                            },
-                          )
-                        }}
-                      >
+                      <AlertDialogConfirmButton type="submit" loading={removal.isPending}>
                         {showContactsRemovalDesign
                           ? t(($) => $['memberRemoval.remove'], { ns: 'contacts' })
                           : t(($) => $['operation.confirm'], { ns: 'common' })}
                       </AlertDialogConfirmButton>
                     </AlertDialogFooter>
-                  </>
+                  </form>
                 </AlertDialogContent>
               )
             }}
           </AlertDialog>
-          <DialogContent className="w-110" backdropProps={{ forceRender: true }}>
+          <DialogContent className="w-110">
             {member && (
               <form
                 className="contents"
@@ -593,14 +664,14 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                   )
                 }}
               >
-                <fieldset className="contents" disabled={roleUpdate.isPending}>
+                <Fieldset className="contents" disabled={roleUpdate.isPending}>
                   <MemberDetailsContent
                     member={member}
                     canAssignRoles={canAssignRoles(member)}
                     saving={roleUpdate.isPending}
                     allowMultipleRoles={systemFeatures.rbac_enabled}
                   />
-                </fieldset>
+                </Fieldset>
                 {roleUpdate.isError && (
                   <p role="alert">
                     {describeRequestError(

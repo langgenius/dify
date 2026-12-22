@@ -21,10 +21,7 @@ export const useModelFormSchemas = (
   }, [
     providerFormSchemaPredefined,
     provider_credential_schema?.credential_form_schemas,
-    supported_model_types,
     model_credential_schema?.credential_form_schemas,
-    model_credential_schema?.model,
-    model,
   ])
 
   const formSchemasWithAuthorizationName = useMemo(() => {

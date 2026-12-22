@@ -1,18 +1,23 @@
 import type { BlockDefaultValue } from '../../block-selector/types'
-import type { AvailableNodesMetaData } from '../../hooks-store'
+import type { TestEditorResource } from '../../editor-resource/__tests__/fixture-resource'
+import type { AvailableNodesMetaData } from '../../hooks-store/store'
 import type { Edge, Node } from '../../types'
 import type { consoleClient } from '@/service/console'
 import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { act, waitFor } from '@testing-library/react'
 import { use, useLayoutEffect } from 'react'
 import { useEdges, useNodes } from 'reactflow'
+import { onTestFinished } from 'vite-plus/test'
+import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { createExternalAgentAsset } from '@/test/console/external-agents'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowHook } from '../../__tests__/workflow-test-env'
 import { WORKFLOW_COMMON_NODES } from '../../constants/node'
-import { HooksStoreContext } from '../../hooks-store'
+import { HooksStoreContext } from '../../hooks-store/store'
 import { useWorkflowNodeCatalog } from '../../node-catalog'
 import AgentV2Default from '../../nodes/agent-v2/default'
 import endDefault from '../../nodes/end/default'
@@ -85,11 +90,13 @@ function setup({
   nodes = [codeNode('a'), codeNode('b'), codeNode('c')],
   edges = [],
   chatflow = false,
+  resource = { kind: 'app', appId: 'app-1', mode: chatflow ? 'advanced-chat' : 'workflow' },
   readonly = false,
 }: {
   nodes?: Node[]
   edges?: Edge[]
   chatflow?: boolean
+  resource?: TestEditorResource
   readonly?: boolean
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper()
@@ -100,7 +107,7 @@ function setup({
     nodes,
     edges,
     queryClient,
-    resource: { kind: 'app', appId: 'app-1', mode: chatflow ? 'advanced-chat' : 'workflow' },
+    resource,
     historyStore: { nodes, edges },
     initialStoreState: { canvasReadOnly: readonly },
     hooksStoreProps: { doSyncWorkflowDraft: sync },
@@ -147,24 +154,28 @@ it.each(['add', 'replace'] as const)(
   },
 )
 
-it.each(['paste', 'duplicate'] as const)(
-  'restores ordinary legacy approval %s when the release gate is off',
-  async (command) => {
-    releaseGate.enabled = false
-    const legacy = workflowNode(BlockEnum.HumanInput, 'legacy')
-    const test =
-      command === 'paste'
-        ? await paste([legacy], [], { nodes: [legacy] })
-        : setup({ nodes: [legacy] })
-    if (command === 'duplicate') {
-      await act(async () => test.result.current.handleNodesDuplicate('legacy'))
-      await waitFor(() => expect(test.result.current.nodes).toHaveLength(2))
-    }
+function expectRestoredLegacyApprovals(nodes: Node[]) {
+  expect(nodes).toHaveLength(2)
+  expect(nodes.every((node) => !('version' in node.data))).toBe(true)
+}
 
-    expect(test.result.current.nodes).toHaveLength(2)
-    expect(test.result.current.nodes.every((node) => !('version' in node.data))).toBe(true)
-  },
-)
+it('restores ordinary legacy approval paste when the release gate is off', async () => {
+  releaseGate.enabled = false
+  const legacy = workflowNode(BlockEnum.HumanInput, 'legacy')
+  const { result } = await paste([legacy], [], { nodes: [legacy] })
+
+  expectRestoredLegacyApprovals(result.current.nodes)
+})
+
+it('restores ordinary legacy approval duplicate when the release gate is off', async () => {
+  releaseGate.enabled = false
+  const legacy = workflowNode(BlockEnum.HumanInput, 'legacy')
+  const { result } = setup({ nodes: [legacy] })
+  await act(async () => result.current.handleNodesDuplicate('legacy'))
+
+  await waitFor(() => expect(result.current.nodes).toHaveLength(2))
+  expectRestoredLegacyApprovals(result.current.nodes)
+})
 
 it.each(['add', 'replace'] as const)(
   'rejects %s overrides that smuggle V2 data through the legacy catalog when the release gate is off',
@@ -386,6 +397,77 @@ it('copies selected nodes with their internal connections and pastes an independ
   expect(result.current.edges).toHaveLength(3)
 })
 
+// spec: credential-management/paste-tools-into-a-knowledge-pipeline-or-snippet
+it.each([
+  { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+  { kind: 'snippet', snippetId: 'snippet-1' },
+  { kind: 'app', appId: 'app-1', mode: 'workflow' },
+] as const)(
+  'pastes tool authorization and internal reuse references into the $kind editor',
+  async (resource) => {
+    const appUser = {
+      credential_source: 'end_user',
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Search' },
+      test_credential_id: 'test-only',
+    }
+    const tools = [
+      workflowNode(BlockEnum.Tool, 'source', { data: appUser }),
+      workflowNode(BlockEnum.Tool, 'reuse', {
+        data: { credential_source: 'reuse_node', reuse_node_id: 'source' },
+      }),
+      workflowNode(BlockEnum.Tool, 'workspace', {
+        data: { credential_source: 'workspace', credential_id: 'shared-key' },
+      }),
+    ]
+    const { result } = await paste(tools, [], { nodes: [], resource })
+    const [source, reuse, workspace] = result.current.nodes
+    expect(source!.id).not.toBe('source')
+    const expectedAuthorization =
+      resource.kind === 'app'
+        ? appUser
+        : {
+            credential_source: 'workspace',
+            credential_id: undefined,
+            end_user_auth: undefined,
+            test_credential_id: undefined,
+          }
+    expect(source!.data).toMatchObject(expectedAuthorization)
+    expect(reuse!.data).toMatchObject({
+      credential_source: 'reuse_node',
+      reuse_node_id: source!.id,
+    })
+    expect(workspace!.data).toMatchObject({
+      credential_source: 'workspace',
+      credential_id: 'shared-key',
+    })
+    const clipboard = JSON.parse(await navigator.clipboard.readText())
+    expect(clipboard.nodes[0].data).toMatchObject(appUser)
+  },
+)
+
+it('keeps the selected agent while requesting a fresh binding for a pasted external node', async () => {
+  const asset = createExternalAgentAsset()
+  const source = createNode({
+    id: 'source',
+    data: {
+      type: BlockEnum.AgentV2,
+      ...createExternalAgentWorkflowPreviewData(asset),
+      agent_binding: {
+        binding_type: 'roster_agent',
+        agent_id: asset.id,
+        binding_epoch: 'source-epoch',
+      },
+    },
+  })
+  const { result } = await paste([source], [], { nodes: [source] })
+  const original = result.current.nodes.find((node) => node.id === source.id)
+  const pasted = result.current.nodes.find((node) => node.id !== source.id)
+  expect(original?.data).toMatchObject({ agent_binding: { binding_epoch: 'source-epoch' } })
+  expect(pasted?.data).toMatchObject({
+    agent_binding: { agent_id: asset.id, binding_epoch: undefined },
+  })
+})
+
 it.each([
   { titles: ['Existing'], expected: 'Clipboard' },
   { titles: ['Clipboard', 'Clipboard (1)'], expected: 'Clipboard (2)' },
@@ -421,9 +503,11 @@ it.each(
     })
     const { result } = await paste([source], [], { nodes: [], chatflow })
     const added = result.current.nodes[0]!
-    if (chatflow) expect(added.data).toHaveProperty('memory', memory)
-    else expect(added.data).not.toHaveProperty('memory')
-    expect(added.data).toHaveProperty('prompt_template', promptTemplate)
+    expect('memory' in added.data).toBe(chatflow)
+    expect(added.data).toMatchObject({
+      prompt_template: promptTemplate,
+      ...(chatflow ? { memory } : {}),
+    })
     expect(source.data).toHaveProperty('memory', memory)
   },
 )
@@ -540,6 +624,66 @@ it.each(['add', 'replace'] as const)(
 
     act(() => result.current.handleNodeAdd({ nodeType: BlockEnum.HumanInputV2 }, {}))
     expect(result.current.nodes).toHaveLength(count)
+  },
+)
+
+it.each(['insert', 'replace'] as const)(
+  '%s an external agent in the workflow graph and syncs its configuration and connections',
+  async (command) => {
+    const externalAgentData = createExternalAgentWorkflowPreviewData(createExternalAgentAsset())
+    const { result, sync } = setup({
+      nodes:
+        command === 'insert'
+          ? [codeNode('a'), codeNode('b')]
+          : [codeNode('a'), codeNode('target', { data: { selected: true } }), codeNode('b')],
+      edges:
+        command === 'insert'
+          ? [createEdge({ source: 'a', target: 'b' })]
+          : [
+              createEdge({ source: 'a', target: 'target' }),
+              createEdge({ source: 'target', target: 'b' }),
+            ],
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+
+    act(() => {
+      if (command === 'insert') {
+        result.current.handleNodeAdd(
+          { nodeType: BlockEnum.AgentV2, pluginDefaultValue: externalAgentData },
+          { prevNodeId: 'a', nextNodeId: 'b' },
+        )
+      } else {
+        result.current.handleNodeChange('target', BlockEnum.AgentV2, 'source', externalAgentData)
+      }
+    })
+    await act(async () => vi.advanceTimersByTimeAsync(5000))
+    expect(sync).toHaveBeenCalledOnce()
+
+    const externalAgents = result.current.nodes.filter((node) =>
+      isExternalAgentWorkflowPreviewData(node.data),
+    )
+    expect(externalAgents).toHaveLength(1)
+    const externalAgent = externalAgents[0]!
+    expect(externalAgent.data).toMatchObject({
+      ...externalAgentData,
+      type: BlockEnum.Agent,
+      selected: true,
+    })
+    expect(externalAgent.data).not.toHaveProperty('_isTempNode')
+    expect(result.current.nodes.map((node) => node.id).sort()).toEqual(
+      ['a', 'b', externalAgent.id].sort(),
+    )
+    expect(result.current.edges).toHaveLength(2)
+    expect(result.current.edges).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'a', target: externalAgent.id }),
+        expect.objectContaining({ source: externalAgent.id, target: 'b' }),
+      ]),
+    )
+    expect(createAgent).not.toHaveBeenCalled()
   },
 )
 

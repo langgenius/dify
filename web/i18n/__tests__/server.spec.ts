@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 const mocks = vi.hoisted(() => ({
-  loadResource: vi.fn(),
+  loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
   cookies: vi.fn(),
   headers: vi.fn(),
   getCookie: vi.fn(),

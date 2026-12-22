@@ -1,4 +1,3 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act } from '@testing-library/react'
 import {
   baseRunningData,
@@ -20,7 +19,7 @@ vi.mock('../use-nodes-sync-draft', () => ({
 const renderStartRun = (initialStoreState: Record<string, unknown> = {}) =>
   renderWorkflowCanvasHook(() => usePipelineStartRunByCanEdit(true), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     initialStoreState,
   })
 

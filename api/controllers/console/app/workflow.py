@@ -1,13 +1,11 @@
 import json
 import logging
 from collections.abc import Sequence
-from datetime import datetime
-from typing import Any, Literal, NotRequired, Self, TypedDict
+from typing import Any, Literal, Self
 
 from flask import abort, request
 from flask_restx import Resource
 from pydantic import (
-    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -40,6 +38,7 @@ from controllers.console.app.error import (
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
+from controllers.console.app.test_credentials import test_credential_errors
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.wraps import (
@@ -58,13 +57,8 @@ from core.app.app_config.features.file_upload.manager import FileUploadConfigMan
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
-from core.helper import encrypter
 from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
-from core.workflow.llm_environment_variable import (
-    LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE,
-    LLMEnvironmentVariable,
-)
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -72,28 +66,32 @@ from extensions.ext_redis import redis_client
 from factories import file_factory, variable_factory
 from fields.base import ResponseModel
 from fields.conversation_variable_fields import WorkflowConversationVariableResponse
-from fields.member_fields import SimpleAccount
 from fields.workflow_run_fields import (
     WorkflowRunNodeExecutionResponse,
     node_execution_response_source,
 )
+from fields.workflow_version_fields import (
+    PipelineVariableResponse,
+    WorkflowEnvironmentVariableResponse,
+    WorkflowPaginationResponse,
+    WorkflowResponse,
+    WorkflowResponseSource,
+)
 from graphon.enums import NodeType
 from graphon.file import File
 from graphon.model_runtime.utils.encoders import jsonable_encoder
-from graphon.variables import SecretVariable, SegmentType, VariableBase
+from graphon.variables import VariableBase
 from graphon.variables.exc import VariableError
 from libs import helper
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
-from libs.helper import TimestampField, dump_response, to_timestamp, uuid_value
+from libs.helper import TimestampField, dump_response, uuid_value
 from libs.login import login_required
 from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app.access import resolve_app_access_filter
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
@@ -105,7 +103,8 @@ from services.errors.evaluation import (
 from services.errors.llm import InvokeRateLimitError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
-from services.workflow_ref_service import WorkflowRefService
+from services.workflow.reference import WorkflowRef
+from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
 
@@ -117,15 +116,6 @@ LISTENING_RETRY_IN = 2000
 RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE = "source workflow must be published"
 MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS = 1000
 WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE = 50
-ENVIRONMENT_VARIABLE_SUPPORTED_TYPES = (SegmentType.STRING, SegmentType.NUMBER, SegmentType.SECRET)
-
-
-class EnvironmentVariableResponseDict(TypedDict):
-    value_type: str
-    id: NotRequired[str]
-    name: NotRequired[str]
-    value: NotRequired[Any]
-    description: NotRequired[str | None]
 
 
 class SyncEnvironmentVariablePatchPayload(BaseModel):
@@ -300,108 +290,6 @@ class WorkflowTriggerRunErrorResponse(ResponseModel):
     error: str | SkipJsonSchema[None] = None
 
 
-class PipelineVariableResponse(ResponseModel):
-    label: str
-    variable: str
-    type: str
-    belong_to_node_id: str
-    max_length: int | None = None
-    required: bool
-    unit: str | None = None
-    default_value: Any = Field(default=None)
-    options: list[str] | None = None
-    placeholder: str | None = None
-    tooltips: str | None = None
-    allowed_file_types: list[str] | None = None
-    allowed_file_extensions: list[str] | None = Field(
-        default=None, validation_alias=AliasChoices("allowed_file_extensions", "allow_file_extension")
-    )
-    allowed_file_upload_methods: list[str] | None = Field(
-        default=None, validation_alias=AliasChoices("allowed_file_upload_methods", "allow_file_upload_methods")
-    )
-
-
-class WorkflowEnvironmentVariableResponse(ResponseModel):
-    value_type: str
-    id: str
-    name: str
-    value: Any
-    description: str
-
-
-class WorkflowResponse(ResponseModel):
-    id: str
-    graph: dict[str, Any] = Field(
-        validation_alias=AliasChoices("graph_dict", "graph"),
-    )
-    features: dict[str, Any] = Field(
-        validation_alias=AliasChoices("features_dict", "features"),
-    )
-    hash: str = Field(validation_alias=AliasChoices("unique_hash", "hash"))
-    version: str
-    # NULL for drafts and for versions published before numbering was introduced; those
-    # render as "Untitled Version" instead of `#N`. Never 0, so clients must test for null.
-    version_number: int | None = None
-    marked_name: str
-    marked_comment: str
-    created_by: SimpleAccount | None = Field(
-        default=None, validation_alias=AliasChoices("created_by_account", "created_by")
-    )
-    created_at: int
-    updated_by: SimpleAccount | None = Field(
-        default=None, validation_alias=AliasChoices("updated_by_account", "updated_by")
-    )
-    updated_at: int
-    tool_published: bool
-    environment_variables: list[WorkflowEnvironmentVariableResponse]
-    conversation_variables: list[WorkflowConversationVariableResponse]
-    rag_pipeline_variables: list[PipelineVariableResponse]
-
-    @field_validator("created_at", "updated_at", mode="before")
-    @classmethod
-    def _normalize_timestamp(cls, value: datetime | int | None) -> int:
-        timestamp = to_timestamp(value)
-        if timestamp is None:
-            raise ValueError("timestamp is required")
-        return timestamp
-
-    @field_validator("environment_variables", mode="before")
-    @classmethod
-    def _serialize_environment_variables(cls, value: Any) -> list[Any]:
-        if value is None:
-            return []
-
-        return [_serialize_environment_variable(item) for item in value]
-
-
-class WorkflowResponseSource:
-    def __init__(self, workflow: Workflow, *, session: Session) -> None:
-        self._workflow = workflow
-        self._session = session
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._workflow, name)  # guard-ignore: no-new-getattr -- delegates model fields
-
-    @property
-    def created_by_account(self) -> Account | None:
-        return self._workflow.get_created_by_account(session=self._session)
-
-    @property
-    def updated_by_account(self) -> Account | None:
-        return self._workflow.get_updated_by_account(session=self._session)
-
-    @property
-    def tool_published(self) -> bool:
-        return self._workflow.get_tool_published(session=self._session)
-
-
-class WorkflowPaginationResponse(ResponseModel):
-    items: list[WorkflowResponse]
-    page: int
-    limit: int
-    has_more: bool
-
-
 class WorkflowOnlineUser(ResponseModel):
     user_id: str
     username: str
@@ -562,52 +450,6 @@ def _parse_file(workflow: Workflow, files: list[dict] | None = None) -> Sequence
     return file_objs
 
 
-def _serialize_environment_variable(value: Any) -> EnvironmentVariableResponseDict | Any:
-    match value:
-        case LLMEnvironmentVariable():
-            return {
-                "id": value.id,
-                "name": value.name,
-                "value": value.value,
-                "value_type": LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE,
-                "description": value.description,
-            }
-
-        case SecretVariable():
-            return {
-                "id": value.id,
-                "name": value.name,
-                "value": encrypter.full_mask_token(),
-                "value_type": value.value_type.value,
-                "description": value.description,
-            }
-
-        case VariableBase():
-            return {
-                "id": value.id,
-                "name": value.name,
-                "value": value.value,
-                "value_type": str(value.value_type.exposed_type()),
-                "description": value.description,
-            }
-
-        case dict():
-            value_type_str = value.get("value_type")
-            if not isinstance(value_type_str, str):
-                raise TypeError(
-                    f"unexpected type for value_type field, value={value_type_str}, type={type(value_type_str)}"
-                )
-            if value_type_str == LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE:
-                return value
-            value_type = SegmentType(value_type_str).exposed_type()
-            if value_type not in ENVIRONMENT_VARIABLE_SUPPORTED_TYPES:
-                raise ValueError(f"Unsupported environment variable value type: {value_type}")
-            return value
-
-        case _:
-            return value
-
-
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft")
 class DraftWorkflowApi(Resource):
     @error_responses(DraftWorkflowNotExist)
@@ -763,6 +605,7 @@ class AdvancedChatDraftWorkflowRunApi(Resource):
     @with_session
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
     @model_validate(AdvancedChatWorkflowRunPayload)
+    @test_credential_errors
     def post(self, payload: AdvancedChatWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
         """
         Run draft workflow
@@ -774,7 +617,7 @@ class AdvancedChatDraftWorkflowRunApi(Resource):
             args["external_trace_id"] = external_trace_id
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=current_user,
@@ -818,6 +661,7 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(IterationNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow iteration node
@@ -825,7 +669,7 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
         args = payload.model_dump(exclude_none=True)
 
         try:
-            response = AppGenerateService.generate_single_iteration(
+            response = application_services().app_generation.generate_single_iteration(
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
@@ -867,6 +711,7 @@ class WorkflowDraftRunIterationNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(IterationNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow iteration node
@@ -874,7 +719,7 @@ class WorkflowDraftRunIterationNodeApi(Resource):
         args = payload.model_dump(exclude_none=True)
 
         try:
-            response = AppGenerateService.generate_single_iteration(
+            response = application_services().app_generation.generate_single_iteration(
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
@@ -912,13 +757,14 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
+    @test_credential_errors
     def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
         """
 
         try:
-            response = AppGenerateService.generate_single_loop(
+            response = application_services().app_generation.generate_single_loop(
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
@@ -960,13 +806,14 @@ class WorkflowDraftRunLoopNodeApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
+    @test_credential_errors
     def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
         """
 
         try:
-            response = AppGenerateService.generate_single_loop(
+            response = application_services().app_generation.generate_single_loop(
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
@@ -1211,6 +1058,7 @@ class DraftWorkflowRunApi(Resource):
     @with_session
     @get_app_model(mode=[AppMode.WORKFLOW])
     @model_validate(DraftWorkflowRunPayload)
+    @test_credential_errors
     def post(self, payload: DraftWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
         """
         Run draft workflow
@@ -1222,7 +1070,7 @@ class DraftWorkflowRunApi(Resource):
             args["external_trace_id"] = external_trace_id
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=current_user,
@@ -1286,6 +1134,7 @@ class DraftWorkflowNodeRunApi(Resource):
     @with_current_user
     @edit_permission_required
     @model_validate(DraftWorkflowNodeRunPayload)
+    @test_credential_errors
     def post(self, payload: DraftWorkflowNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow node
@@ -1305,6 +1154,7 @@ class DraftWorkflowNodeRunApi(Resource):
         workflow_service = WorkflowService()
 
         workflow_node_execution = workflow_service.run_draft_workflow_node(
+            knowledge_retrieval=application_services().knowledge.retrieval,
             app_model=app_model,
             draft_workflow=draft_workflow,
             node_id=node_id,
@@ -1376,6 +1226,8 @@ class PublishedWorkflowApi(Resource):
                     marked_name=args.marked_name or "",
                     marked_comment=args.marked_comment or "",
                 )
+            except WorkflowToolEndUserAuthError as exc:
+                raise BadRequest(str(exc)) from exc
             except EvaluationDisabledError as exc:
                 raise NotFound() from exc
             except EvaluationPlanRequiredError as exc:
@@ -1757,7 +1609,7 @@ class WorkflowByIdApi(Resource):
             raise InvalidArgumentError("No valid fields to update")
 
         workflow_service = WorkflowService()
-        workflow_ref = WorkflowRefService.create_app_workflow_ref(app_model, workflow_id)
+        workflow_ref = WorkflowRef(app_model.tenant_id, app_model.id, workflow_id)
 
         # Create a session and manage the transaction
         with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
@@ -1788,7 +1640,7 @@ class WorkflowByIdApi(Resource):
         Delete workflow
         """
         workflow_service = WorkflowService()
-        workflow_ref = WorkflowRefService.create_app_workflow_ref(app_model, workflow_id)
+        workflow_ref = WorkflowRef(app_model.tenant_id, app_model.id, workflow_id)
 
         # Create a session and manage the transaction
         with sessionmaker(db.engine).begin() as session:
@@ -1804,7 +1656,7 @@ class WorkflowByIdApi(Resource):
             except ValueError as e:
                 raise NotFound(str(e)) from e
 
-        WorkflowAgentRetirementService.retire_unowned(
+        application_services().workflow_agent_retirement.retire_unowned(
             tenant_id=app_model.tenant_id,
             agent_ids=retirement_candidates,
             account_id=current_user.id,
@@ -1901,7 +1753,7 @@ class DraftWorkflowTriggerRunApi(Resource):
             if not event:
                 return jsonable_encoder({"status": "waiting", "retry_in": LISTENING_RETRY_IN})
             return helper.compact_generate_response(
-                AppGenerateService.generate(
+                application_services().app_generation.generate(
                     session=session,
                     app_model=app_model,
                     user=current_user,
@@ -1987,6 +1839,7 @@ class DraftWorkflowTriggerNodeApi(Resource):
         files = _parse_file(draft_workflow, raw_files if isinstance(raw_files, list) else None)
         try:
             node_execution = workflow_service.run_draft_workflow_node(
+                knowledge_retrieval=application_services().knowledge.retrieval,
                 app_model=app_model,
                 draft_workflow=draft_workflow,
                 node_id=node_id,
@@ -2055,7 +1908,7 @@ class DraftWorkflowTriggerRunAllApi(Resource):
             return jsonable_encoder({"status": "waiting", "retry_in": LISTENING_RETRY_IN})
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=current_user,

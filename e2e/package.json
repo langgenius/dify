@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
+    "@copilotkit/aimock": "catalog:",
     "@cucumber/cucumber": "catalog:",
     "@dify/contracts": "workspace:*",
     "@dify/tsconfig": "workspace:*",

@@ -132,7 +132,7 @@ def test_clearing_only_invalidates_the_tool_result_the_window_advances_past() ->
     the only message that differs from the request before: a provider cache stays valid up
     to it, and no earlier message is re-sent differently.
     """
-    requests = _run_turns(_history(8, result_chars=3_000), turns=3, window=8_000, follow_up_result_chars=3_000)
+    requests = _run_turns(_history(8, result_chars=3_000), turns=3, window=8_192, follow_up_result_chars=3_000)
 
     conversation_requests = [request for request in requests if not _is_summarisation_request(request)]
     # Clearing alone keeps every request under the budget, so summarising never runs.

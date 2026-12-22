@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -13,6 +13,7 @@ type UseSnippetDSLOptions = {
 
 export const useSnippetDSL = ({ snippetId, snippetName }: UseSnippetDSLOptions) => {
   const { t } = useTranslation(['snippet'])
+  const isExportingRef = useRef(false)
   const { mutateAsync: exportSnippet } = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.export.get.mutationOptions({
       meta: { errorToast: false },
@@ -21,6 +22,9 @@ export const useSnippetDSL = ({ snippetId, snippetName }: UseSnippetDSLOptions) 
 
   const handleExportDSL = useCallback(
     async (include = false, workflowId?: string) => {
+      if (isExportingRef.current) return
+
+      isExportingRef.current = true
       try {
         const data = await exportSnippet({
           params: { snippet_id: snippetId },
@@ -33,6 +37,8 @@ export const useSnippetDSL = ({ snippetId, snippetName }: UseSnippetDSLOptions) 
         downloadBlob({ data: file, fileName: `${snippetName}.yml` })
       } catch (error) {
         toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed))
+      } finally {
+        isExportingRef.current = false
       }
     },
     [exportSnippet, snippetId, snippetName, t],

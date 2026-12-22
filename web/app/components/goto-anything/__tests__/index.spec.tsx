@@ -562,6 +562,8 @@ describe('resource search', () => {
     ).toBeInTheDocument()
   })
 
+  const searchProviders = ['apps', 'datasets', 'skills', 'agents', 'marketplace'] as const
+
   it.each([
     ['@app', 'apps', { page: 1, name: 'research' }],
     ['@kb', 'datasets', { page: 1, limit: 10, keyword: 'research' }],
@@ -573,8 +575,8 @@ describe('resource search', () => {
       const { user } = setup()
       await user.type(await openSearch(), `${scope} research `)
       await waitFor(() => expect(api[provider]).toHaveBeenCalledWith({ query }))
-      for (const other of ['apps', 'datasets', 'skills', 'agents', 'marketplace'] as const)
-        if (other !== provider) expect(api[other]).not.toHaveBeenCalled()
+      for (const other of searchProviders.filter((name) => name !== provider))
+        expect(api[other]).not.toHaveBeenCalled()
     },
   )
 
@@ -719,47 +721,51 @@ describe('pending and failed searches', () => {
 })
 
 describe('marketplace installation', () => {
-  it.each(['cancel', 'install'] as const)(
-    'opens the real installer and closes it after %s',
-    async (action) => {
-      api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
-      const { user } = setup()
-      await user.type(await openSearch(), '@plugin research')
-      await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
-      const installer = await screen.findByRole('dialog', {
-        name: 'plugin.installModal.installPlugin',
-      })
-      expect(within(installer).getByText('Research plugin')).toBeInTheDocument()
-      expect(api.marketplace).toHaveBeenCalledWith({
-        params: { kind: 'plugins' },
-        body: { page: 1, page_size: 10, query: 'research' },
-      })
-      if (action === 'cancel') {
-        await user.click(within(installer).getByRole('button', { name: 'common.operation.cancel' }))
-        expect(api.install).not.toHaveBeenCalled()
-      } else {
-        const install = within(installer).getByRole('button', {
-          name: 'plugin.installModal.install',
-        })
-        await waitFor(() => expect(install).toBeEnabled())
-        await user.click(install)
-        await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
-        expect(api.install).toHaveBeenCalledWith({
-          body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
-        })
-        await user.click(
-          within(
-            screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
-          ).getByText('common.operation.close'),
-        )
-      }
-      await waitFor(() =>
-        expect(
-          screen.queryByRole('dialog', { name: /plugin.installModal/ }),
-        ).not.toBeInTheDocument(),
-      )
-    },
-  )
+  async function openPluginInstaller() {
+    api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
+    const { user } = setup()
+    await user.type(await openSearch(), '@plugin research')
+    await user.click(await screen.findByRole('option', { name: /Research plugin/ }))
+    const installer = await screen.findByRole('dialog', {
+      name: 'plugin.installModal.installPlugin',
+    })
+    expect(within(installer).getByText('Research plugin')).toBeInTheDocument()
+    expect(api.marketplace).toHaveBeenCalledWith({
+      params: { kind: 'plugins' },
+      body: { page: 1, page_size: 10, query: 'research' },
+    })
+    return { user, installer }
+  }
+
+  it('opens the real installer and closes it after cancel', async () => {
+    const { user, installer } = await openPluginInstaller()
+    await user.click(within(installer).getByRole('button', { name: 'common.operation.cancel' }))
+    expect(api.install).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /plugin.installModal/ })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('opens the real installer and closes it after install', async () => {
+    const { user, installer } = await openPluginInstaller()
+    const install = within(installer).getByRole('button', {
+      name: 'plugin.installModal.install',
+    })
+    await waitFor(() => expect(install).toBeEnabled())
+    await user.click(install)
+    await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
+    expect(api.install).toHaveBeenCalledWith({
+      body: { plugin_unique_identifiers: [plugin.latest_package_identifier] },
+    })
+    await user.click(
+      within(
+        screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),
+      ).getByText('common.operation.close'),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /plugin.installModal/ })).not.toBeInTheDocument(),
+    )
+  })
 
   it('does not open installation without workspace permission', async () => {
     api.marketplace.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })

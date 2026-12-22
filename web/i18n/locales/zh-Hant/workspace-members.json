@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "我們將向此電子郵件發送一個臨時驗證碼以進行重新身份驗證。",
   "members.transferModal.verifyEmail": "驗證您目前的電子郵件",
   "members.transferModal.warning": "您即將轉讓「{{workspace}}」的所有權。這將立即生效，並且無法撤銷。",
-  "members.transferModal.warningTip": "你將成為管理成員，而新擁有者將擁有完全控制權。",
+  "members.transferModal.warningTip": "移轉完成後，您將失去此工作區的擁有者權限。接收移轉的成員將成為新的擁有者。",
   "members.transferOwnership": "轉移所有權",
   "members.you": "（你）"
 }

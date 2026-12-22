@@ -43,14 +43,16 @@ export function DocumentTaskRow({
   cancelActionCount,
   documentTitle,
   documentsPending,
-  onSettled,
+  onFailed,
   retryActionCount,
   task,
 }: {
   cancelActionCount: number
   documentTitle?: string
   documentsPending: boolean
-  onSettled: () => Promise<unknown>
+  // A rejected cancel or retry may still have reached the server; the fallback refreshes after
+  // a successful one.
+  onFailed: () => Promise<unknown>
   retryActionCount: number
   task: BackgroundTask
 }) {
@@ -184,8 +186,7 @@ export function DocumentTaskRow({
           error,
           messageKey,
         })
-    } finally {
-      void onSettled()
+      void onFailed()
     }
   }
 
@@ -240,7 +241,7 @@ export function DocumentTaskRow({
               ? `${t(($) => $.interruptTask, { ns: 'knowledgeTasks' })} · ${actionTarget}`
               : undefined
           }
-          size="small"
+          size="sm"
           loading={pending}
           onClick={() => void performAction('cancel')}
         >
@@ -250,7 +251,7 @@ export function DocumentTaskRow({
         <Button
           ref={actionButtonRef}
           aria-label={retryActionCount > 1 ? `${retryLabel} · ${actionTarget}` : undefined}
-          size="small"
+          size="sm"
           loading={pending}
           onClick={() => void performAction('retry')}
         >
@@ -259,7 +260,7 @@ export function DocumentTaskRow({
       ) : canEdit && recoveryPath && recoveryLabel ? (
         <Link
           aria-label={`${recoveryLabel} · ${actionTarget}`}
-          className={buttonVariants({ size: 'small' })}
+          className={buttonVariants({ size: 'sm' })}
           href={recoveryPath}
         >
           {recoveryLabel}

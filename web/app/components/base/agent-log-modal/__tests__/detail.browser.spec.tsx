@@ -93,7 +93,7 @@ it('renders the requested inputs, outputs and execution metadata in real readonl
   const editors = screen.getByRole('textbox', { name: 'Editor content' })
   await expect.poll(() => editors.all().length).toBe(2)
   for (const editor of editors.all()) await expect.element(editor).toHaveAttribute('readonly')
-  await expect.element(screen.getByRole('status')).toMatchTextContent('100 Tokens')
+  await expect.element(screen.getByRole('status')).toMatchTextContent('100 tokens')
   await expect.element(screen.getByText('tool1')).toBeVisible()
   await expect.element(screen.getByText('01/01/2023 08:00:00 AM')).toBeVisible()
 })

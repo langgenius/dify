@@ -2,12 +2,12 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
-import { Input } from '@langgenius/dify-ui/input'
 import { ORPCError } from '@orpc/client'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
+import { SecretInput } from '@/app/components/base/secret-input'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -23,7 +23,6 @@ const isIncorrectPasswordError = (error: Error | null) =>
 
 const InitPasswordPopup = () => {
   const router = useRouter()
-  const queryClient = useQueryClient()
   const { t } = useTranslation(['login', 'common'])
   const pageTitle = t(($) => $.adminInitPassword, { ns: 'login' })
   useDocumentTitle(pageTitle)
@@ -55,7 +54,6 @@ const InitPasswordPopup = () => {
       { body: { password } },
       {
         onSuccess: () => {
-          queryClient.setQueryData(consoleQuery.init.get.queryKey(), { status: 'finished' })
           router.replace('/install')
         },
         onError: (error) => leaveCompletedSetup(error, router.replace),
@@ -80,10 +78,8 @@ const InitPasswordPopup = () => {
         className="mb-4"
       >
         <FieldLabel>{pageTitle}</FieldLabel>
-        <Input
+        <SecretInput
           ref={focusOnArrival}
-          type="password"
-          autoComplete="off"
           onValueChange={() => {
             if (validatePassword.isError) validatePassword.reset()
           }}

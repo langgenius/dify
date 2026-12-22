@@ -1,9 +1,9 @@
-import type { BlockEnum, Node } from '../../types'
+import type { Node } from '../../types'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesMetaData } from '../../hooks/use-nodes-meta-data'
-import { generateNewNode, getNodeCustomTypeByNodeDataType } from '../../utils'
+import { generateNewNode, getNodeCustomTypeByNodeDataType } from '../../utils/node'
 import {
   buildLoopChildCopy,
   getContainerBounds,
@@ -77,7 +77,7 @@ export const useNodeLoopInteractions = () => {
       const newIdMapping = { ...idMapping }
 
       const copyChildren = childrenNodes.map((child, index) => {
-        const childNodeType = child.data.type as BlockEnum
+        const childNodeType = child.data.type
         const defaultValue = nodesMetaDataMap?.[childNodeType]?.defaultValue ?? {}
         const nodesWithSameType = nodes.filter((node) => node.data.type === childNodeType)
         const childCopy = buildLoopChildCopy({

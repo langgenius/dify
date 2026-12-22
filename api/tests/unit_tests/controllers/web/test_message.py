@@ -130,7 +130,12 @@ class EndUserHistory:
                 headers = {
                     HEADER_NAME_APP_CODE: self.site_code,
                     HEADER_NAME_PASSPORT: PassportService().issue(
-                        {"app_id": self.app.id, "app_code": self.site_code, "end_user_id": actor.id}
+                        {
+                            "sub": "Web API Passport",
+                            "app_id": self.app.id,
+                            "app_code": self.site_code,
+                            "end_user_id": actor.id,
+                        }
                     ),
                 }
             else:
@@ -152,6 +157,13 @@ def _conversation(app: App, user: EndUser) -> Conversation:
     )
 
 
+@pytest.fixture(autouse=True)
+def history_signing_key() -> Iterator[None]:
+    """Use the same key when composing the token gateway and signing history requests."""
+    with config_overrides_context(SECRET_KEY="agent-end-user-contract-secret-at-least-32-bytes"):
+        yield
+
+
 @pytest.fixture(params=["web", "service"])
 def history(
     request: pytest.FixtureRequest,
@@ -167,7 +179,6 @@ def history(
     assert request.param in {"web", "service"}
     with config_overrides_context(
         DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
-        SECRET_KEY="agent-end-user-contract-secret-at-least-32-bytes",
         RBAC_ENABLED=False,
     ):
         application = Flask(__name__)

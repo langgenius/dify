@@ -28,11 +28,9 @@ type NodeRuntimeState = {
   _isBundled?: boolean
 }
 
-const getEdgeRuntimeState = (edge?: { data?: unknown }): EdgeRuntimeState =>
-  (edge?.data ?? {}) as EdgeRuntimeState
+const getEdgeRuntimeState = (edge?: { data?: unknown }): EdgeRuntimeState => edge?.data ?? {}
 
-const getNodeRuntimeState = (node?: { data?: unknown }): NodeRuntimeState =>
-  (node?.data ?? {}) as NodeRuntimeState
+const getNodeRuntimeState = (node?: { data?: unknown }): NodeRuntimeState => node?.data ?? {}
 
 function createFlowNodes() {
   return [createNode({ id: 'n1' }), createNode({ id: 'n2', position: { x: 100, y: 0 } })]

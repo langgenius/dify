@@ -57,6 +57,9 @@ async function setup(ids: string[]) {
             has_more: false,
           }),
           byControlSpaceId: {
+            get: async ({ params }) =>
+              datasets.find((item) => item.control_space_id === params.control_space_id) ??
+              space(params.control_space_id, params.control_space_id),
             delete: async ({ params }) => {
               datasets = datasets.filter(
                 (item) => item.control_space_id !== params.control_space_id,
@@ -151,7 +154,7 @@ describe('Knowledge space deletion', () => {
     await screen.getByRole('button', { name: 'common.operation.cancel' }).click()
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument()
     await expect
-      .element(screen.getByRole('button', { name: 'common.operation.more' }))
+      .element(screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ }))
       .toHaveFocus()
     expect(remove).not.toHaveBeenCalled()
   })

@@ -3,9 +3,9 @@ import { waitFor } from '@testing-library/react'
 import { imageUpload } from '../utils'
 
 const upload = vi.hoisted(() =>
-  vi.fn<typeof import('@/service/webapp-client').webAppClient.files.upload.post>(),
+  vi.fn<typeof import('@/service/webapp').webAppClient.files.upload.post>(),
 )
-vi.mock('@/service/webapp-client', () => ({
+vi.mock('@/service/webapp', () => ({
   webAppClient: { files: { upload: { post: upload } } },
 }))
 const consoleUpload = vi.hoisted(() => vi.fn<ConsoleClient['files']['upload']['post']>())

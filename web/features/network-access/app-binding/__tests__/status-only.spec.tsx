@@ -11,7 +11,7 @@ import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console
 import { AccessControlEntry } from '..'
 
 vi.unmock('react-i18next')
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 
 const statusPath = '/apps/app-1/network-access-group/status'

@@ -1,4 +1,4 @@
-import type { AvailableNodesMetaData } from '@/app/components/workflow/hooks-store'
+import type { AvailableNodesMetaData } from '@/app/components/workflow/hooks-store/store'
 import type { Node } from '@/app/components/workflow/types'
 import { act } from '@testing-library/react'
 import { useReactFlow } from 'reactflow'

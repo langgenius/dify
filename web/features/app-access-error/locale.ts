@@ -1,4 +1,4 @@
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { match } from '@formatjs/intl-localematcher'
 import { LanguagesSupported } from '@/i18n/language'
 

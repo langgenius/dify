@@ -1,7 +1,7 @@
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { userEvent } from 'vitest/browser'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { userEvent } from 'vite-plus/test/browser'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { Pricing } from '@/app/components/billing/pricing'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -11,8 +11,8 @@ import Control from '../../operator/control'
 import { CollaborationUpgradeModal } from '../upgrade-modal'
 
 // boundary: collaboration analytics stop at the telemetry adapter.
-vi.mock('@/app/components/base/amplitude', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/amplitude')>()),
+vi.mock('@/app/components/base/amplitude/utils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/components/base/amplitude/utils')>()),
   trackEvent: vi.fn(),
 }))
 

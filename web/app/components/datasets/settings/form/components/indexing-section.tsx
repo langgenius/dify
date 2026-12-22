@@ -9,6 +9,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
   MultimodalRetrievalGuidance,
@@ -18,8 +19,7 @@ import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-me
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { ChunkingMode } from '@/models/datasets'
-import { IndexingType } from '../../../create/step-two'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { toChunkingMode } from '../../../dataset-fields'
 import ChunkStructure from '../../chunk-structure'
 import IndexMethod from '../../index-method'
@@ -104,14 +104,12 @@ const IndexingSection = ({
                 {t(($) => $['form.chunkStructure.title'], { ns: 'datasetSettings' })}
               </div>
               <div className="body-xs-regular text-text-tertiary">
-                <a
+                <TextLink
                   target="_blank"
-                  rel="noopener noreferrer"
                   href={docLink('/use-dify/knowledge/create-knowledge/chunking-and-cleaning-text')}
-                  className="text-text-accent"
                 >
                   {t(($) => $['form.chunkStructure.learnMore'], { ns: 'datasetSettings' })}
-                </a>
+                </TextLink>
                 {t(($) => $['form.chunkStructure.description'], { ns: 'datasetSettings' })}
               </div>
             </div>
@@ -136,7 +134,7 @@ const IndexingSection = ({
           </div>
           <div className="min-w-0 grow">
             <IndexMethod
-              value={indexMethod!}
+              value={indexMethod}
               disabled={!currentDataset?.embedding_available || readonly}
               onChange={setIndexMethod}
               currentValue={currentDataset.indexing_technique ?? undefined}
@@ -205,14 +203,12 @@ const IndexingSection = ({
                   {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
                 </div>
                 <div className="body-xs-regular text-text-tertiary">
-                  <a
+                  <TextLink
                     target="_blank"
-                    rel="noopener noreferrer"
                     href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-                    className="text-text-accent"
                   >
                     {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-                  </a>
+                  </TextLink>
                   {t(($) => $['form.retrievalSetting.description'], { ns: 'datasetSettings' })}
                 </div>
               </div>

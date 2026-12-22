@@ -1,27 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import type { Collection, Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { SheetBody, SheetClose, SheetFooter, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { Fragment, memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -30,7 +18,8 @@ import Form from '@/app/components/header/account-setting/model-provider-page/mo
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
 import OrgInfo from '@/app/components/plugins/card/base/org-info'
-import { AuthCategory, PluginAuthInAgent } from '@/app/components/plugins/plugin-auth'
+import PluginAuthInAgent from '@/app/components/plugins/plugin-auth/plugin-auth-in-agent'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { CollectionType } from '@/app/components/tools/types'
 import { selectBuiltinProviderTools } from '@/app/components/tools/utils/query-select'
@@ -41,7 +30,7 @@ import {
 import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type SettingBuiltInToolContentProps = {
   showBackButton?: boolean
   collection: Collection | ToolWithProvider
   isBuiltIn?: boolean
@@ -49,13 +38,12 @@ type Props = Readonly<{
   setting?: Record<string, any>
   readonly?: boolean
   showReadOnlySettingDetails?: boolean
-  onHide: () => void
   onSave?: (value: Record<string, any>) => void
   credentialId?: string
   onAuthorizationItemClick?: (id: string) => void
-}>
+}
 
-const SettingBuiltInTool: FC<Props> = ({
+function SettingBuiltInToolContentImpl({
   showBackButton = false,
   collection,
   isBuiltIn = true,
@@ -63,11 +51,10 @@ const SettingBuiltInTool: FC<Props> = ({
   setting = {},
   readonly,
   showReadOnlySettingDetails = false,
-  onHide,
   onSave,
   credentialId,
   onAuthorizationItemClick,
-}) => {
+}: SettingBuiltInToolContentProps) {
   const locale = useLocale()
   const language = getPluginLanguage(locale)
   const { t } = useTranslation(['common', 'plugin', 'tools'])
@@ -136,10 +123,13 @@ const SettingBuiltInTool: FC<Props> = ({
   const showSettingTab = hasSetting && (!readonly || showReadOnlySettingDetails)
   const showSettingAsDetails = readonly && showReadOnlySettingDetails
   const [tempSetting, setTempSetting] = useState(setting)
-  const [currType, setCurrType] = useState('info')
-  useEffect(() => {
-    setCurrType(!readonly && hasSetting ? 'setting' : 'info')
-  }, [hasSetting])
+  const defaultType = !readonly && hasSetting ? 'setting' : 'info'
+  const [currType, setCurrType] = useState(defaultType)
+  const [prevDefaultType, setPrevDefaultType] = useState(defaultType)
+  if (prevDefaultType !== defaultType) {
+    setPrevDefaultType(defaultType)
+    setCurrType(defaultType)
+  }
 
   const effectiveSetting = addDefaultValue(
     tempSetting,
@@ -205,7 +195,7 @@ const SettingBuiltInTool: FC<Props> = ({
         [FormTypeEnum.checkbox],
         (schema, { value, onChange, readonly: fieldReadonly }) => {
           if (schema.show_on.some((condition) => value[condition.variable] !== condition.value))
-            return <React.Fragment key={schema.variable} />
+            return <Fragment key={schema.variable} />
           const label = schema.label[language] || schema.label.en_US
           const tooltip = schema.tooltip?.[language] || schema.tooltip?.en_US
           return (
@@ -238,144 +228,138 @@ const SettingBuiltInTool: FC<Props> = ({
   )
 
   return (
-    <Drawer
-      open
-      modal
-      swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onHide()
-      }}
-    >
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-background-overlay" />
-        <DrawerViewport>
-          <DrawerPopup
-            className={cn(
-              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-6 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-6 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-105 data-[swipe-direction=right]:max-w-105 data-[swipe-direction=right]:rounded-2xl',
-            )}
-          >
-            <DrawerContent className="overflow-hidden">
-              {isLoading && <LoadingPlaceholder className="h-full" />}
-              {!isLoading && (
-                <>
-                  {/* header */}
-                  <div className="relative shrink-0 border-b border-divider-subtle p-4 pb-3">
-                    <div className="absolute inset-e-3 top-3">
-                      <IconButton
-                        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                        onClick={onHide}
-                      >
-                        <RiCloseLine aria-hidden="true" className="size-4" />
-                      </IconButton>
-                    </div>
-                    {showBackButton && (
-                      <button
-                        type="button"
-                        className="mb-2 flex cursor-pointer appearance-none items-center gap-1 border-0 bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent-secondary"
-                        onClick={onHide}
-                      >
-                        <RiArrowLeftLine className="size-4" />
-                        {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
-                      </button>
-                    )}
-                    <div className="flex items-center gap-1">
-                      <Icon size="tiny" className="size-6" src={collection.icon} />
-                      <OrgInfo
-                        packageNameClassName="w-auto"
-                        orgName={collection.author}
-                        packageName={collection.name.split('/').pop() || ''}
-                      />
-                    </div>
-                    <DrawerTitle className="mt-1 system-md-semibold text-text-primary">
-                      {currTool?.label[language]}
-                    </DrawerTitle>
-                    {!!currTool?.description[language] && (
-                      <Description
-                        className="mt-3 mb-2 h-auto"
-                        text={currTool.description[language]}
-                        descriptionLineRows={2}
-                      ></Description>
-                    )}
-                    {collection.allow_delete && collection.type === CollectionType.builtIn && (
-                      <PluginAuthInAgent
-                        pluginPayload={{
-                          provider: collection.name,
-                          category: AuthCategory.tool,
-                          providerType: collection.type,
-                          detail: collection as any,
-                        }}
-                        authorizationLabel={t(($) => $['auth.authorize'], { ns: 'plugin' })}
-                        credentialId={credentialId}
-                        onAuthorizationItemClick={onAuthorizationItemClick}
-                      />
-                    )}
-                  </div>
-                  <form
-                    noValidate
-                    className="flex min-h-0 flex-1 flex-col"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      if (isValid && !readonly) onSave?.(effectiveSetting)
-                    }}
+    <>
+      {isLoading && <LoadingPlaceholder className="h-full" />}
+      {!isLoading && (
+        <>
+          {/* header */}
+          <div className="relative shrink-0 border-b border-divider-subtle p-4 pb-3">
+            <div className="absolute inset-e-2.5 top-2.5">
+              <SheetClose
+                render={
+                  <IconButton
+                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                    size="lg"
                   >
-                    <Tabs
-                      value={currType}
-                      onValueChange={setCurrType}
-                      className="flex min-h-0 flex-1 flex-col"
-                    >
-                      {showSettingTab ? (
-                        <TabsList className="h-9.5 shrink-0 px-4 pt-1">
-                          <TabsTab value="info" className="pt-2 pb-2 system-sm-semibold">
-                            {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
-                          </TabsTab>
-                          <TabsTab value="setting" className="pt-2 pb-2 system-sm-semibold">
-                            {t(($) => $['setBuiltInTools.setting'], { ns: 'tools' })}
-                          </TabsTab>
-                          <TabsIndicator />
-                        </TabsList>
-                      ) : (
-                        <div className="p-4 pb-1 system-sm-semibold-uppercase text-text-primary">
-                          {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
-                        </div>
-                      )}
-                      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4">
-                        {showSettingTab ? (
-                          <>
-                            <TabsPanel value="info">{infoUI}</TabsPanel>
-                            <TabsPanel value="setting">
-                              {showSettingAsDetails ? settingDetailsUI : settingUI}
-                            </TabsPanel>
-                          </>
-                        ) : (
-                          infoUI
-                        )}
-                      </div>
-                    </Tabs>
-                    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-divider-subtle px-4 py-3">
-                      <ReadmeEntrance
-                        pluginDetail={collection as any}
-                        showDivider={false}
-                        className="min-w-0 flex-1 p-0"
-                      />
-                      {showSettingTab && !readonly && (
-                        <div className="flex shrink-0 gap-2">
-                          <Button onClick={onHide}>
-                            {t(($) => $['operation.cancel'], { ns: 'common' })}
-                          </Button>
-                          <Button type="submit" variant="primary" disabled={!isValid}>
-                            {t(($) => $['operation.save'], { ns: 'common' })}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </form>
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
+                  </IconButton>
+                }
+              />
+            </div>
+            {showBackButton && (
+              <SheetClose
+                render={
+                  <button
+                    type="button"
+                    className="mb-2 flex appearance-none items-center gap-1 rounded-sm border-0 bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent-secondary outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
+                  >
+                    <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
+                    {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
+                  </button>
+                }
+              />
+            )}
+            <div className="flex items-center gap-1 pe-8">
+              <Icon
+                size="tiny"
+                src={collection.icon}
+                darkSrc={collection.icon_dark}
+                category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+              />
+              <OrgInfo
+                packageNameClassName="w-auto"
+                orgName={collection.author}
+                packageName={collection.name.split('/').pop() || ''}
+              />
+            </div>
+            <SheetTitle className="sr-only">{currTool?.label[language]}</SheetTitle>
+            <div aria-hidden="true" className="mt-1 system-md-semibold text-text-primary">
+              {currTool?.label[language]}
+            </div>
+            {!!currTool?.description[language] && (
+              <Description
+                className="mt-3 mb-2 h-auto"
+                text={currTool.description[language]}
+                descriptionLineRows={2}
+              />
+            )}
+            {collection.allow_delete && collection.type === CollectionType.builtIn && (
+              <PluginAuthInAgent
+                pluginPayload={{
+                  provider: collection.name,
+                  category: AuthCategory.tool,
+                  providerType: collection.type,
+                  detail: collection as any,
+                }}
+                authorizationLabel={t(($) => $['auth.authorize'], { ns: 'plugin' })}
+                credentialId={credentialId}
+                onAuthorizationItemClick={onAuthorizationItemClick}
+              />
+            )}
+          </div>
+          <form
+            noValidate
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (isValid && !readonly) onSave?.(effectiveSetting)
+            }}
+          >
+            <Tabs
+              value={currType}
+              onValueChange={setCurrType}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              {showSettingTab ? (
+                <TabsList className="h-9.5 shrink-0 px-4 pt-1">
+                  <TabsTab value="info" className="py-2 system-sm-semibold">
+                    {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
+                  </TabsTab>
+                  <TabsTab value="setting" className="py-2 system-sm-semibold">
+                    {t(($) => $['setBuiltInTools.setting'], { ns: 'tools' })}
+                  </TabsTab>
+                  <TabsIndicator />
+                </TabsList>
+              ) : (
+                <div className="shrink-0 p-4 pb-1 system-sm-semibold-uppercase text-text-primary">
+                  {t(($) => $['setBuiltInTools.parameters'], { ns: 'tools' })}
+                </div>
+              )}
+              <SheetBody>
+                {showSettingTab ? (
+                  <>
+                    <TabsPanel value="info">{infoUI}</TabsPanel>
+                    <TabsPanel value="setting">
+                      {showSettingAsDetails ? settingDetailsUI : settingUI}
+                    </TabsPanel>
+                  </>
+                ) : (
+                  infoUI
+                )}
+              </SheetBody>
+            </Tabs>
+            <SheetFooter>
+              <ReadmeEntrance
+                pluginDetail={collection as any}
+                showDivider={false}
+                className="me-auto min-w-0 p-0"
+              />
+              {showSettingTab && !readonly && (
+                <>
+                  <SheetClose render={<Button className="shrink-0" />}>
+                    {t(($) => $['operation.cancel'], { ns: 'common' })}
+                  </SheetClose>
+                  <Button type="submit" variant="primary" disabled={!isValid} className="shrink-0">
+                    {t(($) => $['operation.save'], { ns: 'common' })}
+                  </Button>
                 </>
               )}
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+            </SheetFooter>
+          </form>
+        </>
+      )}
+    </>
   )
 }
-export default React.memo(SettingBuiltInTool)
+
+export const SettingBuiltInToolContent = memo(SettingBuiltInToolContentImpl)

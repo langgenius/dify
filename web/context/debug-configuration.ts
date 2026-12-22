@@ -24,7 +24,7 @@ import type {
 } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, useContextSelector } from 'use-context-selector'
 import {
   ANNOTATION_DEFAULT,
   DEFAULT_AGENT_SETTING,
@@ -275,6 +275,7 @@ const DebugConfigurationContext = createContext<IDebugConfiguration>({
   setRerankSettingModalOpen: noop,
 })
 
-export const useDebugConfigurationContext = () => useContext(DebugConfigurationContext)
+export const useDebugConfigurationContext = () =>
+  useContextSelector(DebugConfigurationContext, (v) => v)
 
 export default DebugConfigurationContext

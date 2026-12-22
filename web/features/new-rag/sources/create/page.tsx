@@ -13,20 +13,24 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useRouter } from '@/next/navigation'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { newKnowledgeDetailPath } from '../../routes'
 import { useKnowledgeSpacePermission } from '../../space/context'
@@ -130,12 +134,14 @@ function websiteDatasourceConfiguration(
 }
 
 function findConnectionById(connections: Connection[], connectionId: string) {
-  return [...connections.filter((connection) => connection.id === connectionId)].sort(
-    (left, right) =>
-      right.version - left.version ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
-  )[0]
+  return connections
+    .filter((connection) => connection.id === connectionId)
+    .sort(
+      (left, right) =>
+        right.version - left.version ||
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        sourceConnectionStatusRank(left.status) - sourceConnectionStatusRank(right.status),
+    )[0]
 }
 
 function normalizeSourceType(value: string | null): SourceType {
@@ -197,12 +203,15 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
-          <SelectTrigger aria-describedby={descriptionId} size="large">
-            {value === 'true'
-              ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
-              : value === 'false'
-                ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
-                : '—'}
+          <SelectTrigger aria-describedby={descriptionId} size="lg">
+            <SelectValue>
+              {value === 'true'
+                ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
+                : value === 'false'
+                  ? t(($) => $.booleanFalse, { ns: 'knowledgeSources' })
+                  : '—'}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={null}>
@@ -227,23 +236,24 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </FieldLabel>
-          <Input
-            aria-describedby={descriptionId}
-            required={field.required}
-            value={value}
-            type={
-              field.secret
-                ? 'password'
-                : field.type === 'integer'
-                  ? 'number'
-                  : field.format === 'uri'
-                    ? 'url'
-                    : 'text'
-            }
-            inputMode={field.format === 'uri' ? 'url' : undefined}
-            autoComplete={field.secret ? 'new-password' : 'off'}
-            onValueChange={setValue}
-          />
+          {field.secret ? (
+            <SecretInput
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              onValueChange={setValue}
+            />
+          ) : (
+            <Input
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              type={field.type === 'integer' ? 'number' : field.format === 'uri' ? 'url' : 'text'}
+              inputMode={field.format === 'uri' ? 'url' : undefined}
+              autoComplete="off"
+              onValueChange={setValue}
+            />
+          )}
         </>
       )}
       {field.description && (
@@ -364,7 +374,7 @@ function ConnectionForm({
     <Form className="rounded-xl bg-background-section p-4" onFormSubmit={() => void handleSubmit()}>
       {supportedAuthKinds.length > 1 && (
         <Fieldset className="mb-4">
-          <FieldsetLegend className="mb-1.5 py-0 system-xs-medium">
+          <FieldsetLegend className="mb-1.5 system-xs-medium">
             {t(($) => $.authenticationMethod, { ns: 'knowledgeSources' })}
           </FieldsetLegend>
           <RadioGroup<ConnectionAuthKind>
@@ -441,6 +451,12 @@ function ManagedProviderConnection({
   const describeRequestError = useRequestErrorDescriber()
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState<{ error?: unknown } | false>(false)
+  const { mutateAsync: createConnection } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post.mutationOptions({
+      // A failed connection is reconciled first and then shown in this panel.
+      meta: { errorToast: false },
+    }),
+  )
   const requestRef = useRef<
     | {
         key: string
@@ -457,7 +473,7 @@ function ManagedProviderConnection({
         promise: (async () => {
           try {
             return sourceConnectionFromApi(
-              await consoleClient.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post({
+              await createConnection({
                 body: {
                   authKind: 'endpoint',
                   configuration: {
@@ -494,6 +510,7 @@ function ManagedProviderConnection({
       subscribed = false
     }
   }, [
+    createConnection,
     credentialId,
     datasourceProvider,
     knowledgeSpaceId,
@@ -528,7 +545,7 @@ function ManagedProviderConnection({
         </>
       ) : (
         <>
-          <LoadingPlaceholder />
+          <Spinner aria-label={tCommon(($) => $.loading)} />
           <p role="status" className="mt-3 system-xs-medium text-text-secondary">
             {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
           </p>
@@ -592,6 +609,7 @@ function UnconfiguredProvider({
     <div className="flex min-h-44 flex-col items-start gap-2.5 rounded-xl bg-background-section p-4">
       <span className="flex size-9 items-center justify-center rounded-lg border border-divider-subtle bg-background-default">
         <SourceProviderIcon
+          framed={false}
           fallbackIcon={providerOption.fallbackIcon}
           icon={
             providerOption.datasource.identity.icon ||
@@ -785,7 +803,6 @@ function AddSourcePageContent({
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
-  const queryClient = useQueryClient()
   const initialDraftRef = useRefWithInit<NewKnowledgeSourceDraft>(
     () =>
       initialSourceDraft ??
@@ -903,15 +920,13 @@ function AddSourcePageContent({
   const datasourceProviders = datasourceAuthQuery.data?.result ?? []
   const datasourceCredential = findDatasourceCredential(datasourceProviders, datasourceProvider)
   const difyManagedProvider = provider ? isDifyManagedProvider(provider) : false
+  const managedCredentialId = difyManagedProvider ? datasourceCredential?.id : undefined
   const datasourceIdentity = useMemo(
     () =>
       datasourceProvider
-        ? websiteDatasourceConfiguration(
-            datasourceProvider,
-            difyManagedProvider ? datasourceCredential?.id : undefined,
-          )
+        ? websiteDatasourceConfiguration(datasourceProvider, managedCredentialId)
         : undefined,
-    [datasourceCredential?.id, datasourceProvider, difyManagedProvider],
+    [datasourceProvider, managedCredentialId],
   )
   const remoteConnections =
     connectionsQuery.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
@@ -1010,15 +1025,7 @@ function AddSourcePageContent({
     websiteSourceSelected,
   ])
 
-  const rememberConnection = useCallback(
-    (updatedConnection: Connection) => {
-      setConnectionOverride(updatedConnection)
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.get.key(),
-      })
-    },
-    [queryClient],
-  )
+  const rememberConnection = setConnectionOverride
 
   const reconcileConnection = useCallback(async () => {
     if (connection) setConnectionOverride(connection)
@@ -1036,7 +1043,7 @@ function AddSourcePageContent({
       : findSourceProviderConnection(refreshedConnections, provider?.id, datasourceIdentity)
     if (updatedConnection) setConnectionOverride(updatedConnection)
     return updatedConnection
-  }, [connection, datasourceIdentity, provider?.id, refetchConnections])
+  }, [connection, datasourceIdentity, provider?.id, refetchConnections, setConnectionOverride])
 
   const loadingConnections =
     connectionsQuery.isPending ||
@@ -1160,7 +1167,7 @@ function AddSourcePageContent({
                     <SourceSyncPolicyField
                       disabled={websiteSetupLocked}
                       draft={providerDraft}
-                      size="medium"
+                      size="md"
                       triggerClassName="w-full sm:w-75.25"
                       onDraftChange={updateSourceDraft}
                     />
@@ -1221,7 +1228,7 @@ function AddSourcePageContent({
           {sourceType === 'websiteCrawl' && !websiteReady && (
             <SourceSyncPolicyField
               draft={providerDraft}
-              size="medium"
+              size="md"
               triggerClassName="w-full sm:w-75.25"
               onDraftChange={updateSourceDraft}
             />

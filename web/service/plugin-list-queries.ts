@@ -6,9 +6,9 @@ import type { CollectionPluginsResponse } from '@dify/contracts/marketplace'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { mutationOptions, skipToken } from '@tanstack/react-query'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { marketplaceQuery } from '@/service/marketplace'
-import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
+import { consoleClient, consoleQuery } from './console'
+import { marketplaceQuery } from './marketplace'
+import { normalizeInstalledPluginDetail } from './use-plugins'
 
 // Module scope keeps each projection stable so selected data is only rebuilt when the cache changes.
 const selectInstalledPlugins = (response: PluginInstallationsResponse) => ({
@@ -62,6 +62,9 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
   icon: icon ?? undefined,
   show_on: [],
 })
+
+export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toDynamicOption)
 
 export function pluginDynamicOptionsMutationOptions(
   plugin_id: string,

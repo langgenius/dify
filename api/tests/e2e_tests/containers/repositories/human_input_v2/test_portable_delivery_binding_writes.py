@@ -35,15 +35,16 @@ from repositories.human_input_v2.im_binding_repository import IMBinding, IMBindi
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
+from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 
 
 @pytest.fixture(scope="module", params=["mysql", "postgresql"])
 def write_engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
     """Yield a container engine with the required schema; dispose it before container shutdown."""
     container = (
-        MySqlContainer("mysql:8.0", dialect="pymysql")
+        MySqlContainer(get_test_mysql_image(), dialect="pymysql")
         if request.param == "mysql"
-        else PostgresContainer("postgres:15-alpine")
+        else PostgresContainer(get_test_postgres_image())
     )
     with container:
         engine = sa.create_engine(container.get_connection_url())

@@ -7,6 +7,7 @@ import { atomWithInfiniteQuery, atomWithQuery, queryClientAtom } from 'jotai-tan
 import { atomWithLazy, selectAtom } from 'jotai/utils'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { activityDatesForRange } from './overview-activity-types'
 import { OVERVIEW_REFRESH_INTERVAL, overviewRefreshInterval } from './overview-format'
 import { overviewQueryGroup } from './query-state'
@@ -305,32 +306,30 @@ export const reconcileOverviewAfterTasksAtom = atom(
     // Stopped snapshots do not re-evaluate their interval, so a newly observed terminal task must
     // refresh them; their interval then keeps polling until they catch up with that task.
     if (refreshSnapshots) {
-      for (const queryKey of [
-        overview.stats.get.key({ input }),
-        overview.queryOutcomes.get.key({ input }),
-        overview.inventory.get.key({ input }),
-      ])
-        void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false })
+      void invalidateQueryKeys(
+        queryClient,
+        [
+          overview.stats.get.key({ input }),
+          overview.queryOutcomes.get.key({ input }),
+          overview.inventory.get.key({ input }),
+        ],
+        { cancelRefetch: false },
+      )
     }
     const keys = [overview.attention.get.key({ input }), overview.activity.get.key({ input })]
     if (get(deploymentEditionAtom) === 'CLOUD') {
-      void Promise.allSettled([
-        queryClient.invalidateQueries(
-          { queryKey: consoleQuery.features.get.key() },
-          { cancelRefetch: false },
-        ),
-        queryClient.invalidateQueries(
-          { queryKey: consoleQuery.features.vectorSpace.get.key() },
-          { cancelRefetch: false },
-        ),
-      ])
+      void invalidateQueryKeys(
+        queryClient,
+        [consoleQuery.features.get.key(), consoleQuery.features.vectorSpace.get.key()],
+        { cancelRefetch: false },
+      ).catch(() => undefined)
     }
     await Promise.all(
       keys.map(async (queryKey) => {
         // A pre-completion request may finish late with a stale snapshot. Cancel it before the
         // final fetch; dataUpdatedAt alone cannot tell when its server-side snapshot was taken.
         await queryClient.cancelQueries({ queryKey })
-        await queryClient.invalidateQueries({ queryKey })
+        await invalidateQueryKeys(queryClient, [queryKey])
       }),
     )
   },
@@ -342,14 +341,16 @@ export const resumeOverviewPollingAtom = atom(null, async (get) => {
   const queryClient = get(queryClientAtom)
   const input = { params: { control_space_id: get(overviewKnowledgeSpaceIdAtom) } }
   const overview = consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview
-  await Promise.all(
+  await invalidateQueryKeys(
+    queryClient,
     [
       overview.stats.get.key({ input }),
       overview.queryOutcomes.get.key({ input }),
       overview.inventory.get.key({ input }),
       overview.attention.get.key({ input }),
       overview.activity.get.key({ input }),
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false })),
+    ],
+    { cancelRefetch: false },
   )
 })
 export const retryOverviewActivityPreviewAtom = atom(null, (get) => {

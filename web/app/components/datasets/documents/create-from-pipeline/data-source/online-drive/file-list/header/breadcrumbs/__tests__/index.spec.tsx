@@ -1,8 +1,7 @@
 import type { ComponentProps } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createDataSourceStore } from '../../../../../store'
-import { DataSourceContext } from '../../../../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../../../../store'
 import Breadcrumbs from '../index'
 
 let store = createDataSourceStore()

@@ -2,14 +2,14 @@
 
 import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import dynamic from 'next/dynamic'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState } from 'nuqs'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -18,33 +18,22 @@ import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
 import { useSkillPermissions } from '../permissions'
 import { SkillGrid } from './grid'
 import { ImportSkillDialogForm } from './import-dialog'
-import { invalidateSkillListQueries } from './query'
+import { skillsListInfiniteOptions } from './queries'
 import { skillKeywordQueryParser, skillQueryParamNames, skillTagQueryParser } from './query-params'
 import { SkillsToolbar } from './toolbar'
-
-const TagManagementDialog = dynamic(
-  () =>
-    import('@/features/tag-management/tag-management-dialog').then(
-      (mod) => mod.TagManagementDialog,
-    ),
-  { ssr: false },
-)
-
-const SKILLS_PAGE_SIZE = 20
 
 export default function SkillsPage() {
   const titleId = useId()
   const { t } = useTranslation(['skill'])
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
-  const queryClient = useQueryClient()
   const { canDelete, canEdit } = useSkillPermissions()
-  const [importOpen, setImportOpen] = useState(false)
+  const [importHandle] = useState(() => createDialogHandle())
+  const [tagManagementHandle] = useState(() => createDialogHandle())
   const listViewportRef = useRef<HTMLDivElement>(null)
-  const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [keyword] = useQueryState(skillQueryParamNames.keyword, skillKeywordQueryParser)
   const [selectedTags] = useQueryState(skillQueryParamNames.tag, skillTagQueryParser)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(keyword.trim(), 300)
   const createMutation = useMutation(
     consoleQuery.workspaces.current.skills.post.mutationOptions({
       meta: { errorToast: false },
@@ -55,21 +44,12 @@ export default function SkillsPage() {
       meta: { errorToast: false },
     }),
   )
-  const skillsQuery = useInfiniteQuery({
-    ...consoleQuery.workspaces.current.skills.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          limit: SKILLS_PAGE_SIZE,
-          page: Number(pageParam),
-          ...(debouncedKeyword ? { keyword: debouncedKeyword } : {}),
-          ...(selectedTags.length > 0 ? { tag: selectedTags } : {}),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? (lastPage.page ?? 1) + 1 : undefined),
-      initialPageParam: 1,
+  const skillsQuery = useInfiniteQuery(
+    skillsListInfiniteOptions({
+      keyword: debouncedKeyword,
+      selectedTags,
     }),
-    refetchOnMount: 'always',
-  })
+  )
   const skills = skillsQuery.data?.pages.flatMap((page) => page.data ?? []) ?? []
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = skillsQuery
 
@@ -111,7 +91,7 @@ export default function SkillsPage() {
       },
       {
         onSuccess: (skill) => {
-          setImportOpen(false)
+          importHandle.close()
           router.push(`/skills/${skill.id}`)
         },
         onError: (error) => {
@@ -200,7 +180,7 @@ export default function SkillsPage() {
                           creating: createMutation.isPending,
                           importing: importMutation.isPending,
                           onCreate: handleCreate,
-                          onImport: () => setImportOpen(true),
+                          onImport: () => importHandle.open(null),
                         }
                       : undefined,
                 }
@@ -226,7 +206,7 @@ export default function SkillsPage() {
                   cardActions: {
                     canDelete,
                     canEdit,
-                    onOpenTagManagement: () => setShowTagManagementDialog(true),
+                    onOpenTagManagement: () => tagManagementHandle.open(null),
                   },
                 },
           isFetching: skillsQuery.isFetching,
@@ -256,8 +236,8 @@ export default function SkillsPage() {
             creating={createMutation.isPending}
             importing={importMutation.isPending}
             onCreate={handleCreate}
-            onImport={() => setImportOpen(true)}
-            onOpenTagManagement={() => setShowTagManagementDialog(true)}
+            onImport={() => importHandle.open(null)}
+            onOpenTagManagement={() => tagManagementHandle.open(null)}
           />
         </div>
       </div>
@@ -266,21 +246,19 @@ export default function SkillsPage() {
         <SkillGrid state={skillGridState} />
       </div>
       <Dialog
-        open={importOpen}
-        onOpenChange={(open) => {
-          if (!importMutation.isPending) setImportOpen(open)
+        handle={importHandle}
+        onOpenChange={(open, details) => {
+          if (!open && importMutation.isPending && details.reason !== 'imperative-action')
+            details.cancel()
         }}
       >
         <DialogContent>
           <ImportSkillDialogForm importing={importMutation.isPending} onImport={handleImport} />
         </DialogContent>
       </Dialog>
-      <TagManagementDialog
-        type="skill"
-        show={showTagManagementDialog}
-        onClose={() => setShowTagManagementDialog(false)}
-        onTagsChange={() => invalidateSkillListQueries(queryClient)}
-      />
+      <Dialog handle={tagManagementHandle}>
+        <TagManagementDialogContent type="skill" />
+      </Dialog>
     </div>
   )
 }

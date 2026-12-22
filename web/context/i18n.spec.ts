@@ -56,7 +56,7 @@ describe('useDocLink', () => {
 
     it('should keep common docs path without product prefix', () => {
       const { result } = renderHook(() => useDocLink())
-      const url = result.current('/learn/key-concepts' as DocPathWithoutLang)
+      const url = result.current('/learn/key-concepts')
       expect(url).toBe(`${defaultDocBaseUrl}/en/learn/key-concepts`)
     })
   })
@@ -102,6 +102,9 @@ describe('useDocLink', () => {
 
         expect(result.current('/use-dify/build/new-agent/overview')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/overview`,
+        )
+        expect(result.current('/use-dify/build/new-agent/external-agents#connect')).toBe(
+          `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/external-agents#connect`,
         )
         expect(result.current('/use-dify/build/new-agent/build#prompt')).toBe(
           `${defaultDocBaseUrl}/en/${docsProduct}/use-dify/build/new-agent/build#prompt`,
@@ -299,9 +302,7 @@ describe('useDocLink', () => {
   describe('Edge Cases', () => {
     it('should handle path with anchor', () => {
       const { result } = renderHook(() => useDocLink())
-      const url = result.current(
-        '/use-dify/getting-started/introduction#overview' as DocPathWithoutLang,
-      )
+      const url = result.current('/use-dify/getting-started/introduction#overview')
       expect(url).toBe(
         `${defaultDocBaseUrl}/en/cloud/use-dify/getting-started/introduction#overview`,
       )

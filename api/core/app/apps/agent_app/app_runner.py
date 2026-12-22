@@ -62,6 +62,7 @@ from core.app.entities.queue_entities import (
 )
 from core.db.session_factory import create_session
 from core.tools.entities.common_entities import I18nObjectDict
+from enums.creator import CreatorUserRole
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
@@ -81,7 +82,6 @@ from graphon.model_runtime.errors.invoke import (
 )
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import CreatorUserRole
 from models.model import Message, MessageAgentThought
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 
@@ -345,7 +345,10 @@ class _AgentProcessRecorder:
         status: AgentToolActivityStatus,
         part: Mapping[str, JsonValue] | None = None,
     ) -> AgentToolActivity | None:
-        """Build allowlisted metadata from a native call, never from model claims."""
+        """Build allowlisted metadata from a native call, never from model claims.
+
+        A tool retry records the failed attempt against the original call identity.
+        """
         if self._run_id is None or tool_call_id is None:
             return None
         thought_id = self._tool_by_call_id.get(self._call_key(tool_call_id))
@@ -366,7 +369,7 @@ class _AgentProcessRecorder:
                 )
             elif (
                 part.get("part_kind") == "retry-prompt"
-                or part.get("outcome") == "failure"
+                or part.get("outcome") in ("failure", "retried")
                 or runtime_tool_failed(metadata, has_quota=limit is not None)
             ):
                 status = "failed"
@@ -899,6 +902,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         session_scope_snapshot_id: str | None | _DefaultSessionScopeSnapshotId = _DEFAULT_SESSION_SCOPE_SNAPSHOT_ID,
         build_draft_id: str | None = None,
+        difyctl_pat_encrypted: str | None = None,
     ) -> None:
         scope = self._build_session_scope(
             dify_context=dify_context,
@@ -926,6 +930,7 @@ class AgentAppRunner:
             image_detail_config=image_detail_config,
             idempotency_key=message_id,
             stored=stored,
+            difyctl_pat_encrypted=difyctl_pat_encrypted,
         )
 
         create_response = self._agent_backend_client.create_run(runtime.request)
@@ -1059,6 +1064,7 @@ class AgentAppRunner:
         image_detail_config: ImagePromptMessageContent.DETAIL | None,
         idempotency_key: str,
         stored: StoredAgentAppSession,
+        difyctl_pat_encrypted: str | None = None,
     ) -> AgentAppRuntimeRequest:
         session_snapshot = stored.session_snapshot
         return self._request_builder.build(
@@ -1077,6 +1083,7 @@ class AgentAppRunner:
                 binding_id=binding_id,
                 backend_binding_ref=backend_binding_ref,
                 session_snapshot=session_snapshot,
+                difyctl_pat_encrypted=difyctl_pat_encrypted,
             )
         )
 

@@ -40,6 +40,7 @@ from services.message_more_like_this_generator import (
     _restore_inputs,
 )
 from services.message_more_like_this_service import MessageMoreLikeThisService, MoreLikeThisFile, MoreLikeThisResponse
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,10 @@ def runtime(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
     factory = sessionmaker(bind=sqlite_engine)
     service = MessageMoreLikeThisService(
         repository=MessageRepository(session_factory=factory),
-        generator=MessageMoreLikeThisGenerator(session_factory=factory),
+        generator=MessageMoreLikeThisGenerator(
+            session_factory=factory,
+            knowledge_retrieval=make_knowledge_retriever(),
+        ),
     )
     app = Flask(__name__)
     app.config["SQLALCHEMY_DATABASE_URI"] = str(sqlite_engine.url)
@@ -336,7 +340,7 @@ def test_event_stream_encodes_events_and_closes_its_source(termination: str) -> 
 
     def source() -> Generator[Mapping[str, object] | str]:
         try:
-            yield {"event": "message", "answer": "hello"}
+            yield {"event": "message", "answer": "hello", "id": -(2**80)}
             yield "ping"
             if termination == "error":
                 # A real iterator failure tests this iterator wrapper's ownership.
@@ -345,7 +349,7 @@ def test_event_stream_encodes_events_and_closes_its_source(termination: str) -> 
             closed.append(True)
 
     stream = _MoreLikeThisEventStream(source())
-    assert next(stream) == 'data: {"event":"message","answer":"hello"}\n\n'
+    assert next(stream) == 'data: {"event":"message","answer":"hello","id":-1208925819614629174706176}\n\n'
     if termination == "partial":
         stream.close()
     else:

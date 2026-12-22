@@ -22,6 +22,7 @@ import type { Source, SourceConnection, SourceProvider } from '../source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -38,6 +39,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getRequestErrorMessage } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { formatFileSize } from '@/utils/format'
 import { createRequestId } from '../../request-id'
@@ -563,7 +565,7 @@ function ResourceList({
                 {expanded && pageBranch?.error && resource.kind === 'page' && (
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onRetryPageBranch(resource)}
                   >
@@ -584,7 +586,7 @@ function ResourceList({
                 >
                   <Button
                     type="button"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={() => onLoadMorePageBranch(parent)}
                   >
@@ -600,7 +602,7 @@ function ResourceList({
         <div className="border-t border-divider-subtle px-3 py-2 text-center">
           <Button
             type="button"
-            size="small"
+            size="sm"
             variant="ghost"
             loading={loadingMore}
             onClick={onLoadMore}
@@ -1034,6 +1036,7 @@ function ResourceConfiguration({
     setDriveBranches(next)
   }, [])
 
+  const previewSourceId = previewSource?.id
   const loadDriveChildren = useCallback(
     async (parent: FileResource) => {
       const cached = driveBranchesRef.current.get(parent.key)
@@ -1049,7 +1052,7 @@ function ResourceConfiguration({
           loading: true,
         })
         try {
-          if (!previewSource?.id) throw new Error('Source preview is not ready')
+          if (!previewSourceId) throw new Error('Source preview is not ready')
           const childrenByKey = new Map<string, FileResource>()
           const seenContinuationTokens = new Set<string>()
           let continuationToken: string | undefined
@@ -1062,7 +1065,7 @@ function ResourceConfiguration({
               await consoleClient.knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.files.get({
                 params: {
                   control_space_id: knowledgeSpaceId,
-                  source_id: previewSource.id,
+                  source_id: previewSourceId,
                 },
                 query: {
                   maxKeys: RESOURCE_PAGE_SIZE,
@@ -1111,7 +1114,7 @@ function ResourceConfiguration({
         driveLoadPromisesRef.current.delete(parent.key)
       }
     },
-    [commitDriveBranch, knowledgeSpaceId, previewSource?.id],
+    [commitDriveBranch, knowledgeSpaceId, previewSourceId],
   )
 
   const loadDriveDescendantLeaves = useCallback(
@@ -1453,18 +1456,8 @@ function ResourceConfiguration({
   const submitInSession = async (session: PreviewSourceSession) => {
     setSubmitting(true)
     setSubmitError(false)
-    const completeSubmission = async () => {
+    const completeSubmission = () => {
       session.committed = true
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
-          refetchType: 'none',
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.get.key(),
-          refetchType: 'none',
-        }),
-      ])
       if (session.active) onCompleted()
     }
     try {
@@ -1571,7 +1564,7 @@ function ResourceConfiguration({
       session.source = committedSource
       session.committed = true
       if (session.active) setPreviewSource(committedSource)
-      await completeSubmission()
+      completeSubmission()
     } catch (submissionError) {
       let reconcileFailure: { error: unknown } | undefined
       try {
@@ -1590,7 +1583,17 @@ function ResourceConfiguration({
             (reconciledSource.status !== 'disabled' ||
               sourceHasPendingAsyncImport(reconciledSource))
           ) {
-            await completeSubmission()
+            // The import went through although its request failed, so the fallback did not
+            // refresh the source and document lists.
+            await invalidateQueryKeys(
+              queryClient,
+              [
+                consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.get.key(),
+                consoleQuery.knowledgeFs.spaces.byControlSpaceId.documents.get.key(),
+              ],
+              { refetchType: 'none' },
+            )
+            completeSubmission()
             return
           }
           if (!session.active) return
@@ -1903,10 +1906,9 @@ function ConnectedSourceWorkflowSession({
   onDraftChange,
   onExit,
 }: ConnectedSourceWorkflowProps) {
-  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
+  const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources', 'common'])
   const describeRequestError = useRequestErrorDescriber()
-  const queryClient = useQueryClient()
-  const { mutateAsync: createConnection } = useMutation(
+  const { mutateAsync: createConnection, isPending: isCreatingConnection } = useMutation(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.post.mutationOptions({
       // A failed provision is reconciled first and then shown inline with a retry.
       meta: { errorToast: false },
@@ -1993,9 +1995,21 @@ function ConnectedSourceWorkflowSession({
     datasourceIdentity,
   )
   const [connectionOverride, setConnectionOverride] = useState<SourceConnection>()
-  const [provisioningConnection, setProvisioningConnection] = useState(false)
-  const [provisionError, setProvisionError] = useState<{ message?: string } | false>(false)
+  const [isReconcilingConnection, setIsReconcilingConnection] = useState(false)
+  const [provisionErrorState, setProvisionErrorState] = useState<{
+    attemptKey: string
+    message?: string
+  } | null>(null)
   const provisioningAttemptsRef = useRef(new Set<string>())
+  const currentAttemptKey =
+    provider && datasourceProvider && credential
+      ? `${provider.id}:${datasourceProvider.plugin.plugin_id}:${credential.id}`
+      : undefined
+  const provisioningConnection = isCreatingConnection || isReconcilingConnection
+  const provisionError =
+    provisionErrorState && provisionErrorState.attemptKey === currentAttemptKey
+      ? provisionErrorState
+      : false
   const connection =
     connectionOverride &&
     connectionOverride.providerId === provider?.id &&
@@ -2043,63 +2057,70 @@ function ConnectedSourceWorkflowSession({
     return () => globalThis.removeEventListener('focus', refetch)
   }, [refetchConnections, refetchDatasourceAuth, refetchDatasourcePlugins])
 
-  const rememberConnection = useCallback(
-    (next: SourceConnection) => {
-      setConnectionOverride(next)
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.get.key(),
-      })
-    },
-    [queryClient],
-  )
+  const rememberConnection = useCallback((next: SourceConnection) => {
+    setConnectionOverride(next)
+  }, [])
   const provisionConnection = useCallback(
-    async (force = false) => {
-      if (!provider || !datasourceProvider || !credential || provisioningConnection) return
-      const attemptKey = `${provider.id}:${datasourceProvider.plugin.plugin_id}:${credential.id}`
-      if (!force && provisioningAttemptsRef.current.has(attemptKey)) return
-      provisioningAttemptsRef.current.add(attemptKey)
-      setProvisioningConnection(true)
-      setProvisionError(false)
-      try {
-        rememberConnection(
-          sourceConnectionFromApi(
-            await createConnection({
-              body: {
-                authKind: 'endpoint',
-                configuration: {
-                  credentialId: credential.id,
-                  datasource: datasourceProvider.datasource.identity.name,
-                  pluginId: datasourceProvider.plugin.plugin_id,
-                  provider: datasourceProvider.plugin.provider,
-                  providerKind: driveTransport ? 'online-drive' : 'online-document',
-                },
-                credentials: {},
-                name: credential.name || providerDraft.provider,
-                providerId: provider.id,
-              },
-              params: { control_space_id: knowledgeSpaceId },
-            }),
-          ),
-        )
-      } catch (error) {
-        const refreshed = await refetchConnections()
-        const refreshedConnections =
-          refreshed.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
-        const reconciled = findSourceProviderConnection(
-          refreshedConnections,
-          provider.id,
-          datasourceIdentity,
-        )
-        if (reconciled && ['active', 'provisioning'].includes(reconciled.status))
-          rememberConnection(reconciled)
-        else setProvisionError({ message: getRequestErrorMessage(error) })
-      } finally {
-        setProvisioningConnection(false)
-      }
+    (force = false) => {
+      if (
+        !provider ||
+        !datasourceProvider ||
+        !credential ||
+        !currentAttemptKey ||
+        provisioningConnection
+      )
+        return
+      if (!force && provisioningAttemptsRef.current.has(currentAttemptKey)) return
+      provisioningAttemptsRef.current.add(currentAttemptKey)
+      return createConnection({
+        body: {
+          authKind: 'endpoint',
+          configuration: {
+            credentialId: credential.id,
+            datasource: datasourceProvider.datasource.identity.name,
+            pluginId: datasourceProvider.plugin.plugin_id,
+            provider: datasourceProvider.plugin.provider,
+            providerKind: driveTransport ? 'online-drive' : 'online-document',
+          },
+          credentials: {},
+          name: credential.name || providerDraft.provider,
+          providerId: provider.id,
+        },
+        params: { control_space_id: knowledgeSpaceId },
+      })
+        .then((created) => {
+          rememberConnection(sourceConnectionFromApi(created))
+          setProvisionErrorState(null)
+        })
+        .catch(async (error: unknown) => {
+          setIsReconcilingConnection(true)
+          try {
+            const refreshed = await refetchConnections()
+            const refreshedConnections =
+              refreshed.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
+            const reconciled = findSourceProviderConnection(
+              refreshedConnections,
+              provider.id,
+              datasourceIdentity,
+            )
+            if (reconciled && ['active', 'provisioning'].includes(reconciled.status)) {
+              rememberConnection(reconciled)
+              setProvisionErrorState(null)
+            } else {
+              setProvisionErrorState({
+                attemptKey: currentAttemptKey,
+                message: getRequestErrorMessage(error),
+              })
+            }
+          } finally {
+            setIsReconcilingConnection(false)
+          }
+        })
     },
     [
       createConnection,
       credential,
+      currentAttemptKey,
       datasourceIdentity,
       datasourceProvider,
       driveTransport,
@@ -2255,15 +2276,21 @@ function ConnectedSourceWorkflowSession({
                 provider: providerDraft.provider,
               })}
             </Button>
-            <Button loading={provisioningConnection} onClick={() => void provisionConnection(true)}>
+            <Button
+              loading={provisioningConnection}
+              onClick={() => {
+                setProvisionErrorState(null)
+                void provisionConnection(true)
+              }}
+            >
               {t(($) => $.retryProviderLoad)}
             </Button>
           </div>
         </div>
       ) : provisioningConnection ? (
         <div className="flex min-h-44 items-center justify-center rounded-xl bg-background-section">
-          <div className="text-center">
-            <LoadingPlaceholder />
+          <div className="flex flex-col items-center text-center">
+            <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
             <p className="mt-2 system-xs-regular text-text-tertiary">
               {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
             </p>
@@ -2283,10 +2310,9 @@ function ConnectedSourceWorkflowSession({
           <Button
             className="mt-3"
             onClick={() => {
-              if (!provider || !datasourceProvider || !credential) return
-              provisioningAttemptsRef.current.delete(
-                `${provider.id}:${datasourceProvider.plugin.plugin_id}:${credential.id}`,
-              )
+              if (!currentAttemptKey) return
+              provisioningAttemptsRef.current.delete(currentAttemptKey)
+              setProvisionErrorState(null)
               void provisionConnection(true)
             }}
           >
@@ -2297,6 +2323,7 @@ function ConnectedSourceWorkflowSession({
         <SourceProviderCredentialRequiredCard
           icon={
             <SourceProviderIcon
+              framed={false}
               fallbackIcon={installedProviderOption.fallbackIcon}
               icon={datasourceProviderIcon(datasourceProvider)}
             />

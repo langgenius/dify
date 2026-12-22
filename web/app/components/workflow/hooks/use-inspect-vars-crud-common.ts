@@ -8,14 +8,15 @@ import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
 import {
   conversationVarValuesQueryOptions,
@@ -36,17 +37,14 @@ export const useInspectVarsCrudCommon = () => {
   const store = useStoreApi()
   const queryClient = useQueryClient()
   const invalidateConversationVarValues = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: conversationVarValuesQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [conversationVarValuesQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { mutateAsync: doResetInspectorVar } = useMutation(
     resetInspectorVarMutationOptions(resource),
   )
   const invalidateSysVarValues = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: sysVarValuesQueryOptions(resource).queryKey }),
+    () => invalidateQueryKeys(queryClient, [sysVarValuesQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
 
@@ -182,6 +180,7 @@ export const useInspectVarsCrudCommon = () => {
     },
     [
       workflowStore,
+      store,
       resource,
       invalidateSysVarValues,
       invalidateConversationVarValues,

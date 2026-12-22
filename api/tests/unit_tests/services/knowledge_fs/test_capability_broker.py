@@ -29,7 +29,8 @@ from models.knowledge_fs import (
 from models.model import ApiToken
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppPrincipalProfile
 from services.knowledge_fs.capability_broker import KnowledgeFSCapabilityBroker
-from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
+from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, capability_action
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
@@ -966,8 +967,9 @@ def test_upgrade_retrieval_waits_for_disabled_documents_across_all_callers(
 ) -> None:
     space, service_profile, app_profile = _seed_external_principals(sqlite_session)
     operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
-    assert operation.action is not None
-    app_profile = app_profile._replace(action=operation.action)
+    action = capability_action(operation)
+    assert action is not None
+    app_profile = app_profile._replace(action=action)
     if caller == "workflow":
         join = sqlite_session.get(AppKnowledgeFSSpaceJoin, app_profile.join_id)
         assert join is not None

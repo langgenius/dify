@@ -34,6 +34,7 @@ type PublisherActionsSectionProps = Pick<
   showWorkflowTool: boolean
   workflowToolIsLoading: boolean
   workflowToolMessage?: string
+  workflowToolTooltipMessage?: string
   workflowToolOutdated?: boolean
   onConfigureWorkflowTool: () => void
   onPublishToMarketplace?: () => void
@@ -64,6 +65,7 @@ export function PublisherActionsSection({
   workflowToolAvailable = true,
   workflowToolIsLoading,
   workflowToolMessage,
+  workflowToolTooltipMessage,
   workflowToolOutdated = false,
   workflowKindChangePending = false,
   onConfigureWorkflowTool,
@@ -87,6 +89,10 @@ export function PublisherActionsSection({
     : isEvaluationWorkflow
       ? t(($) => $['common.switchToStandardWorkflow'], { ns: 'workflow' })
       : t(($) => $['common.switchToEvaluationWorkflow'], { ns: 'workflow' })
+  const evaluationWorkflowDescription =
+    hasPublishedVersion && isEvaluationWorkflow
+      ? t(($) => $['common.switchToStandardWorkflowDescription'], { ns: 'workflow' })
+      : t(($) => $['common.evaluationWorkflowDescription'], { ns: 'workflow' })
   const evaluationWorkflowInfoLabel = `${t(($) => $['operation.viewDetails'])}: ${evaluationWorkflowActionLabel}`
   const handleEvaluationWorkflowAction = () => {
     if (workflowKindChangePending || isPublishing || published) return
@@ -116,7 +122,7 @@ export function PublisherActionsSection({
               icon={
                 <span
                   className={
-                    isEvaluationWorkflow ? 'i-ri-node-tree size-4' : 'i-ri-flask-line size-4'
+                    isEvaluationWorkflow ? 'i-ri-node-tree size-4' : 'i-ri-equalizer-2-line size-4'
                   }
                 />
               }
@@ -139,7 +145,7 @@ export function PublisherActionsSection({
                 aria-label={evaluationWorkflowInfoLabel}
                 className="max-w-72"
               >
-                {t(($) => $['common.evaluationWorkflowDescription'], { ns: 'workflow' })}
+                {evaluationWorkflowDescription}
               </InfotipContent>
             </Infotip>
           </div>
@@ -226,6 +232,7 @@ export function PublisherActionsSection({
             disabled={workflowToolDisabled}
             isLoading={workflowToolIsLoading}
             message={workflowToolMessage}
+            tooltipMessage={workflowToolTooltipMessage}
             outdated={workflowToolOutdated}
             published={toolPublished}
             onConfigure={onConfigureWorkflowTool}

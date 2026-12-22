@@ -2,6 +2,7 @@ import type { DayPickerProps, NavProps } from '@daypicker/react'
 import { TZDate } from '@date-fns/tz'
 import { DayButton, DayFlag, DayPicker, SelectionState, UI } from '@daypicker/react'
 import * as React from 'react'
+import { cn } from '../../cn'
 import { useDirection } from '../../direction-provider'
 import { IconButton } from '../../icon-button'
 import { formatDateValue, parseDateValue } from './date-value'
@@ -45,11 +46,18 @@ function StyledDayButton(props: React.ComponentProps<typeof DayButton>) {
   // Keep the visible numeral independently addressable (e.g. 15, not only 15th),
   // while retaining DayPicker's localized full date, today and selected labels.
   // DayPicker supplies formatDay's string as children and labelDayButton's label.
-  const visibleDay = String(props.children)
+  const visibleDay =
+    typeof props.children === 'string' || typeof props.children === 'number'
+      ? String(props.children)
+      : ''
+  const ariaLabel =
+    visibleDay && props['aria-label']
+      ? `${visibleDay}: ${props['aria-label']}`
+      : props['aria-label']
   return (
     <DayButton
       {...props}
-      aria-label={`${visibleDay}: ${props['aria-label']}`}
+      aria-label={ariaLabel}
       aria-current={props.modifiers.today ? 'date' : undefined}
     >
       {props.children}
@@ -72,7 +80,7 @@ function CalendarNavigation({
   onNextClick,
   ...navProps
 }: NavProps) {
-  const navigation = React.useContext(NavigationContext)
+  const navigation = React.use(NavigationContext)
   if (!navigation) throw new Error('CalendarNavigation requires CalendarGrid.')
   return (
     <nav {...navProps} className="flex h-10 items-center justify-between px-2 pt-2">
@@ -85,7 +93,7 @@ function CalendarNavigation({
           onClick={onPreviousClick}
         >
           <span
-            className="i-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -96,7 +104,7 @@ function CalendarNavigation({
           onClick={onNextClick}
         >
           <span
-            className="i-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -117,9 +125,12 @@ const calendarClassNames = {
   [UI.Week]: 'flex h-8 gap-0.5',
   [UI.Day]: 'flex size-8 items-center justify-center p-0 text-center',
   [UI.DayButton]:
-    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-state-accent-solid disabled:cursor-default',
-  [SelectionState.selected]:
+    'relative flex size-8 items-center justify-center rounded-lg text-text-secondary system-sm-medium outline-offset-0 outline-state-accent-solid hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-solid disabled:cursor-default',
+  [SelectionState.selected]: cn(
     '[&>button]:bg-components-button-primary-bg [&>button]:text-components-button-primary-text [&>button]:hover:bg-components-button-primary-bg forced-colors:[&>button]:outline forced-colors:[&>button]:outline-[Highlight]',
+    // oxlint-disable-next-line dify/no-focus-ring -- Selected day paints the primary button's 1px inner contrast separator inside the outer 2px outline.
+    '[&>button]:focus-visible:inset-ring-1 [&>button]:focus-visible:inset-ring-components-button-primary-text',
+  ),
   [DayFlag.outside]:
     '[&:not([aria-selected=true])>button]:text-text-tertiary [&:not([aria-selected=true])>button]:hover:text-text-secondary',
   [DayFlag.disabled]:
@@ -206,5 +217,4 @@ function CalendarGrid({
   /* oxlint-enable jsx-a11y/no-autofocus */
 }
 
-export { CalendarGrid, fromCalendarDate, toCalendarDate }
-export type { CalendarGridProps }
+export { CalendarGrid, toCalendarDate }

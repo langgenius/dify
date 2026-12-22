@@ -14,13 +14,13 @@ from pydantic import (
     model_validator,
 )
 
-from core.rag.entities.metadata_entities import (
-    ConditionValue,
-    SupportedComparisonOperator,
-)
 from core.tools.entities.tool_entities import ToolProviderType
 from core.workflow.file_reference import is_canonical_file_reference
 from graphon.file import FileTransferMethod, FileType
+from services.knowledge.entities.metadata import (
+    ConditionValue,
+    SupportedComparisonOperator,
+)
 
 
 class AgentKnowledgeQueryMode(StrEnum):
@@ -610,6 +610,14 @@ class AgentSoulAppFeaturesConfig(AgentFlexibleConfig):
     show_thoughts: AgentFeatureToggleConfig | None = None
     sensitive_word_avoidance: AgentSensitiveWordAvoidanceFeatureConfig | None = None
     file_upload: AgentFileUploadFeatureConfig = Field(default_factory=AgentFileUploadFeatureConfig)
+
+    @field_validator("speech_to_text", "text_to_speech", mode="before")
+    @classmethod
+    def _read_speech_switch(cls, value: object) -> object:
+        """Disable malformed persisted speech flags before Pydantic can coerce them to true."""
+        if isinstance(value, dict) and "enabled" in value and not isinstance(value["enabled"], bool):
+            return {**value, "enabled": False}
+        return value
 
 
 class WorkflowPreviousNodeOutputRef(AgentFlexibleConfig):

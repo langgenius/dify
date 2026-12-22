@@ -3,7 +3,7 @@ import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { ORPCError } from '@orpc/client'
 import { MutationCache, QueryCache } from '@tanstack/react-query'
 import { getI18n } from 'react-i18next'
-import { toast } from '@/app/notifications'
+import { isAbortError } from '@/service/client-error'
 import { isErrorHandled, markErrorHandled } from '@/service/handled-error'
 import { getHttpErrorBodyMessage } from '@/service/http-error'
 import {
@@ -11,6 +11,7 @@ import {
   isExplainedRequestError,
   resolveRequestErrorMessage,
 } from '@/service/request-error-message'
+import { toast } from './notifications'
 
 const DEDUPE_WINDOW_MS = 10000
 
@@ -115,9 +116,6 @@ function toastReportableRequestError(requestError: ORPCError<string, unknown>, f
   )
 }
 
-const isAbortError = (error: unknown) =>
-  error instanceof DOMException && error.name === 'AbortError'
-
 /**
  * Reports a failure of a user action that no mutation reports, such as a request awaited outside
  * TanStack Query or a lookup before an install, so no action fails silently. A request error shows
@@ -152,8 +150,13 @@ function reportMutationError(error: unknown, mutation: AnyMutation) {
   if (requestError) toastReportableRequestError(requestError, mutation.meta?.errorMessage)
 }
 
-/** The caches that report request errors; tests opt in to mirror the app's QueryClient. */
-export function createErrorToastCaches() {
+/**
+ * The caches that report request errors; tests opt in to mirror the app's QueryClient.
+ * `onMutationSuccess` runs when a mutation's request succeeds, before its callbacks.
+ */
+export function createErrorToastCaches({
+  onMutationSuccess,
+}: { onMutationSuccess?: (mutation: AnyMutation) => void } = {}) {
   return {
     queryCache: (() => {
       const queryCache = new QueryCache({
@@ -166,6 +169,7 @@ export function createErrorToastCaches() {
       return queryCache
     })(),
     mutationCache: new MutationCache({
+      onSuccess: (_data, _variables, _onMutateResult, mutation) => onMutationSuccess?.(mutation),
       onError: (error, _variables, _onMutateResult, mutation) =>
         reportMutationError(error, mutation),
     }),

@@ -4,7 +4,6 @@ import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/ty
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
@@ -20,7 +19,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -30,32 +29,11 @@ import { loadContactImSyncReport, syncResults } from './sync-report'
 import { useContactImSyncResultUrlState } from './sync-run-url-state'
 import { ContactImRepositoryError, ContactImRepositoryErrorCode } from './types'
 
-export function ContactImSyncDetailsDialog({
-  open,
-  runId,
-  onOpenChange,
-}: {
-  open: boolean
-  runId: string | null
-  onOpenChange: (open: boolean) => void
-}) {
-  const [displayedRunId, setDisplayedRunId] = useState(runId)
-  const subject = runId ?? displayedRunId
+export function ContactImSyncDetailsDialogContent({ runId }: { runId: string | null }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setDisplayedRunId(runId)
-        onOpenChange(nextOpen)
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        setDisplayedRunId(nextOpen ? runId : null)
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-173.25">
-        {subject && <SyncDetailsContent key={subject} runId={subject} />}
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-180 w-173.25">
+      {runId && <SyncDetailsContent key={runId} runId={runId} />}
+    </DialogContent>
   )
 }
 
@@ -252,16 +230,13 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                     )}
               </div>
             )}
-            <table
-              aria-labelledby={titleId}
-              className="mt-3 w-full table-fixed border-collapse text-start"
-            >
+            <table aria-labelledby={titleId} className="mt-3 w-full table-fixed border-collapse">
               <thead>
                 <tr>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.contact'])}
                   </th>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.platform'])}
                   </th>
                 </tr>
@@ -326,7 +301,9 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                 disabled={!itemsQuery.hasNextPage}
                 focusableWhenDisabled
                 loading={itemsQuery.isFetchingNextPage}
-                onClick={() => itemsQuery.fetchNextPage()}
+                onClick={() => {
+                  void itemsQuery.fetchNextPage()
+                }}
               >
                 {itemsQuery.isFetchNextPageError
                   ? t(($) => $['imPlatform.action.retry'])

@@ -17,8 +17,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createTestQueryClient } from '@/test/query-client'
 import { TransferMethod } from '@/types/app'
-import { FeaturesContext } from '../../context'
-import { createFeaturesStore } from '../../store'
+import { createFeaturesStore, FeaturesContext } from '../../store'
 
 export const savedFile = {
   enabled: true,
