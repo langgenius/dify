@@ -3,7 +3,8 @@
 The consumer supplies separately authorized cohorts. These reads never grant
 permission, contact a peer, read a draft, or return raw configuration/credentials.
 Native names are current display metadata; capability fields come from the
-identified immutable configuration. External Cards use approved stored revisions.
+identified immutable configuration. External Cards keep the workspace name
+and take provider metadata from approved revisions.
 """
 
 from collections.abc import Mapping
@@ -100,9 +101,13 @@ def _external_card(name: str, version: _ExternalVersion) -> CallAgentCard | None
                     output_modes=_strings(item.get("outputModes")),
                 )
             )
+    provider_name = _text(raw.get("name")).strip()
+    description = _text(raw.get("description"))
+    if provider_name:
+        description = "\n".join(filter(None, (description, f"Provider name: {provider_name}")))
     return CallAgentCard(
-        name=_text(raw.get("name")) or name,
-        description=_text(raw.get("description")),
+        name=name,
+        description=description,
         version_id=version.id,
         version=_text(raw.get("version")) or None,
         input_modes=_strings(raw.get("defaultInputModes")),
