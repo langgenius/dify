@@ -12,7 +12,7 @@ async function startServer() {
   const port = Number(process.env.PORT || env.PORT || 3000)
   const hostname = process.env.HOSTNAME || '0.0.0.0'
 
-  serve(
+  const server = serve(
     {
       fetch: app.fetch,
       port,
@@ -22,6 +22,10 @@ async function startServer() {
       process.stdout.write(`Dify Web SPA server listening on http://${info.address}:${info.port}\n`)
     },
   )
+
+  // Node runs as PID 1 in the container, where an unhandled SIGTERM is ignored.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const)
+    process.once(signal, () => server.close(() => process.exit(0)))
 }
 
 void startServer()

@@ -6,7 +6,7 @@ import {
   canUseLogExportDownloadFrame,
   LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
 } from '@/features/log-export/utils'
-import { stripBasePath } from '@/utils/url-path'
+import { decodePathname, stripBasePath } from '@/utils/url-path'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -49,7 +49,7 @@ type DocumentGate = {
 const applyFrameProtection = (headers: Headers, pathname: string) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
-    matchesPathSegment(pathname.toLowerCase(), CONSENT_PAGE_PATHS) ||
+    matchesPathSegment(decodePathname(pathname).toLowerCase(), CONSENT_PAGE_PATHS) ||
     (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
   if (!preventEmbedding) return
 

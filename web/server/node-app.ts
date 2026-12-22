@@ -28,6 +28,29 @@ export function resolveDefaultClientDistDir(currentDir: string, cwd = process.cw
   return candidates[0]!
 }
 
+/** Public files keep their name across releases, so browsers must revalidate them. */
+function withRevalidation(request: Request, response: Response): Response {
+  if (response.status !== 200) return response
+
+  const size = response.headers.get('Content-Length')
+  const modifiedAt = Date.parse(response.headers.get('Last-Modified') ?? '')
+  const etag = `"${size}-${modifiedAt}"`
+  const headers = new Headers(response.headers)
+  headers.set('Cache-Control', 'public, max-age=0')
+  headers.set('ETag', `W/${etag}`)
+
+  const isUnchanged = request.headers
+    .get('If-None-Match')
+    ?.split(',')
+    .some((tag) => tag.trim().replace(/^W\//, '') === etag)
+  if (!isUnchanged) return new Response(response.body, { headers })
+
+  void response.body?.cancel()
+  headers.delete('Content-Length')
+  headers.delete('Content-Type')
+  return new Response(null, { status: 304, headers })
+}
+
 export function createNodeWebApp(options: NodeWebAppOptions = {}): Hono {
   const currentDir = path.dirname(fileURLToPath(import.meta.url))
   const clientDistDir = options.clientDistDir
@@ -63,7 +86,8 @@ export function createNodeWebApp(options: NodeWebAppOptions = {}): Hono {
     if (cleanPath === '/' || cleanPath === '/index.html' || !path.extname(cleanPath)) {
       return next()
     }
-    return staticFiles(c, next)
+    const response = await staticFiles(c, async () => {})
+    return response ? withRevalidation(c.req.raw, response) : next()
   })
 
   const webApp = createWebServerApp({
