@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
@@ -23,7 +24,6 @@ vi.mock('@/service/base', () => ({
     url.endsWith('/account/profile') && options.request.method === 'GET'
       ? mockGet(url, init, options)
       : mockRequest(url, init, options),
-  sseGeneratorPost: vi.fn(),
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -54,7 +54,11 @@ const createUserProfile = (
 })
 
 const renderPage = () => {
-  const queryClient = createAccountProfileQueryClient(mockUserProfile)
+  const queryClient = createAccountProfileQueryClient(
+    mockUserProfile,
+    {},
+    { caches: createErrorToastCaches() },
+  )
   return render(
     <QueryClientProvider client={queryClient}>
       <PreferencePage />
@@ -81,15 +85,16 @@ const getTimezoneOption = (value: string) => {
   return option
 }
 
-const mockProfileFailure = async (message: string) => {
+const mockProfileFailure = async (message: string, until?: Promise<void>) => {
   const { request } = await vi.importActual<typeof import('@/service/base')>('@/service/base')
   mockRequest.mockImplementationOnce(request)
-  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-    new Response(JSON.stringify({ message, code: 'invalid_param' }), {
+  vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+    await until
+    return new Response(JSON.stringify({ message, code: 'invalid_param' }), {
       status: 400,
       headers: { 'content-type': 'application/json' },
-    }),
-  )
+    })
+  })
 }
 
 beforeEach(() => {
@@ -170,7 +175,9 @@ describe('PreferencePage - Interactions', () => {
 
       await user.click(screen.getByRole('combobox', { name: 'common.language.timezone' }))
       await user.type(
-        screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+        screen.getByRole('searchbox', {
+          name: 'accountSettings.account.timezoneSearchPlaceholder',
+        }),
         query,
       )
 
@@ -191,7 +198,7 @@ describe('PreferencePage - Interactions', () => {
 
     await user.click(trigger)
     await user.type(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
       'no-such-timezone',
     )
     expect(await screen.findByText('accountSettings.account.timezoneNoResults')).toBeInTheDocument()
@@ -202,14 +209,14 @@ describe('PreferencePage - Interactions', () => {
     expect(mockRequest).not.toHaveBeenCalled()
     await user.click(trigger)
     expect(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
     ).toHaveValue('')
     expect(
       await screen.findByRole('option', { name: getTimezoneOption('Pacific/Niue').name }),
     ).toBeInTheDocument()
   })
 
-  it('should keep profile controls disabled until saving, refetching, and changing language finish', async () => {
+  it('should keep profile values read-only until saving, refetching, and changing language finish', async () => {
     const chinese = getLanguageOption('zh-Hans')
     mockUserProfile = createUserProfile({ interface_language: 'en-US' })
     const save = createDeferred<Response>()
@@ -223,13 +230,13 @@ describe('PreferencePage - Interactions', () => {
     const language = screen.getByRole('combobox', { name: 'common.language.displayLanguage' })
     const timezone = screen.getByRole('combobox', { name: 'common.language.timezone' })
     const appearance = screen.getByRole('combobox', {
-      name: 'accountSettings.account.appearanceLabel',
+      name: 'common.theme.label',
     })
 
     await selectOption('common.language.displayLanguage', chinese.name)
 
-    expect(language).toBeDisabled()
-    expect(timezone).toBeDisabled()
+    expect(language).toHaveAttribute('aria-readonly', 'true')
+    expect(timezone).toHaveAttribute('aria-readonly', 'true')
     expect(appearance).toBeEnabled()
     await waitFor(() => expect(mockRequest).toHaveBeenCalledOnce())
     expect(language).toHaveFocus()
@@ -245,9 +252,9 @@ describe('PreferencePage - Interactions', () => {
       })
     await act(async () => save.resolve(response()))
     await waitFor(() => expect(mockGet).toHaveBeenCalled())
-    await waitFor(() => expect(setLocaleOnClient).toHaveBeenCalledWith(chinese.value, false))
-    expect(language).toBeDisabled()
-    expect(timezone).toBeDisabled()
+    await waitFor(() => expect(setLocaleOnClient).toHaveBeenCalledWith(chinese.value))
+    expect(language).toHaveAttribute('aria-readonly', 'true')
+    expect(timezone).toHaveAttribute('aria-readonly', 'true')
     expect(mockRefresh).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -255,17 +262,17 @@ describe('PreferencePage - Interactions', () => {
       changeLanguage.resolve()
     })
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce())
-    expect(language).toBeDisabled()
-    expect(timezone).toBeDisabled()
+    expect(language).toHaveAttribute('aria-readonly', 'true')
+    expect(timezone).toHaveAttribute('aria-readonly', 'true')
 
     await act(async () => refetch.resolve(response()))
-    await waitFor(() => expect(language).toBeEnabled())
-    expect(timezone).toBeEnabled()
+    await waitFor(() => expect(language).not.toHaveAttribute('aria-readonly'))
+    expect(timezone).not.toHaveAttribute('aria-readonly')
     expect(language).toHaveTextContent(chinese.name)
     expect(mockRefresh).toHaveBeenCalledOnce()
   })
 
-  it('should show one request-layer error and restore controls when language saving fails', async () => {
+  it('should show one cache-level error and restore controls when language saving fails', async () => {
     const chinese = getLanguageOption('zh-Hans')
     await mockProfileFailure('Update failed')
 
@@ -277,9 +284,11 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('combobox', { name: 'common.language.displayLanguage' }),
-      ).toBeEnabled(),
+      ).not.toHaveAttribute('aria-readonly'),
     )
-    expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).toBeEnabled()
+    expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).not.toHaveAttribute(
+      'aria-readonly',
+    )
     expect(setLocaleOnClient).not.toHaveBeenCalled()
     expect(mockRefresh).not.toHaveBeenCalled()
   })
@@ -294,7 +303,7 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('combobox', { name: 'common.language.displayLanguage' }),
-      ).toBeEnabled(),
+      ).not.toHaveAttribute('aria-readonly'),
     )
     expect(mockRequest).toHaveBeenCalledOnce()
     expect(mockRefresh).not.toHaveBeenCalled()
@@ -314,7 +323,7 @@ describe('PreferencePage - Interactions', () => {
     const trigger = screen.getByRole('combobox', { name: 'common.language.timezone' })
     await user.click(trigger)
     await user.type(
-      screen.getByRole('combobox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
+      screen.getByRole('searchbox', { name: 'accountSettings.account.timezoneSearchPlaceholder' }),
       midwayTimezone.value,
     )
     await screen.findByRole('option', { name: midwayTimezone.name })
@@ -331,21 +340,31 @@ describe('PreferencePage - Interactions', () => {
     await waitFor(() => expect(trigger).toHaveTextContent(midwayTimezone.name))
   }, 15000)
 
-  it('should show one request-layer error and preserve the saved timezone on failure', async () => {
+  it('should show the selected timezone while saving and restore the saved one on failure', async () => {
     const midwayTimezone = getTimezoneOption('Pacific/Midway')
-    await mockProfileFailure('Timezone failed')
+    const save = createDeferred<void>()
+    await mockProfileFailure('Timezone failed', save.promise)
 
     renderPage()
 
     await selectOption('common.language.timezone', midwayTimezone.name)
 
+    expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).toHaveTextContent(
+      midwayTimezone.name,
+    )
+    await act(async () => save.resolve())
+
     expect(await screen.findAllByText('Timezone failed')).toHaveLength(1)
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).toBeEnabled(),
+      expect(
+        screen.getByRole('combobox', { name: 'common.language.timezone' }),
+      ).not.toHaveAttribute('aria-readonly'),
     )
     expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).toHaveTextContent(
       getTimezoneOption('Pacific/Niue').name,
     )
-    expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).toBeEnabled()
+    expect(screen.getByRole('combobox', { name: 'common.language.timezone' })).not.toHaveAttribute(
+      'aria-readonly',
+    )
   }, 15000)
 })

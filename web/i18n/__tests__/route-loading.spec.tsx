@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { createToast, createToastManager } from '@langgenius/dify-ui/toast'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,7 +13,10 @@ import { changeLanguage } from '../client'
 import { useLocale } from '../lib.client'
 
 vi.unmock('react-i18next')
-const mocks = vi.hoisted(() => ({ pathname: '/signin', loadResource: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  pathname: '/signin',
+  loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
+}))
 vi.mock('@/next/headers', () => ({
   headers: async () => new Headers(),
   cookies: async () => ({ get: () => ({ value: 'zh-Hans' }) }),
@@ -46,16 +50,14 @@ describe('on-demand translation loading', () => {
     resources = makeResources()
     mocks.pathname = '/signin'
     mocks.loadResource.mockReset()
-    mocks.loadResource.mockImplementation(
-      async (locale: keyof typeof resources, namespace: string) => ({
-        default: resources[locale]?.[namespace as 'common'] ?? {},
-      }),
-    )
+    mocks.loadResource.mockImplementation(async (locale: string, namespace: string) => ({
+      default: resources[locale as keyof typeof resources]?.[namespace as 'common'] ?? {},
+    }))
   })
 
   it('reads and updates the locale without loading any translation namespace', async () => {
     function LocaleLabel() {
-      return <span>{useLocale()}</span>
+      return <span dir={useDirection()}>{useLocale()}</span>
     }
     render(
       <I18nClientProvider locale="en-US" resource={{}}>
@@ -63,8 +65,16 @@ describe('on-demand translation loading', () => {
       </I18nClientProvider>,
     )
     expect(await screen.findByText('en-US')).toBeVisible()
+    expect(document.documentElement.lang).toBe('en-US')
+    expect(document.documentElement.dir).toBe('ltr')
+    await act(() => changeLanguage('ar-TN'))
+    expect(await screen.findByText('ar-TN')).toHaveAttribute('dir', 'rtl')
+    expect(document.documentElement.lang).toBe('ar-TN')
+    expect(document.documentElement.dir).toBe('rtl')
     await act(() => changeLanguage('zh-Hans'))
-    expect(await screen.findByText('zh-Hans')).toBeVisible()
+    expect(await screen.findByText('zh-Hans')).toHaveAttribute('dir', 'ltr')
+    expect(document.documentElement.lang).toBe('zh-Hans')
+    expect(document.documentElement.dir).toBe('ltr')
     expect(mocks.loadResource).not.toHaveBeenCalled()
   })
 
@@ -183,7 +193,7 @@ describe('on-demand translation loading', () => {
     const toast = createToast(manager)
     const content = () => (
       <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
-        <AppToaster manager={manager} timeout={0} />
+        <AppToaster toastManager={manager} timeout={0} />
         <input aria-label="Shared draft" />
         {mocks.pathname === '/signin' ? <Label /> : <Destination />}
       </I18nClientProvider>

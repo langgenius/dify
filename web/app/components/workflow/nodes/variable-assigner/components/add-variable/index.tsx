@@ -48,7 +48,7 @@ const AddVariable = ({
               <div
                 className={cn(
                   'group/addvariable flex items-center justify-center',
-                  'size-4 cursor-pointer',
+                  'size-4',
                   'hover:rounded-full hover:bg-primary-600',
                   state.open && 'rounded-full! bg-primary-600!',
                 )}
@@ -70,7 +70,7 @@ const AddVariable = ({
         />
         <PopoverContent
           ref={popupRef}
-          placement="right"
+          side="right"
           sideOffset={4}
           className="border-none bg-transparent shadow-none"
         >

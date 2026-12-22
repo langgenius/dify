@@ -14,28 +14,31 @@ import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import Partner from '@/app/components/plugins/base/badges/partner'
 import Verified from '@/app/components/plugins/base/badges/verified'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { reportRequestError } from '@/app/query-error-toast'
+import { resolveMarketplaceAssetUrl } from '@/features/marketplace/api'
+import {
+  getPluginDetailPath,
+  getTemplateDetailPath,
+  marketplaceLinks,
+} from '@/features/marketplace/links'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { marketplaceClient } from '@/service/marketplace'
+import { resolveEmoji } from '@/utils/emoji'
 import {
   rememberMarketplaceSiteReferrer,
   trackMarketplaceSiteEvent,
 } from '@/utils/marketplace-site-track'
 import MarketplaceDetailDialog from '../detail-dialog'
+import PluginIdentityIcon from '../plugin-identity-icon'
 import TemplateDetailDialog from '../templates/template-detail-dialog'
 import { useOptionalTemplateDetailRoute } from '../templates/use-optional-template-detail-route'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import {
-  getPluginLinkInMarketplace,
-  getTemplateDetailLinkInMarketplace,
-  getTemplateLinkInMarketplace,
-} from '../utils'
 import background from './assets/background.webp'
 import {
   EMBEDDED_MOBILE_BANNER_MEDIA,
@@ -46,19 +49,6 @@ import {
 import { buildMarketplaceBannerClickProperties } from './home-trending-track'
 import styles from './home-trending.module.css'
 import { sanitizeMarketplaceHref } from './marketplace-href'
-
-const getMarketplaceAssetURL = (path?: string) => {
-  if (!path) return ''
-  if (/^https?:\/\//.test(path) || path.startsWith('/_next/')) return path
-
-  try {
-    const apiURL = new URL(MARKETPLACE_API_PREFIX)
-    if (path.startsWith('/api/')) return `${apiURL.origin}${path}`
-    return `${MARKETPLACE_API_PREFIX.replace(/\/$/, '')}/${path.replace(/^\//, '')}`
-  } catch {
-    return path
-  }
-}
 
 const getPluginIdentity = (itemId: string) => {
   const [org, name, ...rest] = itemId.split('/')
@@ -148,12 +138,11 @@ const templateFromRecommendCard = (card: BannerRecommendCard): MarketplaceTempla
 const getLocalCardHref = (card: BannerRecommendCard) => {
   if (card.item_type === 'plugin') {
     const identity = getPluginIdentity(card.item_id)
-    if (identity)
-      return `/plugin/${encodeURIComponent(identity.org)}/${encodeURIComponent(identity.name)}`
+    if (identity) return getPluginDetailPath(identity)
   }
 
   if (card.item_type === 'template')
-    return getTemplateDetailLinkInMarketplace({
+    return getTemplateDetailPath({
       id: card.item_id,
       publisher_unique_handle: card.creator || 'template',
     })
@@ -171,7 +160,7 @@ const getCardHref = (card: BannerRecommendCard, isMarketplacePlatform: boolean) 
 
 const recommendCardClassName = cn(
   styles.card,
-  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+  'flex h-[116px] shrink-0 flex-col items-start justify-between overflow-hidden rounded-lg bg-background-default-dodge p-3.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
 )
 
 const getCardCreator = (card: BannerRecommendCard) => {
@@ -267,37 +256,49 @@ function trackRecommendCardClick(
 
 function RecommendCardFace({ card }: { card: BannerRecommendCard }) {
   const { t } = useTranslation(['plugin'])
-  const iconURL = getMarketplaceAssetURL(card.icon_url)
+  const iconURL = resolveMarketplaceAssetUrl(card.icon_url)
   const creator = getCardCreator(card)
   const isPartner = card.badges?.includes('partner')
   const isVerified = card.badges?.includes('verified')
 
   return (
     <>
-      <div
-        className={cn(
-          styles.cardIcon,
-          'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
-        )}
-        style={{
-          backgroundColor: !iconURL ? card.icon_background : undefined,
-        }}
-      >
-        {iconURL ? (
-          <img
-            src={iconURL}
-            width={40}
-            height={40}
-            alt=""
-            aria-hidden
-            className="size-full object-contain object-center"
-          />
-        ) : card.icon ? (
-          <span className="text-xl leading-none">{card.icon}</span>
-        ) : (
-          <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
-        )}
-      </div>
+      {card.item_type === 'plugin' ? (
+        <PluginIdentityIcon
+          size={40}
+          emojiSize={20}
+          src={
+            iconURL ||
+            (card.icon ? { content: card.icon, background: card.icon_background } : undefined)
+          }
+          className={styles.cardIcon}
+        />
+      ) : (
+        <div
+          className={cn(
+            styles.cardIcon,
+            'flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border-subtle bg-background-default-dodge',
+          )}
+          style={{
+            backgroundColor: !iconURL ? card.icon_background : undefined,
+          }}
+        >
+          {iconURL ? (
+            <img
+              src={iconURL}
+              width={40}
+              height={40}
+              alt=""
+              aria-hidden
+              className="size-full object-contain object-center"
+            />
+          ) : card.icon ? (
+            <span className="text-xl leading-none">{resolveEmoji(card.icon)}</span>
+          ) : (
+            <span aria-hidden="true" className="i-ri-image-line size-5 text-text-quaternary" />
+          )}
+        </div>
+      )}
 
       <div className={cn(styles.cardMeta, 'flex w-full items-end gap-1')}>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
@@ -367,7 +368,7 @@ function CloudRecommendPluginCard({
     pluginIds: [plugin.plugin_id],
     enabled: open,
   })
-  const href = getPluginLinkInMarketplace({
+  const href = marketplaceLinks.plugin({
     org: plugin.org,
     name: plugin.name,
     type: 'plugin',
@@ -378,13 +379,14 @@ function CloudRecommendPluginCard({
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-left')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           setOpen(true)
           if (plugin.latest_package_identifier) return
 
-          void fetchPluginInfoFromMarketPlace({ org: plugin.org, name: plugin.name })
+          void marketplaceClient
+            .pluginDetail({ params: { organization: plugin.org, pluginName: plugin.name } })
             .then((response) => {
               const info = response.data.plugin
               setPlugin((current) => ({
@@ -392,10 +394,11 @@ function CloudRecommendPluginCard({
                 latest_package_identifier: info.latest_package_identifier,
                 latest_version: info.latest_version,
                 version: info.latest_version,
-                category: (info.category as Plugin['category']) ?? current.category,
+                category: info.category ?? current.category,
               }))
             })
-            .catch(() => {})
+            // The dialog stays open without an installable version, so the lookup failure is reported.
+            .catch(reportRequestError)
         }}
       >
         <RecommendCardFace card={card} />
@@ -443,14 +446,14 @@ function CloudRecommendTemplateCard({
   const [open, setOpen] = useState(false)
   const router = useRouter()
   const templateDetailRoute = useOptionalTemplateDetailRoute()
-  const href = getTemplateLinkInMarketplace(template)
+  const href = marketplaceLinks.template(template)
 
   return (
     <>
       <button
         type="button"
         aria-label={card.display_name}
-        className={cn(recommendCardClassName, 'cursor-pointer border-0 text-left')}
+        className={cn(recommendCardClassName, 'border-0 text-start')}
         onClick={() => {
           trackRecommendCardClick(banner, card, page, href)
           if (templateDetailRoute) templateDetailRoute.open(template)
@@ -567,7 +570,7 @@ function TrendingRecommendationSlide({
           aria-hidden
           className={cn(
             styles.recommendBackdrop,
-            'absolute top-[-173px] left-[-990px] h-[1201px] w-[2135px] max-w-none opacity-80',
+            'absolute inset-s-[-990px] top-[-173px] h-[1201px] w-[2135px] max-w-none opacity-80',
           )}
         />
         <div
@@ -607,7 +610,7 @@ function BlogBannerSlide({
   const href = sanitizeMarketplaceHref(banner.content.link)
   if (!href) return null
   const opensInNewTab = /^https?:\/\//.test(href)
-  const coverSrc = getMarketplaceAssetURL(banner.content.cover_image)
+  const coverSrc = resolveMarketplaceAssetUrl(banner.content.cover_image)
 
   return (
     <Link
@@ -622,7 +625,7 @@ function BlogBannerSlide({
         title: banner.content.blog_title,
       })}
       className={cn(
-        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'flex h-[200px] w-full overflow-hidden rounded-2xl bg-background-body outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.stackedSlide,
       )}
     >
@@ -722,9 +725,9 @@ function ImageBannerSlide({
   const href = sanitizeMarketplaceHref(banner.content.link)
   if (!href) return null
   const resolved = resolveEventAdBannerImageSrcs({
-    desktop: getMarketplaceAssetURL(banner.content.images.desktop),
-    tablet: getMarketplaceAssetURL(banner.content.images.tablet) || undefined,
-    mobile: getMarketplaceAssetURL(banner.content.images.mobile) || undefined,
+    desktop: resolveMarketplaceAssetUrl(banner.content.images.desktop),
+    tablet: resolveMarketplaceAssetUrl(banner.content.images.tablet) || undefined,
+    mobile: resolveMarketplaceAssetUrl(banner.content.images.mobile) || undefined,
   })
 
   return (
@@ -738,7 +741,7 @@ function ImageBannerSlide({
       }}
       aria-label={banner.content.alt_text || banner.title}
       className={cn(
-        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+        'block h-[200px] w-full overflow-hidden rounded-2xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         isMarketplacePlatform && styles.imageSlide,
       )}
     >

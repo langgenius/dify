@@ -9,9 +9,9 @@ import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import CustomCreateCard from '@/app/components/tools/provider/custom-create-card'
-import WorkflowToolEmpty from '@/app/components/tools/provider/empty'
-import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
+import CustomCreateCard from './provider/custom-create-card'
+import WorkflowToolEmpty from './provider/empty'
+import ToolCardSkeletonGrid from './provider/tool-card-skeleton'
 import { getToolType } from './utils'
 
 const getCollectionPluginIdentity = (collection: Collection) => {
@@ -136,7 +136,7 @@ export function ToolProviderGrid({
               aria-current={currentProviderId === collection.id ? 'true' : undefined}
               data-step-by-step-tour-target={index === 0 ? stepByStepTourTarget : undefined}
               className={cn(
-                'block w-full appearance-none border-0 bg-transparent p-0 text-left',
+                'block w-full appearance-none border-0 bg-transparent p-0 text-start',
                 useCustomToolGrid && 'min-w-0',
                 useIntegrationsCard && !useCustomToolGrid && 'min-w-0',
               )}
@@ -152,7 +152,6 @@ export function ToolProviderGrid({
               ) : (
                 <Card
                   className={cn(
-                    'cursor-pointer',
                     currentProviderId === collection.id &&
                       'border-[1.5px] border-components-option-card-option-selected-border',
                   )}

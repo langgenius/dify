@@ -13,18 +13,22 @@ Focus on:
 
 import sys
 import uuid
+from collections.abc import Iterator, Mapping
 from decimal import Decimal
+from functools import wraps
 from inspect import unwrap
-from unittest.mock import Mock, patch
+from typing import Never
+from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 
 import services
+from controllers.service_api import bp
 from controllers.service_api.app.completion import (
     ChatApi,
     ChatRequestPayload,
@@ -44,7 +48,7 @@ from controllers.service_api.app.error import (
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import QuotaExceededError
-from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError as ProviderInvokeRateLimitError
 from models.base import TypeBase
@@ -52,16 +56,33 @@ from models.enums import ConversationFromSource, EndUserType
 from models.model import App, AppMode, Conversation, EndUser, IconType, Message
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
-from services.billing_service import BillingService
 from services.conversation_service import ConversationService
-from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
+from services.errors.app import (
+    IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
+    WorkflowIdFormatError,
+    WorkflowNotFoundError,
+)
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+
+
+@pytest.fixture(autouse=True)
+def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
+    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    application_services = create_autospec(ApplicationServices, instance=True, spec_set=True)
+    application_services.app_generation = service
+    monkeypatch.setattr(
+        sys.modules["controllers.service_api.app.completion"],
+        "application_services",
+        lambda: application_services,
+    )
+    return service
 
 
 @pytest.fixture
-def orm_session(sqlite_engine: Engine):
+def orm_session(sqlite_engine: Engine) -> Iterator[Session]:
     models = (App, EndUser, Conversation, Message)
     tables = [model.metadata.tables[model.__tablename__] for model in models]
     TypeBase.metadata.create_all(sqlite_engine, tables=tables)
@@ -122,7 +143,7 @@ def _persist_completion_state(session: Session, mode: AppMode) -> tuple[App, End
 class TestCompletionRequestPayload:
     """Test suite for CompletionRequestPayload Pydantic model."""
 
-    def test_payload_with_required_fields(self):
+    def test_payload_with_required_fields(self) -> None:
         """Test payload with only required inputs field."""
         payload = CompletionRequestPayload(inputs={"name": "test"})
         assert payload.inputs == {"name": "test"}
@@ -131,7 +152,7 @@ class TestCompletionRequestPayload:
         assert payload.response_mode is None
         assert payload.retriever_from == "dev"
 
-    def test_payload_with_all_fields(self):
+    def test_payload_with_all_fields(self) -> None:
         """Test payload with all fields populated."""
         payload = CompletionRequestPayload(
             inputs={"user_input": "Hello"},
@@ -146,17 +167,17 @@ class TestCompletionRequestPayload:
         assert payload.response_mode == "streaming"
         assert payload.retriever_from == "api"
 
-    def test_payload_response_mode_blocking(self):
+    def test_payload_response_mode_blocking(self) -> None:
         """Test payload with blocking response mode."""
         payload = CompletionRequestPayload(inputs={}, response_mode="blocking")
         assert payload.response_mode == "blocking"
 
-    def test_payload_empty_inputs(self):
+    def test_payload_empty_inputs(self) -> None:
         """Test payload with empty inputs dict."""
         payload = CompletionRequestPayload(inputs={})
         assert payload.inputs == {}
 
-    def test_payload_complex_inputs(self):
+    def test_payload_complex_inputs(self) -> None:
         """Test payload with complex nested inputs."""
         complex_inputs = {
             "user": {"name": "Alice", "age": 30},
@@ -170,7 +191,7 @@ class TestCompletionRequestPayload:
 class TestChatRequestPayload:
     """Test suite for ChatRequestPayload Pydantic model."""
 
-    def test_payload_with_required_fields(self):
+    def test_payload_with_required_fields(self) -> None:
         """Test payload with required fields."""
         payload = ChatRequestPayload(inputs={"key": "value"}, query="Hello")
         assert payload.inputs == {"key": "value"}
@@ -178,23 +199,23 @@ class TestChatRequestPayload:
         assert payload.conversation_id is None
         assert payload.auto_generate_name is True
 
-    def test_payload_normalizes_valid_uuid_conversation_id(self):
+    def test_payload_normalizes_valid_uuid_conversation_id(self) -> None:
         """Test that valid UUID conversation_id is normalized."""
         valid_uuid = str(uuid.uuid4())
         payload = ChatRequestPayload(inputs={}, query="test", conversation_id=valid_uuid)
         assert payload.conversation_id == valid_uuid
 
-    def test_payload_normalizes_empty_string_conversation_id_to_none(self):
+    def test_payload_normalizes_empty_string_conversation_id_to_none(self) -> None:
         """Test that empty string conversation_id becomes None."""
         payload = ChatRequestPayload(inputs={}, query="test", conversation_id="")
         assert payload.conversation_id is None
 
-    def test_payload_normalizes_whitespace_conversation_id_to_none(self):
+    def test_payload_normalizes_whitespace_conversation_id_to_none(self) -> None:
         """Test that whitespace-only conversation_id becomes None."""
         payload = ChatRequestPayload(inputs={}, query="test", conversation_id="   ")
         assert payload.conversation_id is None
 
-    def test_payload_rejects_invalid_uuid_conversation_id(self):
+    def test_payload_rejects_invalid_uuid_conversation_id(self) -> None:
         """Test that invalid UUID format raises ValueError."""
         with pytest.raises(
             ValueError, match="1 validation error for ChatRequestPayload\\\nconversation_id"
@@ -202,22 +223,22 @@ class TestChatRequestPayload:
             ChatRequestPayload(inputs={}, query="test", conversation_id="not-a-uuid")
         assert "valid UUID" in str(exc_info.value)
 
-    def test_payload_with_workflow_id(self):
+    def test_payload_with_workflow_id(self) -> None:
         """Test payload with workflow_id for advanced chat."""
         payload = ChatRequestPayload(inputs={}, query="test", workflow_id="workflow_123")
         assert payload.workflow_id == "workflow_123"
 
-    def test_payload_streaming_mode(self):
+    def test_payload_streaming_mode(self) -> None:
         """Test payload with streaming response mode."""
         payload = ChatRequestPayload(inputs={}, query="test", response_mode="streaming")
         assert payload.response_mode == "streaming"
 
-    def test_payload_auto_generate_name_false(self):
+    def test_payload_auto_generate_name_false(self) -> None:
         """Test payload with auto_generate_name explicitly false."""
         payload = ChatRequestPayload(inputs={}, query="test", auto_generate_name=False)
         assert payload.auto_generate_name is False
 
-    def test_payload_with_files(self):
+    def test_payload_with_files(self) -> None:
         """Test payload with file attachments."""
         files = [
             {"type": "image", "transfer_method": "remote_url", "url": "http://example.com/img.png"},
@@ -231,12 +252,12 @@ class TestChatRequestPayload:
 class TestCompletionErrorMappings:
     """Test error type mappings for completion endpoints."""
 
-    def test_conversation_not_exists_error_exists(self):
+    def test_conversation_not_exists_error_exists(self) -> None:
         """Test ConversationNotExistsError can be raised."""
         error = services.errors.conversation.ConversationNotExistsError()
         assert isinstance(error, services.errors.conversation.ConversationNotExistsError)
 
-    def test_conversation_completed_error_exists(self):
+    def test_conversation_completed_error_exists(self) -> None:
         """Test ConversationCompletedError can be raised."""
         error = services.errors.conversation.ConversationCompletedError()
         assert isinstance(error, services.errors.conversation.ConversationCompletedError)
@@ -244,7 +265,7 @@ class TestCompletionErrorMappings:
         api_error = ConversationCompletedError()
         assert api_error is not None
 
-    def test_app_model_config_broken_error_exists(self):
+    def test_app_model_config_broken_error_exists(self) -> None:
         """Test AppModelConfigBrokenError can be raised."""
         error = services.errors.app_model_config.AppModelConfigBrokenError()
         assert isinstance(error, services.errors.app_model_config.AppModelConfigBrokenError)
@@ -252,22 +273,22 @@ class TestCompletionErrorMappings:
         api_error = AppUnavailableError()
         assert api_error is not None
 
-    def test_workflow_not_found_error_exists(self):
+    def test_workflow_not_found_error_exists(self) -> None:
         """Test WorkflowNotFoundError can be raised."""
         error = WorkflowNotFoundError("Workflow not found")
         assert isinstance(error, WorkflowNotFoundError)
 
-    def test_is_draft_workflow_error_exists(self):
+    def test_is_draft_workflow_error_exists(self) -> None:
         """Test IsDraftWorkflowError can be raised."""
         error = IsDraftWorkflowError("Workflow is in draft state")
         assert isinstance(error, IsDraftWorkflowError)
 
-    def test_workflow_id_format_error_exists(self):
+    def test_workflow_id_format_error_exists(self) -> None:
         """Test WorkflowIdFormatError can be raised."""
         error = WorkflowIdFormatError("Invalid workflow ID format")
         assert isinstance(error, WorkflowIdFormatError)
 
-    def test_invoke_rate_limit_error_exists(self):
+    def test_invoke_rate_limit_error_exists(self) -> None:
         """Test InvokeRateLimitError can be raised."""
         error = InvokeRateLimitError("Rate limit exceeded")
         assert isinstance(error, InvokeRateLimitError)
@@ -276,26 +297,26 @@ class TestCompletionErrorMappings:
 class TestAppModeValidation:
     """Test app mode validation logic patterns."""
 
-    def test_completion_mode_is_valid_for_completion_endpoint(self):
+    def test_completion_mode_is_valid_for_completion_endpoint(self) -> None:
         """Test that COMPLETION mode is valid for completion endpoints."""
         assert AppMode.COMPLETION == AppMode.COMPLETION
 
-    def test_chat_modes_are_distinct_from_completion(self):
+    def test_chat_modes_are_distinct_from_completion(self) -> None:
         """Test that chat modes are distinct from completion mode."""
         chat_modes = {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}
         assert AppMode.COMPLETION not in chat_modes
 
-    def test_workflow_mode_is_distinct_from_chat_modes(self):
+    def test_workflow_mode_is_distinct_from_chat_modes(self) -> None:
         """Test that WORKFLOW mode is not a chat mode."""
         chat_modes = {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}
         assert AppMode.WORKFLOW not in chat_modes
 
-    def test_not_chat_app_error_can_be_raised(self):
+    def test_not_chat_app_error_can_be_raised(self) -> None:
         """Test NotChatAppError can be raised for non-chat apps."""
         error = NotChatAppError()
         assert error is not None
 
-    def test_all_app_modes_are_defined(self):
+    def test_all_app_modes_are_defined(self) -> None:
         """Test that all expected app modes are defined."""
         expected_modes = [
             "COMPLETION",
@@ -314,19 +335,21 @@ class TestAppModeValidation:
 class TestAppGenerateService:
     """Test AppGenerateService integration patterns."""
 
-    def test_generate_method_exists(self):
+    def test_generate_method_exists(self, app_generation: AppGenerateService) -> None:
         """Test that AppGenerateService.generate method exists."""
         assert hasattr(AppGenerateService, "generate")
-        assert callable(AppGenerateService.generate)
+        assert callable(app_generation.generate)
 
     @patch.object(AppGenerateService, "generate")
-    def test_generate_returns_response(self, mock_generate, orm_session: Session):
+    def test_generate_returns_response(
+        self, mock_generate: MagicMock, orm_session: Session, app_generation: AppGenerateService
+    ) -> None:
         """Test that generate returns expected response format."""
         expected = {"answer": "Hello!"}
         mock_generate.return_value = expected
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
 
-        result = AppGenerateService.generate(
+        result = app_generation.generate(
             app_model=app_model,
             user=end_user,
             args={"query": "Hi"},
@@ -338,13 +361,15 @@ class TestAppGenerateService:
         assert result == expected
 
     @patch.object(AppGenerateService, "generate")
-    def test_generate_raises_conversation_not_exists(self, mock_generate, orm_session: Session):
+    def test_generate_raises_conversation_not_exists(
+        self, mock_generate: MagicMock, orm_session: Session, app_generation: AppGenerateService
+    ) -> None:
         """Test generate raises ConversationNotExistsError."""
         mock_generate.side_effect = services.errors.conversation.ConversationNotExistsError()
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
 
         with pytest.raises(services.errors.conversation.ConversationNotExistsError):
-            AppGenerateService.generate(
+            app_generation.generate(
                 app_model=app_model,
                 user=end_user,
                 args={},
@@ -354,13 +379,15 @@ class TestAppGenerateService:
             )
 
     @patch.object(AppGenerateService, "generate")
-    def test_generate_raises_quota_exceeded(self, mock_generate, orm_session: Session):
+    def test_generate_raises_quota_exceeded(
+        self, mock_generate: MagicMock, orm_session: Session, app_generation: AppGenerateService
+    ) -> None:
         """Test generate raises QuotaExceededError."""
         mock_generate.side_effect = QuotaExceededError()
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
 
         with pytest.raises(QuotaExceededError):
-            AppGenerateService.generate(
+            app_generation.generate(
                 app_model=app_model,
                 user=end_user,
                 args={},
@@ -370,13 +397,15 @@ class TestAppGenerateService:
             )
 
     @patch.object(AppGenerateService, "generate")
-    def test_generate_raises_invoke_error(self, mock_generate, orm_session: Session):
+    def test_generate_raises_invoke_error(
+        self, mock_generate: MagicMock, orm_session: Session, app_generation: AppGenerateService
+    ) -> None:
         """Test generate raises InvokeError."""
         mock_generate.side_effect = InvokeError("Model invocation failed")
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
 
         with pytest.raises(InvokeError):
-            AppGenerateService.generate(
+            app_generation.generate(
                 app_model=app_model,
                 user=end_user,
                 args={},
@@ -390,7 +419,7 @@ class TestCompletionControllerLogic:
     """Test CompletionApi and ChatApi controller logic directly."""
 
     @pytest.fixture
-    def app(self):
+    def app(self) -> Flask:
         """Create Flask test application."""
         from flask import Flask
 
@@ -399,10 +428,14 @@ class TestCompletionControllerLogic:
         return app
 
     @patch("controllers.service_api.app.completion.service_api_ns")
-    @patch("controllers.service_api.app.completion.AppGenerateService")
+    @patch("services.app_generate_service.AppGenerateService.generate")
     def test_completion_api_post_success(
-        self, mock_generate_service, mock_service_api_ns, app: Flask, orm_session: Session
-    ):
+        self,
+        mock_generate_service: MagicMock,
+        mock_service_api_ns: MagicMock,
+        app: Flask,
+        orm_session: Session,
+    ) -> None:
         """Test CompletionApi.post success path."""
         from controllers.service_api.app.completion import CompletionApi
 
@@ -411,7 +444,7 @@ class TestCompletionControllerLogic:
 
         payload_dict = {"inputs": {"text": "hello"}, "response_mode": "blocking"}
         mock_service_api_ns.payload = payload_dict
-        mock_generate_service.generate.return_value = {"text": "response"}
+        mock_generate_service.return_value = {"text": "response"}
 
         with app.test_request_context():
             # Helper for compact_generate_response logic check
@@ -422,10 +455,13 @@ class TestCompletionControllerLogic:
                 response = unwrap(api.post)(api, orm_session, app_model, end_user)
 
                 assert response == {"text": "compacted"}
-                mock_generate_service.generate.assert_called_once()
+                mock_generate_service.assert_called_once()
+                assert "external_retrieval" not in mock_generate_service.call_args.kwargs
 
     @patch("controllers.service_api.app.completion.service_api_ns")
-    def test_completion_api_post_wrong_app_mode(self, mock_service_api_ns, app: Flask, orm_session: Session):
+    def test_completion_api_post_wrong_app_mode(
+        self, mock_service_api_ns: MagicMock, app: Flask, orm_session: Session
+    ) -> None:
         """Test CompletionApi.post with wrong app mode."""
         from controllers.service_api.app.completion import CompletionApi
 
@@ -436,16 +472,26 @@ class TestCompletionControllerLogic:
                 unwrap(CompletionApi().post)(CompletionApi(), orm_session, app_model, end_user)
 
     @patch("controllers.service_api.app.completion.service_api_ns")
-    @patch("controllers.service_api.app.completion.AppGenerateService")
-    def test_chat_api_post_success(self, mock_generate_service, mock_service_api_ns, app: Flask, orm_session: Session):
+    @patch("services.app_generate_service.AppGenerateService.generate")
+    def test_chat_api_post_success(
+        self,
+        mock_generate_service: MagicMock,
+        mock_service_api_ns: MagicMock,
+        app: Flask,
+        orm_session: Session,
+    ) -> None:
         """Test ChatApi.post success path."""
         from controllers.service_api.app.completion import ChatApi
 
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.CHAT)
 
-        payload_dict = {"inputs": {}, "query": "hello", "response_mode": "blocking"}
+        payload_dict: dict[str, object] = {
+            "inputs": dict[str, object](),
+            "query": "hello",
+            "response_mode": "blocking",
+        }
         mock_service_api_ns.payload = payload_dict
-        mock_generate_service.generate.return_value = {"text": "response"}
+        mock_generate_service.return_value = {"text": "response"}
 
         with app.test_request_context():
             with patch("controllers.service_api.app.completion.helper.compact_generate_response") as mock_compact:
@@ -454,9 +500,12 @@ class TestCompletionControllerLogic:
                 api = ChatApi()
                 response = unwrap(api.post)(api, orm_session, app_model, end_user)
                 assert response == {"text": "compacted"}
+                assert "external_retrieval" not in mock_generate_service.call_args.kwargs
 
     @patch("controllers.service_api.app.completion.service_api_ns")
-    def test_chat_api_post_wrong_app_mode(self, mock_service_api_ns, app: Flask, orm_session: Session):
+    def test_chat_api_post_wrong_app_mode(
+        self, mock_service_api_ns: MagicMock, app: Flask, orm_session: Session
+    ) -> None:
         """Test ChatApi.post with wrong app mode."""
         from controllers.service_api.app.completion import ChatApi
 
@@ -467,7 +516,7 @@ class TestCompletionControllerLogic:
                 unwrap(ChatApi().post)(ChatApi(), orm_session, app_model, end_user)
 
     @patch("controllers.service_api.app.completion.AppTaskService")
-    def test_completion_stop_api_success(self, mock_task_service, app: Flask, orm_session: Session):
+    def test_completion_stop_api_success(self, mock_task_service: MagicMock, app: Flask, orm_session: Session) -> None:
         """Test CompletionStopApi.post success."""
         from controllers.service_api.app.completion import CompletionStopApi
 
@@ -481,7 +530,7 @@ class TestCompletionControllerLogic:
             mock_task_service.stop_task.assert_called_once()
 
     @patch("controllers.service_api.app.completion.AppTaskService")
-    def test_chat_stop_api_success(self, mock_task_service, app: Flask, orm_session: Session):
+    def test_chat_stop_api_success(self, mock_task_service: MagicMock, app: Flask, orm_session: Session) -> None:
         """Test ChatStopApi.post success."""
         from controllers.service_api.app.completion import ChatStopApi
 
@@ -507,6 +556,51 @@ class TestChatRequestPayloadController:
 
 
 class TestCompletionApiController:
+    @pytest.mark.parametrize("response_mode", ["blocking", "streaming"])
+    @pytest.mark.parametrize(
+        ("source_error", "description", "status", "code"),
+        [
+            (InvokeRateLimitError, "Workspace quota reached", 429, "rate_limit_error"),
+            (InvokeRateLimitError, "", 429, "rate_limit_error"),
+            (ProviderInvokeRateLimitError, "Provider throttled", 400, "completion_request_error"),
+            (InvokeError, "Provider failed", 400, "completion_request_error"),
+        ],
+        ids=["cloud-quota", "cloud-quota-no-description", "provider-rate-limit", "provider-error"],
+    )
+    def test_rate_limit_before_generation(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
+        response_mode: str,
+        source_error: type[InvokeRateLimitError | InvokeError],
+        description: str,
+        status: int,
+        code: str,
+    ) -> None:
+        """A refusal before generation must return the source-specific JSON error in either response mode."""
+        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.COMPLETION)
+        handler = unwrap(CompletionApi.post)
+
+        @wraps(CompletionApi.post)
+        def admitted_post(api: CompletionApi) -> Response:
+            return handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+
+        def refuse_generation(*, streaming: bool, **_kwargs: object) -> Never:
+            assert streaming == (response_mode == "streaming")
+            raise source_error(description)
+
+        monkeypatch.setattr(CompletionApi, "post", admitted_post)
+        monkeypatch.setattr(app_generation, "generate", refuse_generation)
+        app.register_blueprint(bp)
+        response = app.test_client().post(
+            "/v1/completion-messages", json={"inputs": {}, "response_mode": response_mode}
+        )
+
+        assert response.status_code == status
+        assert response.get_json() == {"status": status, "code": code, "message": description or "Rate Limit Error"}
+
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:
         api = CompletionApi()
         handler = unwrap(api.post)
@@ -516,9 +610,16 @@ class TestCompletionApiController:
             with pytest.raises(AppUnavailableError):
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
-    def test_conversation_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session) -> None:
+    def test_conversation_not_found(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map a missing conversation from the injected generation service to the public 404 contract."""
         monkeypatch.setattr(
-            AppGenerateService,
+            app_generation,
             "generate",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(ConversationNotExistsError()),
         )
@@ -576,9 +677,11 @@ class TestChatApiController:
         http_error: type[InvokeRateLimitHttpError | CompletionRequestError],
         status_code: int,
         error_code: str,
+        app_generation: AppGenerateService,
     ) -> None:
+        """Map injected provider/cloud throttles while retaining their distinct HTTP contracts."""
         generate = Mock(side_effect=source_error("rate limit reached"))
-        monkeypatch.setattr(AppGenerateService, "generate", generate)
+        monkeypatch.setattr(app_generation, "generate", generate)
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
 
         api = ChatApi()
@@ -595,79 +698,32 @@ class TestChatApiController:
         assert exc_info.value.error_code == error_code
         assert exc_info.value.description == "rate limit reached"
 
-    def test_rejects_sandbox_plan_workflow_version(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session
-    ) -> None:
-        sys.modules["controllers.service_api.app.completion"]
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-
-        billing_get_info = Mock(return_value={"subscription": {"plan": CloudPlan.SANDBOX}})
-        generate = Mock()
-        monkeypatch.setattr(BillingService, "get_info", billing_get_info)
-        monkeypatch.setattr(AppGenerateService, "generate", generate)
-
-        api = ChatApi()
-        handler = unwrap(api.post)
-        app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
-        workflow_id = str(uuid.uuid4())
-
-        with app.test_request_context(
-            "/chat-messages",
-            method="POST",
-            json={"inputs": {}, "query": "hi", "workflow_id": workflow_id},
-        ):
-            with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
-                handler(api, session=orm_session, app_model=app_model, end_user=end_user)
-
-        billing_get_info.assert_called_once_with(app_model.tenant_id, exclude_vector_space=True)
-        generate.assert_not_called()
-        assert exc_info.value.code == 403
-        assert exc_info.value.error_code == "workflow_version_execution_not_allowed"
-
-    @pytest.mark.parametrize(
-        ("deployment_edition", "plan", "workflow_id"),
-        [
-            (DeploymentEdition.COMMUNITY, CloudPlan.SANDBOX, str(uuid.uuid4())),
-            (DeploymentEdition.ENTERPRISE, CloudPlan.SANDBOX, str(uuid.uuid4())),
-            (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL, str(uuid.uuid4())),
-            (DeploymentEdition.CLOUD, CloudPlan.SANDBOX, None),
-        ],
-        ids=["community-version", "enterprise-version", "cloud-paid-version", "cloud-default-version"],
-    )
-    def test_allows_default_or_entitled_workflow_version_execution(
+    def test_a_version_the_plan_does_not_allow_returns_the_upgrade_error(
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         orm_session: Session,
-        deployment_edition: DeploymentEdition,
-        plan: CloudPlan,
-        workflow_id: str | None,
+        app_generation: AppGenerateService,
     ) -> None:
-        completion_module = sys.modules["controllers.service_api.app.completion"]
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=deployment_edition)
+        asked: list[object] = []
 
-        billing_get_info = Mock(return_value={"subscription": {"plan": plan}})
-        generate = Mock(return_value={"result": "ok"})
-        monkeypatch.setattr(BillingService, "get_info", billing_get_info)
-        monkeypatch.setattr(AppGenerateService, "generate", generate)
-        monkeypatch.setattr(completion_module.helper, "compact_generate_response", lambda response: response)
+        def refuse(*, args: Mapping[str, object], **_kwargs: object) -> None:
+            asked.append(args["workflow_id"])
+            raise PinnedWorkflowVersionNotAllowedError
 
+        monkeypatch.setattr(app_generation, "generate", refuse)
         api = ChatApi()
-        handler = unwrap(api.post)
         app_model, end_user, _, _ = _persist_completion_state(orm_session, AppMode.ADVANCED_CHAT)
-        request_json = {"inputs": {}, "query": "hi"}
-        if workflow_id:
-            request_json["workflow_id"] = workflow_id
+        workflow_id = str(uuid.uuid4())
 
-        with app.test_request_context("/chat-messages", method="POST", json=request_json):
-            response = handler(api, session=orm_session, app_model=app_model, end_user=end_user)
+        with app.test_request_context(
+            "/chat-messages", method="POST", json={"inputs": {}, "query": "hi", "workflow_id": workflow_id}
+        ):
+            with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
+                unwrap(api.post)(api, session=orm_session, app_model=app_model, end_user=end_user)
 
-        assert response == {"result": "ok"}
-        generate.assert_called_once()
-        if deployment_edition == DeploymentEdition.CLOUD and workflow_id:
-            billing_get_info.assert_called_once_with(app_model.tenant_id, exclude_vector_space=True)
-        else:
-            billing_get_info.assert_not_called()
+        assert asked == [workflow_id]
+        assert (exc_info.value.code, exc_info.value.error_code) == (403, "workflow_version_execution_not_allowed")
 
     def test_wrong_mode(self, app: Flask, orm_session: Session) -> None:
         api = ChatApi()
@@ -678,9 +734,16 @@ class TestChatApiController:
             with pytest.raises(NotChatAppError):
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
-    def test_workflow_not_found(self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session) -> None:
+    def test_workflow_not_found(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map a missing workflow from the injected generation service to the public 404 contract."""
         monkeypatch.setattr(
-            AppGenerateService,
+            app_generation,
             "generate",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(WorkflowNotFoundError("missing")),
         )
@@ -693,9 +756,16 @@ class TestChatApiController:
             with pytest.raises(NotFound):
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
-    def test_draft_workflow(self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session) -> None:
+    def test_draft_workflow(
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
+    ) -> None:
+        """Map a draft-only workflow from the injected generation service to the public 400 contract."""
         monkeypatch.setattr(
-            AppGenerateService,
+            app_generation,
             "generate",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(IsDraftWorkflowError("draft")),
         )
@@ -709,10 +779,15 @@ class TestChatApiController:
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
     def test_agent_not_published_error_mapped(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
     ) -> None:
+        """Map an unpublished agent from the injected generation service without starting a response."""
         monkeypatch.setattr(
-            AppGenerateService,
+            app_generation,
             "generate",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(AgentAppNotPublishedError("Agent has not been published")),
         )
@@ -726,8 +801,13 @@ class TestChatApiController:
                 handler(api, session=orm_session, app_model=app_model, end_user=end_user)
 
     def test_invalid_conversation_id_fails_fast_as_not_found(
-        self, app: Flask, monkeypatch: pytest.MonkeyPatch, orm_session: Session
+        self,
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        orm_session: Session,
+        app_generation: AppGenerateService,
     ) -> None:
+        """Fail the pre-generation conversation lookup as 404 and leave generation uncalled."""
         # A well-formed but nonexistent conversation_id must fail fast as 404, before the
         # streaming generator is created. Previously the lookup only ran inside the generator,
         # so an invalid id surfaced as a hang instead of a clean error.
@@ -735,7 +815,7 @@ class TestChatApiController:
         monkeypatch.setattr(ConversationService, "get_conversation", get_conversation_mock)
 
         generate_mock = Mock(return_value={"text": "unused"})
-        monkeypatch.setattr(AppGenerateService, "generate", generate_mock)
+        monkeypatch.setattr(app_generation, "generate", generate_mock)
 
         api = ChatApi()
         handler = unwrap(api.post)

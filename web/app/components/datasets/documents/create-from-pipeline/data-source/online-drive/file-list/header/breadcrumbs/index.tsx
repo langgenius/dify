@@ -1,12 +1,11 @@
 import { Breadcrumb, BreadcrumbList } from '@langgenius/dify-ui/breadcrumb'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../../../../store'
 import Bucket from './bucket'
 import Drive from './drive'
-import Dropdown from './dropdown'
 import BreadcrumbItem from './item'
+import ActionsMenu from './menu'
 
 type BreadcrumbsProps = {
   breadcrumbs: string[]
@@ -153,7 +152,7 @@ const Breadcrumbs = ({
                     />
                   )
                 })}
-                <Dropdown
+                <ActionsMenu
                   startIndex={breadcrumbsConfig.prefixBreadcrumbs.length}
                   breadcrumbs={breadcrumbsConfig.collapsedBreadcrumbs}
                   onBreadcrumbClick={handleClickBreadcrumb}
@@ -161,7 +160,7 @@ const Breadcrumbs = ({
                 <BreadcrumbItem
                   onClick={() => handleClickBreadcrumb(breadcrumbs.length - 1)}
                   name={breadcrumbsConfig.lastBreadcrumb!}
-                  title={breadcrumbsConfig.lastBreadcrumb!}
+                  title={breadcrumbsConfig.lastBreadcrumb}
                   current
                 />
               </>
@@ -173,4 +172,4 @@ const Breadcrumbs = ({
   )
 }
 
-export default React.memo(Breadcrumbs)
+export default memo(Breadcrumbs)

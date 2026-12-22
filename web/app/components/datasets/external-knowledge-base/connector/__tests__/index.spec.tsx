@@ -1,7 +1,7 @@
 import type { ExternalKnowledgeApiResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createExternalKnowledgeBase } from '@/service/datasets'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -37,17 +37,10 @@ vi.mock('@/app/notifications', async (importOriginal) => {
   }
 })
 
-// Mock modal context
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: () => ({
-    setShowExternalKnowledgeAPIModal: vi.fn(),
-  }),
-}))
-
 // Mock API service
-vi.mock('@/service/datasets', () => ({
-  createExternalKnowledgeBase: vi.fn(),
-}))
+const createExternalKnowledgeBase = vi.hoisted(() =>
+  vi.fn<typeof import('@/service/console').consoleClient.datasets.external.post>(),
+)
 
 // Factory function to create mock ExternalAPIItem
 const createMockExternalAPIItem = (
@@ -90,6 +83,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.externalKnowledgeApi.get': () => ({ data: mockExternalKnowledgeApiList }),
+      'datasets.external.post': createExternalKnowledgeBase,
     }),
   }
 })
@@ -121,9 +115,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockExternalKnowledgeApiList = createDefaultMockApiList()
-    vi.mocked(createExternalKnowledgeBase).mockResolvedValue(
-      createDatasetFixture({ id: 'new-kb-id' }),
-    )
+    createExternalKnowledgeBase.mockResolvedValue(createDatasetFixture({ id: 'new-kb-id' }))
   })
 
   // Tests for rendering with real ExternalKnowledgeBaseCreate component
@@ -165,10 +157,22 @@ describe('ExternalKnowledgeBaseConnector', () => {
 
   // Tests for API error flow
   describe('API Error Flow', () => {
-    it('should show error notification when API fails', async () => {
+    it.each([
+      {
+        scenario: 'the selected API template no longer exists',
+        error: new ORPCError('NOT_FOUND', { status: 404, message: 'API template not found.' }),
+        message: 'API template not found.',
+      },
+      {
+        scenario: 'the failure has no error message',
+        // oxlint-disable-next-line unicorn/error-message -- Exercise the fallback for an exception without a useful message.
+        error: new Error(''),
+        message: 'dataset.externalKnowledgeForm.connectedFailed',
+      },
+    ])('shows one error and keeps the form open when $scenario', async ({ error, message }) => {
       const user = userEvent.setup()
       const consoleErrorSpy = suppressConsoleError()
-      vi.mocked(createExternalKnowledgeBase).mockRejectedValue(new Error('Network Error'))
+      createExternalKnowledgeBase.mockRejectedValue(error)
 
       render(<ExternalKnowledgeBaseConnector />)
 
@@ -176,7 +180,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
 
       // Verify error notification
       await waitFor(() => {
-        expect(mockToastError).toHaveBeenCalledWith('dataset.externalKnowledgeForm.connectedFailed')
+        expect(mockToastError).toHaveBeenCalledExactlyOnceWith(message)
       })
 
       // Verify no navigation
@@ -194,7 +198,7 @@ describe('ExternalKnowledgeBaseConnector', () => {
       // Create a promise that won't resolve immediately
       const { promise, resolve: resolvePromise } =
         createDeferred<Awaited<ReturnType<typeof createExternalKnowledgeBase>>>()
-      vi.mocked(createExternalKnowledgeBase).mockReturnValue(promise)
+      createExternalKnowledgeBase.mockReturnValue(promise)
 
       render(<ExternalKnowledgeBaseConnector />)
 

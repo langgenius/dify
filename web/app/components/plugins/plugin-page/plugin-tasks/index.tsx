@@ -14,13 +14,11 @@ import PluginTaskList from './components/plugin-task-list'
 import TaskStatusIndicator from './components/task-status-indicator'
 import { usePluginTaskStatus } from './hooks'
 
-type PluginTasksProps = {
+type PluginTasksProps = Pick<PopoverPositionerProps, 'anchor'> & {
   animatedSlot?: boolean
-  anchor?: () => Element | null
-  placement?: PopoverPositionerProps['placement']
 }
 
-const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: PluginTasksProps) => {
+const PluginTasks = ({ animatedSlot = false, anchor }: PluginTasksProps) => {
   const { t } = useTranslation(['plugin'])
   const [open, setOpen] = useState(false)
   const {
@@ -37,7 +35,7 @@ const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: Plu
     isSuccess,
     isFailed,
     handleClearErrorPlugin,
-  } = usePluginTaskStatus()
+  } = usePluginTaskStatus(open)
   const { getIconUrl } = useGetIcon()
   const hasPluginTasks = totalPluginsLength > 0
   const canOpenPopover =
@@ -109,7 +107,7 @@ const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: Plu
   const rootClassName = animatedSlot
     ? cn(
         'flex shrink-0 items-center overflow-visible transition-[width,margin-left,opacity] duration-200 ease-out',
-        hasPluginTasks ? 'ml-1 w-8 opacity-100' : 'ml-0 w-0 opacity-0',
+        hasPluginTasks ? 'ms-1 w-8 opacity-100' : 'ms-0 w-0 opacity-0',
       )
     : 'flex items-center'
 
@@ -138,7 +136,7 @@ const PluginTasks = ({ animatedSlot = false, anchor, placement = 'bottom' }: Plu
           disabled={!canOpenPopover}
         />
         <PopoverPortal>
-          <PopoverPositioner placement={placement} sideOffset={4} anchor={anchor}>
+          <PopoverPositioner align="start" sideOffset={4} anchor={anchor}>
             <PopoverPopup aria-label={tip}>
               <PluginTaskList
                 runningPlugins={runningPlugins}

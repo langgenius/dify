@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -10,18 +9,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { toast } from '@/app/notifications'
 import { ANNOTATION_DEFAULT } from '@/config'
+import { getErrorMessage } from '@/utils/error-message'
 import { Item } from './config-param'
 import ScoreSlider from './score-slider'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   isShow: boolean
   onHide: () => void
@@ -31,17 +30,17 @@ type Props = Readonly<{
       embedding_model_name: string
     },
     score: number,
-  ) => void
+  ) => void | Promise<void>
   isInit?: boolean
   annotationConfig: AnnotationReplyConfig
-}>
-const ConfigParamModal: FC<Props> = ({
+}
+const ConfigParamModal = ({
   isShow,
   onHide: doHide,
   onSave,
   isInit,
   annotationConfig: oldAnnotationConfig,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appAnnotation', 'appDebug', 'common', 'modelProvider'])
   const {
     modelList: embeddingsModelList,
@@ -87,8 +86,8 @@ const ConfigParamModal: FC<Props> = ({
         },
         annotationConfig.score_threshold,
       )
-    } catch {
-      toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
+    } catch (error) {
+      toast.error(getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' }))
     } finally {
       setLoading(false)
     }
@@ -164,4 +163,4 @@ const ConfigParamModal: FC<Props> = ({
     </Dialog>
   )
 }
-export default React.memo(ConfigParamModal)
+export default memo(ConfigParamModal)

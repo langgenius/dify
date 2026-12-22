@@ -18,26 +18,23 @@ export type AppIconProps = {
   className?: string
 } & ({ decorative?: true; label?: never } | { decorative: false; label: string })
 
-const appIconVariants = cva(
-  'flex shrink-0 grow-0 border-[0.5px] border-divider-regular leading-none',
-  {
-    variants: {
-      size: {
-        xs: 'size-4 rounded-sm text-xs',
-        tiny: 'size-6 rounded-md text-base',
-        small: 'size-8 rounded-lg text-xl',
-        medium: 'size-9 rounded-[10px] text-[22px]',
-        large: 'size-10 rounded-[10px] text-2xl',
-        xl: 'size-12 rounded-xl text-[28px]',
-        xxl: 'size-14 rounded-2xl text-[32px]',
-      },
-      shape: {
-        square: '',
-        circle: 'rounded-full',
-      },
+const appIconVariants = cva('border-[0.5px] border-divider-regular leading-none', {
+  variants: {
+    size: {
+      xs: 'size-4 rounded-sm text-xs',
+      tiny: 'size-6 rounded-md text-base',
+      small: 'size-8 rounded-lg text-xl',
+      medium: 'size-9 rounded-[10px] text-[22px]',
+      large: 'size-10 rounded-[10px] text-2xl',
+      xl: 'size-12 rounded-xl text-[28px]',
+      xxl: 'size-14 rounded-2xl text-[32px]',
+    },
+    shape: {
+      square: '',
+      circle: 'rounded-full',
     },
   },
-)
+})
 
 export default function AppIcon({
   icon,

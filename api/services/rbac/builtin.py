@@ -22,6 +22,9 @@ _BUILTIN_WORKSPACE_OWNER_KEYS: list[str] = [
     "skill.delete",
     "workspace.member.manage",
     "workspace.role.manage",
+    "contact.view",
+    "contact.manage",
+    "channel.manage",
     "data_source.manage",
     "api_extension.manage",
     "customization.manage",
@@ -47,6 +50,7 @@ _BUILTIN_WORKSPACE_OWNER_KEYS: list[str] = [
     "tool.manage",
     "mcp.manage",
     "agent.create",
+    "agent.tag.manage",
     "agent.acl.preview",
     "agent.acl.access_point_view",
 ]
@@ -58,6 +62,9 @@ _BUILTIN_WORKSPACE_ADMIN_KEYS: list[str] = [
     "skill.delete",
     "workspace.member.manage",
     "workspace.role.manage",
+    "contact.view",
+    "contact.manage",
+    "channel.manage",
     "data_source.manage",
     "api_extension.manage",
     "customization.manage",
@@ -81,6 +88,7 @@ _BUILTIN_WORKSPACE_ADMIN_KEYS: list[str] = [
     "tool.manage",
     "mcp.manage",
     "agent.create",
+    "agent.tag.manage",
     "agent.acl.preview",
     "agent.acl.access_point_view",
 ]
@@ -102,6 +110,7 @@ _BUILTIN_WORKSPACE_EDITOR_KEYS: list[str] = [
     "snippets.create_and_modify",
     "tool.manage",
     "agent.create",
+    "agent.tag.manage",
     "agent.acl.preview",
     "agent.acl.access_point_view",
 ]
@@ -345,7 +354,7 @@ def builtin_permissions(role: TenantAccountRole | str | None) -> MyPermissionsRe
 
 _BUILTIN_ROLE_PERMISSION_KEYS: dict[str, list[str]] = {
     # This is a compatibility projection from the pre-RBAC workspace roles into
-    # the 2.0 permission matrix documented in "权限整理2.0". It intentionally
+    # the matrix documented in "Permissions 2.0". It intentionally
     # models the product-facing role surface for the new RBAC UI instead of the
     # legacy backend's exact hard-authorization checks.
     "owner": [

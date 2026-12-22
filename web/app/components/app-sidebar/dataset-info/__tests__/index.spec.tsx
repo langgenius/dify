@@ -1,8 +1,8 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
@@ -11,7 +11,7 @@ import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DatasetACLPermission } from '@/utils/permission'
 import DatasetInfo from '..'
-import Dropdown from '../dropdown'
+import ActionsMenu from '../actions-menu'
 
 let mockDataset: ReturnType<typeof createDatasetFixture>
 const mockPush = vi.fn()
@@ -45,9 +45,9 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   queryClient.setQueryData(datasetDetailKey, mockDataset)
   return renderWithConsoleQuery(
-    <DatasetDetailContext.Provider value={{ dataset: mockDataset }}>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
       {ui}
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     {
       queryClient,
       systemFeatures: { rbac_enabled: mockIsRbacEnabled },
@@ -134,16 +134,13 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.useCheck.get': (input) => mockCheckIsUsedInApp(input),
+      'datasets.byDatasetId.delete': (input) => mockDeleteDataset(input),
+      'datasets.byDatasetId.patch': (input) => mockUpdateDataset(input),
       'rag.pipelines.byPipelineId.exports.get': (input) => mockExportPipeline(input),
     }),
   }
 })
-
-vi.mock('@/service/datasets', () => ({
-  checkIsUsedInApp: (...args: unknown[]) => mockCheckIsUsedInApp(...args),
-  deleteDataset: (...args: unknown[]) => mockDeleteDataset(...args),
-  updateDatasetSetting: (...args: unknown[]) => mockUpdateDataset(...args),
-}))
 
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   const trigger = screen.getByRole('button', { name: 'common.operation.more' })
@@ -193,7 +190,7 @@ describe('DatasetInfo', () => {
   })
 })
 
-describe('Dropdown', () => {
+describe('ActionsMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockDataset = createDataset({ pipeline_id: 'pipeline-1', runtime_mode: 'rag_pipeline' })
@@ -226,7 +223,7 @@ describe('Dropdown', () => {
         runtime_mode: 'rag_pipeline',
         permission_keys: [DatasetACLPermission.Edit, DatasetACLPermission.ImportExportDSL],
       })
-      render(<Dropdown expand />)
+      render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)
@@ -242,7 +239,7 @@ describe('Dropdown', () => {
         runtime_mode: 'general',
         permission_keys: [DatasetACLPermission.AccessConfig],
       })
-      render(<Dropdown expand />)
+      render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)
@@ -261,7 +258,7 @@ describe('Dropdown', () => {
         runtime_mode: 'general',
         permission_keys: [DatasetACLPermission.AccessConfig, DatasetACLPermission.Delete],
       })
-      render(<Dropdown expand />)
+      render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)
@@ -277,7 +274,7 @@ describe('Dropdown', () => {
     it('renames the dataset and invalidates cached list and detail', async () => {
       const user = userEvent.setup()
       // Arrange
-      const { queryClient } = render(<Dropdown expand />)
+      const { queryClient } = render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)
@@ -289,7 +286,7 @@ describe('Dropdown', () => {
       await user.type(input, 'Renamed Dataset{Enter}')
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(mockUpdateDataset).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           name: 'Renamed Dataset',
           description: 'Dataset description',
@@ -312,7 +309,7 @@ describe('Dropdown', () => {
         .mockReturnValue('blob:pipeline-export')
       const revokeObjectURLSpy = vi.spyOn(URL, 'revokeObjectURL')
       // Arrange
-      render(<Dropdown expand />)
+      render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)
@@ -333,7 +330,7 @@ describe('Dropdown', () => {
     it('should delete dataset and redirect when confirm is clicked', async () => {
       const user = userEvent.setup()
       // Arrange
-      const { queryClient } = render(<Dropdown expand />)
+      const { queryClient } = render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)
@@ -342,8 +339,9 @@ describe('Dropdown', () => {
 
       // Assert
       await waitFor(() => {
-        expect(mockDeleteDataset).toHaveBeenCalledWith('dataset-1')
+        expect(mockDeleteDataset).toHaveBeenCalledWith({ params: { dataset_id: 'dataset-1' } })
       })
+      expect(queryClient.getQueryData(datasetListKey)).toMatchObject({ data: [], total: 0 })
       expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(true)
       expect(mockReplace).toHaveBeenCalledWith('/datasets')
     })
@@ -355,7 +353,7 @@ describe('Dropdown', () => {
         runtime_mode: 'general',
         permission_keys: [DatasetACLPermission.AccessConfig],
       })
-      render(<Dropdown expand />)
+      render(<ActionsMenu expand />)
 
       // Act
       await openMenu(user)

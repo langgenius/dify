@@ -1,14 +1,22 @@
 import type { ContextMenuActions } from '@langgenius/dify-ui/context-menu'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { ContextMenu, ContextMenuTrigger } from '@langgenius/dify-ui/context-menu'
 import { useCallback, useRef } from 'react'
 import { EdgeContextmenu } from './edge-contextmenu'
 import { NodeContextmenu } from './node-contextmenu'
 import { PanelContextmenu } from './panel-contextmenu'
 import { SelectionContextmenu } from './selection-contextmenu'
-import { useWorkflowStore } from './store'
+import { useWorkflowStore } from './store/workflow'
 
-export function WorkflowContextmenu({ children }: { children: ReactNode }) {
+type WorkflowContextmenuProps = {
+  children: ReactNode
+} & Pick<ComponentProps<typeof PanelContextmenu>, 'onExportDSL' | 'onImportDSL'>
+
+export function WorkflowContextmenu({
+  children,
+  onExportDSL,
+  onImportDSL,
+}: WorkflowContextmenuProps) {
   const workflowStore = useWorkflowStore()
   const actionsRef = useRef<ContextMenuActions | null>(null)
 
@@ -28,7 +36,11 @@ export function WorkflowContextmenu({ children }: { children: ReactNode }) {
       }}
     >
       <ContextMenuTrigger render={<div className="h-full w-full" />}>{children}</ContextMenuTrigger>
-      <PanelContextmenu onClose={closeContextMenu} />
+      <PanelContextmenu
+        onClose={closeContextMenu}
+        onExportDSL={onExportDSL}
+        onImportDSL={onImportDSL}
+      />
       <NodeContextmenu onClose={closeContextMenu} />
       <EdgeContextmenu onClose={closeContextMenu} />
       <SelectionContextmenu onClose={closeContextMenu} />

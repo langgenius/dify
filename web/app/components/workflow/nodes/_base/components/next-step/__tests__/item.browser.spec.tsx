@@ -4,7 +4,12 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowBrowserComponent as render } from '@/app/components/workflow/__tests__/workflow-browser-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import Item from '../item'
+
+beforeEach(() => {
+  onTestFinished(guardUnexpectedFetch())
+})
 
 function SelectedNodes() {
   const nodes = useNodes<CommonNodeType>()

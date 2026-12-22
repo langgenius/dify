@@ -1,3 +1,9 @@
+import type {
+  DatePickerChangeEventDetails,
+  DatePickerChangeEventReason,
+} from '@langgenius/dify-ui/date-picker'
+import type { DateTimePickerChangeEventDetails } from '@langgenius/dify-ui/date-time-picker'
+import type { TimePickerChangeEventDetails } from '@langgenius/dify-ui/time-picker'
 import type * as React from 'react'
 import {
   DatePicker,
@@ -28,12 +34,23 @@ export function pickerTypeContracts(
   const date = (
     <DatePicker
       value="2026-09-28"
-      onValueChange={(value) => {
+      onValueChange={(value, details) => {
         expectTypeOf(value).toEqualTypeOf<string | null>()
+        expectTypeOf(details).toEqualTypeOf<DatePickerChangeEventDetails>()
+        expectTypeOf(details.reason).toEqualTypeOf<DatePickerChangeEventReason>()
+        if (details.reason === 'item-press') {
+          expectTypeOf(details.event).toEqualTypeOf<MouseEvent | KeyboardEvent | PointerEvent>()
+        }
+        if (details.reason === 'reset') expectTypeOf(details.event).toEqualTypeOf<Event>()
+        details.cancel()
         value?.toUpperCase()
       }}
     >
-      <DatePickerLabel ref={contentRef} className="mb-1">
+      <DatePickerLabel
+        ref={contentRef}
+        className={(state) => (state.valid === false ? 'text-text-destructive' : 'mb-1')}
+        style={(state) => ({ opacity: state.disabled ? 0.5 : 1 })}
+      >
         Date
       </DatePickerLabel>
       <DatePickerTrigger
@@ -49,8 +66,9 @@ export function pickerTypeContracts(
     <TimePicker
       locale="zh-CN"
       value="22:23"
-      onValueChange={(value) => {
+      onValueChange={(value, details) => {
         expectTypeOf(value).toEqualTypeOf<string | null>()
+        expectTypeOf(details).toEqualTypeOf<TimePickerChangeEventDetails>()
         value?.toUpperCase()
       }}
     >
@@ -63,8 +81,9 @@ export function pickerTypeContracts(
     <DateTimePicker
       timeZone="Asia/Shanghai"
       value={new Date()}
-      onValueChange={(value) => {
+      onValueChange={(value, details) => {
         expectTypeOf(value).toEqualTypeOf<Date | null>()
+        expectTypeOf(details).toEqualTypeOf<DateTimePickerChangeEventDetails>()
         value?.toISOString()
       }}
     >
@@ -115,8 +134,7 @@ export function pickerTypeContracts(
     <DatePicker
       onOpenChange={(_open, details) => {
         details.cancel()
-        // @ts-expect-error The picker owns its animation lifecycle and exposes no unmount action.
-        details.preventUnmountOnClose()
+        expectTypeOf(details).not.toHaveProperty('preventUnmountOnClose')
       }}
     >
       {null}
@@ -136,11 +154,11 @@ export function pickerTypeContracts(
   const clearSize = <DatePickerClear aria-label="Clear date" size="sm" />
   const clearNamed = <DatePickerClear aria-label="Clear date" ref={triggerRef} />
   const clearLabelledBy = <DatePickerClear aria-labelledby="clear-date-text" />
-  // @ts-expect-error Clear inherits IconButton's required accessible name.
+  // @ts-expect-error Clear requires an accessible name.
   const unnamedClear = <DatePickerClear />
   // @ts-expect-error Use the inherited ARIA props instead of a custom label alias.
   const legacyClearLabel = <DatePickerClear label="Clear date" />
-  // @ts-expect-error IconButton accepts one accessible-name source.
+  // @ts-expect-error Clear accepts one accessible-name source.
   const conflictingClearNames = <DatePickerClear aria-label="Clear" aria-labelledby="clear-text" />
   // @ts-expect-error Content focus on entry belongs to the picker.
   const customInitialFocus = <DatePickerContent initialFocus={false} />

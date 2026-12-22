@@ -1,7 +1,5 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
-import { RiGlobalLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import NotionIcon from '@/app/components/base/notion-icon'
 import { extensionToFileType } from '@/app/components/datasets/hit-testing/utils/extension-to-file-type'
@@ -48,11 +46,11 @@ const getFileExtension = (fileName: string): string => {
   return parts[parts.length - 1]!.toLowerCase()
 }
 
-const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileType }) => {
+const DocumentSourceIcon = memo(({ doc, fileType }: DocumentSourceIconProps) => {
   if (isOnlineDocument(doc.data_source_type)) {
     return (
       <NotionIcon
-        className="mr-1.5"
+        className="me-1.5"
         type="page"
         src={getNotionPageIcon(doc.data_source_info, isCreateFromRAGPipeline(doc.created_from))}
       />
@@ -67,7 +65,7 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
             ? (getLocalFileExtension(doc.data_source_info) ?? '')
             : (getUploadFileExtension(doc.data_source_info) ?? fileType ?? ''),
         )}
-        className="mr-1.5"
+        className="me-1.5"
       />
     )
   }
@@ -78,13 +76,13 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
         type={extensionToFileType(
           getFileExtension(getOnlineDriveFileName(doc.data_source_info) ?? ''),
         )}
-        className="mr-1.5"
+        className="me-1.5"
       />
     )
   }
 
   if (isWebsiteCrawl(doc.data_source_type)) {
-    return <RiGlobalLine className="mr-1.5 size-4" />
+    return <span aria-hidden="true" className="me-1.5 i-ri-global-line size-4" />
   }
 
   return null

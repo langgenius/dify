@@ -112,17 +112,14 @@ export const applyToNewApp = async ({
   // so the caller can route to /apps where the orphan is still recoverable
   // by hand.
   try {
-    await consoleClient.apps.byAppId.workflows.draft.post(
-      {
-        params: { app_id: app.id },
-        body: {
-          graph: { ...graph, nodes: normalizeWorkflowNodes(graph.nodes, appMode) },
-          features: {},
-          conversation_variables: [],
-        },
+    await consoleClient.apps.byAppId.workflows.draft.post({
+      params: { app_id: app.id },
+      body: {
+        graph: { ...graph, nodes: normalizeWorkflowNodes(graph.nodes, appMode) },
+        features: {},
+        conversation_variables: [],
       },
-      { context: { silent: true } },
-    )
+    })
   } catch (syncErr) {
     try {
       await consoleClient.apps.byAppId.delete({ params: { app_id: app.id } })
@@ -164,27 +161,21 @@ export const applyToCurrentApp = async ({
   // failure as "no existing draft" and sync without a hash.
   let existing: WorkflowResponse | null = null
   try {
-    existing = await consoleClient.apps.byAppId.workflows.draft.get(
-      { params: { app_id: appId } },
-      { context: { silent: true } },
-    )
+    existing = await consoleClient.apps.byAppId.workflows.draft.get({ params: { app_id: appId } })
   } catch {
     existing = null
   }
 
   try {
-    await consoleClient.apps.byAppId.workflows.draft.post(
-      {
-        params: { app_id: appId },
-        body: {
-          graph: { ...graph, nodes: normalizeWorkflowNodes(graph.nodes, appMode) },
-          features: existing?.features ?? {},
-          conversation_variables: existing?.conversation_variables ?? [],
-          ...(existing?.hash ? { hash: existing.hash } : {}),
-        },
+    await consoleClient.apps.byAppId.workflows.draft.post({
+      params: { app_id: appId },
+      body: {
+        graph: { ...graph, nodes: normalizeWorkflowNodes(graph.nodes, appMode) },
+        features: existing?.features ?? {},
+        conversation_variables: existing?.conversation_variables ?? [],
+        ...(existing?.hash ? { hash: existing.hash } : {}),
       },
-      { context: { silent: true } },
-    )
+    })
   } catch (e) {
     // 409 → draft was edited in another tab between our fetch and sync.
     // Translate the HTTP error into a domain error so the caller

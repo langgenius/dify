@@ -1,10 +1,10 @@
-import type { FC } from 'react'
 import type { DocExtractorNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { TextLink } from '@/app/components/base/text-link'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { LanguagesSupported } from '@/i18n/language'
@@ -17,7 +17,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.docExtractor'
 
-const Panel: FC<NodePanelProps<DocExtractorNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<DocExtractorNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const locale = useLocale()
   const link = useNodeHelpLink(BlockEnum.DocExtractor)
@@ -61,9 +61,9 @@ const Panel: FC<NodePanelProps<DocExtractorNodeType>> = ({ id, data }) => {
                 ns: 'workflow',
                 types: supportTypesShowNames,
               })}
-              <a className="text-text-accent" href={link} target="_blank" rel="noopener noreferrer">
+              <TextLink href={link} target="_blank">
                 {t(($) => $[`${i18nPrefix}.learnMore`], { ns: 'workflow' })}
-              </a>
+              </TextLink>
             </div>
           </>
         </Field>
@@ -82,4 +82,4 @@ const Panel: FC<NodePanelProps<DocExtractorNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

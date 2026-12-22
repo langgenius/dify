@@ -1,26 +1,24 @@
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { ReactNode } from 'react'
-import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { Provider as JotaiProvider, useAtomValue, useSetAtom } from 'jotai'
+import { Provider as JotaiProvider, useAtomValue } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { useHydrateAtoms } from 'jotai/react/utils'
 import { Suspense } from 'react'
-import { ExternalServiceSync } from '@/app/(commonLayout)/external-service-sync'
-import { setUserId, setUserProperties } from '@/app/components/base/amplitude'
+import { ExternalServiceSync } from '@/app/(console)/external-service-sync'
 import { flushRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
+import { setUserId, setUserProperties } from '@/app/components/base/amplitude/utils'
 import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { zendeskRuntime } from '@/app/components/base/zendesk/runtime'
 import { ZENDESK_FIELD_IDS } from '@/config'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import {
   datasetDefaultPermissionKeysAtom,
-  refreshWorkspacePermissionKeysAfterMutationDenialAtom,
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
 } from '../permission-state'
@@ -110,7 +108,7 @@ vi.mock('@/config', async (importOriginal) => {
 
 vi.mock('@/service/base', () => ({ request: mockRequest }))
 
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   setUserId: vi.fn(),
   setUserProperties: vi.fn(),
 }))
@@ -140,9 +138,6 @@ function ConsoleBootstrapProbe() {
   const datasetDefaultPermissionKeys = useAtomValue(datasetDefaultPermissionKeysAtom)
   const isLoadingWorkspacePermissionKeys = useAtomValue(workspacePermissionKeysLoadingAtom)
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
-  const refreshPermissionsAfterMutationDenial = useSetAtom(
-    refreshWorkspacePermissionKeysAfterMutationDenialAtom,
-  )
 
   return (
     <>
@@ -182,9 +177,6 @@ function ConsoleBootstrapProbe() {
         dataset operator:
         {String(isCurrentWorkspaceDatasetOperator)}
       </span>
-      <button type="button" onClick={() => void refreshPermissionsAfterMutationDenial()}>
-        refresh permissions after denial
-      </button>
     </>
   )
 }
@@ -337,34 +329,6 @@ describe('Console bootstrap', () => {
     })
   })
 
-  describe('Refresh actions', () => {
-    it('starts a fresh permission request without waiting for an older request', async () => {
-      const user = userEvent.setup()
-      const { queryClient } = renderConsoleBootstrap()
-      await screen.findByText('dataset keys:dataset.acl.edit')
-      const olderRequest = new Promise(() => {})
-      let permissionRequestCount = 0
-      mockGetPermissionKeys.mockImplementation(() => {
-        permissionRequestCount += 1
-        if (permissionRequestCount === 1) return olderRequest
-        return Promise.resolve({
-          workspace: { permission_keys: [] },
-          app: { default_permission_keys: [], overrides: [] },
-          dataset: { default_permission_keys: ['dataset.acl.readonly'], overrides: [] },
-        })
-      })
-
-      const backgroundRefresh = queryClient.refetchQueries({
-        queryKey: consoleQuery.workspaces.current.rbac.myPermissions.get.queryKey(),
-      })
-      await waitFor(() => expect(permissionRequestCount).toBe(1))
-      await user.click(screen.getByRole('button', { name: /refresh permissions after denial/i }))
-      await waitFor(() => expect(permissionRequestCount).toBe(2))
-      expect(await screen.findByText('dataset keys:dataset.acl.readonly')).toBeInTheDocument()
-      await backgroundRefresh
-    })
-  })
-
   describe('External side effects', () => {
     it('should sync Zendesk fields and Amplitude identity when bootstrap data is available', async () => {
       renderConsoleBootstrap()
@@ -439,7 +403,7 @@ describe('Console bootstrap', () => {
         act(() =>
           queryClient.setQueryData(
             consoleQuery.features.get.queryKey(),
-            zGetFeaturesResponse.parse({
+            createFeaturesFixture({
               billing: { subscription: { plan: 'professional', interval: 'month' } },
             }),
           ),
@@ -453,7 +417,7 @@ describe('Console bootstrap', () => {
         act(() =>
           queryClient.setQueryData(
             consoleQuery.features.get.queryKey(),
-            zGetFeaturesResponse.parse({
+            createFeaturesFixture({
               billing: { subscription: { plan: 'team', interval: 'month' } },
             }),
           ),

@@ -1,16 +1,26 @@
 'use client'
 
+import { useQuery } from '@tanstack/react-query'
 import { useShallow } from 'zustand/react/shallow'
-import { SnippetCollapsedPreview } from '@/app/components/snippets/components/snippet-collapsed-preview'
-import { SnippetSidebarContent } from '@/app/components/snippets/components/snippet-sidebar'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useSnippetDraftStore } from '@/app/components/snippets/draft-store'
 import { useSnippetDetailStore } from '@/app/components/snippets/store'
+import { usePathname } from '@/next/navigation'
+import { consoleQuery } from '@/service/console'
+import { SnippetCollapsedPreview } from './snippet-collapsed-preview'
+import { SnippetSidebarContent } from './snippet-sidebar'
 
 type SnippetDetailSectionProps = {
   expand: boolean
 }
 
 export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
+  const pathname = usePathname()
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
+  )
+  const section =
+    isEvaluationVisible && pathname.endsWith('/evaluation') ? 'evaluation' : 'orchestrate'
   const snippetNavigation = useSnippetDetailStore(
     useShallow((state) => ({
       onFieldsChange: state.onFieldsChange,
@@ -25,17 +35,25 @@ export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
       <SnippetCollapsedPreview
         inputFieldCount={snippetInputFields.length}
         snippetId={snippetNavigation.snippet?.id}
+        section={section}
+        evaluationEnabled={isEvaluationVisible}
       />
     )
 
-  if (!snippetNavigation.snippet || !snippetNavigation.onFieldsChange) return null
+  if (
+    !snippetNavigation.snippet ||
+    (section === 'orchestrate' && !snippetNavigation.onFieldsChange)
+  )
+    return null
 
   return (
     <SnippetSidebarContent
       snippet={snippetNavigation.snippet}
+      section={section}
       fields={snippetInputFields}
       readonly={snippetNavigation.readonly}
       onFieldsChange={snippetNavigation.onFieldsChange}
+      evaluationEnabled={isEvaluationVisible}
     />
   )
 }

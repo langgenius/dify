@@ -1,7 +1,7 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
-import InputsFormContent from '@/app/components/base/chat/chat-with-history/inputs-form/content'
+import InputsFormContent from './content'
 
 const ViewFormDropdown = () => {
   const { t } = useTranslation(['share'])
@@ -19,7 +19,7 @@ const ViewFormDropdown = () => {
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={4}
         alignOffset={4}
         className="border-none bg-transparent shadow-none"

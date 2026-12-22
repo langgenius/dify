@@ -1,5 +1,5 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ComponentType, FC } from 'react'
+import type { ComponentType } from 'react'
 import type { Credential, ModelItem, ModelProvider } from '../declarations'
 import type { ModelLoadBalancingModalProps } from './model-load-balancing-modal'
 import {
@@ -13,8 +13,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { hasPermission } from '@/utils/permission'
+import { canConfigureModelsAtom } from '../atoms'
 import { ConfigurationMethodEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import LazyCustomModelActions from './lazy-custom-model-actions'
@@ -22,12 +21,13 @@ import LazyCustomModelActions from './lazy-custom-model-actions'
 import ModelListItem from './model-list-item'
 
 const ModelLoadBalancingLoadingDialog = ({
+  open = true,
   onClose,
-}: Pick<ModelLoadBalancingModalProps, 'onClose'>) => {
+}: Pick<ModelLoadBalancingModalProps, 'open' | 'onClose'>) => {
   const { t } = useTranslation(['common', 'modelProvider'])
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose?.()}>
+    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose?.()}>
       <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>
@@ -74,13 +74,12 @@ const loadModelLoadBalancingModal = () => {
   return modelLoadBalancingModalPromise
 }
 
-const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange }) => {
+const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const configurativeMethods = provider.configurate_methods.filter(
     (method) => method !== ConfigurationMethodEnum.fetchFromRemote,
   )
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canConfigureModels = hasPermission(workspacePermissionKeys, 'plugin.model_config')
+  const canConfigureModels = useAtomValue(canConfigureModelsAtom)
   const isConfigurable = configurativeMethods.includes(ConfigurationMethodEnum.customizableModel)
   const [modelLoadBalancingModalProps, setModelLoadBalancingModalProps] =
     useState<ModelLoadBalancingModalProps | null>(null)
@@ -103,10 +102,8 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
         providerDetail = provider
       }
 
-      if (!providerDetail) {
-        toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-        return
-      }
+      // The loader has already reported why the details are missing.
+      if (!providerDetail) return
 
       setModelLoadBalancingModalProps({
         provider: providerDetail,
@@ -136,11 +133,11 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
     <>
       <div className="rounded-b-xl px-2 pb-2">
         <div className="rounded-lg bg-components-panel-bg py-1">
-          <div className="flex items-center pr-0.75 pl-1">
-            <span className="mr-2 flex shrink-0 items-center">
+          <div className="flex items-center ps-1 pe-0.75">
+            <span className="me-2 flex shrink-0 items-center">
               <button
                 type="button"
-                className="inline-flex h-6 cursor-pointer items-center rounded-lg border-none bg-transparent pr-1.5 pl-1 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="inline-flex h-6 items-center rounded-lg border-none bg-transparent ps-1 pe-1.5 system-xs-medium text-text-tertiary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 aria-expanded="true"
                 onClick={() => onCollapse()}
               >
@@ -148,7 +145,7 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
                   ns: 'modelProvider',
                   num: models.length,
                 })}
-                <span className="mr-0.5 i-ri-arrow-right-s-line size-4 rotate-90" />
+                <span className="me-0.5 i-ri-arrow-right-s-line size-4 rotate-90" />
               </button>
             </span>
             {isConfigurable && canConfigureModels && (
@@ -174,9 +171,10 @@ const ModelList: FC<ModelListProps> = ({ provider, models, onCollapse, onChange 
           ))}
         </div>
       </div>
-      {isModelLoadBalancingModalLoading && modelLoadBalancingModalProps && (
-        <ModelLoadBalancingLoadingDialog onClose={() => setModelLoadBalancingModalProps(null)} />
-      )}
+      <ModelLoadBalancingLoadingDialog
+        open={isModelLoadBalancingModalLoading && Boolean(modelLoadBalancingModalProps)}
+        onClose={() => setModelLoadBalancingModalProps(null)}
+      />
       {ModelLoadBalancingModal && modelLoadBalancingModalProps && (
         <ModelLoadBalancingModal
           {...modelLoadBalancingModalProps}

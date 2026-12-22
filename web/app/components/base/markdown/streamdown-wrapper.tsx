@@ -6,17 +6,15 @@ import { memo, useMemo } from 'react'
 import RemarkBreaks from 'remark-breaks'
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from 'streamdown'
 import { visit } from 'unist-util-visit'
-import {
-  AudioBlock,
-  Img,
-  Link,
-  MarkdownButton,
-  Paragraph,
-  PluginImg,
-  PluginParagraph,
-  ThinkBlock,
-  VideoBlock,
-} from '@/app/components/base/markdown-blocks'
+import AudioBlock from '@/app/components/base/markdown-blocks/audio-block'
+import MarkdownButton from '@/app/components/base/markdown-blocks/button'
+import Img from '@/app/components/base/markdown-blocks/img'
+import Link from '@/app/components/base/markdown-blocks/link'
+import Paragraph from '@/app/components/base/markdown-blocks/paragraph'
+import { PluginImg } from '@/app/components/base/markdown-blocks/plugin-img'
+import { PluginParagraph } from '@/app/components/base/markdown-blocks/plugin-paragraph'
+import ThinkBlock from '@/app/components/base/markdown-blocks/think-block'
+import VideoBlock from '@/app/components/base/markdown-blocks/video-block'
 import { ALLOW_INLINE_STYLES, ENABLE_SINGLE_DOLLAR_LATEX } from '@/config'
 import { customUrlTransform } from './markdown-utils'
 import 'katex/dist/katex.min.css'
@@ -176,6 +174,7 @@ export type StreamdownWrapperProps = {
   isAnimating?: boolean
   className?: string
   mode?: StreamdownProps['mode']
+  renderSoftBreaks?: boolean
 }
 
 const StreamdownWrapper = (props: StreamdownWrapperProps) => {
@@ -186,6 +185,7 @@ const StreamdownWrapper = (props: StreamdownWrapperProps) => {
     isAnimating,
     className,
     mode = 'streaming',
+    renderSoftBreaks = true,
   } = props
   // Remend treats Markdown punctuation inside raw HTML attributes as incomplete syntax.
   // Form markup must reach the HTML parser unchanged or a field name such as `field()!*&-`
@@ -200,10 +200,10 @@ const StreamdownWrapper = (props: StreamdownWrapperProps) => {
           : defaultRemarkPlugins.gfm,
         { singleTilde: false },
       ] as Pluggable,
-      RemarkBreaks,
+      ...(renderSoftBreaks ? [RemarkBreaks] : []),
       ...(props.remarkPlugins ?? []),
     ],
-    [props.remarkPlugins],
+    [props.remarkPlugins, renderSoftBreaks],
   )
 
   const rehypePlugins = useMemo(
@@ -235,12 +235,10 @@ const StreamdownWrapper = (props: StreamdownWrapperProps) => {
   const components: Components = useMemo(
     () => ({
       code: CodeBlock,
-      img: (imgProps) =>
-        pluginInfo ? (
-          <PluginImg src={String(imgProps.src ?? '')} pluginInfo={pluginInfo} />
-        ) : (
-          <Img src={String(imgProps.src ?? '')} />
-        ),
+      img: (imgProps) => {
+        const src = typeof imgProps.src === 'string' ? imgProps.src : ''
+        return pluginInfo ? <PluginImg src={src} pluginInfo={pluginInfo} /> : <Img src={src} />
+      },
       video: VideoBlock,
       audio: AudioBlock,
       a: Link,

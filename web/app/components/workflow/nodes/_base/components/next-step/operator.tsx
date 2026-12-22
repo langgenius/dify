@@ -1,19 +1,20 @@
+import type { MenuProps } from '@langgenius/dify-ui/menu'
 import type { CommonNodeType, OnSelectBlock } from '@/app/components/workflow/types'
 import { buttonVariants } from '@langgenius/dify-ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuPopup,
-  DropdownMenuPortal,
-  DropdownMenuPositioner,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuPortal,
+  MenuPositioner,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import { intersection } from 'es-toolkit/array'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
-import { getNodeCatalogType } from '@/app/components/workflow/utils'
+import { getNodeCatalogType } from '@/app/components/workflow/utils/node'
 import { useAvailableBlocks } from '../../../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
 
@@ -40,25 +41,26 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
   )
 
   const triggerElement = (
-    <DropdownMenuItem
+    <MenuItem
       nativeButton
       render={<button type="button" />}
       closeOnClick={false}
       className={buttonVariants({
         variant: 'ghost',
-        size: 'medium',
+        size: 'md',
         className:
-          'mx-0 w-full justify-start px-2 data-highlighted:bg-components-button-ghost-bg-hover',
+          'w-[calc(100%-8px)] justify-start px-2 data-highlighted:bg-components-button-ghost-bg-hover',
       })}
     >
       {t(($) => $['panel.change'], { ns: 'workflow' })}
-    </DropdownMenuItem>
+    </MenuItem>
   )
 
   return (
     <BlockSelector
       onSelect={handleSelect}
-      placement="top-end"
+      side="top"
+      align="end"
       sideOffset={6}
       alignOffset={8}
       trigger={triggerElement}
@@ -70,9 +72,7 @@ const ChangeItem = ({ data, nodeId, sourceHandle }: ChangeItemProps) => {
   )
 }
 
-type OperatorProps = {
-  open: boolean
-  onOpenChange: (v: boolean) => void
+type OperatorProps = Required<Pick<MenuProps, 'open' | 'onOpenChange'>> & {
   data: CommonNodeType
   nodeId: string
   sourceHandle: string
@@ -82,8 +82,8 @@ const Operator = ({ open, onOpenChange, data, nodeId, sourceHandle }: OperatorPr
   const { handleNodeDelete, handleNodeDisconnect } = useNodesInteractions()
 
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger
+    <Menu open={open} onOpenChange={onOpenChange}>
+      <MenuTrigger
         render={
           <IconButton
             variant="secondary"
@@ -95,38 +95,26 @@ const Operator = ({ open, onOpenChange, data, nodeId, sourceHandle }: OperatorPr
           </IconButton>
         }
       />
-      <DropdownMenuPortal>
-        <DropdownMenuPositioner placement="bottom-end" sideOffset={4} alignOffset={-4}>
-          <DropdownMenuPopup>
+      <MenuPortal>
+        <MenuPositioner sideOffset={4} align="end" alignOffset={-4}>
+          <MenuPopup>
             <div className="min-w-30 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur system-md-regular text-text-secondary shadow-lg">
-              <div className="p-1">
+              <div className="py-1">
                 <ChangeItem data={data} nodeId={nodeId} sourceHandle={sourceHandle} />
-                <DropdownMenuItem
-                  className="mx-0"
-                  onClick={() => {
-                    onOpenChange(false)
-                    handleNodeDisconnect(nodeId)
-                  }}
-                >
+                <MenuItem onClick={() => handleNodeDisconnect(nodeId)}>
                   {t(($) => $['common.disconnect'], { ns: 'workflow' })}
-                </DropdownMenuItem>
+                </MenuItem>
               </div>
-              <div className="p-1">
-                <DropdownMenuItem
-                  className="mx-0"
-                  onClick={() => {
-                    onOpenChange(false)
-                    handleNodeDelete(nodeId)
-                  }}
-                >
+              <div className="py-1">
+                <MenuItem onClick={() => handleNodeDelete(nodeId)}>
                   {t(($) => $['operation.delete'], { ns: 'common' })}
-                </DropdownMenuItem>
+                </MenuItem>
               </div>
             </div>
-          </DropdownMenuPopup>
-        </DropdownMenuPositioner>
-      </DropdownMenuPortal>
-    </DropdownMenu>
+          </MenuPopup>
+        </MenuPositioner>
+      </MenuPortal>
+    </Menu>
   )
 }
 

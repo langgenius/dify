@@ -26,20 +26,25 @@ import libs.login as login_module
 import services.app_task_service as app_task_module
 from controllers.console.explore.installed_app_admission import get_installed_app
 from controllers.console.flask_admission import console_account_admission
-from enums import DeploymentEdition, WebAppAccessMode
+from enums import (
+    DeploymentEdition,
+    WebAppAccessMode,
+)
+from enums.creator import CreatorUserRole
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
-from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from graphon.enums import WorkflowExecutionStatus
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models import Account, App, AppMode, InstalledApp, Tenant, WorkflowRun
 from models.account import AccountStatus
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
+from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.app_task_service import AppTaskControlService
-from services.installed_app_access_service import InstalledAppAccessService, InstalledAppRef
+from services.installed_app_access_service import InstalledAppAccessService, InstalledAppRef, WebAppUserAccessCheck
 from services.saved_message_service import SavedMessageActor, SavedMessagePage, SavedMessageRecord, SavedMessageService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
-from tests.unit_tests.services.test_app_task_service import _StopRedis
+from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
 
 @dataclass
@@ -48,6 +53,7 @@ class _AdmissionState:
     allowed: bool = True
     permission_error: Exception | None = None
     permission_action: Callable[[], None] | None = None
+    policy: WebAppUserAccessCheck | None = None
     events: list[str] = field(default_factory=list)
     permission_calls: list[tuple[str, str]] = field(default_factory=list)
 
@@ -70,6 +76,7 @@ class _Harness:
     installed_app: InstalledApp
     target_app: App
     state: _AdmissionState
+    is_user_allowed: WebAppUserAccessCheck
 
     def url(self, *, installed_app_id: str | None = None) -> str:
         return f"/reference/{installed_app_id or self.installed_app.id}/11111111-1111-4111-8111-111111111111"
@@ -128,6 +135,8 @@ def harness(
             raise state.permission_error
         if state.permission_action is not None:
             state.permission_action()
+        if state.policy is not None:
+            return state.policy(user_id=user_id, app_id=app_id)
         return state.allowed
 
     def unexpected_access_modes(*, app_ids: Sequence[str]) -> Mapping[str, WebAppAccessMode]:
@@ -198,7 +207,7 @@ def harness(
             )
 
     api.add_resource(ReferenceApi, "/reference/<uuid:installed_app_id>/<uuid:message_id>")
-    return _Harness(app, api, account, installed_app, target_app, state)
+    return _Harness(app, api, account, installed_app, target_app, state, permission_check)
 
 
 def _assert_json_response(response: TestResponse, *, status: int, body: dict[str, object]) -> None:
@@ -332,10 +341,11 @@ def test_account_admission_precedes_installed_app_lookup(
         assert response.headers["WWW-Authenticate"] == 'Bearer realm="api"'
 
 
-def test_permission_dependency_failure_preserves_cause_without_leaking_details(
+def test_permission_dependency_failure_protects_response_and_logs(
     harness: _Harness,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Given a failed permission dependency, keep internal details out of responses and logs."""
     failure = WebAppAccessUnavailableError("private upstream response containing credentials")
     harness.state.permission_error = failure
     exceptions: list[Exception] = []
@@ -358,11 +368,11 @@ def test_permission_dependency_failure_preserves_cause_without_leaking_details(
     )
     assert "private upstream" not in response.get_data(as_text=True)
     assert len(exceptions) == 1
-    assert exceptions[0].__cause__ is failure
+    assert exceptions[0].__cause__ is None
+    assert "private upstream" not in caplog.text
     records = [record for record in caplog.records if record.name == admission_module.__name__]
     assert len(records) == 1
-    assert records[0].exc_info is not None
-    assert records[0].exc_info[1] is failure
+    assert records[0].exc_info is None
     assert harness.installed_app.id in records[0].getMessage()
     assert harness.installed_app.tenant_id in records[0].getMessage()
     assert harness.account.id in records[0].getMessage()
@@ -448,8 +458,9 @@ class _AppDefinitions:
     app_id: str
     parameters: dict[str, object]
 
-    def get_parameters(self, app_id: str) -> dict[str, object]:
+    def get_web_parameters(self, app_id: str, tenant_id: str) -> dict[str, object]:
         assert app_id == self.app_id
+        assert tenant_id
         return self.parameters
 
     def get_tool_icons(self, app_id: str) -> dict[str, str]:
@@ -489,11 +500,13 @@ def test_migrated_saved_message_and_parameter_handlers_dispatch_through_full_adm
                 "retriever_resource",
                 "annotation_reply",
                 "more_like_this",
+                "show_thoughts",
                 "sensitive_word_avoidance",
                 "file_upload",
             )
         }
     )
+    parameters.update(connection_revision=None, requires_end_user_connections=False, connection_requirements=[])
     store = _SavedMessageStore()
     handler_services = _HandlerServices(
         saved_messages=SavedMessageService(saved_messages=store),
@@ -571,7 +584,7 @@ def running_workflow(
         app_id=harness.target_app.id,
         workflow_id=str(uuid4()),
         task_id=_WORKFLOW_TASK_ID,
-        type=WorkflowType.CHAT,
+        type=ModelWorkflowType.CHAT,
         triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
         version="1",
         status=WorkflowExecutionStatus.RUNNING,
@@ -866,6 +879,7 @@ def test_chat_stop_preserves_success_and_legacy_flag_when_graph_redis_fails(
     sqlite_session_factory: sessionmaker[Session],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Given a graph Redis failure, keep the stop flag, return success, and log the cause."""
     _set_app_mode(harness, sqlite_session_factory, AppMode.ADVANCED_CHAT)
     failure = RedisConnectionError("Graph channel unavailable")
     stop_redis.command_error = failure
@@ -878,7 +892,7 @@ def test_chat_stop_preserves_success_and_legacy_flag_when_graph_redis_fails(
     assert stop_redis.values[f"generate_task_stopped:{_WORKFLOW_TASK_ID}"] == b"1"
     assert stop_redis.expirations[f"generate_task_stopped:{_WORKFLOW_TASK_ID}"] == 600
     assert stop_redis.commands == {}
-    assert any(record.exc_info is not None and record.exc_info[1] is failure for record in caplog.records)
+    assert any(isinstance(record.exc_info, tuple) and record.exc_info[1] is failure for record in caplog.records)
     with sqlite_session_factory() as session:
         run = session.get(WorkflowRun, running_workflow.id)
         assert run is not None

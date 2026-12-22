@@ -30,7 +30,7 @@ describe('StreamdownWrapper', () => {
 
       // Single tilde should remain as literal text
       // Single tilde should remain as literal text
-      expect(screen.getByText(TILDE_RANGE_RE))!.toBeInTheDocument()
+      expect(screen.getByText(TILDE_RANGE_RE)).toBeInTheDocument()
     })
   })
 
@@ -57,7 +57,26 @@ describe('StreamdownWrapper', () => {
       // Assert
       // We mocked code block to return <code>{children}</code>
       const codeElement = await screen.findByText('console.log("hello")')
-      expect(codeElement)!.toBeInTheDocument()
+      expect(codeElement).toBeInTheDocument()
+    })
+  })
+
+  describe('Soft line breaks', () => {
+    it('should render soft line breaks by default', () => {
+      render(<StreamdownWrapper latexContent={'first line\nsecond line'} />)
+      expect(document.querySelector('br')).not.toBeNull()
+    })
+
+    it('should collapse soft line breaks when disabled and preserve paragraph breaks', () => {
+      render(
+        <StreamdownWrapper
+          latexContent={'first line\nsecond line\n\nnext paragraph'}
+          renderSoftBreaks={false}
+        />,
+      )
+      expect(document.querySelector('br')).toBeNull()
+      expect(screen.getByText('first line second line')).toBeInTheDocument()
+      expect(screen.getByText('next paragraph')).toBeInTheDocument()
     })
   })
 
@@ -119,7 +138,7 @@ describe('StreamdownWrapper', () => {
 
       // Assert - ref attribute should be removed
       // Assert - ref attribute should be removed
-      expect(screen.getByText('content'))!.toBeInTheDocument()
+      expect(screen.getByText('content')).toBeInTheDocument()
       expect(document.querySelector('[ref="someRef"]')).toBeNull()
     })
 
@@ -129,7 +148,7 @@ describe('StreamdownWrapper', () => {
 
       // Assert - rehype-sanitize strips the tag but keeps inner text
       // Assert - rehype-sanitize strips the tag but keeps inner text
-      expect(screen.getByText('content'))!.toBeInTheDocument()
+      expect(screen.getByText('content')).toBeInTheDocument()
       expect(document.querySelector('custom-element')).toBeNull()
     })
   })

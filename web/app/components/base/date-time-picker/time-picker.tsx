@@ -21,14 +21,19 @@ export function TimePicker(props: TimePickerProps) {
 export {
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
   TimePickerValue,
 } from '@langgenius/dify-ui/time-picker'
-/** @public Prop types for the complete localized picker composition. */
+/** @public */
 export type {
+  TimePickerChangeEventDetails,
+  TimePickerChangeEventReason,
   TimePickerClearProps,
   TimePickerContentProps,
+  TimePickerGroupProps,
+  TimePickerIconProps,
   TimePickerLabelProps,
   TimePickerProps,
   TimePickerTriggerProps,

@@ -1,0 +1,19 @@
+'use client'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo } from 'react'
+
+type Props = {
+  className?: string
+}
+
+const Split = ({ className }: Props) => {
+  return (
+    <div
+      className={cn(
+        'h-px w-full bg-[linear-gradient(90deg,rgba(255,255,255,0.01)_0%,rgba(16,24,40,0.08)_50.5%,rgba(255,255,255,0.01)_100%)]',
+        className,
+      )}
+    ></div>
+  )
+}
+export default memo(Split)

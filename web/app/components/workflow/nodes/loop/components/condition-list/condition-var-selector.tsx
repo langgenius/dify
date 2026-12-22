@@ -1,3 +1,4 @@
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type {
   Node,
   NodeOutPutVar,
@@ -10,9 +11,7 @@ import { useRef } from 'react'
 import VariableTag from '@/app/components/workflow/nodes/_base/components/variable-tag'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 
-type ConditionVarSelectorProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type ConditionVarSelectorProps = Required<Pick<PopoverProps, 'open' | 'onOpenChange'>> & {
   valueSelector: ValueSelector
   varType: VarType
   availableNodes: Node[]
@@ -47,7 +46,7 @@ const ConditionVarSelector = ({
       />
       <PopoverContent
         initialFocus={searchInputRef}
-        placement="bottom-start"
+        align="start"
         sideOffset={4}
         className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
       >

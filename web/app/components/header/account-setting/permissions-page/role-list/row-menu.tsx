@@ -1,23 +1,7 @@
 'use client'
 import type { Role, RoleCategory } from '@/models/access-control'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
@@ -32,11 +16,11 @@ type RowMenuProps = {
   role: Role
   onView?: (role: Role) => void
   onEdit?: (role: Role) => void
+  onDelete: (role: Role) => void
 }
 
-const RowMenu = ({ roleCategory, role, onView, onEdit }: RowMenuProps) => {
+const RowMenu = ({ roleCategory, role, onView, onEdit, onDelete }: RowMenuProps) => {
   const { t } = useTranslation(['common', 'permission'])
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showCopyMembersConfirm, setShowCopyMembersConfirm] = useState(false)
 
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -76,37 +60,14 @@ const RowMenu = ({ roleCategory, role, onView, onEdit }: RowMenuProps) => {
     [canManageRoles, copyRole, role.id],
   )
 
-  const { mutateAsync: deleteRole, isPending: isDeletingRole } = useMutation(
-    consoleQuery.workspaces.current.rbac.roles.byRoleId.delete.mutationOptions(),
-  )
-
-  const openDeleteConfirm = useCallback(() => {
-    if (!canManageRoles) return
-
-    setShowDeleteConfirm(true)
-  }, [canManageRoles])
-
-  const handleDelete = useCallback(() => {
-    if (!canManageRoles) return
-
-    deleteRole(
-      { params: { role_id: role.id } },
-      {
-        onSuccess: () => {
-          setShowDeleteConfirm(false)
-        },
-      },
-    )
-  }, [canManageRoles, deleteRole, role.id])
-
   const hasViewAction = roleCategory === 'global_system_default'
   const hasEditAction = roleCategory === 'global_custom'
   const hasDeleteAction = roleCategory === 'global_custom'
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
+      <Menu>
+        <MenuTrigger
           render={
             <IconButton
               size="md"
@@ -117,77 +78,50 @@ const RowMenu = ({ roleCategory, role, onView, onEdit }: RowMenuProps) => {
             </IconButton>
           }
         />
-        <DropdownMenuContent placement="bottom-end" sideOffset={4} className="min-w-40">
+        <MenuContent align="end" className="min-w-40">
           {hasViewAction && (
-            <DropdownMenuItem
-              className="system-sm-semibold text-text-secondary"
-              onClick={handleView}
-            >
+            <MenuItem className="system-sm-semibold text-text-secondary" onClick={handleView}>
               {t(($) => $['operation.view'], { ns: 'common' })}
-            </DropdownMenuItem>
+            </MenuItem>
           )}
           {hasEditAction && (
-            <DropdownMenuItem
+            <MenuItem
               disabled={!canManageRoles}
               className="system-sm-semibold text-text-secondary"
               onClick={handleEdit}
             >
               {t(($) => $['operation.edit'], { ns: 'common' })}
-            </DropdownMenuItem>
+            </MenuItem>
           )}
-          <DropdownMenuItem
+          <MenuItem
             disabled={!canManageRoles}
             className="system-sm-semibold text-text-secondary"
             onClick={openCopyMembersConfirm}
           >
             {t(($) => $['common.duplicateAction'], { ns: 'permission' })}
-          </DropdownMenuItem>
+          </MenuItem>
           {hasDeleteAction && (
             <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
+              <MenuSeparator />
+              <MenuItem
                 disabled={!canManageRoles}
                 variant="destructive"
                 className="system-sm-semibold"
-                onClick={openDeleteConfirm}
+                onClick={() => onDelete(role)}
               >
                 {t(($) => $['operation.delete'], { ns: 'common' })}
-              </DropdownMenuItem>
+              </MenuItem>
             </>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <AlertDialog
-        open={showDeleteConfirm}
-        onOpenChange={(open) => !open && setShowDeleteConfirm(false)}
-      >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['role.deleteTitle'], { ns: 'permission', name: role.name })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['role.deleteDescription'], { ns: 'permission' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={isDeletingRole} onClick={handleDelete}>
-              {t(($) => $['operation.delete'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      {showCopyMembersConfirm && (
-        <CopyMembersConfirmDialog
-          role={role}
-          isCopyingRole={isCopyingRole}
-          onOpenChange={setShowCopyMembersConfirm}
-          onDuplicate={handleDuplicate}
-        />
-      )}
+        </MenuContent>
+      </Menu>
+      <CopyMembersConfirmDialog
+        open={showCopyMembersConfirm}
+        role={role}
+        isCopyingRole={isCopyingRole}
+        onOpenChange={setShowCopyMembersConfirm}
+        onDuplicate={handleDuplicate}
+      />
     </>
   )
 }

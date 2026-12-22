@@ -1,9 +1,8 @@
-import type { ComponentProps } from 'react'
-import type ChunkPreview from '../../../../create-from-pipeline/preview/chunk-preview'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import {
   createConsoleQueryClient,
   renderWithConsoleQuery as render,
@@ -45,15 +44,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-// Preview rendering/selection has its own suite; this owner supplies the source and estimate data.
-let previewProps: ComponentProps<typeof ChunkPreview>
-vi.mock('../../../../create-from-pipeline/preview/chunk-preview', () => ({
-  default: (props: ComponentProps<typeof ChunkPreview>) => {
-    previewProps = props
-    return null
-  },
-}))
-
 const log = {
   datasource_type: DatasourceType.localFile,
   input_data: { separator: 'previous' },
@@ -72,7 +62,7 @@ const detailKey = consoleQuery.datasets.byDatasetId.documents.byDocumentId.get.q
   input: { params },
 })
 function setup(lastRunData: object | null = log) {
-  const queryClient = createConsoleQueryClient()
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   if (lastRunData) {
     queryClient.setQueryData(logKey, lastRunData)
     mockLog.mockResolvedValue(lastRunData)
@@ -132,68 +122,91 @@ it('shows the unavailable state after an execution-log failure', async () => {
   ).not.toBeInTheDocument()
 })
 
-it.each([true, false])(
-  'submits edited inputs with preview=%s and applies the appropriate completion effects',
-  async (isPreview) => {
-    const user = userEvent.setup()
-    const response = createDeferred<{
-      data: { outputs: { total_segments: number; preview: string[]; qa_preview: never[] } }
-    }>()
-    mockRun.mockReturnValueOnce(response.promise)
-    const queryClient = setup()
-    await screen.findByRole('textbox', { name: /Separator/ })
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
-      ).toBeEnabled(),
-    )
-    const input = screen.getByRole('textbox', { name: /Separator/ })
-    await user.clear(input)
-    await user.type(input, '|||')
-    const action = screen.getByRole('button', {
-      name: isPreview ? /preview/i : 'datasetPipeline.operations.saveAndProcess',
-    })
-    await user.click(action)
-    await waitFor(() =>
-      expect(mockRun).toHaveBeenCalledExactlyOnceWith({
-        params: { pipeline_id: 'pipeline-123' },
-        body: {
-          inputs: { separator: '|||' },
-          start_node_id: 'source-1',
-          datasource_type: DatasourceType.localFile,
-          datasource_info_list: [log.datasource_info],
-          is_preview: isPreview,
-          response_mode: 'blocking',
-          ...(!isPreview ? { original_document_id: 'document-456' } : {}),
-        },
-      }),
-    )
-    await waitFor(() => expect(action).toBeDisabled())
-    expect(previewProps.isPending).toBe(isPreview)
-    await user.click(action)
-    expect(mockRun).toHaveBeenCalledOnce()
-    const outputs = { total_segments: 1, preview: ['Preview chunk'], qa_preview: [] }
-    await act(async () => response.resolve({ data: { outputs } }))
-    if (isPreview) {
-      await waitFor(() =>
-        expect(previewProps.estimateData).toEqual(expect.objectContaining(outputs)),
-      )
-      expect(mockPush).not.toHaveBeenCalled()
-      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
-    } else {
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-123/documents'))
-      expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true)
+async function submitPipelineInputs({
+  isPreview,
+  buttonName,
+  extraBody,
+}: {
+  isPreview: boolean
+  buttonName: string
+  extraBody: Record<string, unknown>
+}) {
+  const user = userEvent.setup()
+  const response = createDeferred<{
+    data: {
+      outputs: { total_segments: number; preview: { content: string }[]; qa_preview: never[] }
     }
-  },
-)
+  }>()
+  mockRun.mockReturnValueOnce(response.promise)
+  const queryClient = setup()
+  await screen.findByRole('textbox', { name: /Separator/ })
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
+    ).toBeEnabled(),
+  )
+  const input = screen.getByRole('textbox', { name: /Separator/ })
+  await user.clear(input)
+  await user.type(input, '|||')
+  const action = screen.getAllByRole('button', { name: buttonName })[0]!
+  await user.click(action)
+  await waitFor(() =>
+    expect(mockRun).toHaveBeenCalledExactlyOnceWith({
+      params: { pipeline_id: 'pipeline-123' },
+      body: {
+        inputs: { separator: '|||' },
+        start_node_id: 'source-1',
+        datasource_type: DatasourceType.localFile,
+        datasource_info_list: [log.datasource_info],
+        is_preview: isPreview,
+        response_mode: 'blocking',
+        ...extraBody,
+      },
+    }),
+  )
+  await waitFor(() => expect(action).toBeDisabled())
+  return { user, queryClient, action, response }
+}
+
+it('submits edited inputs in preview mode and renders preview results without navigating', async () => {
+  const { user, queryClient, action, response } = await submitPipelineInputs({
+    isPreview: true,
+    buttonName: 'datasetPipeline.addDocuments.stepTwo.previewChunks',
+    extraBody: {},
+  })
+  expect(screen.queryByText('datasetCreation.stepTwo.previewChunkTip')).not.toBeInTheDocument()
+  await user.click(action)
+  expect(mockRun).toHaveBeenCalledOnce()
+  const outputs = { total_segments: 1, preview: [{ content: 'Preview chunk' }], qa_preview: [] }
+  await act(async () => response.resolve({ data: { outputs } }))
+  expect(await screen.findByText('Preview chunk')).toBeInTheDocument()
+  expect(
+    screen.getByText('datasetCreation.stepTwo.previewChunkCount:{"count":1}'),
+  ).toBeInTheDocument()
+  expect(mockPush).not.toHaveBeenCalled()
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
+})
+
+it('submits edited inputs in save-and-process mode and invalidates queries before navigating', async () => {
+  const { user, queryClient, action, response } = await submitPipelineInputs({
+    isPreview: false,
+    buttonName: 'datasetPipeline.operations.saveAndProcess',
+    extraBody: { original_document_id: 'document-456' },
+  })
+  await user.click(action)
+  expect(mockRun).toHaveBeenCalledOnce()
+  const outputs = { total_segments: 1, preview: [{ content: 'Preview chunk' }], qa_preview: [] }
+  await act(async () => response.resolve({ data: { outputs } }))
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-123/documents'))
+  expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
+  expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true)
+})
 
 it.each([
   [
     DatasourceType.localFile,
     { related_id: 'file-1', name: 'Guide.pdf', extension: 'pdf' },
-    'localFiles',
-    { id: 'file-1', name: 'Guide.pdf', extension: 'pdf' },
+    'Guide.pdf',
   ],
   [
     DatasourceType.websiteCrawl,
@@ -203,30 +216,18 @@ it.each([
       source_url: 'https://example.com',
       title: 'Site',
     },
-    'websitePages',
-    {
-      markdown: 'Content',
-      description: 'Summary',
-      source_url: 'https://example.com',
-      title: 'Site',
-    },
+    'Site',
   ],
   [
     DatasourceType.onlineDocument,
     { workspace_id: 'workspace-1', page: { page_id: 'page-1', page_name: 'Notion' } },
-    'onlineDocuments',
-    { workspace_id: 'workspace-1', page_id: 'page-1', page_name: 'Notion' },
+    'Notion',
   ],
-  [
-    DatasourceType.onlineDrive,
-    { id: 'drive-1', name: 'Drive', size: 100, type: 'file' },
-    'onlineDriveFiles',
-    { id: 'drive-1', name: 'Drive', size: 100, type: 'file' },
-  ],
+  [DatasourceType.onlineDrive, { id: 'drive-1', name: 'Drive', size: 100, type: 'file' }, 'Drive'],
 ] as const)(
-  'converts %s source metadata for preview',
-  async (datasourceType, datasourceInfo, field, expected) => {
+  'displays the %s source in the preview document picker',
+  async (datasourceType, datasourceInfo, name) => {
     setup({ ...log, datasource_type: datasourceType, datasource_info: datasourceInfo })
-    await waitFor(() => expect(previewProps[field]).toEqual([expected]))
+    expect(await screen.findByRole('button', { name: new RegExp(name) })).toBeInTheDocument()
   },
 )

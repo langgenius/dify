@@ -1,8 +1,10 @@
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { IpPolicyDialog } from '..'
+import { createDeferred } from '@/test/deferred'
+import { IpPolicyDialogContent, IpPolicyForm } from '..'
 
 const translations = vi.hoisted(() => ({
   'operation.cancel': 'Cancel',
@@ -39,13 +41,11 @@ function DialogHarness({
 }) {
   const [open, setOpen] = useState(true)
   return (
-    <IpPolicyDialog
-      mode="create"
-      open={open}
-      currentIp={currentIp}
-      onOpenChange={setOpen}
-      onSubmit={onSubmit}
-    />
+    <Dialog open={open} onOpenChange={setOpen} disablePointerDismissal>
+      <IpPolicyDialogContent>
+        <IpPolicyForm mode="create" currentIp={currentIp} onSubmit={onSubmit} />
+      </IpPolicyDialogContent>
+    </Dialog>
   )
 }
 
@@ -140,7 +140,7 @@ describe('trusted current IP and allowlist editing', () => {
     expect(
       screen.getAllByPlaceholderText('10.0.0.0/8').map((row) => (row as HTMLInputElement).value),
     ).toEqual(['10.0.0.0/8', '203.0.113.42'])
-    expect(screen.getByRole('button', { name: 'Add it' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add it' })).toHaveAttribute('aria-disabled', 'true')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onSubmit).not.toHaveBeenCalled()
   })
@@ -157,36 +157,75 @@ describe('trusted current IP and allowlist editing', () => {
     expect(screen.queryByRole('button', { name: 'Add it' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('Your current IP is 203.0.113.42')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Add it' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Add it' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+  })
+
+  it('announces current-IP loading, failure, retry, and success through one persistent status', async () => {
+    const user = userEvent.setup()
+    const firstResponse = createDeferred<Response>()
+    const retryResponse = createDeferred<Response>()
+    vi.mocked(globalThis.fetch)
+      .mockReturnValueOnce(firstResponse.promise)
+      .mockReturnValueOnce(retryResponse.promise)
+    render(<DialogHarness />)
+
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Checking your IP address…')
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+
+    firstResponse.resolve(new Response(null, { status: 503 }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Unable to check your IP address. Please try again.')
+    expect(status).not.toContainElement(retry)
+
+    await user.click(retry)
+    await waitFor(() => expect(status).toHaveTextContent('Checking your IP address…'))
+    expect(screen.getByRole('status')).toBe(status)
+
+    retryResponse.resolve(Response.json({ client_ip: '203.0.113.42' }))
+    const addCurrentIp = await screen.findByRole('button', { name: 'Add it' })
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Your current IP is 203.0.113.42')
+    expect(status).not.toContainElement(addCurrentIp)
   })
 
   it.each(['203.0.113.42/32', '::ffff:203.0.113.42/128'])(
     'does not duplicate the current IP already stored as %s',
     async (entry) => {
       render(
-        <IpPolicyDialog
-          open
-          mode="edit"
-          initialName="Office"
-          initialEntries={[entry]}
-          onOpenChange={vi.fn()}
-        />,
+        <Dialog open disablePointerDismissal>
+          <IpPolicyDialogContent>
+            <IpPolicyForm mode="edit" initialName="Office" initialEntries={[entry]} />
+          </IpPolicyDialogContent>
+        </Dialog>,
       )
-      expect(await screen.findByRole('button', { name: 'Add it' })).toBeDisabled()
+      expect(await screen.findByRole('button', { name: 'Add it' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
     },
   )
 
   it('does not append an IP beyond the 100 entry limit', async () => {
     render(
-      <IpPolicyDialog
-        open
-        mode="edit"
-        initialName="Office"
-        initialEntries={Array.from({ length: 100 }, (_, i) => `10.0.0.${i}/32`)}
-        onOpenChange={vi.fn()}
-      />,
+      <Dialog open disablePointerDismissal>
+        <IpPolicyDialogContent>
+          <IpPolicyForm
+            mode="edit"
+            initialName="Office"
+            initialEntries={Array.from({ length: 100 }, (_, i) => `10.0.0.${i}/32`)}
+          />
+        </IpPolicyDialogContent>
+      </Dialog>,
     )
-    expect(await screen.findByRole('button', { name: 'Add it' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Add it' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
     expect(screen.getAllByPlaceholderText('10.0.0.0/8')).toHaveLength(100)
   })
@@ -197,20 +236,22 @@ describe('trusted current IP and allowlist editing', () => {
       const user = userEvent.setup()
       const onSubmit = vi.fn()
       render(
-        <IpPolicyDialog
-          open
-          mode={mode}
-          initialName="Office"
-          initialEntries={[
-            '192.168.1.1',
-            '10.0.0.0/8',
-            '2001:db8::1',
-            '2001:0DB8:0000:0000:0000:0000:0000:0001',
-            '::ffff:203.0.113.42/128',
-          ]}
-          onOpenChange={vi.fn()}
-          onSubmit={onSubmit}
-        />,
+        <Dialog open disablePointerDismissal>
+          <IpPolicyDialogContent>
+            <IpPolicyForm
+              mode={mode}
+              initialName="Office"
+              initialEntries={[
+                '192.168.1.1',
+                '10.0.0.0/8',
+                '2001:db8::1',
+                '2001:0DB8:0000:0000:0000:0000:0000:0001',
+                '::ffff:203.0.113.42/128',
+              ]}
+              onSubmit={onSubmit}
+            />
+          </IpPolicyDialogContent>
+        </Dialog>,
       )
       await user.click(screen.getByRole('button', { name: mode === 'create' ? 'Create' : 'Save' }))
       expect(onSubmit).toHaveBeenCalledWith({
@@ -233,14 +274,16 @@ describe('trusted current IP and allowlist editing', () => {
     'does not show an immediate-effect warning in $mode with $count references',
     async ({ mode, count }) => {
       render(
-        <IpPolicyDialog
-          open
-          mode={mode}
-          initialName="Office"
-          initialEntries={['10.0.0.0/8']}
-          usedByCount={count}
-          onOpenChange={vi.fn()}
-        />,
+        <Dialog open disablePointerDismissal>
+          <IpPolicyDialogContent>
+            <IpPolicyForm
+              mode={mode}
+              initialName="Office"
+              initialEntries={['10.0.0.0/8']}
+              usedByCount={count}
+            />
+          </IpPolicyDialogContent>
+        </Dialog>,
       )
       await waitFor(() =>
         expect(

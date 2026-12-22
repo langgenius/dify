@@ -1,5 +1,6 @@
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
+import type { TestEditorResource } from '../../../editor-resource/__tests__/fixture-resource'
 import type { Edge, Node } from '../../../types'
 import { act } from '@testing-library/react'
 import { useStoreApi } from 'reactflow'
@@ -7,6 +8,7 @@ import { consoleQuery } from '@/service/console'
 import { createTestQueryClient } from '@/test/query-client'
 import { createEdge, createNode } from '../../../__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '../../../__tests__/workflow-test-env'
+import { collaborationManager } from '../../../collaboration/core/collaboration-manager'
 import { NESTED_ELEMENT_Z_INDEX } from '../../../constants'
 import { useInsertSnippet } from '../use-insert-snippet'
 
@@ -15,10 +17,10 @@ const mockHandleSyncWorkflowDraft = vi.fn()
 const mockSaveStateToHistory = vi.fn()
 const mockToastError = vi.fn()
 const mockIncrementSnippetUseCount = vi.fn()
+const mockGetPublishedWorkflow = vi.fn()
 
 vi.mock('@/service/base', () => ({
   request: (...args: unknown[]) => mockRequest(...args),
-  sseGeneratorPost: vi.fn(),
 }))
 
 // History owns a debounced temporal store and is covered separately; insertion only emits its event.
@@ -37,13 +39,37 @@ vi.mock('@/app/notifications', () => ({
   },
 }))
 
-vi.mock('@/service/use-snippets', () => ({
-  useIncrementSnippetUseCountMutation: () => ({
-    mutate: mockIncrementSnippetUseCount,
-  }),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.customizedSnippets.bySnippetId.useCount.increment.post': (input) =>
+        mockIncrementSnippetUseCount(input),
+      // Counting a use invalidates snippet queries, so a later insertion refetches the workflow.
+      'snippets.bySnippetId.workflows.publish.get': (input) => mockGetPublishedWorkflow(input),
+    }),
+  }
+})
 
 type PublishedWorkflow = Pick<SnippetWorkflowResponse, 'graph'>
+
+const createSnippetWorkflowFixture = (workflow: PublishedWorkflow): SnippetWorkflowResponse => ({
+  conversation_variables: [],
+  created_at: 0,
+  environment_variables: [],
+  features: {},
+  graph: workflow.graph,
+  hash: 'hash-1',
+  id: 'snippet-1',
+  marked_comment: '',
+  marked_name: '',
+  rag_pipeline_variables: [],
+  tool_published: false,
+  updated_at: 0,
+  version: '1',
+})
 
 const seedPublishedWorkflow = (queryClient: QueryClient, workflow: PublishedWorkflow) => {
   const queryOptions = consoleQuery.snippets.bySnippetId.workflows.publish.get.queryOptions({
@@ -51,8 +77,10 @@ const seedPublishedWorkflow = (queryClient: QueryClient, workflow: PublishedWork
       params: { snippet_id: 'snippet-1' },
     },
   })
+  const fullWorkflow = createSnippetWorkflowFixture(workflow)
 
-  queryClient.setQueryData<PublishedWorkflow>(queryOptions.queryKey, workflow)
+  queryClient.setQueryData(queryOptions.queryKey, fullWorkflow)
+  mockGetPublishedWorkflow.mockResolvedValue(fullWorkflow)
 }
 
 describe('useInsertSnippet', () => {
@@ -60,9 +88,11 @@ describe('useInsertSnippet', () => {
   const renderUseInsertSnippet = ({
     nodes = [createNode({ id: 'existing-node', selected: true, data: { selected: true } })],
     edges = [],
-  }: { nodes?: Node[]; edges?: Edge[] } = {}) =>
+    resource,
+  }: { nodes?: Node[]; edges?: Edge[]; resource?: TestEditorResource } = {}) =>
     renderWorkflowCanvasHook(() => ({ ...useInsertSnippet(), reactFlowStore: useStoreApi() }), {
       queryClient,
+      resource,
       nodes,
       edges,
       hooksStoreProps: { doSyncWorkflowDraft: mockHandleSyncWorkflowDraft },
@@ -89,6 +119,59 @@ describe('useInsertSnippet', () => {
   })
 
   describe('Insert Flow', () => {
+    // spec: credential-management/transfer-tools-through-a-snippet
+    it.each([
+      { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+      { kind: 'app', appId: 'app-1', mode: 'workflow' },
+    ] as const)(
+      'transfers tool authorization and remaps reused tools in the $kind editor',
+      async (resource) => {
+        const tool = { type: 'tool', provider_id: 'provider', tool_parameters: {} }
+        const source = {
+          ...tool,
+          credential_source: 'end_user',
+          end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Read files' },
+          test_credential_id: 'test-key',
+        }
+        seedPublishedWorkflow(queryClient, {
+          graph: {
+            nodes: [
+              { id: 'source', position: { x: 0, y: 0 }, data: source },
+              {
+                id: 'reuse',
+                position: { x: 300, y: 0 },
+                data: { ...tool, credential_source: 'reuse_node', reuse_node_id: 'source' },
+              },
+            ],
+            edges: [],
+          },
+        })
+        const { result } = renderUseInsertSnippet({ resource })
+
+        await act(async () => {
+          await result.current.handleInsertSnippet('snippet-1')
+        })
+
+        const { nodes } = getCanvas(result.current.reactFlowStore)
+        const [, inserted, reuse] = nodes
+        const expected =
+          resource.kind === 'app'
+            ? source
+            : {
+                credential_source: 'workspace',
+                credential_id: undefined,
+                end_user_auth: undefined,
+                test_credential_id: undefined,
+              }
+        expect(inserted!.data).toMatchObject(expected)
+        expect(reuse!.data).toMatchObject({
+          credential_source: 'reuse_node',
+          reuse_node_id: inserted!.id,
+        })
+        expect(source.credential_source).toBe('end_user')
+      },
+    )
+
     it('should keep prompt references parseable across insertions at the same timestamp', async () => {
       const timestamp = vi.spyOn(Date, 'now').mockReturnValue(1791619342702)
       try {
@@ -138,6 +221,69 @@ describe('useInsertSnippet', () => {
       } finally {
         timestamp.mockRestore()
       }
+    })
+
+    it('should write the inserted snippet through the collaborative graph', async () => {
+      const collabSetNodes = vi.spyOn(collaborationManager, 'setNodes')
+      const collabSetEdges = vi.spyOn(collaborationManager, 'setEdges')
+      onTestFinished(() => {
+        collabSetNodes.mockRestore()
+        collabSetEdges.mockRestore()
+      })
+      seedPublishedWorkflow(queryClient, {
+        graph: {
+          nodes: [
+            { id: 'snippet-code', position: { x: 0, y: 0 }, data: { type: 'code' } },
+            { id: 'snippet-end', position: { x: 300, y: 0 }, data: { type: 'end' } },
+          ],
+          edges: [{ id: 'snippet-edge', source: 'snippet-code', target: 'snippet-end' }],
+        },
+      })
+      const { result } = renderUseInsertSnippet()
+
+      await act(async () => {
+        await result.current.handleInsertSnippet('snippet-1')
+      })
+
+      const { nodes, edges } = getCanvas(result.current.reactFlowStore)
+      expect(nodes).toHaveLength(3)
+      expect(collabSetNodes).toHaveBeenCalledWith(
+        [expect.objectContaining({ id: 'existing-node' })],
+        nodes.map((node) => expect.objectContaining({ id: node.id })),
+        expect.any(String),
+      )
+      expect(collabSetEdges).toHaveBeenCalledWith(
+        [],
+        [expect.objectContaining({ source: nodes[1]!.id, target: nodes[2]!.id })],
+      )
+      expect(edges).toHaveLength(1)
+    })
+
+    it('should leave the canvas untouched while the collaborative graph is not ready', async () => {
+      const canApply = vi
+        .spyOn(collaborationManager, 'canApplyLocalGraphMutation')
+        .mockReturnValue(false)
+      onTestFinished(() => canApply.mockRestore())
+      seedPublishedWorkflow(queryClient, {
+        graph: {
+          nodes: [{ id: 'snippet-code', position: { x: 0, y: 0 }, data: { type: 'code' } }],
+          edges: [],
+        },
+      })
+      const { result } = renderUseInsertSnippet()
+
+      let inserted: boolean | undefined
+      await act(async () => {
+        inserted = await result.current.handleInsertSnippet('snippet-1')
+      })
+
+      expect(inserted).toBe(false)
+      expect(getCanvas(result.current.reactFlowStore).nodes.map((node) => node.id)).toEqual([
+        'existing-node',
+      ])
+      expect(mockSaveStateToHistory).not.toHaveBeenCalled()
+      expect(mockHandleSyncWorkflowDraft).not.toHaveBeenCalled()
+      expect(mockIncrementSnippetUseCount).not.toHaveBeenCalled()
     })
 
     it('should append remapped snippet graph into current workflow graph', async () => {
@@ -213,7 +359,7 @@ describe('useInsertSnippet', () => {
       })
       expect(mockHandleSyncWorkflowDraft).toHaveBeenCalledTimes(1)
       expect(mockIncrementSnippetUseCount).toHaveBeenCalledWith({
-        params: { snippetId: 'snippet-1' },
+        params: { snippet_id: 'snippet-1' },
       })
     })
 
@@ -516,10 +662,7 @@ describe('useInsertSnippet', () => {
       expect(sourceGraph).toEqual(originalGraph)
     })
 
-    it.each([
-      { enabled: true, description: 'leaves routed outputs for the user to connect' },
-      { enabled: false, description: 'automatically connects the ordinary Agent output' },
-    ])('$description when inserting an Agent snippet into an edge', async ({ enabled }) => {
+    const insertAgentSnippetIntoEdge = async (enabled: boolean) => {
       const nodes = [
         createNode({ id: 'start', position: { x: 0, y: 0 }, data: { type: 'start' } }),
         createNode({ id: 'end', position: { x: 600, y: 0 }, data: { type: 'end' } }),
@@ -570,25 +713,39 @@ describe('useInsertSnippet', () => {
 
       const { nodes: nextNodes, edges: nextEdges } = getCanvas(result.current.reactFlowStore)
       const insertedAgent = nextNodes.find((node) => node.data.type === 'agent')!
-      const expectedEdges = [
+      return { insertedAgent, nextEdges }
+    }
+
+    it('leaves routed outputs for the user to connect when inserting an Agent snippet into an edge', async () => {
+      const { insertedAgent, nextEdges } = await insertAgentSnippetIntoEdge(true)
+
+      expect(nextEdges).toEqual([
         expect.objectContaining({
           source: 'start',
           sourceHandle: 'source',
           target: insertedAgent.id,
           targetHandle: 'target',
         }),
-      ]
-      if (!enabled) {
-        expectedEdges.push(
-          expect.objectContaining({
-            source: insertedAgent.id,
-            sourceHandle: 'source',
-            target: 'end',
-            targetHandle: 'target',
-          }),
-        )
-      }
-      expect(nextEdges).toEqual(expectedEdges)
+      ])
+    })
+
+    it('automatically connects the ordinary Agent output when inserting an Agent snippet into an edge', async () => {
+      const { insertedAgent, nextEdges } = await insertAgentSnippetIntoEdge(false)
+
+      expect(nextEdges).toEqual([
+        expect.objectContaining({
+          source: 'start',
+          sourceHandle: 'source',
+          target: insertedAgent.id,
+          targetHandle: 'target',
+        }),
+        expect.objectContaining({
+          source: insertedAgent.id,
+          sourceHandle: 'source',
+          target: 'end',
+          targetHandle: 'target',
+        }),
+      ])
     })
 
     it.each(['iteration', 'loop'] as const)(
@@ -744,13 +901,13 @@ describe('useInsertSnippet', () => {
           }),
         )
         expect(mockIncrementSnippetUseCount).toHaveBeenCalledWith({
-          params: { snippetId: 'snippet-1' },
+          params: { snippet_id: 'snippet-1' },
         })
       },
     )
 
     it('should show error toast when fetching snippet workflow fails', async () => {
-      mockRequest.mockRejectedValue(new Error('insert failed'))
+      mockGetPublishedWorkflow.mockRejectedValue(new Error('insert failed'))
       const initialNodes = [
         createNode({ id: 'existing-node', data: { selected: true } }),
         createNode({ id: 'other-node' }),

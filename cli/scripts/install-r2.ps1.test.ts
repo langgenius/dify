@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 const SCRIPT = fileURLToPath(new URL('./install-r2.ps1', import.meta.url))
 const hasPwsh = spawnSync('pwsh', ['-v'], { encoding: 'utf8' }).status === 0
+// Each test starts pwsh; cold starts on a busy CI runner can exceed the default 5 seconds.
+if (hasPwsh) vi.setConfig({ testTimeout: 15_000 })
 const d = hasPwsh ? describe : describe.skip
 
 const MANIFEST = JSON.stringify({
@@ -51,10 +53,8 @@ d('install-r2.ps1', () => {
       encoding: 'utf8',
       env: { ...process.env, DIFYCTL_R2_BASE: '' },
     })
-    if (hasPwsh) {
-      expect(r.status).not.toBe(0)
-      expect(r.stderr + r.stdout).toMatch(/DIFYCTL_R2_BASE/)
-    }
+    expect(r.status).not.toBe(0)
+    expect(r.stderr + r.stdout).toMatch(/DIFYCTL_R2_BASE/)
   })
 })
 
@@ -129,6 +129,19 @@ describe.skipIf(!hasPwsh || process.platform === 'win32')('install-r2.ps1 Write-
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('does not enter command discovery for a missing binary path', () => {
+    const result = pwsh(`
+      $script:missingLookups = 0
+      $ExecutionContext.InvokeCommand.PreCommandLookupAction = {
+        param($commandName, $eventArgs)
+        if ($commandName -eq '/nonexistent/difyctl') { $script:missingLookups++ }
+      }
+      Write-SkillHint '/nonexistent/difyctl'
+      Write-Output "lookups=$script:missingLookups"
+    `)
+    expect(result).toMatchObject({ code: 0, stdout: 'lookups=0' })
   })
 
   it('prints nothing when the binary cannot run', () => {

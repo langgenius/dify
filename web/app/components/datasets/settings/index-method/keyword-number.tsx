@@ -15,8 +15,7 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const MIN_KEYWORD_NUMBER = 0
@@ -47,7 +46,7 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
       </div>
       <Slider
         disabled={disabled}
-        className="mr-3 w-51.5 shrink-0"
+        className="me-3 w-51.5 shrink-0"
         value={keywordNumber}
         min={MIN_KEYWORD_NUMBER}
         max={MAX_KEYWORD_NUMBER}
@@ -70,7 +69,7 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
         onValueChange={handleInputChange}
       >
         <NumberFieldGroup>
-          <NumberFieldInput aria-label={label} className="w-12 flex-none px-2 text-center" />
+          <NumberFieldInput aria-label={label} className="w-12 flex-none text-center" />
           <NumberFieldControls>
             <NumberFieldIncrement />
             <NumberFieldDecrement />
@@ -81,4 +80,4 @@ const KeyWordNumber = ({ disabled, keywordNumber, onKeywordNumberChange }: KeyWo
   )
 }
 
-export default React.memo(KeyWordNumber)
+export default memo(KeyWordNumber)

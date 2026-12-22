@@ -2,7 +2,7 @@ import type { TemporalState } from 'zundo'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
 import type { Edge, Node } from './types'
 import { use, useMemo } from 'react'
-import { WorkflowContext } from './context'
+import { WorkflowContext } from './store/workflow'
 
 type WorkflowHistoryTemporalSnapshot = {
   workflowHistory: WorkflowHistoryState
@@ -30,13 +30,10 @@ const sanitizeWorkflowHistory = (state: WorkflowHistoryState): WorkflowHistorySt
       selected: false,
     },
   })),
-  edges: state.edges.map(
-    (edge: Edge) =>
-      ({
-        ...edge,
-        selected: false,
-      }) as Edge,
-  ),
+  edges: state.edges.map((edge: Edge) => ({
+    ...edge,
+    selected: false,
+  })),
 })
 
 const toHistoryState = (

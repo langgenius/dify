@@ -8,6 +8,7 @@ scopes. Workspace and Binding retirement remain API-owned.
 """
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import AsyncIterable, Callable, Mapping
@@ -23,6 +24,8 @@ from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEven
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.modules import REGISTRY, load_modules, create_modules, snapshot_modules
 from pydantic_ai.capabilities import AbstractCapability
@@ -34,6 +37,10 @@ from dify_agent.layers.output import output_layer as output_module
 from dify_agent.layers.user_prompt import layer as user_prompt_module
 from dify_agent.layers.knowledge import layer as knowledge_module
 from dify_agent.layers.knowledge.client import DifyKnowledgeBaseClientError
+from dify_agent.layers.knowledge_fs import layer as knowledge_fs_module
+from dify_agent.layers.knowledge_fs.history import without_historical_knowledge_evidence
+from dify_agent.layers.read_media.history import without_historical_read_media_content
+from dify_agent.layers.tool_call_limits import validate_inherited_tool_call_limits
 from dify_agent.protocol.schemas import (
     AgentRunUsage,
     CreateRunRequest,
@@ -50,6 +57,7 @@ from dify_agent.runtime.event_coalescer import (
 )
 from dify_agent.runtime.event_sink import (
     RunEventSink,
+    RunStreamSealedError,
     emit_pydantic_ai_event,
     emit_run_failed,
     emit_run_started,
@@ -143,6 +151,7 @@ class AgentRunRunner:
     application_observability: ApplicationAgentObservability | None
     _terminal_session_snapshot: SessionSnapshot | None
     _terminal_usage: AgentRunUsage | None
+    _knowledge_modules: list[knowledge_fs_module.Capability]
 
     def __init__(
         self,
@@ -178,6 +187,10 @@ class AgentRunRunner:
         self.application_observability = application_observability
         self._terminal_session_snapshot = None
         self._terminal_usage = None
+        self._knowledge_modules = []
+        self._tool_call_limit_store = InMemoryToolCallLimitStore(initial_limits=self.request.initial_tool_call_limits)
+        self._terminal_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
+        self._started = False
 
     @property
     def terminal_session_snapshot(self) -> SessionSnapshot | None:
@@ -189,7 +202,32 @@ class AgentRunRunner:
         """Return usage accumulated before the current run reached any terminal state."""
         return self._terminal_usage
 
+    @property
+    def terminal_tool_call_limits(self) -> dict[str, ToolCallLimitSnapshot]:
+        """Return detached reservations sealed after the native run exited."""
+        return {
+            identity: snapshot.model_copy(deep=True) for identity, snapshot in self._terminal_tool_call_limits.items()
+        }
+
+    def close_tool_admission(self) -> None:
+        """Stop reservations immediately when the owner observes cancellation."""
+        self._tool_call_limit_store.close_admission()
+        if not self._started:
+            # A task cancelled before coroutine entry never reaches run's
+            # finally block, but still owns the explicitly inherited summary.
+            self._terminal_tool_call_limits = self._tool_call_limit_store.seal()
+
     async def run(self) -> None:
+        """Own one invocation's counters through cleanup and terminal persistence."""
+        if self._started:
+            raise RuntimeError("a runner can execute its native run only once")
+        self._started = True
+        try:
+            await self._run()
+        finally:
+            self._terminal_tool_call_limits = self._tool_call_limit_store.seal()
+
+    async def _run(self) -> None:
         """Execute the run and emit the documented event sequence."""
         self._terminal_session_snapshot = None
         self._terminal_usage = None
@@ -204,6 +242,11 @@ class AgentRunRunner:
             try:
                 _ = await emit_run_started(self.sink, run_id=self.run_id)
                 outcome = await self._run_agent()
+            except RunStreamSealedError:
+                # A terminal transition (typically a cancellation accepted by
+                # another process) sealed the stream first; stop without
+                # appending a second terminal event.
+                return
             except BaseException as exc:
                 failure = exc
                 raise
@@ -226,20 +269,30 @@ class AgentRunRunner:
                 reason=reason,
                 session_snapshot=self._terminal_session_snapshot,
                 usage=self._terminal_usage,
+                tool_call_limits=self._tool_call_limit_store.seal(),
             )
             if finalization.applied:
+                for module in self._knowledge_modules:
+                    await module.publish_investigation(self.services, status="interrupted")
                 raise
             return
 
         if self.is_cancelled():
             return
-        _ = await emit_run_succeeded(
+        finalization = await emit_run_succeeded(
             self.sink,
             run_id=self.run_id,
             output=outcome.output,
             session_snapshot=outcome.session_snapshot,
             usage=outcome.usage,
+            tool_call_limits=self._tool_call_limit_store.seal(),
         )
+        if finalization.applied:
+            answer = (
+                outcome.output if isinstance(outcome.output, str) else json.dumps(outcome.output, ensure_ascii=False)
+            )
+            for module in self._knowledge_modules:
+                await module.publish_investigation(self.services, status="completed", answer=answer)
 
     def _application_execution_context(self) -> DifyExecutionContextLayerConfig | None:
         """Resolve valid correlation even if later model/resource setup fails."""
@@ -275,7 +328,12 @@ class AgentRunRunner:
         application_tracing: ApplicationTracingContext | None = None
         try:
             deps = load_modules(self.request, self.services, self.run_id, registry=self.registry)
+            validate_inherited_tool_call_limits(deps, self.request.initial_tool_call_limits)
+            deps.tool_call_limit_store = self._tool_call_limit_store
             modules = create_modules(deps, registry=self.registry)
+            self._knowledge_modules = [
+                module for module in modules.values() if isinstance(module, knowledge_fs_module.Capability)
+            ]
             model_module = modules[DIFY_AGENT_MODEL_LAYER_ID]
             if not isinstance(model_module, llm_module.Capability):
                 raise ValueError("The llm module must provide native model assembly")
@@ -285,6 +343,10 @@ class AgentRunRunner:
             if history is not None and not isinstance(history, history_module.Capability):
                 raise ValueError("The history slot must provide the history module")
             message_history = history.load_messages(deps) if isinstance(history, history_module.Capability) else None
+            if message_history:
+                # Also strip when knowledge was removed from the new Soul.
+                message_history = without_historical_knowledge_evidence(message_history)
+                message_history = without_historical_read_media_content(message_history)
             output = modules.get("output")
             if output is not None and not isinstance(output, output_module.Capability):
                 raise ValueError("The output slot must provide the output module")
@@ -341,7 +403,7 @@ class AgentRunRunner:
                 max_chars=self.stream_text_delta_max_chars,
             )
             async for event in published_events:
-                if self.is_cancelled():
+                if self.is_cancelled() or timeout.expired():
                     raise asyncio.CancelledError
                 await emit_pydantic_ai_event(
                     self.sink, run_id=self.run_id, data=event, agent_message_delta=_extract_agent_message_delta(event)
@@ -353,13 +415,26 @@ class AgentRunRunner:
                 finished = False
                 try:
                     async with timeout:
-                        result = await agent.run(
-                            normalize_user_input(user_content),
-                            deps=deps,
-                            message_history=message_history,
-                            event_stream_handler=handle_events,
-                            usage_limits=UsageLimits(request_limit=_MAX_AGENT_STEPS_PER_RUN),
-                        )
+                        deadline = timeout.when()
+                        assert deadline is not None
+                        # Close the same owner's admission at the timeout,
+                        # before a tool can suppress cancellation and reserve
+                        # another call during native cleanup.
+                        close_admission = asyncio.get_running_loop().call_at(deadline, self.close_tool_admission)
+                        try:
+                            result = await agent.run(
+                                normalize_user_input(user_content),
+                                deps=deps,
+                                message_history=message_history,
+                                event_stream_handler=handle_events,
+                                usage_limits=UsageLimits(request_limit=_MAX_AGENT_STEPS_PER_RUN),
+                            )
+                        finally:
+                            close_admission.cancel()
+                    if timeout.expired():
+                        # Native tools may suppress cancellation while cleaning
+                        # up. They cannot turn an expired deadline into success.
+                        raise TimeoutError
                     finished = True
                 finally:
                     if messages and isinstance(history, history_module.Capability):

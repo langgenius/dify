@@ -4,11 +4,12 @@ import pytest
 from sqlalchemy.orm import Session
 
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+from models.dataset import Pipeline
 from models.model import AppMode
 from services.entities.app_entities import AppAgentBinding
 from services.rbac.resource_queries import ResourceQueryService
-from tests.unit_tests.model_factories import make_app, make_dataset, make_document
-from tests.unit_tests.rbac_fakes import RBACDomain
+from tests.helpers.unit.model_factories import make_app, make_dataset, make_document
+from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
 @pytest.fixture
@@ -129,6 +130,9 @@ class TestGetDatasetIdByPipeline:
     def test_returns_the_dataset_id_for_the_pipeline(
         self, sqlite_session: Session, queries: ResourceQueryService
     ) -> None:
+        pipeline = Pipeline(tenant_id=TENANT_ID, name="Pipeline", description="", created_by="account-1")
+        pipeline.id = "pipeline-1"
+        sqlite_session.add(pipeline)
         sqlite_session.add(make_dataset(dataset_id="dataset-1", pipeline_id="pipeline-1"))
         sqlite_session.commit()
 

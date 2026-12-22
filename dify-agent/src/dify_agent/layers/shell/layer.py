@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack
 import json
 import logging
 import re
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, field_validat
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering
 from pydantic_ai.capabilities.abstract import WrapRunHandler
+from pydantic_ai.messages import ToolReturn
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.toolsets import FunctionToolset
 from typing_extensions import Self
@@ -31,7 +33,7 @@ from dify_agent.runtime.context import Deps
 from dify_agent.layers.shell.configs import DifyShellLayerConfig
 from dify_agent.layers.shell.output_text import normalized_output_text, utf8_prefix, utf8_suffix
 from dify_agent.runtime.command_runner import execute_complete_with_commands
-from dify_agent.runtime_backend import RuntimeLease
+from dify_agent.runtime_backend import BindingLostError, RuntimeLease
 
 
 logger = logging.getLogger(__name__)
@@ -45,7 +47,6 @@ class _HasErrorCode(Protocol):
 DEFAULT_TIMEOUT_SECONDS = 30.0
 DEFAULT_TERMINATE_GRACE_SECONDS = 10.0
 _SHELL_OUTPUT_PROMPT_EDGE_BYTES = 4 * 1024
-_SHELLCTL_OUTPUT_LIMIT_BYTES = 2 * _SHELL_OUTPUT_PROMPT_EDGE_BYTES
 _REMOTE_COMPLETE_OUTPUT_MAX_BYTES = 1024 * 1024
 _REMOTE_COMMAND_TIMEOUT_SECONDS = 60.0
 _SHELL_LAYER_PREFIX_PROMPT = """You can run commands in an isolated shell workspace.
@@ -158,6 +159,12 @@ _DEFAULT_WORKING_LOCATION_PROMPT = """Working location:
 - Changes in `$HOME` or `cwd` do not update the saved Agent state."""
 _SHELL_LAYER_SUFFIX_PROMPT = """Environment variables may contain API keys, tokens, or credentials.
 You may refer to environment variable names when needed."""
+_DIFYCTL_GUIDANCE_PROMPT = """Dify CLI (difyctl):
+
+- Always invoke via `dify-agent difyctl <args...>` (never run bare `difyctl`). Authentication and the default workspace are injected automatically over the reverse tunnel; do not run `login`, `logout`, or `use server`.
+- Always pass `--json`. Discover available server operations and schemas with `dify-agent difyctl help --json` and `dify-agent difyctl help <words> --json`. Confirm with the user before destructive operations.
+- If an API call returns `403`, this Agent's Personal Access Token does not have permission for that workspace or app. Tell the user to grant access on their account's Personal Access Tokens page; do not attempt to log in again.
+- Full usage guidelines and topic references are available read-only at `/usr/local/share/dify-agent/skills/difyctl/SKILL.md` and sibling `references/` (such as `operations.md`, `build-workflow.md`, `plugins.md`, `workspace-skills.md`). Read them on demand for complex tasks (e.g. authoring Workflow DSL, handling streaming `hints` / human-input pauses, or plugin management), replacing `difyctl` command prefixes with `dify-agent difyctl` (ignore MCP and `setup.md`)."""
 
 
 class ShellToolErrorObservation(TypedDict):
@@ -165,7 +172,7 @@ class ShellToolErrorObservation(TypedDict):
     job_id: NotRequired[str]
 
 
-type ShellRunToolResult = str | ShellToolErrorObservation
+type ShellRunToolResult = str | ShellToolErrorObservation | ToolReturn
 type ShellInterruptToolResult = str | ShellToolErrorObservation
 
 
@@ -200,7 +207,7 @@ CompleteRemoteCommandResult = CompleteShellCommandResult
 
 
 class Capability(AbstractCapability[Deps]):
-    """Own one ShellSession, bootstrap once and clean jobs on every outcome."""
+    """Own one ShellSession, negotiate its Agent Stub channel, and clean jobs on every outcome."""
 
     def __init__(self, name: str):
         self.id = name
@@ -257,24 +264,76 @@ class Capability(AbstractCapability[Deps]):
         session = ShellSession(self.name, ctx.deps)
         ctx.deps.resources.shells[self.name] = session
         try:
-            state = session.runtime_state
-            if not state.initialized:
-                script = _workspace_bootstrap_script(session.config)
-                if script:
-                    result = await session._run_internal_script_complete(script, cwd=session._require_workspace_cwd())
-                    if result.exit_code != 0 or not result.output_complete:
-                        raise RuntimeError(
-                            f"Failed to bootstrap shell workspace: {result.status} exit_code={result.exit_code}"
+            # Teardown invariant: tracked shell jobs are deleted first while the
+            # reverse tunnel is still open, then ``channel_stack`` closes the
+            # tunnel before the enclosing ``RuntimeCapability`` releases the lease.
+            async with AsyncExitStack() as channel_stack:
+                execution_context = session._resolve_execution_context()
+                services = ctx.deps.services
+                should_negotiate_tunnel = execution_context is not None and (
+                    services.agent_stub_channel_mode == "tunnel"
+                    or (services.agent_stub_channel_mode == "auto" and services.embedded_agent_stub_app is not None)
+                )
+                if should_negotiate_tunnel and execution_context is not None:
+                    # Lazy server-only imports preserve client-safe module import boundaries.
+                    from dify_agent.agent_stub.server.tokens.agent_stub import (
+                        AGENT_STUB_TOKEN_SCOPE_CONNECT,
+                        AgentStubPrincipal,
+                    )
+                    from dify_agent.agent_stub.tunnel.channel import open_agent_stub_channel
+
+                    direct_available = (
+                        services.agent_stub_channel_mode != "tunnel"
+                        and services.agent_stub_api_base_url is not None
+                        and services.agent_stub_token_factory is not None
+                    )
+                    resolved_execution_context = execution_context
+                    resolved_difyctl_token = session.config.difyctl_token
+
+                    # Read live ``session.agent_stub_session_id`` on each inbound stream
+                    # so KnowledgeFS session rotation takes effect without reconnecting;
+                    # ``token_id=""`` is filled by ``AgentStubTunnelClient`` as ``tunnel:<id>``.
+                    def resolve_principal() -> AgentStubPrincipal:
+                        return AgentStubPrincipal(
+                            execution_context=resolved_execution_context,
+                            session_id=session.agent_stub_session_id,
+                            scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
+                            token_id="",
+                            difyctl_token=resolved_difyctl_token,
                         )
-                state.initialized = True
-                session.save_state(state)
-            return await handler()
+
+                    session.agent_stub_tunnel_id = await channel_stack.enter_async_context(
+                        open_agent_stub_channel(
+                            channel_mode=services.agent_stub_channel_mode,
+                            lease=session._require_resource(),
+                            embedded_asgi_app=services.embedded_agent_stub_app,
+                            principal_resolver=resolve_principal,
+                            direct_available=direct_available,
+                        )
+                    )
+                try:
+                    state = session.runtime_state
+                    if not state.initialized:
+                        script = _workspace_bootstrap_script(session.config)
+                        if script:
+                            result = await session._run_internal_script_complete(
+                                script, cwd=session._require_workspace_cwd()
+                            )
+                            if result.exit_code != 0 or not result.output_complete:
+                                raise RuntimeError(
+                                    f"Failed to bootstrap shell workspace: {result.status} exit_code={result.exit_code}"
+                                )
+                        state.initialized = True
+                        session.save_state(state)
+                    return await handler()
+                finally:
+                    try:
+                        await session._delete_tracked_jobs_best_effort(session.runtime_state.job_ids)
+                    finally:
+                        session._clear_tracked_jobs()
+                        session.agent_stub_tunnel_id = None
         finally:
-            try:
-                await session._delete_tracked_jobs_best_effort(session.runtime_state.job_ids)
-            finally:
-                session._clear_tracked_jobs()
-                del ctx.deps.resources.shells[self.name]
+            ctx.deps.resources.shells.pop(self.name, None)
 
 
 @dataclass(slots=True)
@@ -288,6 +347,15 @@ class ShellSession:
 
     name: str
     deps: Deps
+    # Active reverse-tunnel id negotiated by ShellCapability.wrap_run (None in direct mode).
+    agent_stub_tunnel_id: str | None = field(default=None, init=False, repr=False)
+    # KnowledgeFS installs these hooks for the run so CLI results reach the
+    # model through a trusted side channel instead of untrusted shell output.
+    agent_stub_session_id: str | None = field(default=None, init=False, repr=False)
+    knowledge_observation: Callable[[str], Awaitable[str | ToolReturn]] | None = field(
+        default=None, init=False, repr=False
+    )
+    knowledge_lease_lost: Callable[[], Awaitable[None]] | None = field(default=None, init=False, repr=False)
     _job_agent_stub_tokens: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     @property
@@ -298,31 +366,53 @@ class ShellSession:
     def runtime_state(self) -> State:
         return State.model_validate(self.deps.layers[self.name]["state"])
 
+    @property
+    def has_agent_stub_channel(self) -> bool:
+        """Return True when an active reverse tunnel or allowed direct Agent Stub channel is available."""
+        if self.agent_stub_tunnel_id is not None:
+            return True
+        if self.deps.services.agent_stub_channel_mode == "tunnel":
+            return False
+        return (
+            self.deps.services.agent_stub_api_base_url is not None
+            and self.deps.services.agent_stub_token_factory is not None
+        )
+
     def save_state(self, state: State) -> None:
         self.deps.layers[self.name]["state"] = state.model_dump(mode="json")
 
-    def build_prefix_prompt(self) -> str:
+    def _resolve_execution_context(self) -> DifyExecutionContextLayerConfig | None:
         context_name = self.config.execution_context
-        context = (
-            DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
-            if context_name
-            else None
-        )
+        if not context_name:
+            return None
+        return DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
+
+    def build_prefix_prompt(self) -> str:
+        context = self._resolve_execution_context()
         is_build_draft = context is not None and context.agent_config_version_kind == "build_draft"
         working = _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
-        return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working}"
+        sections = [_SHELL_LAYER_PREFIX_PROMPT, working]
+        if self.config.difyctl_token and self.agent_stub_tunnel_id is not None:
+            sections.append(_DIFYCTL_GUIDANCE_PROMPT)
+        return "\n\n".join(sections)
 
     async def _tool_run(self, script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
         """Start a shell job in the current workspace and return its output and status."""
 
         try:
-            env = self._build_shell_command_env(include_agent_stub_env=True)
-            agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
+            tunnel_id = self.agent_stub_tunnel_id
+            if tunnel_id is not None:
+                env = self._build_shell_command_env(include_agent_stub_env=False)
+                agent_stub_token: str | None = None
+            else:
+                env = self._build_shell_command_env(include_agent_stub_env=True)
+                agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
             result = await self._require_resource().commands.run(
                 _wrap_user_script(script, self.config),
                 cwd=self._require_workspace_cwd(),
                 env=env,
                 timeout=timeout,
+                tunnel_id=tunnel_id,
             )
             # Register the remote job before observing output so cancellation during
             # a tail request still leaves cleanup with its job and redaction token.
@@ -340,18 +430,20 @@ class ShellSession:
                 self._job_agent_stub_tokens[result.job_id] = agent_stub_token
             else:
                 self._job_agent_stub_tokens.pop(result.job_id, None)
-            return _tagged_shell_observation(
-                _metadata_dict(
-                    job_id=result.job_id,
-                    status=result.status,
-                    done=result.done,
-                    exit_code=result.exit_code,
-                    output_path=observation.output_path,
-                ),
-                self._redact_output(observation.text, sensitive_values=(agent_stub_token,)),
+            return await self._observe_knowledge(
+                _tagged_shell_observation(
+                    _metadata_dict(
+                        job_id=result.job_id,
+                        status=result.status,
+                        done=result.done,
+                        exit_code=result.exit_code,
+                        output_path=observation.output_path,
+                    ),
+                    self._redact_output(observation.text, sensitive_values=(agent_stub_token,)),
+                )
             )
         except (RuntimeError, ValueError) as exc:
-            return _tool_error_from_exception(exc)
+            return await self._known_tool_error(exc)
         except Exception as exc:
             return _tool_unexpected_error("shell_run", exc)
 
@@ -374,18 +466,20 @@ class ShellSession:
             )
             if result.done:
                 self._job_agent_stub_tokens.pop(job_id, None)
-            return _tagged_shell_observation(
-                _metadata_dict(
-                    job_id=result.job_id,
-                    status=result.status,
-                    done=result.done,
-                    exit_code=result.exit_code,
-                    output_path=observation.output_path,
-                ),
-                redacted_output,
+            return await self._observe_knowledge(
+                _tagged_shell_observation(
+                    _metadata_dict(
+                        job_id=result.job_id,
+                        status=result.status,
+                        done=result.done,
+                        exit_code=result.exit_code,
+                        output_path=observation.output_path,
+                    ),
+                    redacted_output,
+                )
             )
         except (RuntimeError, ValueError) as exc:
-            return _tool_error_from_exception(exc, job_id=job_id)
+            return await self._known_tool_error(exc, job_id=job_id)
         except Exception as exc:
             return _tool_unexpected_error("shell_wait", exc, job_id=job_id)
 
@@ -408,18 +502,20 @@ class ShellSession:
             )
             if result.done:
                 self._job_agent_stub_tokens.pop(job_id, None)
-            return _tagged_shell_observation(
-                _metadata_dict(
-                    job_id=result.job_id,
-                    status=result.status,
-                    done=result.done,
-                    exit_code=result.exit_code,
-                    output_path=observation.output_path,
-                ),
-                redacted_output,
+            return await self._observe_knowledge(
+                _tagged_shell_observation(
+                    _metadata_dict(
+                        job_id=result.job_id,
+                        status=result.status,
+                        done=result.done,
+                        exit_code=result.exit_code,
+                        output_path=observation.output_path,
+                    ),
+                    redacted_output,
+                )
             )
         except (RuntimeError, ValueError) as exc:
-            return _tool_error_from_exception(exc, job_id=job_id)
+            return await self._known_tool_error(exc, job_id=job_id)
         except Exception as exc:
             return _tool_unexpected_error("shell_input", exc, job_id=job_id)
 
@@ -476,17 +572,23 @@ class ShellSession:
         max_output_bytes: int = _REMOTE_COMPLETE_OUTPUT_MAX_BYTES,
         inject_agent_stub_env: bool = False,
     ) -> CompleteRemoteCommandResult:
+        tunnel_id = self.agent_stub_tunnel_id if inject_agent_stub_env else None
+        if tunnel_id is not None:
+            env = self._build_shell_command_env(include_agent_stub_env=False)
+        else:
+            env = self._build_shell_command_env(
+                include_agent_stub_env=inject_agent_stub_env,
+                require_agent_stub_env=inject_agent_stub_env,
+            )
         return await execute_complete_with_commands(
             self._require_resource().commands,
             script,
             cwd=self._require_workspace_cwd(),
-            env=self._build_shell_command_env(
-                include_agent_stub_env=inject_agent_stub_env,
-                require_agent_stub_env=inject_agent_stub_env,
-            ),
+            env=env,
             timeout=timeout,
             max_output_bytes=max_output_bytes,
             mode="stdio",
+            tunnel_id=tunnel_id,
         )
 
     async def run_remote_script(
@@ -574,19 +676,20 @@ class ShellSession:
     ) -> dict[str, str]:
         env = _shell_config_env(self.config)
         env["HOME"] = self._require_resource().layout.home_dir
+        execution_context = self._resolve_execution_context()
+        if execution_context is not None and execution_context.tenant_id:
+            env["DIFY_AGENT_WORKSPACE_ID"] = execution_context.tenant_id
         if not include_agent_stub_env:
             return env
-        context_name = self.config.execution_context
-        execution_context = (
-            DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
-            if context_name
-            else None
-        )
+        if self.deps.services.agent_stub_channel_mode == "tunnel":
+            if require_agent_stub_env:
+                raise RuntimeError("Agent Stub reverse tunnel is required in tunnel channel mode.")
+            return env
         agent_stub_env = build_shell_agent_stub_env(
             agent_stub_api_base_url=self.deps.services.agent_stub_api_base_url,
             execution_context=execution_context,
             token_factory=self.deps.services.agent_stub_token_factory,
-            session_id=None,
+            session_id=self.agent_stub_session_id,
         )
         if agent_stub_env is None:
             if not require_agent_stub_env:
@@ -594,6 +697,14 @@ class ShellSession:
             raise RuntimeError("Agent Stub environment injection is not available for this shell session.")
         env.update(agent_stub_env)
         return env
+
+    async def _observe_knowledge(self, observation: str) -> str | ToolReturn:
+        return await self.knowledge_observation(observation) if self.knowledge_observation else observation
+
+    async def _known_tool_error(self, exc: Exception, *, job_id: str | None = None) -> ShellToolErrorObservation:
+        if isinstance(exc, BindingLostError) and self.knowledge_lease_lost:
+            await self.knowledge_lease_lost()
+        return _tool_error_from_exception(exc, job_id=job_id)
 
     def _redact_output(self, text: str, *, sensitive_values: Sequence[str | None] = ()) -> str:
         """Redact sensitive content from shell output before the model sees it.
@@ -626,7 +737,27 @@ async def render_prompt_observation_from_result(
     *,
     edge_bytes: int,
 ) -> ShellPromptObservation:
-    output_exceeds_edge_budget = len(result.output.encode("utf-8")) > edge_bytes
+    """Format a shell command result into a prompt observation within ``2 * edge_bytes`` UTF-8 bytes.
+
+    Each side (head and tail) is bounded by ``edge_bytes`` UTF-8 bytes. When
+    ``result.truncated`` is false and the UTF-8 output fits within ``2 * edge_bytes``,
+    the output is returned verbatim without appending an ``output_path`` hint to
+    ``text``, while preserving ``result.output_path`` and ``result.offset`` on the
+    returned ``ShellPromptObservation``.
+
+    When ``result.truncated`` is true, the tail is fetched via ``commands.tail``
+    (logging a warning and keeping middle-truncation formatting on ``RuntimeError``).
+    When only the local output exceeds ``2 * edge_bytes``, non-overlapping head and
+    tail slices are taken locally without calling ``commands.tail``.
+    """
+    max_output_size_bytes = 2 * edge_bytes
+    if not result.truncated and len(result.output.encode("utf-8")) <= max_output_size_bytes:
+        return ShellPromptObservation(
+            text=result.output,
+            output_path=result.output_path,
+            offset=result.offset,
+        )
+
     tail: str | None = None
     output_path = result.output_path
     offset = result.offset
@@ -639,14 +770,15 @@ async def render_prompt_observation_from_result(
             tail = utf8_suffix(tail_result.output, edge_bytes)
             output_path = tail_result.output_path or output_path
             offset = tail_result.offset
-    elif output_exceeds_edge_budget:
+    else:
         tail = utf8_suffix(result.output, edge_bytes)
+
     text = normalized_output_text(
         utf8_prefix(result.output, edge_bytes),
         tail=tail,
-        output_path=output_path if (result.truncated or output_exceeds_edge_budget) else None,
-        max_output_size_bytes=_SHELLCTL_OUTPUT_LIMIT_BYTES,
-        truncated_in_middle=result.truncated or output_exceeds_edge_budget,
+        output_path=output_path,
+        max_output_size_bytes=max_output_size_bytes,
+        truncated_in_middle=True,
     )
     return ShellPromptObservation(text=text, output_path=output_path, offset=offset)
 

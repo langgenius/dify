@@ -31,7 +31,7 @@ vi.mock('../../_base/components/setting-item', () => ({
     children?: ReactNode
   }) => (
     <div>
-      {`${label}:${status || 'normal'}:${tooltip || ''}`}
+      {label}:{status || 'normal'}:{tooltip || ''}
       {children}
     </div>
   ),
@@ -47,7 +47,7 @@ vi.mock('../hooks', async (importOriginal) => ({
 
 vi.mock('../../../hooks/use-tool-icon', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../hooks/use-tool-icon')>()),
-  useToolIcon: () => undefined,
+  useToolIconSources: () => ({}),
 }))
 
 vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () => ({
@@ -55,7 +55,7 @@ vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () =>
 }))
 
 const render: typeof renderWorkflowFlowComponent = (ui, options) => {
-  const { queryClient } = createConsoleQueryWrapper()
+  const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
   return renderWorkflowFlowComponent(ui, { ...options, queryClient })
 }
 
@@ -185,7 +185,7 @@ describe('agent/node', () => {
     const sourceHandles = () =>
       Array.from(container.querySelectorAll('.react-flow__handle.source'), (handle) =>
         handle.getAttribute('data-handleid'),
-      ).sort()
+      ).sort((a, b) => (a ?? '').localeCompare(b ?? ''))
 
     expect(screen.getByText('Nadia')).toBeInTheDocument()
     expect(sourceHandles()).toEqual(['accepted', 'fail-branch', 'rejected'])

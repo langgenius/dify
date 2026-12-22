@@ -27,7 +27,7 @@ type CollapseHeaderProps = {
 }
 
 export function CollapseHeader({ children }: CollapseHeaderProps) {
-  return <div className="group/collapse flex items-center">{children}</div>
+  return <div className="group/collapse flex items-center gap-0.5">{children}</div>
 }
 
 type CollapseActionsProps = {
@@ -35,7 +35,7 @@ type CollapseActionsProps = {
 }
 
 export function CollapseActions({ children }: CollapseActionsProps) {
-  return <div className="ml-auto shrink-0">{children}</div>
+  return <div className="ms-auto shrink-0">{children}</div>
 }
 
 type CollapseTriggerProps = Omit<CollapsibleTriggerProps, 'className'> & {
@@ -46,7 +46,7 @@ export function CollapseTrigger({ className, ...props }: CollapseTriggerProps) {
   return (
     <CollapsibleTrigger
       className={cn(
-        'group/collapse ml-4 flex h-6 min-h-0 min-w-0 shrink-0 touch-manipulation items-center justify-start gap-0 rounded-md text-start system-sm-medium text-text-secondary select-none hover:not-data-disabled:text-text-secondary data-disabled:cursor-not-allowed data-disabled:text-text-disabled data-panel-open:text-text-secondary',
+        'group/collapse ms-4 flex h-6 min-h-0 min-w-0 shrink-0 touch-manipulation items-center justify-start gap-0 rounded-md text-start system-sm-medium text-text-secondary select-none hover:not-data-disabled:text-text-secondary data-disabled:cursor-not-allowed data-disabled:text-text-disabled data-panel-open:text-text-secondary',
         className,
       )}
       {...props}
@@ -57,11 +57,13 @@ export function CollapseTrigger({ className, ...props }: CollapseTriggerProps) {
 type CollapseTitleProps = {
   children: ReactNode
   className?: string
+  id?: string
 }
 
-export function CollapseTitle({ children, className }: CollapseTitleProps) {
+export function CollapseTitle({ children, className, id }: CollapseTitleProps) {
   return (
     <span
+      id={id}
       className={cn('min-w-0 truncate system-sm-semibold-uppercase text-text-secondary', className)}
     >
       {children}
@@ -84,6 +86,8 @@ export function CollapseContent({ className, ...props }: CollapsiblePanelProps) 
 
 type FieldCollapseProps = {
   title: string
+  titleId?: string
+  help?: ReactNode
   children: ReactNode
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
@@ -92,6 +96,8 @@ type FieldCollapseProps = {
 
 export function FieldCollapse({
   title,
+  titleId,
+  help,
   children,
   collapsed,
   onCollapse,
@@ -102,9 +108,10 @@ export function FieldCollapse({
       <Collapse collapsed={collapsed} onCollapse={onCollapse}>
         <CollapseHeader>
           <CollapseTrigger>
-            <CollapseTitle>{title}</CollapseTitle>
+            <CollapseTitle id={titleId}>{title}</CollapseTitle>
             <CollapseIndicator />
           </CollapseTrigger>
+          {help}
           {actions != null && <CollapseActions>{actions}</CollapseActions>}
         </CollapseHeader>
         <CollapseContent>

@@ -1,4 +1,4 @@
-import type { LLMEnvironmentVariableValue } from '@/app/components/workflow/types'
+import type { LLMEnvironmentVariableValue } from './types'
 
 const VALID_LLM_ENVIRONMENT_VARIABLE_MODES = new Set(['chat', 'completion'])
 

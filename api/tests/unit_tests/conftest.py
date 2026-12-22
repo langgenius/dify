@@ -5,8 +5,10 @@ import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch
+from weakref import WeakKeyDictionary
 
 # Ensure OpenDAL fs writes to tmp to avoid polluting workspace
 os.environ.setdefault("OPENDAL_SCHEME", "fs")
@@ -14,22 +16,25 @@ os.environ.setdefault("OPENDAL_FS_ROOT", "/tmp/dify-storage")
 os.environ.setdefault("STORAGE_TYPE", "opendal")
 
 import pytest
+from dify_trace_sdk.testing import RecordingEgress
 from flask import Flask
 from redis import Redis
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
 from extensions import ext_redis
+from extensions.ext_storage import storage
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.base import TypeBase
-from tests.unit_tests.config_override import apply_config_overrides
-from tests.unit_tests.rbac_fakes import RBACDomain, build_rbac_domain
+from models.engine import db
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.rbac_fakes import RBACDomain, build_rbac_domain
+from tests.helpers.unit.services.tracing_ports import deployment_provider_configs
 
 if TYPE_CHECKING:
     from extensions.ext_application_services import ApplicationServices
-    from tests.unit_tests.account_domain import AccountDomain
+    from tests.helpers.unit.account_domain import AccountDomain
 
 # Getting the absolute path of the current file's directory
 ABS_PATH = os.path.dirname(os.path.abspath(__file__))
@@ -38,8 +43,23 @@ ABS_PATH = os.path.dirname(os.path.abspath(__file__))
 PROJECT_DIR = os.path.abspath(os.path.join(ABS_PATH, os.pardir, os.pardir))
 
 CACHED_APP = Flask(__name__)
+# Keep the default registry available when a test temporarily replaces db.session.
+_DEFAULT_APP_SCOPED_SESSION = db.session
 
-pytest_plugins = ("tests.unit_tests.audio_runtime_fixtures", "tests.unit_tests.agent_runtime_fixtures")
+
+@CACHED_APP.teardown_appcontext
+def _remove_scoped_session(_error: BaseException | None) -> None:
+    """Clear the default registry entry for the active app context, even on error."""
+    # The default app skips db.init_app(), so Flask-SQLAlchemy never registers its usual cleanup.
+    _DEFAULT_APP_SCOPED_SESSION.remove()
+
+
+pytest_plugins = (
+    "tests.helpers.unit.audio_runtime_fixtures",
+    "tests.helpers.unit.agent_runtime_fixtures",
+    "tests.helpers.unit.log_export_fixtures",
+    "tests.helpers.unit.model_provider_fixtures",
+)
 
 # set global mock for Redis client
 redis_mock = MagicMock()
@@ -54,6 +74,11 @@ redis_mock.expire = MagicMock()
 redis_mock.hgetall = MagicMock(return_value={})
 redis_mock.hdel = MagicMock()
 redis_mock.incr = MagicMock(return_value=1)
+# pytest 9.2's monkeypatch undo deletes a mock child that isn't in the mock's __dict__. Keep every Redis
+# method there, so a test that patches one leaves it in place for the tests after it.
+for _name in {*dir(ext_redis.RedisClientWrapper), *dir(Redis)}:
+    if not _name.startswith("_"):
+        setattr(redis_mock, _name, getattr(redis_mock, _name))  # guard-ignore: no-new-getattr -- names come from dir()
 
 if TYPE_CHECKING:
     from extensions.application_services.app import AppServices
@@ -69,7 +94,9 @@ def _patch_redis_clients_on_loaded_modules() -> None:
         if module is None:
             continue
         for client_attribute in ("redis_client", "_pubsub_redis_client"):
-            if hasattr(module, client_attribute):
+            # Lazy third-party modules can import optional dependencies from __getattr__.
+            # Only replace references already present in the module namespace.
+            if client_attribute in vars(module):
                 setattr(module, client_attribute, redis_mock)
 
 
@@ -81,6 +108,19 @@ def redis_transport(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[ext_redis
         wrapper = ext_redis.RedisClientWrapper()
         wrapper.initialize(client)
         yield wrapper, commands
+
+
+@pytest.fixture
+def hosted_moderation_quota(
+    redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    """Run hosted RPM admission through the real Redis wrapper; accept requests unless the test denies them."""
+    from extensions.application_services import moderation
+
+    redis, commands = redis_transport
+    monkeypatch.setattr(moderation, "redis_client", redis)
+    commands.return_value = 0
+    return commands
 
 
 @pytest.fixture
@@ -121,13 +161,16 @@ def _patch_redis_clients() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def reset_redis_mock(_patch_redis_clients: None) -> None:
     """Reset the shared Redis mock after per-test client rebinding."""
-    redis_mock.reset_mock()
+    # ``mock_calls`` records calls on every attached child and return value, so when it is empty the
+    # recursive reset has nothing to clear. Most tests never touch Redis; skip walking ~370 child mocks.
+    if redis_mock.mock_calls:
+        redis_mock.reset_mock()
     # Restoring a monkeypatched method can leave it detached from the parent's reset traversal.
     redis_mock.delete.reset_mock()
     redis_mock.get.reset_mock()
     redis_mock.setex.reset_mock()
     redis_mock.setnx.reset_mock()
-    redis_mock.lock.reset_mock()
+    redis_mock.lock.reset_mock(return_value=True, side_effect=True)
     redis_mock.exists.reset_mock()
     redis_mock.set.reset_mock()
     redis_mock.expire.reset_mock()
@@ -167,6 +210,21 @@ def config_overrides(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     return apply
 
 
+# The callable that materializes each live ``_sqlite_engine``'s database file.
+_sqlite_copiers: WeakKeyDictionary[Engine, Callable[[], None]] = WeakKeyDictionary()
+
+
+def _copy_sqlite_template(template: Path, database_path: Path, lock: Lock) -> None:
+    """Create ``database_path`` as a copy of ``template`` unless it already exists.
+
+    Idempotent and safe across threads sharing ``lock``: the copy happens at most once, so an
+    open connection never sees its file overwritten.
+    """
+    with lock:
+        if not database_path.exists():
+            shutil.copyfile(template, database_path)
+
+
 @pytest.fixture
 def _sqlite_engine(_sqlite_database_template: Path) -> Iterator[Engine]:
     """Copy the schema into an isolated directory without pytest's numbered scan.
@@ -174,29 +232,25 @@ def _sqlite_engine(_sqlite_database_template: Path) -> Iterator[Engine]:
     ``tmp_path`` searches all preceding test directories for a free number. This
     autouse dependency needs only a unique, disposable directory, including any
     SQLite journal files, so keep it separate from test-owned ``tmp_path`` data.
+
+    Most tests never connect, so the schema is copied on the engine's first connection
+    rather than for every test. Code that opens the file without this engine must go
+    through ``sqlite_engine``, which copies it up front.
     """
     with TemporaryDirectory(prefix="case-", dir=_sqlite_database_template.parent) as directory:
         database_path = Path(directory) / "unit-tests.sqlite3"
-        shutil.copyfile(_sqlite_database_template, database_path)
         engine = create_engine(URL.create("sqlite", database=str(database_path)))
+        lock = Lock()
 
+        def copy() -> None:
+            _copy_sqlite_template(_sqlite_database_template, database_path, lock)
+
+        event.listen(engine, "do_connect", lambda *_args: copy())
+        _sqlite_copiers[engine] = copy
         try:
             yield engine
         finally:
             engine.dispose()
-
-
-@pytest.fixture(scope="session")
-def _sqlite_database_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Create one empty full-schema SQLite database per pytest worker."""
-
-    database_path = tmp_path_factory.mktemp("sqlite-template") / "unit-tests.sqlite3"
-    engine = create_engine(URL.create("sqlite", database=str(database_path)))
-    try:
-        TypeBase.metadata.create_all(engine)
-    finally:
-        engine.dispose()
-    return database_path
 
 
 @pytest.fixture(autouse=True)
@@ -225,8 +279,13 @@ def _unbound_session_factory(
 
 @pytest.fixture
 def sqlite_engine(_sqlite_engine: Engine) -> Engine:
-    """Expose the pristine full-schema SQLite engine to tests."""
+    """Expose the pristine full-schema SQLite engine to tests.
 
+    The database file exists on return, so tests may hand ``sqlite_engine.url`` to code
+    that opens it with an engine of its own.
+    """
+
+    _sqlite_copiers[_sqlite_engine]()
     return _sqlite_engine
 
 
@@ -305,12 +364,29 @@ def account_domain(
 
     from enums import DeploymentEdition
     from services.workspace import gateways
-    from tests.unit_tests.account_domain import build_account_domain
+    from tests.helpers.unit.account_domain import build_account_domain
 
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, RBAC_ENABLED=False)
     monkeypatch.setattr(gateways, "generate_key_pair", lambda _workspace_id: "public-key")
     monkeypatch.setattr(gateways, "tenant_was_created", Signal())
     return build_account_domain(sqlite_session_factory)
+
+
+@pytest.fixture
+def application_service_graph(
+    sqlite_session_factory: sessionmaker[Session], redis_transport: tuple[ext_redis.RedisClientWrapper, MagicMock]
+) -> ApplicationServices:
+    """Build the real composition root with SQLite and a network-free Redis transport."""
+    from configs import dify_config
+    from extensions.ext_application_services import build_application_services
+
+    redis, _ = redis_transport
+    return build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis,
+    )
 
 
 @pytest.fixture
@@ -350,25 +426,44 @@ def rbac_domain(sqlite_session_factory: sessionmaker[Session], monkeypatch: pyte
 def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain) -> AppServices:
     from unittest.mock import Mock
 
+    from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
     from extensions.application_services.app import build_app_services
-    from extensions.ext_application_services import _build_oauth_server_service
+    from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
     from extensions.ext_redis import redis_client
+    from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository
     from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
-    from services.app_tracing_config_gateway import OpsTraceManagerGateway
+    from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+    from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+    from services.agent.roster_package import RosterAgentPackageExporter
     from services.app_tracing_config_service import AppTracingConfigService
     from services.recommended_app_package_service import RecommendedAppPackageService
 
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     return build_app_services(
+        webapp_access=build_webapp_access(
+            webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
+            webapp_auth_enabled=False,
+        ),
+        definitions=AppDefinitionQueryRepository(session_factory=sqlite_session_factory),
+        workspace_skills=workspace_skills,
         database_client=sqlite_session_factory,
         repository=ConsoleAppRepository(session_factory=sqlite_session_factory),
+        agent_repository=build_agent_app_repository(database_client=sqlite_session_factory),
         rbac_members=rbac_domain.rbac.members,
+        rbac_resources=rbac_domain.rbac.queries,
         tracing_configs=AppTracingConfigService(
             configs=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
-            provider=OpsTraceManagerGateway(),
+            # Unit tests never reach a tracing vendor; an unexpected request fails the test.
+            provider=deployment_provider_configs(RecordingEgress([], grpc_target=None)),
         ),
         oauth=_build_oauth_server_service(database_client=sqlite_session_factory, redis=redis_client),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        ),
     )
 
 

@@ -1,72 +1,167 @@
-// oxlint-disable-next-line no-restricted-imports -- The SSE boundary fixture uses the transport callback contract; it does not issue HTTP requests.
-import type { IOtherOptions } from '@/service/base'
-import { act } from '@testing-library/react'
+import type { useWorkflowRun } from '../../../../hooks/use-workflow-run'
+import type { WorkflowTranslate } from '@/app/components/workflow/run/utils/format-log/parallel'
+import type { Shape as WorkflowStoreShape } from '@/app/components/workflow/store/workflow'
+import type { VarInInspect } from '@/types/workflow'
+import { useQuery } from '@tanstack/react-query'
+import { act, waitFor } from '@testing-library/react'
+import { useLayoutEffect } from 'react'
+import { createMultiRoundTrace, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import {
   baseRunningData,
   renderWorkflowFlowHook as renderHook,
 } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { useSetWorkflowVarsWithValue as useFetchWorkflowInspectVars } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
+import formatNodeList from '@/app/components/workflow/run/utils/format-log'
+import { getIterationResultList } from '@/app/components/workflow/run/utils/format-log/iteration'
+import {
+  BlockEnum,
+  NodeRunningStatus,
+  VarType,
+  WorkflowRunningStatus,
+} from '@/app/components/workflow/types'
+import { consoleQuery } from '@/service/console'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { seedToolProviders } from '@/test/console/tool-providers'
+import { createDeferred } from '@/test/deferred'
+import { withSelectorKey } from '@/test/i18n-mock'
 import { useChat } from '../../hooks'
 
-const mockHandleRun = vi.fn()
-const mockNotify = vi.fn()
-const mockFetchInspectVars = vi.fn()
-const mockInvalidAllLastRun = vi.fn()
-const mockSubmitHumanInputForm = vi.fn()
-const mockSseGet = vi.fn()
+type HandleRun = ReturnType<typeof useWorkflowRun>['handleRun']
+type RunCallbacks = NonNullable<Parameters<HandleRun>[1]>
 
-vi.mock('@/service/base', () => ({
-  sseGet: (...args: unknown[]) => mockSseGet(...args),
+const { fetchAllInspectVars, fetchLastRun, fetchMessage } = vi.hoisted(() => ({
+  fetchAllInspectVars: vi.fn(),
+  fetchLastRun: vi.fn(),
+  fetchMessage: vi.fn(),
 }))
+const mockHandleRun = vi.fn<HandleRun>()
 
-vi.mock('@/service/use-workflow', () => ({
-  useInvalidateAllLastRun: () => mockInvalidAllLastRun,
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': fetchMessage,
+    }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get': (...args: unknown[]) =>
+        fetchLastRun(...args),
+    }),
+  }
+})
 
-vi.mock('@/service/workflow', () => ({
-  submitHumanInputForm: (...args: unknown[]) => mockSubmitHumanInputForm(...args),
-}))
-
-vi.mock('@/app/notifications', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: (...args: unknown[]) => mockNotify(...args),
-  },
-}))
-
-vi.mock('../../../../hooks/use-workflow-run', () => ({
-  useWorkflowRun: () => ({ handleRun: mockHandleRun }),
-}))
-
-vi.mock('../../../../hooks/use-set-workflow-vars-with-value', () => ({
-  useSetWorkflowVarsWithValue: () => ({ fetchInspectVars: mockFetchInspectVars }),
+vi.mock('@/service/workflow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/workflow')>()),
+  fetchAllInspectVars: (...args: unknown[]) => fetchAllInspectVars(...args),
 }))
 
 // Event fixtures omit unrelated protocol fields while preserving the real callback names.
 type EventFixture<T> = T extends object ? { [K in keyof T]?: EventFixture<T[K]> } : T
 type SSECallbacks = {
-  [K in keyof IOtherOptions]-?: NonNullable<IOtherOptions[K]> extends (...args: infer A) => infer R
+  [K in keyof RunCallbacks]-?: NonNullable<RunCallbacks[K]> extends (...args: infer A) => infer R
     ? (...args: { [I in keyof A]: EventFixture<A[I]> }) => R
     : never
+}
+
+const inspectNode = createNode({
+  id: 'node-1',
+  data: {
+    type: BlockEnum.Code,
+    title: 'Code',
+    outputs: { answer: { type: VarType.string } },
+    _runningStatus: NodeRunningStatus.Succeeded,
+  },
+})
+
+const inspectVar: VarInInspect = {
+  id: 'var-1',
+  type: 'node',
+  name: 'answer',
+  description: 'Answer',
+  selector: ['node-1', 'answer'],
+  value_type: VarType.string,
+  value: 'completed',
+  edited: false,
+  visible: true,
+  is_truncated: false,
+  full_content: null,
+}
+
+type FetchInspectVars = ReturnType<typeof useFetchWorkflowInspectVars>['fetchInspectVars']
+
+function useChatWithRealInspector(
+  config: Parameters<typeof useChat>[0],
+  registerFetchInspectVars: (fetchInspectVars: FetchInspectVars) => void,
+) {
+  const { fetchInspectVars } = useFetchWorkflowInspectVars()
+  useQuery({
+    ...consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions({
+      input: { params: { app_id: 'app-1', node_id: 'node-1' } },
+    }),
+    staleTime: Infinity,
+  })
+  useLayoutEffect(() => {
+    registerFetchInspectVars(fetchInspectVars)
+  }, [fetchInspectVars, registerFetchInspectVars])
+  return useChat(config)
 }
 
 describe('useChat – handleSend SSE callbacks', () => {
   let capturedCallbacks: SSECallbacks
 
   beforeEach(() => {
-    vi.clearAllMocks()
     mockHandleRun.mockReset()
+    fetchAllInspectVars.mockReset().mockResolvedValue([inspectVar])
+    fetchLastRun.mockReset().mockResolvedValue({ id: 'last-run-2', status: 'succeeded' })
+    fetchMessage.mockReset()
     mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
       capturedCallbacks = callbacks as SSECallbacks
     })
   })
 
-  function setupAndSend(config: Parameters<typeof useChat>[0] = {}) {
-    const hook = renderHook(() => useChat(config), {
-      resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+  function renderChat(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Partial<WorkflowStoreShape> = {},
+  ) {
+    let realFetchInspectVars: FetchInspectVars = async () => undefined
+    const fetchInspectVars: FetchInspectVars = (params) => realFetchInspectVars(params)
+    const registerFetchInspectVars = (nextFetchInspectVars: FetchInspectVars) => {
+      realFetchInspectVars = nextFetchInspectVars
+    }
+    const { queryClient } = createConsoleQueryWrapper()
+    seedToolProviders(queryClient, {
+      builtInTools: [],
+      customTools: [],
+      workflowTools: [],
+      mcpTools: [],
     })
+    queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+    const lastRunKey =
+      consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryKey({
+        input: { params: { app_id: 'app-1', node_id: 'node-1' } },
+      })
+    queryClient.setQueryData(lastRunKey, { id: 'last-run-1', status: 'succeeded' })
+
+    return {
+      ...renderHook(() => useChatWithRealInspector(config, registerFetchInspectVars), {
+        resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
+        nodes: [inspectNode],
+        queryClient,
+        initialStoreState,
+        hooksStoreProps: { handleRun: mockHandleRun, fetchInspectVars },
+      }),
+      lastRunKey,
+      queryClient,
+    }
+  }
+
+  function setupAndSend(
+    config: Parameters<typeof useChat>[0] = {},
+    initialStoreState: Parameters<typeof renderChat>[1] = {},
+  ) {
+    const hook = renderChat(config, initialStoreState)
     act(() => {
       hook.result.current.handleSend(
         { query: 'test' },
@@ -206,27 +301,46 @@ describe('useChat – handleSend SSE callbacks', () => {
   })
 
   describe('onCompleted', () => {
-    it('should call fetchInspectVars and invalidAllLastRun when not paused', async () => {
-      const { result } = setupAndSend()
+    it('refreshes real inspector state and invalidates cached last-run data when not paused', async () => {
+      const { lastRunKey, queryClient, result, store } = setupAndSend()
       expect(result.current.isResponding).toBe(true)
       await act(async () => {
         await capturedCallbacks.onCompleted(false)
       })
       expect(result.current.isResponding).toBe(false)
-      expect(mockFetchInspectVars).toHaveBeenCalledWith({})
-      expect(mockInvalidAllLastRun).toHaveBeenCalled()
+      await waitFor(() =>
+        expect(store.getState().nodesWithInspectVars).toEqual([
+          expect.objectContaining({
+            nodeId: 'node-1',
+            vars: [expect.objectContaining({ id: 'var-1', value: 'completed' })],
+          }),
+        ]),
+      )
+      await waitFor(() =>
+        expect(queryClient.getQueryData(lastRunKey)).toEqual({
+          id: 'last-run-2',
+          status: 'succeeded',
+        }),
+      )
     })
 
-    it('should not call fetchInspectVars when workflow is paused', async () => {
-      const { store, result } = setupAndSend()
-      store.setState({
-        workflowRunningData: baseRunningData({ result: { status: WorkflowRunningStatus.Paused } }),
-      })
+    it('leaves inspector and last-run data unchanged when workflow is paused', async () => {
+      const { lastRunKey, queryClient, result, store } = setupAndSend(
+        {},
+        {
+          workflowRunningData: baseRunningData({
+            result: { status: WorkflowRunningStatus.Paused },
+          }),
+        },
+      )
       await act(async () => {
         await capturedCallbacks.onCompleted(false)
       })
-      expect(mockFetchInspectVars).not.toHaveBeenCalled()
-      expect(mockInvalidAllLastRun).not.toHaveBeenCalled()
+      expect(store.getState().nodesWithInspectVars).toEqual([])
+      expect(queryClient.getQueryData(lastRunKey)).toEqual({
+        id: 'last-run-1',
+        status: 'succeeded',
+      })
       expect(result.current.isResponding).toBe(false)
     })
 
@@ -277,10 +391,7 @@ describe('useChat – handleSend SSE callbacks', () => {
           onCancel(cancelSuggested)
           return Promise.resolve({ data: ['suggestion1'] })
         })
-      const hook = renderHook(
-        () => useChat({ suggested_questions_after_answer: { enabled: true } }),
-        { resource: { kind: 'app', appId: 'app-1', mode: 'workflow' } },
-      )
+      const hook = renderChat({ suggested_questions_after_answer: { enabled: true } })
 
       mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
         capturedCallbacks = callbacks as SSECallbacks
@@ -306,10 +417,7 @@ describe('useChat – handleSend SSE callbacks', () => {
 
     it('should set suggestedQuestions to empty array when fetch fails', async () => {
       const mockGetSuggested = vi.fn().mockRejectedValue(new Error('fail'))
-      const hook = renderHook(
-        () => useChat({ suggested_questions_after_answer: { enabled: true } }),
-        { resource: { kind: 'app', appId: 'app-1', mode: 'workflow' } },
-      )
+      const hook = renderChat({ suggested_questions_after_answer: { enabled: true } })
 
       mockHandleRun.mockImplementation((_params: unknown, callbacks: unknown) => {
         capturedCallbacks = callbacks as SSECallbacks
@@ -455,6 +563,170 @@ describe('useChat – handleSend SSE callbacks', () => {
   })
 
   describe('onWorkflowFinished', () => {
+    it('shows the answer from an external run snapshot that also contains files', () => {
+      const { result } = setupAndSend()
+      startWorkflow()
+      act(() => {
+        capturedCallbacks.onExternalWorkflowSnapshot(
+          { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+          [
+            {
+              id: 'external-execution',
+              node_id: 'external',
+              status: 'paused',
+              process_data: { external_invocation_id: 'invocation-1' },
+            },
+          ],
+        )
+      })
+      expect(result.current.isResponding).toBe(true)
+      act(() => {
+        capturedCallbacks.onExternalWorkflowSnapshot(
+          {
+            id: 'wfr-1',
+            status: 'succeeded',
+            inputs: {},
+            outputs: { answer: 'Actual remote answer', files: [] },
+            graph: {},
+          },
+          [
+            {
+              id: 'external-execution',
+              node_id: 'external',
+              status: 'succeeded',
+              process_data: { external_invocation_id: 'invocation-1' },
+            },
+          ],
+        )
+      })
+      const answer = result.current.chatList.find(
+        (item) => item.isAnswer && !item.isOpeningStatement,
+      )
+      expect(answer?.workflowProcess?.status).toBe('succeeded')
+      expect(answer?.workflowProcess?.tracing[0]?.status).toBe('succeeded')
+      expect(answer?.content).toBe('Actual remote answer')
+      expect(result.current.isResponding).toBe(false)
+    })
+
+    it('preserves streamed moderated text when the snapshot only contains the raw answer', () => {
+      const { result } = setupAndSend({
+        sensitive_word_avoidance: { enabled: true, config: { outputs_config: { enabled: true } } },
+      })
+      startWorkflow()
+      act(() => {
+        capturedCallbacks.onMessageReplace({ answer: 'Moderated reply' })
+        capturedCallbacks.onExternalWorkflowSnapshot(
+          {
+            id: 'wfr-1',
+            status: 'succeeded',
+            inputs: {},
+            outputs: { answer: 'Raw remote answer' },
+            graph: {},
+          },
+          [],
+        )
+      })
+
+      const answer = result.current.chatList.find((item) => item.isAnswer)
+      expect(answer?.content).toBe('Moderated reply')
+    })
+
+    it.each(['paused', 'normal'])(
+      'waits for the moderated reply when the saved message is %s and empty',
+      async (status) => {
+        vi.useFakeTimers()
+        try {
+          fetchMessage
+            .mockResolvedValueOnce({ workflow_run_id: 'wfr-1', status, answer: '' })
+            .mockResolvedValueOnce({
+              workflow_run_id: 'wfr-1',
+              status: 'normal',
+              answer: 'Moderated reply',
+            })
+          const { result } = setupAndSend({
+            sensitive_word_avoidance: {
+              enabled: true,
+              config: { outputs_config: { enabled: true } },
+            },
+          })
+          startWorkflow({ message_id: 'message-1' })
+          let complete: ReturnType<SSECallbacks['onCompleted']>
+          await act(async () => {
+            capturedCallbacks.onExternalWorkflowSnapshot(
+              { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+              [],
+            )
+            capturedCallbacks.onExternalWorkflowSnapshot(
+              {
+                id: 'wfr-1',
+                status: 'succeeded',
+                inputs: {},
+                outputs: { answer: 'Raw remote answer', files: [] },
+                graph: {},
+              },
+              [],
+            )
+            complete = capturedCallbacks.onCompleted(false)
+          })
+
+          expect(result.current.chatList.find((item) => item.isAnswer)?.content).toBe('')
+          expect(result.current.isResponding).toBe(true)
+          expect(fetchMessage).toHaveBeenCalledWith(
+            { params: { app_id: 'app-1', message_id: 'message-1' } },
+            { signal: expect.any(AbortSignal) },
+          )
+
+          await act(async () => {
+            await vi.runOnlyPendingTimersAsync()
+            await complete
+          })
+
+          expect(result.current.chatList.find((item) => item.isAnswer)?.content).toBe(
+            'Moderated reply',
+          )
+          expect(result.current.isResponding).toBe(false)
+          expect(fetchMessage).toHaveBeenCalledTimes(2)
+        } finally {
+          vi.useRealTimers()
+        }
+      },
+    )
+
+    it('discards a saved reply that arrives after the preview restarts', async () => {
+      const savedMessage = createDeferred<{
+        workflow_run_id: string
+        status: string
+        answer: string
+      }>()
+      fetchMessage.mockReturnValueOnce(savedMessage.promise)
+      const { result } = setupAndSend({
+        sensitive_word_avoidance: { enabled: true, config: { outputs_config: { enabled: true } } },
+      })
+      startWorkflow({ message_id: 'message-1' })
+      let complete: ReturnType<SSECallbacks['onCompleted']>
+      act(() => {
+        capturedCallbacks.onExternalWorkflowSnapshot(
+          { id: 'wfr-1', status: 'succeeded', outputs: { answer: 'Raw answer', files: [] } },
+          [],
+        )
+        complete = capturedCallbacks.onCompleted(false)
+      })
+      expect(fetchMessage).toHaveBeenCalledOnce()
+      act(() => result.current.handleRestart())
+
+      await act(async () => {
+        savedMessage.resolve({
+          workflow_run_id: 'wfr-1',
+          status: 'normal',
+          answer: 'Previous reply',
+        })
+        await complete
+      })
+
+      expect(result.current.chatList).toEqual([])
+      expect(result.current.isResponding).toBe(false)
+    })
+
     it('should update workflow process status', () => {
       const { result } = setupAndSend()
       startWorkflow()
@@ -529,20 +801,21 @@ describe('useChat – handleSend SSE callbacks', () => {
   )
 
   describe('onNodeStarted / onNodeRetry / onNodeFinished', () => {
-    it('should update existing tracing entry with same node_id', () => {
+    it('replays the same execution without duplicating its trace or losing extras', () => {
       const { result } = setupAndSend()
       startWorkflow()
-      startNode('node-1', 'trace-1')
-      startNode('node-1', 'trace-1-v2')
+      startNode('node-1', 'trace-1', { extras: { icon: 'saved-icon' } })
+      startNode('node-1', 'trace-1', { extras: {} })
 
       const answer = result.current.chatList.find(
         (item) => item.isAnswer && !item.isOpeningStatement,
       )
       expect(answer!.workflowProcess!.tracing).toHaveLength(1)
       const trace = answer!.workflowProcess!.tracing[0]
-      expect(trace!.id).toBe('trace-1-v2')
+      expect(trace!.id).toBe('trace-1')
       expect(trace!.node_id).toBe('node-1')
       expect(trace!.status).toBe('running')
+      expect(trace!.extras).toEqual({ icon: 'saved-icon' })
     })
 
     it('should push retry data to tracing', () => {
@@ -612,40 +885,115 @@ describe('useChat – handleSend SSE callbacks', () => {
     })
   })
 
+  it.each(['iteration', 'parallel iteration', 'loop'] as const)(
+    'keeps the input for each %s round in the preview trace',
+    (mode) => {
+      const { container, events } = createMultiRoundTrace(mode)
+      const { result } = setupAndSend()
+      startWorkflow()
+      const isLoop = mode === 'loop'
+
+      act(() => {
+        const start = isLoop ? capturedCallbacks.onLoopStart : capturedCallbacks.onIterationStart
+        const finish = isLoop ? capturedCallbacks.onLoopFinish : capturedCallbacks.onIterationFinish
+        start({ data: container })
+        for (const { type, data } of events) {
+          if (type === 'started') capturedCallbacks.onNodeStarted({ data })
+          else capturedCallbacks.onNodeFinished({ data })
+        }
+        finish({ data: container })
+      })
+
+      const traces = result.current.chatList.find((item) => item.isAnswer)!.workflowProcess!.tracing
+      const t = withSelectorKey((key: string) => key, 'workflow') as WorkflowTranslate
+      const [formatted] = formatNodeList(traces, t)
+      const rounds = isLoop ? formatted!.details : getIterationResultList(formatted!, traces)
+      expect(rounds?.map(([node]) => node?.inputs.arg1)).toEqual([1, 2, 3])
+    },
+  )
+
   it.each([undefined, { parallel_id: 'p1' }])(
-    'accumulates agent logs by message ID without losing metadata: %j',
+    'accumulates agent logs for the matching execution without losing metadata: %j',
     (metadata) => {
       const { result } = setupAndSend()
       startWorkflow()
+      startNode('agent-node', 'trace-agent-first')
       startNode('agent-node', 'trace-agent', { execution_metadata: metadata })
+      const logData = { node_id: 'agent-node', node_execution_id: 'trace-agent' }
       act(() => {
         capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-1', data: { text: 'initial' } },
+          data: { ...logData, id: 'log-1', data: { text: 'initial' } },
         })
         capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-2', data: { text: 'second' } },
+          data: { ...logData, id: 'log-2', data: { text: 'second' } },
         })
         capturedCallbacks.onAgentLog({
-          data: { node_id: 'agent-node', message_id: 'log-1', data: { text: 'updated' } },
+          data: { ...logData, id: 'log-1', data: { text: 'updated' } },
         })
       })
-      const trace = result.current.chatList.find((item) => item.isAnswer)!.workflowProcess!
-        .tracing[0]!
-      expect(trace.execution_metadata).toEqual({
+      const [first, current] = result.current.chatList.find((item) => item.isAnswer)!
+        .workflowProcess!.tracing
+      expect(first!.execution_metadata?.agent_log).toBeUndefined()
+      expect(current!.execution_metadata).toEqual({
         ...metadata,
         agent_log: [
-          { node_id: 'agent-node', message_id: 'log-1', data: { text: 'updated' } },
-          { node_id: 'agent-node', message_id: 'log-2', data: { text: 'second' } },
+          { ...logData, message_id: 'log-1', data: { text: 'updated' } },
+          { ...logData, message_id: 'log-2', data: { text: 'second' } },
         ],
       })
     },
   )
 
+  it('routes Agent v2 tool snapshots to workflowAgentActivities without touching tracing', () => {
+    const { result } = setupAndSend()
+    startWorkflow()
+    startNode('agent-node', 'trace-agent', { execution_metadata: { parallel_id: 'p1' } })
+    act(() => {
+      capturedCallbacks.onAgentLog({
+        data: {
+          node_id: 'agent-node',
+          node_execution_id: 'exec-1',
+          id: 'run-1:call-1',
+          label: 'shell_run',
+          status: 'running',
+          data: {
+            tool_call_id: 'call-1',
+            tool_name: 'shell_run',
+            tool_input: '{"command":"ls"}',
+            tool_output: '',
+            node_title: 'Agent',
+          },
+          metadata: { agent_node_version: '2', kind: 'tool' },
+        },
+      })
+    })
+    const answer = result.current.chatList.find(
+      (item) => item.isAnswer && !item.isOpeningStatement,
+    )!
+    expect(answer.workflowAgentActivities).toHaveLength(1)
+    expect(answer.workflowAgentActivities![0]).toMatchObject({
+      id: 'run-1:call-1',
+      node_execution_id: 'exec-1',
+      status: 'running',
+    })
+    const trace = answer.workflowProcess!.tracing[0]!
+    expect(trace.execution_metadata).toEqual({ parallel_id: 'p1' })
+  })
+
   describe('onHumanInputRequired', () => {
-    it('should add form data to humanInputFormDataList', () => {
+    it('adds the pending form and pauses only its execution', () => {
       const { result } = setupAndSend()
       startWorkflow()
-      startNode('human-node', 'trace-human')
+      startNode('human-node', 'prior-form', { node_type: BlockEnum.HumanInput, loop_id: 'loop' })
+      act(() => {
+        capturedCallbacks.onNodeFinished({
+          data: { id: 'prior-form', node_id: 'human-node', status: NodeRunningStatus.Succeeded },
+        })
+      })
+      startNode('human-node', 'form-human-node', {
+        node_type: BlockEnum.HumanInput,
+        loop_id: 'loop',
+      })
 
       act(() => {
         capturedCallbacks.onHumanInputRequired({
@@ -665,10 +1013,10 @@ describe('useChat – handleSend SSE callbacks', () => {
       expect(answer!.humanInputFormDataList).toHaveLength(1)
       expect(answer!.humanInputFormDataList![0]!.node_id).toBe('human-node')
       expect(answer!.humanInputFormDataList![0]!.form_token).toBe('token-1')
-      expect(answer!.workflowProcess!.tracing[0]).toMatchObject({
-        node_id: 'human-node',
-        status: 'paused',
-      })
+      expect(answer!.workflowProcess!.tracing).toMatchObject([
+        { id: 'prior-form', status: NodeRunningStatus.Succeeded },
+        { id: 'form-human-node', status: NodeRunningStatus.Paused },
+      ])
     })
 
     it('should update existing form for same node_id', () => {
@@ -795,6 +1143,44 @@ describe('useChat – handleSend SSE callbacks', () => {
   })
 
   describe('onWorkflowPaused', () => {
+    it('keeps the external wait through snapshot reads until a human input pause', () => {
+      const { result } = setupAndSend()
+      startWorkflow()
+      const reasons = [
+        { TYPE: 'external_wait', node_id: 'external', execution_id: 'external-execution' },
+      ]
+      const pausedRun = { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} }
+      const externalExecution = {
+        id: 'external-execution',
+        node_id: 'external',
+        node_type: 'agent',
+        status: 'paused',
+        process_data: null,
+      }
+      const workflowProcess = () =>
+        result.current.chatList.find((item) => item.isAnswer)?.workflowProcess
+
+      act(() => {
+        capturedCallbacks.onWorkflowPaused({ data: { reasons } })
+        capturedCallbacks.onExternalWorkflowSnapshot(pausedRun, [externalExecution])
+      })
+      expect(workflowProcess()).toMatchObject({ status: 'paused', pauseReasons: reasons })
+
+      act(() => {
+        capturedCallbacks.onExternalWorkflowSnapshot(pausedRun, [
+          { ...externalExecution, process_data: { external_invocation_id: 'invocation-1' } },
+          {
+            id: 'human-execution',
+            node_id: 'approval',
+            node_type: 'human-input',
+            status: 'paused',
+          },
+        ])
+      })
+      expect(workflowProcess()?.status).toBe('paused')
+      expect(workflowProcess()?.pauseReasons).toBeUndefined()
+    })
+
     it('should set status to Paused', () => {
       const { result } = setupAndSend()
       startWorkflow()

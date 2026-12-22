@@ -4,6 +4,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { useFileScanEnabled } from '@/features/file-scan/provider-types'
 
 export type IntegrationHeader = {
   description: string
@@ -18,7 +19,8 @@ export const getPluginCategoryBySection = (section: IntegrationSection) => {
 }
 
 export function useIntegrationNav(section: IntegrationSection) {
-  const { t } = useTranslation(['common', 'plugin', 'workflow', 'navigation'])
+  const { t } = useTranslation(['common', 'plugin', 'workflow', 'navigation', 'fileScan'])
+  const fileScanEnabled = useFileScanEnabled()
   const providerItem = useMemo<IntegrationSidebarNavItemData>(
     () => ({
       section: 'provider',
@@ -47,6 +49,19 @@ export function useIntegrationNav(section: IntegrationSection) {
     }),
     [t],
   )
+  // Malware scanners only exist in workspaces that have the feature turned on.
+  const fileScanItem = useMemo<IntegrationSidebarNavItemData | null>(
+    () =>
+      fileScanEnabled
+        ? {
+            section: 'file-scan',
+            label: t(($) => $['settings.title'], { ns: 'fileScan' }),
+            icon: 'i-ri-shield-check-line',
+            iconClassName: 'size-4',
+          }
+        : null,
+    [fileScanEnabled, t],
+  )
   const toolItems = useMemo<IntegrationSidebarNavItemData[]>(() => {
     const items: IntegrationSidebarNavItemData[] = [
       {
@@ -54,7 +69,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         label: t(($) => $['toolsPage.toolPlugin'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-tools',
         iconClassName: 'h-[14px] w-[12.5px]',
-        className: 'pl-8',
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationToolPluginNav,
       },
     ]
@@ -65,7 +79,6 @@ export function useIntegrationNav(section: IntegrationSection) {
         label: 'MCP',
         icon: 'i-custom-vender-integrations-mcp',
         iconClassName: 'h-[14.5px] w-[13.5px]',
-        className: 'pl-8',
         stepByStepTourTarget: STEP_BY_STEP_TOUR_TARGETS.integrationMcpNav,
       },
       {
@@ -73,14 +86,12 @@ export function useIntegrationNav(section: IntegrationSection) {
         label: t(($) => $['common.workflowAsTool'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-workflow-as-tool',
         iconClassName: 'size-4',
-        className: 'pl-8',
       },
       {
         section: 'custom-tool',
         label: t(($) => $['settings.swaggerAPIAsTool'], { ns: 'navigation' }),
         icon: 'i-custom-vender-integrations-custom-tool',
         iconClassName: 'h-[14.5px] w-[12.5px]',
-        className: 'pl-8',
       },
     )
 
@@ -110,13 +121,15 @@ export function useIntegrationNav(section: IntegrationSection) {
     ],
     [t],
   )
-  const activeItem = [
-    providerItem,
+  const remainingItems = [
     dataSourceItem,
-    ...toolItems,
     ...secondaryItems,
     customEndpointItem,
-  ].find((item) => item.section === section)
+    ...(fileScanItem ? [fileScanItem] : []),
+  ]
+  const activeItem = [providerItem, ...toolItems, ...remainingItems].find(
+    (item) => item.section === section,
+  )
   const integrationHeader = useMemo<IntegrationHeader | null>(() => {
     switch (section) {
       case 'builtin':
@@ -143,6 +156,11 @@ export function useIntegrationNav(section: IntegrationSection) {
         return {
           title: t(($) => $['settings.customEndpoint'], { ns: 'navigation' }),
           description: t(($) => $['apiBasedExtensionPage.description'], { ns: 'common' }),
+        }
+      case 'file-scan':
+        return {
+          title: t(($) => $['settings.title'], { ns: 'fileScan' }),
+          description: t(($) => $['settings.description'], { ns: 'fileScan' }),
         }
       case 'data-source':
         return {
@@ -173,8 +191,10 @@ export function useIntegrationNav(section: IntegrationSection) {
     activeItem,
     customEndpointItem,
     dataSourceItem,
+    fileScanItem,
     integrationHeader,
     providerItem,
+    remainingItems,
     secondaryItems,
     toolItems,
   }

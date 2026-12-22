@@ -161,18 +161,6 @@ export const zProviderNotInitializeError = zErrorResponse.and(
 )
 
 /**
- * ProviderNotSupportSpeechToTextError
- *
- * Provider not support speech to text.
- */
-export const zProviderNotSupportSpeechToTextError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_speech_to_text'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * ProviderQuotaExceededError
  *
  * Your quota for Dify Hosted Model Provider has been exhausted. Please go to Settings -> Model Provider to complete your own provider credentials.
@@ -193,18 +181,6 @@ export const zSpeechToTextDisabledError = zErrorResponse.and(
   z.object({
     code: z.literal('speech_to_text_disabled'),
     status: z.literal(400),
-  }),
-)
-
-/**
- * AgentVersionNotFoundError
- *
- * Agent config version not found.
- */
-export const zAgentVersionNotFoundError = zErrorResponse.and(
-  z.object({
-    code: z.literal('agent_version_not_found_error'),
-    status: z.literal(404),
   }),
 )
 
@@ -236,6 +212,8 @@ export const zUnsupportedAudioTypeError = zErrorResponse.and(
  * ChatMessageExplorePayload
  */
 export const zChatMessageExplorePayload = z.object({
+  connection_revision: z.uuid().nullish(),
+  connections: z.record(z.string(), z.uuid().nullable()).nullish(),
   conversation_id: z.string().nullish(),
   files: z.array(z.record(z.string(), z.unknown())).nullish(),
   inputs: z.record(z.string(), z.unknown()),
@@ -243,6 +221,42 @@ export const zChatMessageExplorePayload = z.object({
   query: z.string(),
   retriever_from: z.string().optional().default('explore_app'),
 })
+
+/**
+ * ConnectionConfigurationInvalidError
+ *
+ * The connection is not compatible with this tool configuration.
+ */
+export const zConnectionConfigurationInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_configuration_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * ConnectionCredentialsInvalidError
+ *
+ * Invalid credentials for this provider.
+ */
+export const zConnectionCredentialsInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_credentials_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * ConnectionRequiredError
+ *
+ * Select a connection for every required tool before running.
+ */
+export const zConnectionRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_required'),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * NotChatAppError
@@ -257,6 +271,42 @@ export const zNotChatAppError = zErrorResponse.and(
 )
 
 /**
+ * ConnectionNotFoundError
+ *
+ * Connection not found.
+ */
+export const zConnectionNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * ConnectionConflictError
+ *
+ * Connection changed during the operation.
+ */
+export const zConnectionConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * ConnectionReauthorizationRequiredError
+ *
+ * The OAuth client changed or is unavailable. Start authorization again.
+ */
+export const zConnectionReauthorizationRequiredError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_reauthorization_required'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * RateLimitError
  *
  * Rate Limit Error
@@ -265,6 +315,18 @@ export const zRateLimitError = zErrorResponse.and(
   z.object({
     code: z.literal('rate_limit_error'),
     status: z.literal(429),
+  }),
+)
+
+/**
+ * CredentialCheckUnavailableError
+ *
+ * Credential validation is temporarily unavailable.
+ */
+export const zCredentialCheckUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('credential_check_unavailable'),
+    status: z.literal(503),
   }),
 )
 
@@ -299,6 +361,24 @@ export const zNotCompletionAppError = zErrorResponse.and(
 )
 
 /**
+ * InstalledConnectionConfigurationPayload
+ */
+export const zInstalledConnectionConfigurationPayload = z.object({
+  connection_revision: z.uuid(),
+  connections: z.record(z.string(), z.uuid().nullable()),
+  conversation_id: z.uuid().nullish(),
+})
+
+/**
+ * InstalledConnectionPreflightPayload
+ */
+export const zInstalledConnectionPreflightPayload = z.object({
+  connection_revision: z.uuid(),
+  connections: z.record(z.string(), z.uuid().nullable()),
+  conversation_id: z.uuid().nullish(),
+})
+
+/**
  * ConversationCursorNotFoundError
  *
  * The conversation cursor is not in the current list. Refresh the list and try again.
@@ -313,7 +393,7 @@ export const zConversationCursorNotFoundError = zErrorResponse.and(
 /**
  * ConversationNotFoundError
  *
- * The conversation was not found for this account and app.
+ * The conversation was not found for this user and app.
  */
 export const zConversationNotFoundError = zErrorResponse.and(
   z.object({
@@ -476,28 +556,11 @@ export const zTextToAudioPayload = z.object({
 })
 
 /**
- * AudioBinaryResponse
+ * InstalledAppWorkflowRunPayload
  */
-export const zAudioBinaryResponse = z.custom<Blob | File>(
-  (value) => value instanceof Blob || value instanceof File,
-)
-
-/**
- * ProviderNotSupportTextToSpeechError
- *
- * Provider does not support text to speech.
- */
-export const zProviderNotSupportTextToSpeechError = zErrorResponse.and(
-  z.object({
-    code: z.literal('provider_not_support_text_to_speech'),
-    status: z.literal(400),
-  }),
-)
-
-/**
- * WorkflowRunPayload
- */
-export const zWorkflowRunPayload = z.object({
+export const zInstalledAppWorkflowRunPayload = z.object({
+  connection_revision: z.uuid().nullish(),
+  connections: z.record(z.string(), z.uuid().nullable()).nullish(),
   files: z
     .array(
       z.union([
@@ -547,6 +610,26 @@ export const zNotWorkflowAppError = zErrorResponse.and(
   }),
 )
 
+/**
+ * ConnectionRevisionChangeDetails
+ */
+export const zConnectionRevisionChangeDetails = z.object({
+  connection_revision: z.uuid().nullable(),
+})
+
+/**
+ * ConnectionRevisionChangedError
+ *
+ * The connection requirements changed. Refresh and confirm again.
+ */
+export const zConnectionRevisionChangedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('connection_revision_changed'),
+    details: zConnectionRevisionChangeDetails.optional(),
+    status: z.literal(409),
+  }),
+)
+
 export const zAnyJsonValue = z.unknown()
 
 /**
@@ -583,12 +666,137 @@ export const zSystemParameters = z.object({
 })
 
 /**
- * Parameters
+ * IconType
+ *
+ * Supported App and Site icon representations.
  */
-export const zParameters = z.object({
+export const zIconType = z.enum(['emoji', 'image', 'link'])
+
+/**
+ * AppMode
+ */
+export const zAppMode = z.enum([
+  'advanced-chat',
+  'agent',
+  'agent-chat',
+  'channel',
+  'chat',
+  'completion',
+  'rag-pipeline',
+  'workflow',
+])
+
+/**
+ * InstalledAppInfoResponse
+ */
+export const zInstalledAppInfoResponse = z.object({
+  description: z.string(),
+  icon: z.string().nullable(),
+  icon_background: z.string().nullable(),
+  icon_type: zIconType.nullable(),
+  icon_url: z.string().nullable(),
+  id: z.string(),
+  mode: zAppMode,
+  name: z.string(),
+  use_icon_as_answer_icon: z.boolean(),
+})
+
+/**
+ * InstalledAppResponse
+ */
+export const zInstalledAppResponse = z.object({
+  app: zInstalledAppInfoResponse,
+  app_owner_tenant_id: z.string(),
+  editable: z.boolean(),
+  id: z.string(),
+  is_pinned: z.boolean(),
+  last_used_at: z.int().nullable(),
+})
+
+/**
+ * InstalledAppListResponse
+ */
+export const zInstalledAppListResponse = z.object({
+  has_more: z.boolean(),
+  installed_apps: z.array(zInstalledAppResponse),
+  next_cursor: z.string().nullable(),
+})
+
+/**
+ * ConnectionCredentialStatus
+ *
+ * Last known credential lifecycle state, not readiness for a particular node.
+ *
+ * Keep the existing storage values. App-specific Client mismatches and unbinding
+ * must never be written back as a global credential state change.
+ */
+export const zConnectionCredentialStatus = z.enum(['connected', 'invalid', 'reconnect_required'])
+
+/**
+ * ConnectionCredentialType
+ */
+export const zConnectionCredentialType = z.enum(['api-key', 'oauth2'])
+
+/**
+ * EndUserConnectionResponse
+ */
+export const zEndUserConnectionResponse = z.object({
+  account_label: z.string().nullable(),
+  created_at: z.int(),
+  credential_status: zConnectionCredentialStatus.nullable(),
+  credential_type: zConnectionCredentialType,
+  expires_at: z.int().nullable(),
+  id: z.string(),
+  last_active_at: z.int().nullable(),
+  manual_revocation_required_on_expiry: z.boolean().optional().default(false),
+  name: z.string(),
+  provider: z.string(),
+  updated_at: z.int(),
+})
+
+/**
+ * EndUserConnectionListResponse
+ */
+export const zEndUserConnectionListResponse = z.object({
+  data: z.array(zEndUserConnectionResponse),
+  has_more: z.boolean(),
+  next_cursor: z.string().nullable(),
+})
+
+/**
+ * ConnectionConfigurationResponse
+ */
+export const zConnectionConfigurationResponse = z.object({
+  connections: z.record(z.string(), zEndUserConnectionResponse.nullable()),
+  reauthorization_required: z.boolean(),
+})
+
+/**
+ * WebAppConnectionRequirement
+ */
+export const zWebAppConnectionRequirement = z.object({
+  allowed_credential_types: z.array(zConnectionCredentialType),
+  icon: z.string(),
+  icon_dark: z.string().nullable(),
+  node_id: z.string(),
+  node_ids: z.array(z.string()),
+  plugin_unique_identifier: z.string(),
+  provider: z.string(),
+  provider_label: z.string(),
+  purpose: z.string(),
+  title: z.string(),
+  verified: z.boolean(),
+})
+
+/**
+ * InstalledAppParametersResponse
+ */
+export const zInstalledAppParametersResponse = z.object({
   annotation_reply: z.object({
     enabled: z.boolean().optional(),
   }),
+  connection_requirements: z.array(zWebAppConnectionRequirement),
+  connection_revision: z.string().nullable(),
   file_upload: z.object({
     allowed_file_extensions: z.array(z.string()).optional(),
     allowed_file_types: z
@@ -610,12 +818,18 @@ export const zParameters = z.object({
     enabled: z.boolean().optional(),
   }),
   opening_statement: z.string().nullish(),
+  requires_end_user_connections: z.boolean(),
   retriever_resource: z.object({
     enabled: z.boolean().optional(),
   }),
   sensitive_word_avoidance: z.object({
     enabled: z.boolean().optional(),
   }),
+  show_thoughts: z
+    .object({
+      enabled: z.boolean().optional(),
+    })
+    .optional(),
   speech_to_text: z.object({
     enabled: z.boolean().optional(),
   }),
@@ -925,77 +1139,16 @@ export const zParameters = z.object({
 })
 
 /**
- * IconType
+ * NodeConnectionStatus
+ *
+ * The current selection's effective status for one published Tool node.
  */
-export const zIconType = z.enum(['emoji', 'image', 'link'])
-
-/**
- * AppMode
- */
-export const zAppMode = z.enum([
-  'advanced-chat',
-  'agent',
-  'agent-chat',
-  'channel',
-  'chat',
-  'completion',
-  'rag-pipeline',
-  'workflow',
+export const zNodeConnectionStatus = z.enum([
+  'connected',
+  'disconnected',
+  'invalid',
+  'reconnect_required',
 ])
-
-/**
- * InstalledAppInfoResponse
- */
-export const zInstalledAppInfoResponse = z.object({
-  description: z.string(),
-  icon: z.string().nullable(),
-  icon_background: z.string().nullable(),
-  icon_type: zIconType.nullable(),
-  icon_url: z.string().nullable(),
-  id: z.string(),
-  mode: zAppMode,
-  name: z.string(),
-  use_icon_as_answer_icon: z.boolean(),
-})
-
-/**
- * InstalledAppResponse
- */
-export const zInstalledAppResponse = z.object({
-  app: zInstalledAppInfoResponse,
-  app_owner_tenant_id: z.string(),
-  editable: z.boolean(),
-  id: z.string(),
-  is_pinned: z.boolean(),
-  last_used_at: z.int().nullable(),
-})
-
-/**
- * InstalledAppListResponse
- */
-export const zInstalledAppListResponse = z.object({
-  has_more: z.boolean(),
-  installed_apps: z.array(zInstalledAppResponse),
-  next_cursor: z.string().nullable(),
-})
-
-/**
- * AgentThought
- */
-export const zAgentThought = z.object({
-  answer: z.string().nullish(),
-  chain_id: z.string().nullish(),
-  created_at: z.int().nullish(),
-  files: z.array(z.string()),
-  id: z.string(),
-  message_id: z.string(),
-  observation: z.string().nullish(),
-  position: z.int(),
-  thought: z.string().nullish(),
-  tool: z.string().nullish(),
-  tool_input: z.string().nullish(),
-  tool_labels: zAnyJsonValue,
-})
 
 /**
  * SimpleFeedback
@@ -1044,6 +1197,86 @@ export const zSavedMessageInfiniteScrollPagination = z.object({
 })
 
 /**
+ * AuthReasonCode
+ */
+export const zAuthReasonCode = z.enum([
+  'credential_expired',
+  'credential_invalid',
+  'credential_revoked',
+  'provider_network_error',
+  'provider_rate_limited',
+  'provider_timeout',
+  'provider_unavailable',
+])
+
+/**
+ * CredentialCheckStatus
+ *
+ * Outcome of a single provider check, separate from stored credential state.
+ */
+export const zCredentialCheckStatus = z.enum([
+  'invalid',
+  'temporarily_unavailable',
+  'unsupported',
+  'valid',
+])
+
+/**
+ * CredentialCheckResult
+ */
+export const zCredentialCheckResult = z.object({
+  checked_at: z.int(),
+  reason_code: zAuthReasonCode.nullable(),
+  retryable: z.boolean(),
+  status: zCredentialCheckStatus,
+})
+
+/**
+ * ConnectionPreflightStatus
+ */
+export const zConnectionPreflightStatus = z.object({
+  check: zCredentialCheckResult.nullable(),
+  connection_id: z.string().nullable(),
+  node_id: z.string(),
+  status: zNodeConnectionStatus.nullable(),
+})
+
+/**
+ * InstalledConnectionPreflightResponse
+ */
+export const zInstalledConnectionPreflightResponse = z.object({
+  connection_revision: z.string(),
+  connections: z.array(zConnectionPreflightStatus),
+  ready: z.boolean().readonly(),
+})
+
+/**
+ * ExecutionContentType
+ */
+export const zExecutionContentType = z.enum(['human_input'])
+
+/**
+ * KnowledgeFsCitation
+ *
+ * Immutable evidence identity; no signed URLs, tokens or storage keys.
+ */
+export const zKnowledgeFsCitation = z.object({
+  artifact_hash: z.string().min(1).max(255),
+  control_space_id: z.string().length(36),
+  document_asset_id: z.string().min(1).max(512),
+  document_title: z.string().max(2000).nullish(),
+  document_version: z.int().gte(1).nullish(),
+  end_offset: z.int().gte(0).nullish(),
+  id: z.string().regex(/^kfs_[a-f0-9]{32}$/),
+  node_id: z.string().min(1).max(512),
+  page_number: z.int().gte(0).nullish(),
+  parse_artifact_id: z.string().max(512).nullish(),
+  section_path: z.array(z.string()).max(64).optional(),
+  space_name: z.string().min(1).max(120),
+  start_offset: z.int().gte(0).nullish(),
+})
+
+/**
  * RetrieverResource
  */
 export const zRetrieverResource = z.object({
@@ -1053,12 +1286,16 @@ export const zRetrieverResource = z.object({
   dataset_id: z.uuid().nullish(),
   dataset_name: z.string().nullish(),
   doc_metadata: z.record(z.string(), zJsonValueType).nullish(),
+  document_asset_id: z.uuid().nullish(),
   document_id: z.uuid().nullish(),
   document_name: z.string().nullish(),
+  document_revision: z.int().nullish(),
+  document_version: z.int().nullish(),
   files: z.array(z.record(z.string(), zJsonValueType)).nullish(),
   hit_count: z.int().nullish(),
   id: z.uuid().optional(),
   index_node_hash: z.string().nullish(),
+  knowledge_fs_citation: zKnowledgeFsCitation.nullish(),
   message_id: z.uuid().optional(),
   page: z.int().nullish(),
   position: z.int(),
@@ -1072,9 +1309,56 @@ export const zRetrieverResource = z.object({
 })
 
 /**
- * ExecutionContentType
+ * ToolCallLimitMetadata
+ *
+ * Usage at this call's dispatch boundary and its authoritative disposition.
  */
-export const zExecutionContentType = z.enum(['human_input'])
+export const zToolCallLimitMetadata = z.object({
+  execution_status: z.enum(['executed', 'not_executed', 'unconfirmed']),
+  limit: z.int().gt(0),
+  reason: z.enum(['call_limit_reached', 'duplicate_tool_call']).nullish(),
+  tool_identity: z.string().min(1),
+  used: z.int().gte(0),
+})
+
+/**
+ * AgentToolActivity
+ *
+ * One native tool call's application-owned, persistable display metadata.
+ *
+ * Native call identity is independent of its display name and the SQL thought
+ * row. Tool inputs, credentials and successful observations remain outside
+ * this sidecar; ``error`` is a bounded failure description for display.
+ * Missing metadata on older thoughts conveys no execution or quota claim.
+ */
+export const zAgentToolActivity = z.object({
+  call_limit: zToolCallLimitMetadata.nullish(),
+  error: z.string().nullish(),
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  status: z.enum(['cancelled', 'failed', 'not_executed', 'running', 'started', 'succeeded']),
+  tool_call_id: z.string().min(1),
+  tool_name: z.string().min(1),
+})
+
+/**
+ * AgentThought
+ */
+export const zAgentThought = z.object({
+  answer: z.string().nullish(),
+  chain_id: z.string().nullish(),
+  created_at: z.int().nullish(),
+  files: z.array(z.string()),
+  id: z.string(),
+  message_id: z.string(),
+  observation: z.string().nullish(),
+  position: z.int(),
+  thought: z.string().nullish(),
+  tool: z.string().nullish(),
+  tool_activity: zAgentToolActivity.nullish(),
+  tool_input: z.string().nullish(),
+  tool_labels: zAnyJsonValue,
+})
 
 export const zJsonValue = z.unknown()
 
@@ -1214,6 +1498,7 @@ export const zHumanInputFormDefinition = z.object({
   form_content: z.string(),
   form_id: z.string(),
   form_token: z.string().nullish(),
+  form_version: z.enum(['1', '2']).optional().default('1'),
   inputs: z.array(zFormInputConfig).optional(),
   node_id: z.string(),
   node_title: z.string(),
@@ -1268,6 +1553,14 @@ export const zExploreMessageInfiniteScrollPagination = z.object({
   data: z.array(zExploreMessageListItem),
   has_more: z.boolean(),
   limit: z.int(),
+})
+
+/**
+ * InstalledConnectionPreflightResponse
+ */
+export const zInstalledConnectionPreflightResponseWritable = z.object({
+  connection_revision: z.string(),
+  connections: z.array(zConnectionPreflightStatus),
 })
 
 /**
@@ -1347,7 +1640,21 @@ export const zGetInstalledAppsQuery = z.object({
   app_id: z.string().optional(),
   cursor: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
+  mode: z
+    .enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ])
+    .optional()
+    .default('all'),
   name: z.string().max(100).optional(),
+  sort_by: z.enum(['earliest_created', 'last_modified', 'recently_created']).optional(),
 })
 
 /**
@@ -1374,6 +1681,10 @@ export const zPatchInstalledAppsByInstalledAppIdPath = z.object({
  * Success
  */
 export const zPatchInstalledAppsByInstalledAppIdResponse = zSimpleResultMessageResponse
+
+export const zPostInstalledAppsByInstalledAppIdAudioToTextBody = z.object({
+  file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+})
 
 export const zPostInstalledAppsByInstalledAppIdAudioToTextPath = z.object({
   installed_app_id: z.uuid(),
@@ -1434,6 +1745,61 @@ export const zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopPat
  */
 export const zPostInstalledAppsByInstalledAppIdCompletionMessagesByTaskIdStopResponse =
   zSimpleResultResponse
+
+export const zGetInstalledAppsByInstalledAppIdConnectionsPath = z.object({
+  installed_app_id: z.uuid(),
+})
+
+export const zGetInstalledAppsByInstalledAppIdConnectionsQuery = z.object({
+  cursor: z.string().min(1).max(1024).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  provider: z.string().min(1).max(255).optional(),
+})
+
+/**
+ * Visible Workspace Connections
+ */
+export const zGetInstalledAppsByInstalledAppIdConnectionsResponse = zEndUserConnectionListResponse
+
+export const zGetInstalledAppsByInstalledAppIdConnectionsConfigurationPath = z.object({
+  installed_app_id: z.uuid(),
+})
+
+export const zGetInstalledAppsByInstalledAppIdConnectionsConfigurationQuery = z.object({
+  conversation_id: z.uuid().optional(),
+})
+
+/**
+ * Saved member choices
+ */
+export const zGetInstalledAppsByInstalledAppIdConnectionsConfigurationResponse =
+  zConnectionConfigurationResponse
+
+export const zPutInstalledAppsByInstalledAppIdConnectionsConfigurationBody =
+  zInstalledConnectionConfigurationPayload
+
+export const zPutInstalledAppsByInstalledAppIdConnectionsConfigurationPath = z.object({
+  installed_app_id: z.uuid(),
+})
+
+/**
+ * Member choices saved
+ */
+export const zPutInstalledAppsByInstalledAppIdConnectionsConfigurationResponse =
+  zConnectionConfigurationResponse
+
+export const zPostInstalledAppsByInstalledAppIdConnectionsPreflightBody =
+  zInstalledConnectionPreflightPayload
+
+export const zPostInstalledAppsByInstalledAppIdConnectionsPreflightPath = z.object({
+  installed_app_id: z.uuid(),
+})
+
+/**
+ * Connection readiness
+ */
+export const zPostInstalledAppsByInstalledAppIdConnectionsPreflightResponse =
+  zInstalledConnectionPreflightResponse
 
 export const zGetInstalledAppsByInstalledAppIdConversationsPath = z.object({
   installed_app_id: z.uuid(),
@@ -1568,7 +1934,7 @@ export const zGetInstalledAppsByInstalledAppIdParametersPath = z.object({
 /**
  * Success
  */
-export const zGetInstalledAppsByInstalledAppIdParametersResponse = zParameters
+export const zGetInstalledAppsByInstalledAppIdParametersResponse = zInstalledAppParametersResponse
 
 export const zGetInstalledAppsByInstalledAppIdSavedMessagesPath = z.object({
   installed_app_id: z.uuid(),
@@ -1615,9 +1981,11 @@ export const zPostInstalledAppsByInstalledAppIdTextToAudioPath = z.object({
 /**
  * Success
  */
-export const zPostInstalledAppsByInstalledAppIdTextToAudioResponse = zAudioBinaryResponse
+export const zPostInstalledAppsByInstalledAppIdTextToAudioResponse = z
+  .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+  .nullable()
 
-export const zPostInstalledAppsByInstalledAppIdWorkflowsRunBody = zWorkflowRunPayload
+export const zPostInstalledAppsByInstalledAppIdWorkflowsRunBody = zInstalledAppWorkflowRunPayload
 
 export const zPostInstalledAppsByInstalledAppIdWorkflowsRunPath = z.object({
   installed_app_id: z.uuid(),

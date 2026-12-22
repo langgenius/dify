@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -27,7 +27,7 @@ export default function ResourceSelector({
   const { t } = useTranslation(['common', 'accountSettings'])
   const [resourceTab, setResourceTab] = useState<ResourceTab>('all')
   const [resourceSearchText, setResourceSearchText] = useState('')
-  const debouncedResourceSearch = useDebounce(resourceSearchText.trim(), { wait: 300 })
+  const debouncedResourceSearch = useDebouncedValue(resourceSearchText.trim(), 300)
   const appsQuery = useInfiniteQuery(
     consoleQuery.apps.get.infiniteOptions({
       input: (page) => ({
@@ -119,7 +119,7 @@ export default function ResourceSelector({
     return (
       <div
         key={key}
-        className={`relative mx-2 my-0.5 flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-state-base-hover ${index < candidates.length - 1 ? 'after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:border-b after:border-divider-subtle' : ''}`}
+        className={`relative mx-2 my-0.5 flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-start hover:bg-state-base-hover ${index < candidates.length - 1 ? 'after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:border-b after:border-divider-subtle' : ''}`}
       >
         <span
           aria-hidden
@@ -150,12 +150,7 @@ export default function ResourceSelector({
 
     return (
       <div className="flex justify-center border-b border-divider-subtle p-2">
-        <Button
-          size="small"
-          variant="tertiary"
-          disabled={isFetchingNextPage}
-          onClick={fetchNextPage}
-        >
+        <Button size="sm" variant="tertiary" disabled={isFetchingNextPage} onClick={fetchNextPage}>
           {t(($) => $['resourceAccessToken.loadMore'], { ns: 'accountSettings' })}
         </Button>
       </div>
@@ -206,7 +201,7 @@ export default function ResourceSelector({
                 value="all"
                 className="rounded-lg border-b-0 px-3 py-1.5 system-sm-medium data-active:bg-state-base-active"
               >
-                {t(($) => $['resourceAccessToken.tabAll'], { ns: 'accountSettings' })}
+                {t(($) => $['resourceAccessToken.tabAllTypes'], { ns: 'accountSettings' })}
               </TabsTab>
               <TabsTab
                 value="app"

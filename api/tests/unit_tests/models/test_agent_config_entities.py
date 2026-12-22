@@ -3,6 +3,11 @@ from pydantic import ValidationError
 
 from core.workflow.file_reference import build_file_reference
 from models.agent_config_entities import (
+    AgentKnowledgeSpaceConfig,
+    AgentSoulAppFeaturesConfig,
+    AgentSoulConfig,
+    AgentSoulDifyToolConfig,
+    AgentSoulKnowledgeConfig,
     AgentSoulModelSettings,
     DeclaredArrayItem,
     DeclaredOutputChildConfig,
@@ -11,6 +16,78 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
     effective_declared_outputs,
 )
+
+
+def _dify_tool_config(**overrides: object) -> dict[str, object]:
+    return {
+        "provider_type": "plugin",
+        "provider_id": "langgenius/search/search",
+        "tool_name": "search",
+        "credential_type": "unauthorized",
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize("quota", [{}, {"max_calls_per_run": None}])
+def test_dify_tool_call_limit_defaults_to_unlimited(quota: dict[str, object]) -> None:
+    tool = AgentSoulDifyToolConfig.model_validate(_dify_tool_config(**quota))
+
+    assert tool.max_calls_per_run is None
+
+
+@pytest.mark.parametrize("limit", [1, 3, 100])
+def test_dify_tool_call_limit_survives_soul_snapshot_round_trip(limit: int) -> None:
+    soul = AgentSoulConfig.model_validate({"tools": {"dify_tools": [_dify_tool_config(max_calls_per_run=limit)]}})
+
+    restored = AgentSoulConfig.model_validate_json(soul.model_dump_json())
+
+    assert restored.tools.dify_tools[0].max_calls_per_run == limit
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.5, 3.0, "3", "", True, False, [], {}])
+def test_dify_tool_call_limit_rejects_non_positive_or_non_integer_values(limit: object) -> None:
+    with pytest.raises(ValidationError, match="max_calls_per_run"):
+        AgentSoulDifyToolConfig.model_validate(_dify_tool_config(max_calls_per_run=limit))
+
+
+@pytest.mark.parametrize("last_limit", [5, 7])
+def test_disabled_tool_preserves_last_limit_without_enabling_quota(last_limit: int) -> None:
+    soul = AgentSoulConfig.model_validate(
+        {"tools": {"dify_tools": [_dify_tool_config(max_calls_per_run=None, last_max_calls_per_run=last_limit)]}}
+    )
+
+    restored = AgentSoulConfig.model_validate_json(soul.model_dump_json())
+
+    assert restored.tools.dify_tools[0].max_calls_per_run is None
+    assert restored.tools.dify_tools[0].last_max_calls_per_run == last_limit
+
+
+@pytest.mark.parametrize("last_limit", [0, True])
+def test_last_tool_limit_requires_a_positive_integer(last_limit: object) -> None:
+    with pytest.raises(ValidationError, match="last_max_calls_per_run"):
+        AgentSoulDifyToolConfig.model_validate(_dify_tool_config(last_max_calls_per_run=last_limit))
+
+
+def test_provider_level_tool_entry_cannot_set_a_call_limit() -> None:
+    with pytest.raises(ValidationError, match="requires a concrete tool_name"):
+        AgentSoulDifyToolConfig.model_validate(_dify_tool_config(tool_name=None, max_calls_per_run=3))
+
+
+@pytest.mark.parametrize("payload", [{}, {"show_thoughts": None}, {"show_thoughts": {}}])
+def test_show_thoughts_defaults_to_disabled(payload: dict[str, object]) -> None:
+    features = AgentSoulAppFeaturesConfig.model_validate(payload)
+
+    assert features.show_thoughts is None or features.show_thoughts.enabled is False
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_show_thoughts_round_trips_in_agent_soul(enabled: bool) -> None:
+    soul = AgentSoulConfig.model_validate({"app_features": {"show_thoughts": {"enabled": enabled}}})
+
+    restored = AgentSoulConfig.model_validate_json(soul.model_dump_json())
+
+    assert restored.app_features.show_thoughts is not None
+    assert restored.app_features.show_thoughts.enabled is enabled
 
 
 def test_agent_soul_model_settings_preserves_plugin_declared_parameters() -> None:
@@ -308,3 +385,106 @@ def test_output_routes_reject_invalid_handle_identities(ids: list[str]) -> None:
         ),
     ):
         WorkflowNodeJobConfig.model_validate({"output_routes": {"routes": [{"id": id, "name": ""} for id in ids]}})
+
+
+"""KnowledgeFS authoring and historical snapshot decoding contracts."""
+
+
+def binding(**overrides: object) -> dict[str, object]:
+    return {
+        "id": "product",
+        "control_space_id": "ba0b32b1-6c20-493b-96a7-f2d0031f6ba9",
+        "name": "产品文档",
+        **overrides,
+    }
+
+
+def test_knowledge_fs_round_trip_keeps_identity_and_missing_references() -> None:
+    soul = AgentSoulConfig.model_validate({"knowledge": {"spaces": [binding(is_missing=True)]}})
+    restored = AgentSoulConfig.model_validate_json(soul.model_dump_json())
+    assert restored.knowledge == soul.knowledge
+    assert restored.knowledge.spaces[0].is_missing
+    assert restored.knowledge.sets == []
+
+
+@pytest.mark.parametrize("value", ["bad-id", "../space", "00000000-0000-0000-0000-not-a-uuid00"])
+def test_invalid_control_space_identifiers_are_rejected(value: str) -> None:
+    with pytest.raises(ValidationError):
+        AgentKnowledgeSpaceConfig.model_validate(binding(control_space_id=value))
+
+
+@pytest.mark.parametrize("field", ["id", "name"])
+@pytest.mark.parametrize("value", [" ", "line\nbreak", "null\x00byte"])
+def test_alias_and_identity_cannot_inject_control_characters(field: str, value: str) -> None:
+    with pytest.raises(ValidationError):
+        AgentKnowledgeSpaceConfig.model_validate(binding(**{field: value}))
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("id", "PRODUCT"), ("name", "产品文档"), ("control_space_id", "ba0b32b1-6c20-493b-96a7-f2d0031f6ba9")],
+)
+def test_duplicate_binding_identity_is_rejected(field: str, value: str) -> None:
+    second = binding(id="second", name="Policies", control_space_id="a84a7a42-773a-4ce1-8c30-6b932bc7d6d3")
+    second[field] = value
+    with pytest.raises(ValidationError, match="unique"):
+        AgentSoulKnowledgeConfig.model_validate({"spaces": [binding(), second]})
+
+
+def test_alias_cannot_shadow_another_stable_id() -> None:
+    with pytest.raises(ValidationError, match="shadow"):
+        AgentSoulKnowledgeConfig.model_validate(
+            {
+                "spaces": [
+                    binding(),
+                    binding(
+                        id="second",
+                        name="PRODUCT",
+                        control_space_id="a84a7a42-773a-4ce1-8c30-6b932bc7d6d3",
+                    ),
+                ]
+            }
+        )
+
+
+def test_empty_historical_knowledge_is_still_readable() -> None:
+    assert AgentSoulKnowledgeConfig.model_validate({"sets": []}).spaces == []
+
+
+def test_mixed_legacy_and_knowledge_fs_config_round_trips() -> None:
+    config = AgentSoulKnowledgeConfig.model_validate(
+        {
+            "spaces": [binding()],
+            "sets": [
+                {
+                    "id": "old",
+                    "name": "Old",
+                    "datasets": [{"id": "old-dataset"}],
+                    "query": {"mode": "generated_query"},
+                    "retrieval": {"mode": "multiple", "top_k": 5},
+                }
+            ],
+        }
+    )
+
+    assert AgentSoulKnowledgeConfig.model_validate_json(config.model_dump_json()) == config
+
+
+@pytest.mark.parametrize("overrides", [{"id": "PRODUCT"}, {"name": "产品文档"}])
+def test_mixed_bindings_cannot_share_identity(overrides: dict[str, str]) -> None:
+    with pytest.raises(ValidationError, match="unique across Agent and Classic"):
+        AgentSoulKnowledgeConfig.model_validate(
+            {
+                "spaces": [binding()],
+                "sets": [
+                    {
+                        "id": "old",
+                        "name": "Old",
+                        "datasets": [{"id": "old-dataset"}],
+                        "query": {"mode": "generated_query"},
+                        "retrieval": {"mode": "multiple", "top_k": 5},
+                        **overrides,
+                    }
+                ],
+            }
+        )

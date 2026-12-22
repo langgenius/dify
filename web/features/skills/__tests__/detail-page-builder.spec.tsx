@@ -420,7 +420,15 @@ describe('SkillDetailPage builder', () => {
     const promptInput = await screen.findByPlaceholderText(
       'skill.skillManagement.detail.builder.modifyPlaceholder',
     )
-    await user.type(promptInput, 'Update the skill{Enter}')
+    // Paste once to avoid rerendering the Builder panel for every character.
+    await user.click(promptInput)
+    await user.paste('Update the skill')
+
+    const sendButton = screen.getByRole('button', {
+      name: 'skill.skillManagement.detail.builder.send',
+    })
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    await user.keyboard('{Enter}')
 
     expect(mocks.sendSkillAssistMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -479,7 +487,14 @@ describe('SkillDetailPage builder', () => {
     const promptInput = await screen.findByPlaceholderText(
       'skill.skillManagement.detail.builder.modifyPlaceholder',
     )
-    await user.type(promptInput, 'Update the skill{Enter}')
+    await user.click(promptInput)
+    await user.paste('Update the skill')
+
+    const sendButton = screen.getByRole('button', {
+      name: 'skill.skillManagement.detail.builder.send',
+    })
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    await user.keyboard('{Enter}')
 
     expect(mocks.sendSkillAssistMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -508,7 +523,10 @@ describe('SkillDetailPage builder', () => {
     const promptInput = await screen.findByPlaceholderText(
       'skill.skillManagement.detail.builder.modifyPlaceholder',
     )
-    await user.type(promptInput, 'Update the skill{Enter}')
+    // Model fallback is independent of per-keystroke editing, which rerenders this full page.
+    await user.click(promptInput)
+    await user.paste('Update the skill')
+    await user.keyboard('{Enter}')
 
     expect(mocks.sendSkillAssistMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -601,10 +619,16 @@ describe('SkillDetailPage builder', () => {
         { timeout: 5000 },
       ),
     )
-    const dialog = await screen.findByRole('dialog', {
-      name: 'modelProvider.modelProvider.modelSettings',
-    })
-    const temperature = await within(dialog).findByRole('spinbutton', { name: 'Temperature' })
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'modelProvider.modelProvider.modelSettings' },
+      { timeout: 5000 },
+    )
+    const temperature = await within(dialog).findByRole(
+      'spinbutton',
+      { name: 'Temperature' },
+      { timeout: 5000 },
+    )
     await user.clear(temperature)
     await user.type(temperature, '1.2')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.close' }))
@@ -827,7 +851,7 @@ describe('SkillDetailPage builder', () => {
     renderSkillDetailPage()
 
     await user.click(
-      await screen.findByRole('button', {
+      await screen.findByRole('radio', {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
@@ -860,7 +884,7 @@ describe('SkillDetailPage builder', () => {
     renderSkillDetailPage()
 
     await user.click(
-      await screen.findByRole('button', {
+      await screen.findByRole('radio', {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
@@ -1008,7 +1032,7 @@ describe('SkillDetailPage builder', () => {
     renderSkillDetailPage()
 
     await user.click(
-      await screen.findByRole('button', {
+      await screen.findByRole('radio', {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
@@ -1088,7 +1112,7 @@ describe('SkillDetailPage builder', () => {
     await user.click(await screen.findByText('references'))
     await user.click(await screen.findByText('refund-policy.md'))
     await user.click(
-      screen.getByRole('button', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+      screen.getByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
     )
     expect(getSourceEditor()).toHaveValue('# Refund Policy\n')
     expect(mocks.saveDraftFileMutationFn).not.toHaveBeenCalled()

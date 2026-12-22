@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.agent import (
     Agent,
@@ -34,7 +35,7 @@ from models.agent_config_entities import (
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import WorkflowRunTriggeredFrom
 from models.model import App
 from models.workflow import (
     WorkflowNodeExecutionModel,
@@ -70,7 +71,7 @@ def _workflow_run(
     nodes: list[dict[str, Any]] | None = None,
     graph: str | None = None,
 ) -> WorkflowRun:
-    return WorkflowRun(
+    workflow_run = WorkflowRun(
         id=run_id,
         workflow_id=workflow_id,
         tenant_id=tenant_id,
@@ -88,9 +89,10 @@ def _workflow_run(
         total_steps=0,
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
-        created_at=datetime(2024, 1, 1, tzinfo=UTC),
         finished_at=None,
     )
+    workflow_run.created_at = datetime(2024, 1, 1, tzinfo=UTC)
+    return workflow_run
 
 
 def _execution(
@@ -109,7 +111,7 @@ def _execution(
     workflow_id: str = "workflow-1",
     workflow_run_id: str = "run-1",
 ) -> WorkflowNodeExecutionModel:
-    return WorkflowNodeExecutionModel(
+    execution = WorkflowNodeExecutionModel(
         tenant_id=tenant_id,
         app_id=app_id,
         workflow_id=workflow_id,
@@ -128,11 +130,12 @@ def _execution(
         elapsed_time=0,
         execution_metadata=json.dumps(execution_metadata) if execution_metadata is not None else None,
         index=index,
-        created_at=created_at or datetime.now(UTC),
         created_by_role=CreatorUserRole.ACCOUNT,
         created_by="account-1",
         finished_at=finished_at,
     )
+    execution.created_at = created_at or datetime.now(UTC)
+    return execution
 
 
 def _agent_v2_node(*, node_id: str = "agent-node-1", title: str = "My Agent") -> dict[str, Any]:
@@ -177,7 +180,7 @@ def session_for(sqlite_session: Session) -> SessionFor:
     return create_session
 
 
-def _stub_binding_resolver(*, declared_outputs: list[DeclaredOutputConfig]):
+def _stub_binding_resolver(*, declared_outputs: list[DeclaredOutputConfig]) -> MagicMock:
     """Build a fake ``WorkflowAgentBindingResolver`` whose ``.resolve`` returns
     a binding with ``node_job_config_dict.declared_outputs``."""
     binding = WorkflowAgentNodeBinding(
@@ -525,7 +528,7 @@ def test_file_output_preview_endpoint_returns_full_value_with_signed_url(session
     assert preview.value["preview_url"] == "https://signed.example/x.pdf"
 
 
-def test_resolve_preview_url_uses_standard_file_factory():
+def test_resolve_preview_url_uses_standard_file_factory() -> None:
     file_payload = {
         "transfer_method": "tool_file",
         "reference": build_file_reference(record_id="550e8400-e29b-41d4-a716-446655440000"),

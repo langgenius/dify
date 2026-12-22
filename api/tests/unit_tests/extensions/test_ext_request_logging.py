@@ -8,7 +8,7 @@ from flask import Flask, Response
 
 from extensions import ext_request_logging
 from extensions.ext_request_logging import _is_content_type_json, _log_request_finished, init_app
-from tests.unit_tests.config_override import apply_config_overrides
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def test_is_content_type_json() -> None:
@@ -339,3 +339,21 @@ class TestRequestFinishedInfoAccessLine:
             # The fields are space separated; ensure a standalone '-' appears
             assert " - " in msg or msg.endswith(" -")
             assert "tid-no-start" in msg
+
+
+@pytest.mark.usefixtures("enable_request_logging")
+def test_binding_lookup_keeps_only_access_metadata(caplog: pytest.LogCaptureFixture) -> None:
+    app = Flask(__name__)
+    init_app(app)
+    path = "/inner/api/knowledge-fs/tidb-binding"
+
+    @app.post(path)
+    def credentials() -> dict[str, str]:
+        return {"sealed": "sensitive-binding"}
+
+    caplog.set_level(logging.DEBUG, logger=ext_request_logging.logger.name)
+    with app.test_client() as client:
+        assert client.post(path, json={"tenant_id": "private-tenant"}).status_code == 200
+    assert path in caplog.text
+    assert "private-tenant" not in caplog.text
+    assert "sensitive-binding" not in caplog.text

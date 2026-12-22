@@ -2,11 +2,13 @@
 
 import json
 from collections.abc import Callable, Generator, Iterator
+from contextlib import nullcontext
 from typing import cast
 from unittest.mock import Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+import httpx
 import pytest
 import yaml
 from blinker import Namespace
@@ -17,7 +19,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
-from extensions.application_services.app import AppServices
+from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
+from extensions.application_services.app import AppServices, build_roster_agent_package_importer
+from extensions.ext_storage import storage
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -31,21 +35,27 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_config_entities import AgentSoulConfig
+from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
-from services.agent.roster_service import AgentRosterService
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway
-from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
+from services.app.console_gateway import (
+    AppLifecycleGateway,
+    AppTransferGateway,
+    EnterpriseConsoleAppAccess,
+    require_undeployed_app,
+)
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
+from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.entities.app_entities import (
     AppExportOptions,
@@ -59,13 +69,16 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
 )
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
+from services.errors.enterprise import EnterpriseServiceError
+from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from services.workflow_service import WorkflowService
-from tests.unit_tests.audio_runtime_fixtures import record_calls
-from tests.unit_tests.model_factories import make_account, make_tenant, make_upload_file
-from tests.unit_tests.rbac_fakes import RBACDomain
+from tests.helpers.unit.audio_runtime_fixtures import record_calls
+from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file, make_workflow
+from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
 @pytest.mark.parametrize(("mode", "include_inline"), [(AppMode.WORKFLOW, False), (AppMode.ADVANCED_CHAT, True)])
@@ -99,12 +112,12 @@ def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
             id=workflow_id,
             tenant_id=tenant_id,
             app_id=app_id,
-            type=WorkflowType.from_app_mode(mode).value,
+            type=WorkflowType.from_app_mode(mode),
             version=Workflow.VERSION_DRAFT,
             graph=json.dumps(graph),
-            features=json.dumps({}),
-            environment_variables=[],
-            conversation_variables=[],
+            _features=json.dumps({}),
+            _environment_variables=[],
+            _conversation_variables=[],
             created_by=actor_id,
         )
         roster = Agent(
@@ -226,7 +239,11 @@ def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
             assert bindings[node_id].agent_id == roster_id
             assert bindings[node_id].current_snapshot_id == roster_snapshot_id
         for node_id in node_ids:
-            assert bindings[node_id].node_job_config_dict == source_jobs[node_id]
+            copied_job = WorkflowNodeJobConfig.model_validate(bindings[node_id].node_job_config_dict)
+            source_job = WorkflowNodeJobConfig.model_validate(source_jobs[node_id])
+            assert str(UUID(copied_job.session_generation)) == copied_job.session_generation
+            assert copied_job.session_generation != source_job.session_generation
+            assert copied_job == source_job.model_copy(update={"session_generation": copied_job.session_generation})
         if include_inline:
             binding = bindings["inline"]
             assert binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
@@ -353,12 +370,12 @@ def test_copy_finishes_transactions_before_external_access(
         calls.append("read_access")
         if missing_settings:
             raise ValueError("No settings")
-        return WebAppSettings(accessMode="private")
+        return WebAppSettings(accessMode="public")
 
     def set_access(app_id: str, access_mode: str) -> None:
         assert not copy_connections
         assert app_id == copied_id
-        assert access_mode == ("public" if missing_settings else "private")
+        assert access_mode == ("private" if missing_settings else "public")
         with sqlite_session_factory() as session:
             assert session.get(App, copied_id) is not None
         calls.append("write_access")
@@ -463,6 +480,56 @@ def test_only_cloud_version_export_consults_workspace_plan(
     assert calls == (["workspace"] if edition == DeploymentEdition.CLOUD else [])
 
 
+@pytest.mark.parametrize(
+    ("answer", "refusal"),
+    [
+        ({"deletable": True}, None),
+        ({"deletable": False, "reason": "deployed"}, AppStillDeployedError),
+        ({}, AppDeploymentCheckError),
+        (None, AppDeploymentCheckError),
+        ({"deletable": "yes"}, AppDeploymentCheckError),
+        (EnterpriseServiceError("down", status_code=500), AppDeploymentCheckError),
+        (httpx.ReadTimeout("slow"), AppDeploymentCheckError),
+    ],
+)
+def test_enterprise_decides_whether_an_app_is_deployed(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    answer: object,
+    refusal: type[Exception] | None,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    asked: list[tuple[str, str, object]] = []
+
+    def send(method: str, endpoint: str, *, json: object, timeout: float) -> object:
+        assert timeout <= 2
+        asked.append((method, endpoint, json))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", send)
+
+    with pytest.raises(refusal) if refusal else nullcontext():
+        require_undeployed_app("app-1")
+    assert asked == [("POST", "/app-deploy/lifecycle/app-deletable", {"appId": "app-1"})]
+
+
+@pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.CLOUD])
+def test_only_enterprise_deploys_apps(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Only Enterprise is asked about deployments")
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", unexpected)
+    require_undeployed_app("app-1")
+
+
 def test_access_mode_batch_validates_completeness(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:
     monkeypatch.setattr("services.app.console_gateway.SystemFeatureService.is_webapp_auth_enabled", lambda: True)
     monkeypatch.setattr(
@@ -504,12 +571,20 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
                 opened[-1].execute(select(App))
             return f"kind: app\napp: {{mode: {mode}}}"
 
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=factory),
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     context = RequestContext("request", None, "actor", workspace)
@@ -537,6 +612,7 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
 def test_real_dsl_export_releases_connection_before_plugin_request(
     sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, mode: AppMode, remote_fails: bool, surface: str
 ) -> None:
+    """Export model-backed Apps without holding SQL connections during plugin I/O, including failures."""
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False, close_resets_only=False)
     app_id, workspace, actor = str(uuid4()), str(uuid4()), str(uuid4())
     with factory.begin() as session:
@@ -550,14 +626,45 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
                     app_id=app_id,
                     type=WorkflowType.WORKFLOW,
                     version=Workflow.VERSION_DRAFT,
-                    graph='{"nodes":[],"edges":[]}',
-                    features="{}",
+                    graph=json.dumps(
+                        {
+                            "nodes": [
+                                {
+                                    "id": "llm",
+                                    "data": {
+                                        "type": "llm",
+                                        "title": "LLM",
+                                        "model": {
+                                            "provider": "langgenius/openai/openai",
+                                            "name": "example",
+                                            "mode": "chat",
+                                        },
+                                        "prompt_template": [{"role": "system", "text": "Example"}],
+                                        "context": {"enabled": False},
+                                    },
+                                }
+                            ],
+                            "edges": [],
+                        }
+                    ),
+                    _features="{}",
                     created_by=actor,
                 )
             )
         elif mode == AppMode.AGENT:
-            AgentRosterService(session).create_backing_agent_for_app(
-                tenant_id=workspace, account_id=actor, app_id=app_id, name="Example"
+            create_backing_agent_for_app(
+                session,
+                tenant_id=workspace,
+                account_id=actor,
+                app_id=app_id,
+                name="Example",
+                initial_soul=AgentSoulConfig(
+                    model=AgentSoulModelConfig(
+                        plugin_id="langgenius/openai",
+                        model_provider="langgenius/openai/openai",
+                        model="example",
+                    )
+                ),
             )
         else:
             config = AppModelConfig(app_id=app_id, model='{"provider":"langgenius/openai/openai","name":"example"}')
@@ -576,6 +683,7 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
 
     def fetch_plugins(_self: PluginInstaller, tenant_id: str, plugin_ids: list[str]) -> list[PluginInstallation]:
         assert tenant_id == workspace
+        assert plugin_ids == ["langgenius/openai"]
         assert not checked_out, "Plugin daemon I/O must run after returning the database connection"
         calls.append(plugin_ids)
         if remote_fails:
@@ -583,12 +691,20 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         return []
 
     monkeypatch.setattr(PluginInstaller, "fetch_plugin_installation_by_ids", fetch_plugins)
+    workspace_skills = build_workspace_skill_reader(database_client=factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=factory),
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     exports = AppExportService(
@@ -663,10 +779,7 @@ def test_console_package_export_preserves_icons_without_holding_database_connect
         calls.append("plugins")
         return []
 
-    monkeypatch.setattr(
-        "services.app_package_service.AgentPackageResourceExporter",
-        lambda: AgentPackageResourceExporter(storage_backend=Storage()),
-    )
+    monkeypatch.setattr("services.app_package_service.storage", Storage())
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", dependencies)
     exported = app_services.console.export(context, app_id, AppExportOptions())
     assert not isinstance(exported, str)
@@ -715,7 +828,7 @@ def test_console_package_import_forwards_archive_and_closes_it(
         return Import(id="import-1", status=status)
 
     monkeypatch.setattr(AppDslService, "import_app", import_app)
-    with AppPackageService().export(dsl=dsl, name="Example") as exported:
+    with AppPackageService().export(dsl=dsl, name="Example", workflow_tools=[]) as exported:
         result = app_services.console.import_app(context, AppImportParams(mode="yaml-content"), source=exported.archive)
     assert result.status == status
     assert len(archives) == 1
@@ -754,6 +867,50 @@ def test_dsl_import_forwards_only_a_guarded_draft_hash(
     assert forwarded == [draft_hash]
 
 
+@pytest.mark.parametrize(
+    ("enter", "expected"),
+    [
+        (
+            lambda services, context, _app_id, params: services.imports.import_app(
+                context, params, preserve_agent_bindings=True
+            ),
+            [True],
+        ),
+        (lambda services, context, _app_id, params: services.console.import_app(context, params), [False]),
+        (
+            lambda services, context, app_id, _params: services.console.copy(
+                context, app_id, CopyAppParams(name="Copy")
+            ),
+            [True],
+        ),
+    ],
+    ids=["imports-on", "console", "copy"],
+)
+def test_import_forwards_preserve_agent_bindings_per_entry(
+    app_services: AppServices,
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    enter: Callable[[AppServices, RequestContext, str, AppImportParams], object],
+    expected: list[bool],
+) -> None:
+    monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
+    config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
+    context, app_id = copy_source
+    forwarded: list[bool] = []
+
+    def import_app(_dsl: AppDslService, *, preserve_agent_bindings: bool, **_kwargs: object) -> Import:
+        forwarded.append(preserve_agent_bindings)
+        return Import(id="import-1", status=ImportStatus.FAILED)
+
+    monkeypatch.setattr(AppDslService, "import_app", import_app)
+    params = AppImportParams(mode="yaml-content", yaml_content="kind: app\n")
+
+    enter(app_services, context, app_id, params)
+
+    assert forwarded == expected
+
+
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
 def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
     sqlite_session_factory: sessionmaker[Session],
@@ -773,9 +930,13 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
     # The app event handlers reach the Flask-bound database; this test only checks the saved draft.
     monkeypatch.setattr("services.workflow_service.app_draft_workflow_was_synced", Namespace().signal("synced"))
 
-    AppLifecycleGateway(session_factory=sqlite_session_factory).create_draft(context, app_id)
+    AppLifecycleGateway(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    ).create_draft(context, app_id)
 
     assert [sync["graph"] for sync in syncs] == [console_gateway._STARTER_DRAFT_GRAPHS[mode]]
+    assert syncs[0]["serialize_creation"] is True
     assert syncs[0]["graph"] is not console_gateway._STARTER_DRAFT_GRAPHS[mode]
     with sqlite_session_factory() as session:
         draft = session.scalar(
@@ -783,6 +944,32 @@ def test_create_draft_saves_the_starter_graph_of_the_apps_mode(
         )
         assert draft is not None
         assert draft.graph_dict == console_gateway._STARTER_DRAFT_GRAPHS[mode]
+
+
+def test_create_draft_keeps_an_existing_first_save(
+    sqlite_session_factory: sessionmaker[Session],
+    copy_source: tuple[RequestContext, str],
+) -> None:
+    context, app_id = copy_source
+    graph: dict[str, object] = {"nodes": [{"id": "existing-start", "data": {"type": "start"}}], "edges": []}
+    with sqlite_session_factory.begin() as session:
+        app = session.get(App, app_id)
+        assert app is not None
+        app.mode = AppMode.WORKFLOW
+        draft = make_workflow(workflow_id=str(uuid4()), app_id=app.id, tenant_id=app.tenant_id, graph=graph)
+        session.add(draft)
+
+    AppLifecycleGateway(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    ).create_draft(context, app_id)
+
+    with sqlite_session_factory() as session:
+        stored = session.scalars(
+            select(Workflow).where(Workflow.app_id == app_id, Workflow.version == Workflow.VERSION_DRAFT)
+        ).one()
+        assert stored.id == draft.id
+        assert stored.graph_dict == graph
 
 
 def test_chatflow_starter_draft_is_start_llm_answer_as_the_editor_saves_it() -> None:
@@ -801,6 +988,7 @@ def test_chatflow_starter_draft_is_start_llm_answer_as_the_editor_saves_it() -> 
         ("llm-answer", "llm", "source", "answer", "target"),
     ]
     assert graph["nodes"][2]["data"]["answer"] == "{{#llm.text#}}"
+    assert graph["nodes"][1]["data"]["model"]["completion_params"] == {}
     assert json.loads(json.dumps(graph))["nodes"][1]["data"]["model"]["mode"] == "chat"
 
 
@@ -808,11 +996,12 @@ def test_workflow_starter_draft_is_empty() -> None:
     assert console_gateway._STARTER_DRAFT_GRAPHS[AppMode.WORKFLOW] == {"nodes": [], "edges": []}
 
 
+@pytest.mark.parametrize("webapp_auth", [False, True])
 @pytest.mark.parametrize("commit_fails", [False, True])
 @pytest.mark.parametrize("entry", ["import", "confirm", "copy"])
 @pytest.mark.parametrize("status", list(ImportStatus))
 @pytest.mark.parametrize("created", [False, True])
-def test_import_creator_access_runs_after_successful_commit(
+def test_import_access_runs_after_successful_commit(
     sqlite_session_factory: sessionmaker[Session],
     copy_source: tuple[RequestContext, str],
     copy_connections: set[object],
@@ -821,6 +1010,7 @@ def test_import_creator_access_runs_after_successful_commit(
     status: ImportStatus,
     created: bool,
     commit_fails: bool,
+    webapp_auth: bool,
 ) -> None:
     context, app_id = copy_source
     result = Import(id="import", status=status, app_id=app_id, app_mode=AppMode.WORKFLOW, app_created=created)
@@ -854,29 +1044,188 @@ def test_import_creator_access_runs_after_successful_commit(
         )
         events.append("sync")
 
+    def set_access(imported_id: str, access_mode: str) -> None:
+        assert not copy_connections
+        assert (imported_id, access_mode) == (app_id, "private")
+        events.append("private")
+
     monkeypatch.setattr("services.enterprise.rbac_service.try_sync_creator_access_policy_member_bindings", sync)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(EnterpriseService.WebAppAuth, "update_app_access_mode", set_access)
+    workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
+        workspace_skills=workspace_skills,
         session_factory=sqlite_session_factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            workspace_skills=workspace_skills,
+            storage_backend=storage,
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=sqlite_session_factory,
+            repository=build_agent_app_repository(database_client=sqlite_session_factory),
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
+    import_entry = gateway.import_copy if entry == "copy" else gateway.import_dsl
     if commit_fails and status != ImportStatus.FAILED and not (entry == "copy" and status == ImportStatus.PENDING):
         if entry == "confirm":
             with pytest.raises(RuntimeError, match="commit failed"):
-                gateway.confirm_import(context, "import")
+                gateway.confirm_definition(context, "import")
         else:
             with pytest.raises(RuntimeError, match="commit failed"):
-                gateway.import_dsl(context, AppImportParams(mode="yaml-content"), as_copy=entry == "copy")
+                import_entry(context, AppImportParams(mode="yaml-content"))
         assert "sync" not in events
+        assert "private" not in events
         return
     if entry == "confirm":
-        returned, was_created = gateway.confirm_import(context, "import")
-        assert was_created is created
+        returned = gateway.confirm_definition(context, "import")
     else:
-        returned = gateway.import_dsl(context, AppImportParams(mode="yaml-content"), as_copy=entry == "copy")
+        returned = import_entry(context, AppImportParams(mode="yaml-content"))
     assert returned is result
     expected = created and status in (ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS)
     assert (events.count("sync") == 1) is expected
+    # A copy inherits its source app's access mode instead.
+    assert (events.count("private") == 1) is (expected and webapp_auth and entry != "copy")
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.parametrize("webapp_auth", [False, True])
+def test_non_console_import_makes_the_new_app_private(
+    app_services: AppServices,
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+    webapp_auth: bool,
+    confirm: bool,
+) -> None:
+    """difyctl and the enterprise inner API import through AppImportService, not the console service."""
+    context, app_id = copy_source
+    result = Import(id="import", status=ImportStatus.COMPLETED, app_id=app_id, app_created=True)
+    access_updates: list[tuple[str, str]] = []
+    monkeypatch.setattr(AppDslService, "confirm_import" if confirm else "import_app", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "update_app_access_mode",
+        lambda imported_id, access_mode: access_updates.append((imported_id, access_mode)),
+    )
+
+    if confirm:
+        app_services.imports.confirm_import(context, "import")
+    else:
+        app_services.imports.import_app(context, AppImportParams(mode="yaml-content", yaml_content="app: {}"))
+
+    assert access_updates == ([(app_id, "private")] if webapp_auth else [])
+
+
+def test_console_package_export_forwards_roster_options(
+    app_services: AppServices,
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context, app_id = copy_source
+    captured: dict[str, object] = {}
+
+    def export_app(_self: AppPackageService, **kwargs: object) -> object:
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(AppPackageService, "export_app", export_app)
+    app_services.console.export(context, app_id, AppExportOptions(format="ifpkg", preserve_agent_bindings=True))
+    assert captured["preserve_agent_bindings"] is True
+
+
+@pytest.mark.parametrize("outcome", ["disabled", "write_error", "saved"])
+def test_inherit_access_preserves_copy_contract(
+    monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain, outcome: str
+) -> None:
+    from services.enterprise.enterprise_service import EnterpriseRequest
+    from services.errors.enterprise import EnterpriseServiceError
+
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: outcome != "disabled")
+    calls: list[str] = []
+    error = EnterpriseServiceError("write failed")
+
+    def request(method: str, endpoint: str, **kwargs: object) -> dict[str, object]:
+        calls.append(method)
+        if method == "GET":
+            assert endpoint == "/webapp/access-mode/id"
+            assert kwargs["params"] == {"appId": "source"}
+            return {"accessMode": "private_all"}
+        assert method == "POST"
+        assert endpoint == "/webapp/access-mode"
+        assert kwargs["json"] == {"appId": "target", "accessMode": "private_all"}
+        if outcome == "write_error":
+            raise error
+        return {"message": "success"}
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", request)
+    gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
+    if outcome == "write_error":
+        with pytest.raises(InitialAccessNotSavedError) as raised:
+            gateway.inherit_access("source", "target")
+        assert raised.value.__cause__ is error
+    else:
+        assert gateway.inherit_access("source", "target") is None
+    assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
+
+
+@pytest.mark.parametrize(
+    ("rbac_enabled", "auto_include"),
+    [(False, True), (True, True), (True, False)],
+)
+def test_initialize_created_app_respects_auto_include_config(
+    rbac_domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    auto_include: bool,
+) -> None:
+    config_overrides(RBAC_ENABLED=rbac_enabled, RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS=auto_include)
+    rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
+        "data": [
+            {
+                "id": "binding-1",
+                "tenant_id": "tenant-1",
+                "resource_type": "app",
+                "resource_id": "app-1",
+                "account_id": "account-1",
+                "access_policy_id": "policy-creator",
+            }
+        ]
+    }
+    monkeypatch.setattr(console_gateway.initialize_created_app_rbac_access_task, "delay", rbac_domain.tasks.delay)
+
+    gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
+    context = RequestContext(
+        request_id="req-1",
+        trace_id="trace-1",
+        account_id="account-1",
+        active_workspace_id="tenant-1",
+    )
+    gateway.initialize_created_app(context, "app-1")
+
+    if not rbac_enabled:
+        assert rbac_domain.transport.requests == []
+        assert rbac_domain.tasks.queued == []
+        return
+
+    whitelist = rbac_domain.transport.requests[0]
+    assert (whitelist.method, whitelist.endpoint) == ("PUT", "/rbac/apps/whitelist")
+    assert whitelist.params == {"app_id": "app-1"}
+    assert whitelist.json == {"automatic_include_workspace_members": auto_include}
+
+    if auto_include:
+        assert len(rbac_domain.transport.requests) == 1
+        assert [(item.tenant_id, item.account_id, item.resources) for item in rbac_domain.tasks.queued] == [
+            ("tenant-1", "account-1", {"app_id": "app-1"})
+        ]
+    else:
+        assert rbac_domain.tasks.queued == []
+        assert [req.endpoint for req in rbac_domain.transport.requests] == [
+            "/rbac/apps/whitelist",
+            "/rbac/access-policies/creator-member-bindings",
+            "/rbac/apps/whitelist/members/batch",
+        ]

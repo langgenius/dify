@@ -1,7 +1,6 @@
 'use client'
-import type { FC } from 'react'
 import type { ThoughtItem, ToolInfoInThought } from '../type'
-import * as React from 'react'
+import { memo } from 'react'
 import { useLocale } from '#i18n'
 import ToolDetail from '@/app/components/base/chat/chat/answer/tool-detail'
 import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
@@ -20,7 +19,7 @@ function getValue(value: string, isValueArray: boolean, index: number) {
   return value
 }
 
-const Thought: FC<IThoughtProps> = ({ thought, isFinished }) => {
+const Thought = ({ thought, isFinished }: IThoughtProps) => {
   const language = getPluginLanguage(useLocale())
   const [toolNames, isValueArray]: [string[], boolean] = (() => {
     try {
@@ -47,4 +46,4 @@ const Thought: FC<IThoughtProps> = ({ thought, isFinished }) => {
     </div>
   )
 }
-export default React.memo(Thought)
+export default memo(Thought)

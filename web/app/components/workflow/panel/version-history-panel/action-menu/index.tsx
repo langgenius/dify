@@ -1,16 +1,10 @@
+import type { Dispatch, SetStateAction } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@langgenius/dify-ui/dropdown-menu'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useMemo, useRef } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -24,7 +18,7 @@ type ActionMenuProps = {
   isNamedVersion: boolean
   canImportExportDSL: boolean
   open: boolean
-  setOpen: React.Dispatch<React.SetStateAction<boolean>>
+  setOpen: Dispatch<SetStateAction<boolean>>
   handleClickActionMenuItem: (operation: VersionHistoryContextMenuOptions) => void
 }
 
@@ -112,7 +106,7 @@ type ActionMenuItemProps = {
 function ActionMenuItem({ item, onClick, isDestructive = false }: ActionMenuItemProps) {
   const { t } = useTranslation(['billing'])
   return (
-    <DropdownMenuItem
+    <MenuItem
       disabled={item.disabled}
       variant={isDestructive ? 'destructive' : 'default'}
       className={cn(
@@ -162,14 +156,14 @@ function ActionMenuItem({ item, onClick, isDestructive = false }: ActionMenuItem
         >
           <span
             aria-hidden
-            className="i-custom-public-common-sparkles-soft flex size-3.5 items-center bg-clip-content bg-origin-content mask-clip-content mask-origin-content py-px pl-0.75 text-components-premium-badge-indigo-text-stop-0"
+            className="i-custom-public-common-sparkles-soft flex size-3.5 items-center bg-clip-content bg-origin-content mask-clip-content mask-origin-content py-px ps-0.75 text-components-premium-badge-indigo-text-stop-0"
           />
           <span className="p-1 system-xs-medium">
             {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
           </span>
         </PremiumBadge>
       )}
-    </DropdownMenuItem>
+    </MenuItem>
   )
 }
 
@@ -177,20 +171,11 @@ function ActionMenu(props: ActionMenuProps) {
   const { isShowDelete, handleClickActionMenuItem, open, setOpen } = props
   const { deleteOperation, options } = useActionMenu(props)
   const { t } = useTranslation(['common'])
-  const triggerRef = useRef<HTMLButtonElement>(null)
-
-  function handleAction(operation: VersionHistoryContextMenuOptions) {
-    queueMicrotask(() => {
-      triggerRef.current?.focus()
-      handleClickActionMenuItem(operation)
-    })
-  }
 
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger
-        ref={triggerRef}
-        className="absolute top-1 right-1 z-10 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 data-popup-open:opacity-100 [@media(hover:none)]:opacity-100"
+    <Menu open={open} onOpenChange={setOpen}>
+      <MenuTrigger
+        className="absolute inset-e-1 top-1 z-10 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus:opacity-100 data-popup-open:opacity-100 [@media(hover:none)]:opacity-100"
         render={
           <IconButton
             size="md"
@@ -202,23 +187,26 @@ function ActionMenu(props: ActionMenuProps) {
           </IconButton>
         }
       />
-      <DropdownMenuContent
-        placement="bottom-end"
-        sideOffset={4}
+      <MenuContent
+        align="end"
         className="w-max max-w-[calc(100vw-24px)] min-w-46 shadow-shadow-shadow-5"
       >
         {options.map((option) => (
-          <ActionMenuItem key={option.key} item={option} onClick={handleAction} />
+          <ActionMenuItem key={option.key} item={option} onClick={handleClickActionMenuItem} />
         ))}
         {isShowDelete && (
           <>
-            <DropdownMenuSeparator />
-            <ActionMenuItem item={deleteOperation} isDestructive onClick={handleAction} />
+            <MenuSeparator />
+            <ActionMenuItem
+              item={deleteOperation}
+              isDestructive
+              onClick={handleClickActionMenuItem}
+            />
           </>
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      </MenuContent>
+    </Menu>
   )
 }
 
-export default React.memo(ActionMenu)
+export default memo(ActionMenu)
