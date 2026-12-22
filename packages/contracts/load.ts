@@ -72,9 +72,13 @@ export function surfaceInputs(surface: Surface): string[] {
   return [...rendererFiles, ...[...python, ...configuration].sort().map((file) => join(repo, file))]
 }
 
+/** Settings that backend models read while they define their schemas. */
+export const schemaVariables = ['DATASET_DESCRIPTION_MAX_LENGTH']
+
 /** Identifies the rendered result by the content of its inputs. */
 function surfaceRevision(surface: Surface) {
   const hash = createHash('sha256')
+  for (const name of schemaVariables) hash.update(`${name}=${process.env[name] ?? ''}\0`)
   for (const file of surfaceInputs(surface)) {
     hash.update(`${file.replace(repo, '')}\0`)
     hash.update(existsSync(file) ? readFileSync(file) : '\0missing')
@@ -94,7 +98,11 @@ function writeCache(surface: Surface, revision: string, rendered: RenderedSurfac
   renameSync(temporary, cacheFile(surface, revision))
   const outdated = readdirSync(directory)
     .filter((name) => name.endsWith('.json'))
-    .map((name) => ({ name, time: statSync(join(directory, name)).mtimeMs }))
+    .map((name) => ({
+      name,
+      // Another process may have removed the entry since it was listed.
+      time: statSync(join(directory, name), { throwIfNoEntry: false })?.mtimeMs ?? 0,
+    }))
     .sort((left, right) => right.time - left.time)
     .slice(cachedRevisions)
   for (const { name } of outdated) rmSync(join(directory, name), { force: true })

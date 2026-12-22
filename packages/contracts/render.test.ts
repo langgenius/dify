@@ -2,8 +2,9 @@ import type { SwaggerDocument } from './api-documents.ts'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vite-plus/test'
-import { loadSurface, parseContractSpecifier } from './load.ts'
+import { loadSurface, parseContractSpecifier, schemaVariables } from './load.ts'
 import { renderApi, renderConsole } from './render.ts'
+import communitySource from './surfaces/community.source.json' with { type: 'json' }
 
 const response = (name: string) => ({
   content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } },
@@ -111,4 +112,8 @@ describe('contract modules', () => {
     expect(loadSurface('enterprise').modules['orpc.gen']).toContain('export const contract')
     expect(loadSurface('enterprise-app-deploy').modules['types.gen']).toContain('RuntimeState')
   })
+})
+
+it('invalidates types and modules for the same backend settings', () => {
+  expect(communitySource.env).toEqual(expect.arrayContaining(schemaVariables))
 })
