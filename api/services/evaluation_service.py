@@ -5,12 +5,13 @@ import logging
 import math
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from contextlib import closing, suppress
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.chartsheet import Chartsheet
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
@@ -3066,13 +3067,23 @@ class EvaluationService:
         *,
         input_types: Mapping[str, str] | None = None,
     ) -> list[EvaluationDatasetInput]:
-        """Parse evaluation dataset from XLSX bytes."""
-        wb = load_workbook(io.BytesIO(xlsx_content), read_only=True)
-        ws = wb.active
-        if ws is None:
-            raise EvaluationDatasetInvalidError("XLSX file has no active worksheet.")
+        """Parse evaluation dataset from XLSX bytes.
 
-        rows = list(ws.iter_rows(values_only=True))
+        The dataset is the worksheet that was active when the file was saved.
+        Raise ``EvaluationDatasetInvalidError`` if the file cannot be read, has no
+        active worksheet, or does not follow the dataset schema.
+        """
+        try:
+            with closing(load_workbook(io.BytesIO(xlsx_content), read_only=True)) as wb:
+                ws = wb.active
+                # The active sheet can also be a chart sheet, which has no rows.
+                rows = None if ws is None or isinstance(ws, Chartsheet) else list(ws.iter_rows(values_only=True))
+        except Exception as e:
+            # openpyxl has no base error: damaged files surface as ZIP, zlib, XML, KeyError, TypeError and more.
+            raise EvaluationDatasetInvalidError("XLSX file could not be read. Upload a valid .xlsx workbook.") from e
+
+        if rows is None:
+            raise EvaluationDatasetInvalidError("XLSX file has no active worksheet.")
         if len(rows) < 2:
             raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
 
@@ -3080,10 +3091,7 @@ class EvaluationService:
         if not headers or headers[0].lower() != "index":
             raise EvaluationDatasetInvalidError("First column header must be 'index'.")
 
-        try:
-            return cls._rows_to_dataset_items(rows, input_types=input_types)
-        finally:
-            wb.close()
+        return cls._rows_to_dataset_items(rows, input_types=input_types)
 
     @classmethod
     def _parse_csv_dataset(
