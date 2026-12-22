@@ -38,12 +38,12 @@ import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
 import {
   getExternalAgentMonitoringPath,
   getExternalAgentOverviewPath,
-  getReferencedAppPath,
 } from '@/features/agent-v2/external-agent/routes'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { getReferencedAppPath } from '../../agent-references'
 import { AgentRosterTags } from './agent-roster-tags'
 import { ExternalAgentEmptyState } from './external-agent-empty-state'
 
@@ -306,13 +306,13 @@ function ExternalAgentReferencesContent({ agentId }: { agentId: string }) {
           references.data.apps.map((app) => (
             <MenuLinkItem
               key={app.app_id}
-              render={<Link href={getReferencedAppPath(app.app_id)} />}
+              render={<Link href={getReferencedAppPath(app.app_id, app.agent_id)} />}
               className="h-auto min-h-8 gap-2 py-2 system-sm-regular"
             >
               <AppIcon
                 size="xs"
                 icon={app}
-                fallback={{ content: app.mode === 'workflow' ? '🔄' : '💬' }}
+                fallback={{ content: app.agent_id ? '🤖' : app.mode === 'workflow' ? '🔄' : '💬' }}
               />
               <span className="min-w-0 wrap-break-word">{app.name}</span>
             </MenuLinkItem>

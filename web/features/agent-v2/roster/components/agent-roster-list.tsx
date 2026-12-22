@@ -29,6 +29,7 @@ import { CardStatus } from '@/app/components/base/card-status'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
+import { referencingApps } from '@/features/agent-v2/agent-references'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import useTimestamp from '@/hooks/use-timestamp'
@@ -63,7 +64,8 @@ type AgentRosterListProps = {
   onOpenTagManagement: () => void
 } & Pick<ComponentProps<'div'>, 'aria-labelledby'>
 
-type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
+type DeleteAgentDialogPayload = {
+  agent: AgentAppPartial
   fallbackFocus: RefObject<HTMLElement | null>
   adjacentFocusTargets: HTMLElement[]
 }
@@ -216,9 +218,12 @@ function AgentRosterItem({
           t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
         )
       : null
-  const referenceCount = agent.published_reference_count ?? 0
-  const publishedReferences = agent.published_references ?? []
-  const hasPublishedReferences = publishedReferences.length > 0
+  const references = referencingApps(
+    agent.id,
+    agent.published_references,
+    agent.agent_app_references,
+  )
+  const referenceCount = references.length || agent.published_reference_count || 0
   const isDraft = agent.active_config_is_published !== true
   const accessibleDescriptionIds = [
     isDraft ? draftStatusId : '',
@@ -375,10 +380,10 @@ function AgentRosterItem({
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 items-center ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {hasPublishedReferences ? (
+          {references.length > 0 ? (
             <AgentWorkflowReferencesMenu
               agentName={agent.name}
-              publishedReferences={publishedReferences}
+              references={references}
               referenceCount={referenceCount}
             />
           ) : (
@@ -480,8 +485,7 @@ export function AgentRosterList({
                 onOpenTagManagement={onOpenTagManagement}
                 onDelete={(item) => {
                   deleteDialog.openWithPayload({
-                    id: agent.id,
-                    name: agent.name,
+                    agent,
                     adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
                       sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
                     ),
@@ -602,7 +606,7 @@ export function AgentRosterList({
           >
             {payload && (
               <DeleteAgentForm
-                agentName={payload.name}
+                agent={payload.agent}
                 isPending={deletion.isPending}
                 error={
                   deletion.isError
@@ -615,7 +619,7 @@ export function AgentRosterList({
                 onSubmit={() => {
                   if (deletion.isPending) return
                   deletion.mutate(
-                    { params: { agent_id: payload.id } },
+                    { params: { agent_id: payload.agent.id } },
                     {
                       onSuccess: () => {
                         payload.fallbackFocus.current = regionRef.current

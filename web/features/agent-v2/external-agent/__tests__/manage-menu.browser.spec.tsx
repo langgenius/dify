@@ -93,6 +93,37 @@ it('owns a disabling confirmation, blocks dismissal while saving and restores fo
   expect(navigation.router.replace).not.toHaveBeenCalled()
 })
 
+// spec: agent-v2-access/count-direct-agent-app-callers-once
+it('waits for direct Agent App references before disabling', async () => {
+  const refs = hold(fake.console.externalAgents.byAgentId.references.get)
+  await setup()
+  await chooseAction('Disable agent')
+  const dialog = page.getByRole('alertdialog', { name: 'Disable agent?', exact: true })
+  const disable = dialog.getByRole('button', { name: 'Disable agent', exact: true })
+  await refs.arrived
+  await expect.element(disable).toBeDisabled()
+  refs.resolve(
+    createExternalAgentReferences({
+      apps: [
+        {
+          app_id: '33333333-3333-4333-8333-333333333333',
+          agent_id: '44444444-4444-4444-8444-444444444444',
+          name: 'Calling Agent',
+          mode: 'agent',
+          node_ids: [],
+          icon: null,
+          icon_background: null,
+          icon_type: null,
+          icon_url: null,
+        },
+      ],
+    }),
+  )
+  await expect.element(dialog).toMatchTextContent('Calling Agent')
+  await expect.element(disable).toBeEnabled()
+  expect(fake.console.externalAgents.byAgentId.enabled.put).not.toHaveBeenCalled()
+})
+
 it('enables a disabled Agent through the compact sidebar Manage button', async () => {
   asset = { ...asset, enabled: false }
   const { trigger } = await setup({ compact: true })
