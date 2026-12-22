@@ -25,12 +25,6 @@ import { generateMetadata as generateWebappSetPasswordMetadata } from '../(webap
 import { generateMetadata as generateMigrateConversationsMetadata } from '../chat/[token]/migrate-conversations/page'
 import { generateMetadata as generateCreateWorkspaceMetadata } from '../create-workspace/page'
 import { generateMetadata as generateOAuthCallbackMetadata } from '../oauth-callback/layout'
-import { generateMetadata as generateUnavailableMetadata } from '../webapp-unavailable/page'
-
-vi.mock('@/i18n/server', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/i18n/server')>()),
-  getLocaleOnServer: async () => 'en-US',
-}))
 
 vi.mock('@/service/console/server', () => ({ resolveServerConsoleApiUrl: () => null }))
 vi.mock('../(auth)/signin/sign-in-page', () => ({ default: () => null }))
@@ -74,9 +68,6 @@ describe('fixed route metadata', () => {
     await expect(
       generateProviderConnectionsMetadata({ params: Promise.resolve({ provider: 'github' }) }),
     ).resolves.toMatchObject({ title: expect.stringContaining('github') })
-    await expect(generateUnavailableMetadata()).resolves.toMatchObject({
-      robots: { index: false },
-    })
   })
 })
 

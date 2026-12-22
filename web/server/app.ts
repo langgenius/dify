@@ -48,17 +48,6 @@ export function createWebServerApp({
     return next()
   })
 
-  const exploreRedirectPaths = basePath
-    ? [`${basePath}/explore/apps`, '/explore/apps']
-    : ['/explore/apps']
-
-  for (const path of exploreRedirectPaths) {
-    app.get(path, (c) => {
-      const { search } = new URL(c.req.url)
-      return c.redirect(`${basePath || '/'}${search}`, 308)
-    })
-  }
-
   // Tabs opened on the Next.js build still request its chunks. An HTML answer would load as a
   // script without an error and leave them waiting forever.
   for (const base of basePath ? [basePath, ''] : [''])

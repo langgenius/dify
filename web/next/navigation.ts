@@ -15,10 +15,7 @@ import {
   stripBasePath,
   withBasePath,
 } from '@/utils/url-path'
-import {
-  ReadonlyURLSearchParams,
-  StandaloneRouterContext,
-} from './navigation-context'
+import { ReadonlyURLSearchParams } from './navigation-context'
 
 export type { AppRouterInstance }
 export { ReadonlyURLSearchParams } from './navigation-context'
@@ -128,55 +125,22 @@ function resolveRouterWithHistoryLocation(
   }
 }
 
-function createFallbackRouter(
-  standaloneRouter: Partial<AppRouterInstance> | null,
-): AppRouterInstance {
-  const canNavigateDocument =
-    typeof window !== 'undefined' && process.env.NODE_ENV !== 'test'
+function navigateDocument(method: 'assign' | 'replace', href: string) {
+  if (process.env.NODE_ENV === 'test') return
+  window.location[method](
+    isExternalHref(href)
+      ? href
+      : withBasePath(normalizeInternalHref(href), env.NEXT_PUBLIC_BASE_PATH),
+  )
+}
 
-  return {
-    push: (href, options) => {
-      const normalized = isExternalHref(href) ? href : normalizeInternalHref(href)
-      if (standaloneRouter?.push) {
-        standaloneRouter.push(normalized, options)
-        return
-      }
-      if (canNavigateDocument) {
-        window.location.assign(
-          isExternalHref(normalized) ? normalized : withBasePath(normalized, env.NEXT_PUBLIC_BASE_PATH),
-        )
-      }
-    },
-    replace: (href, options) => {
-      const normalized = isExternalHref(href) ? href : normalizeInternalHref(href)
-      if (standaloneRouter?.replace) {
-        standaloneRouter.replace(normalized, options)
-        return
-      }
-      if (canNavigateDocument) {
-        window.location.replace(
-          isExternalHref(normalized) ? normalized : withBasePath(normalized, env.NEXT_PUBLIC_BASE_PATH),
-        )
-      }
-    },
-    back: () => {
-      if (standaloneRouter?.back) {
-        standaloneRouter.back()
-        return
-      }
-      if (typeof window !== 'undefined') window.history.back()
-    },
-    forward: () => {
-      if (standaloneRouter?.forward) {
-        standaloneRouter.forward()
-        return
-      }
-      if (typeof window !== 'undefined') window.history.forward()
-    },
-    prefetch: (href) => {
-      standaloneRouter?.prefetch?.(href)
-    },
-  }
+/** Loads whole documents, for components that render outside the router. */
+const documentRouter: AppRouterInstance = {
+  push: (href) => navigateDocument('assign', href),
+  replace: (href) => navigateDocument('replace', href),
+  back: () => window.history.back(),
+  forward: () => window.history.forward(),
+  prefetch: () => {},
 }
 
 function useActiveRouterHooks(): AppRouterInstance {
@@ -216,13 +180,8 @@ function useActiveRouterHooks(): AppRouterInstance {
 }
 
 export function useRouter(): AppRouterInstance {
-  const standaloneRouter = useContext(StandaloneRouterContext)
   const inRouter = useInRouterContext()
-  const fallbackRouter = useMemo(
-    () => createFallbackRouter(standaloneRouter),
-    [standaloneRouter],
-  )
-  if (!inRouter) return fallbackRouter
+  if (!inRouter) return documentRouter
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   return useActiveRouterHooks()
 }

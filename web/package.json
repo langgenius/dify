@@ -25,8 +25,6 @@
     "prebuild": "pnpm --filter @dify/openapi-content-mapper build",
     "prebuild:cloudflare": "pnpm --filter @dify/openapi-content-mapper build",
     "preinstall": "npx only-allow pnpm",
-    "prepreview": "node ./scripts/build-server.ts",
-    "preview": "vp preview",
     "preview:cloudflare": "VITE_PLATFORM=cloudflare vp preview --config vite.cloudflare.config.ts",
     "start": "node ./dist/server/index.mjs",
     "test": "vp test --project unit",

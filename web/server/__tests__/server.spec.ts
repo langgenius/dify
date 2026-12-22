@@ -36,11 +36,11 @@ describe('loadServerEnvFiles', () => {
     const { loadServerEnvFiles } = await import('../load-env')
     fs.writeFileSync(
       path.join(tempDir, '.env'),
-      'NEXT_PUBLIC_API_PREFIX=http://from-dotenv/console/api\nBASE_ORIGIN=https://cloud.example\n',
+      'NEXT_PUBLIC_API_PREFIX=http://from-dotenv/console/api\n',
     )
     fs.writeFileSync(
       path.join(tempDir, '.env.production'),
-      `NEXT_PUBLIC_API_PREFIX=http://from-production/console/api\nEXPANDED_URL=\${BASE_ORIGIN}/api\nNESTED_API=$EXPANDED_URL/v1\nFALLBACK_PORT=\${UNSET_PORT:-3100}\nESCAPED_DOLLAR=\\$LITERAL\n`,
+      `NEXT_PUBLIC_API_PREFIX=http://from-production/console/api\nPASSWORD=pa$$word\n`,
     )
     fs.writeFileSync(
       path.join(tempDir, '.env.local'),
@@ -64,10 +64,7 @@ describe('loadServerEnvFiles', () => {
 
     expect(targetEnv.NEXT_PUBLIC_API_PREFIX).toBe('http://from-prod-local/console/api')
     expect(targetEnv.LOCAL_ONLY).toBe('from-local')
-    expect(targetEnv.EXPANDED_URL).toBe('https://cloud.example/api')
-    expect(targetEnv.NESTED_API).toBe('https://cloud.example/api/v1')
-    expect(targetEnv.FALLBACK_PORT).toBe('3100')
-    expect(targetEnv.ESCAPED_DOLLAR).toBe('$LITERAL')
+    expect(targetEnv.PASSWORD).toBe('pa$$word')
     expect(targetEnv.SHELL_OVERRIDE).toBe('from-shell')
   })
 })
@@ -268,13 +265,6 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(docRes.status).toBe(200)
     expect(await docRes.text()).toContain('data-base-path="/dify"')
 
-    const exploreRedirectRes = await worker.fetch(
-      new Request('https://example.com/dify/explore/apps?pricing=open'),
-      workerEnv,
-    )
-    expect(exploreRedirectRes.status).toBe(308)
-    expect(exploreRedirectRes.headers.get('location')).toBe('/dify?pricing=open')
-
     const trailingRefreshRes = await worker.fetch(
       new Request('https://example.com/dify/auth/refresh/?redirect_url=%2Fapps'),
       workerEnv,
@@ -347,113 +337,9 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
       vi.unstubAllEnvs()
     }
   })
-
-  it('resolves dist/client from both direct dist/server and split dist/server/assets chunk directories', async () => {
-    const { resolveDefaultClientDistDir } = await import('../node-app')
-    const distRoot = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-dist-layout-'))
-
-    try {
-      const builtClientDir = path.join(distRoot, 'dist/client')
-      const builtServerDir = path.join(distRoot, 'dist/server')
-      const builtServerAssetsDir = path.join(distRoot, 'dist/server/assets')
-      fs.mkdirSync(builtClientDir, { recursive: true })
-      fs.mkdirSync(builtServerAssetsDir, { recursive: true })
-      fs.writeFileSync(path.join(builtClientDir, 'index.html'), '<!doctype html><html></html>')
-
-      expect(resolveDefaultClientDistDir(builtServerDir, '/unrelated')).toBe(builtClientDir)
-      expect(resolveDefaultClientDistDir(builtServerAssetsDir, '/unrelated')).toBe(builtClientDir)
-    } finally {
-      fs.rmSync(distRoot, { recursive: true, force: true })
-    }
-  })
 })
 
-describe('spaDevPlugin preview server', () => {
-  it('injects runtime HTML data attributes and serves basePath routes during Vite preview', async () => {
-    const http = await import('node:http')
-    const typeSafeUrl = await import('node:url')
-    const { preview } = await import('vite-plus')
-    const { spaDevPlugin } = await import('../../plugins/vite/spa-html')
-
-    const httpGet = (url: string) =>
-      new Promise<{
-        status: number
-        headers: import('node:http').IncomingHttpHeaders
-        body: string
-      }>((resolve, reject) => {
-        http
-          .get(url, (res) => {
-            const chunks: Uint8Array[] = []
-            res.on('data', (chunk: Uint8Array) => chunks.push(chunk))
-            res.on('end', () => {
-              const total = chunks.reduce((sum, c) => sum + c.byteLength, 0)
-              const merged = new Uint8Array(total)
-              let offset = 0
-              for (const c of chunks) {
-                merged.set(c, offset)
-                offset += c.byteLength
-              }
-              resolve({
-                status: res.statusCode ?? 0,
-                headers: res.headers,
-                body: new TextDecoder().decode(merged),
-              })
-            })
-          })
-          .on('error', reject)
-      })
-
-    const webRoot = path.resolve(path.dirname(typeSafeUrl.fileURLToPath(import.meta.url)), '../..')
-    const previewRoot = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-preview-'))
-    const previewClientDir = path.join(previewRoot, 'dist/client')
-    fs.mkdirSync(path.join(previewClientDir, 'assets'), { recursive: true })
-    fs.writeFileSync(
-      path.join(previewClientDir, 'index.html'),
-      '<!doctype html><html><head></head><body><div id="root"></div></body></html>',
-    )
-    fs.writeFileSync(path.join(previewClientDir, 'assets/app-123.js'), 'console.log("preview-ok")')
-
-    const previousBasePath = process.env.NEXT_PUBLIC_BASE_PATH
-    const previousApiPrefix = process.env.NEXT_PUBLIC_API_PREFIX
-    process.env.NEXT_PUBLIC_BASE_PATH = '/dify'
-    process.env.NEXT_PUBLIC_API_PREFIX = 'http://preview-api:5001/console/api'
-
-    let previewServer: Awaited<ReturnType<typeof preview>> | undefined
-    try {
-      previewServer = await preview({
-        configFile: false,
-        root: previewRoot,
-        base: '/dify/',
-        build: { outDir: 'dist/client' },
-        preview: { port: 0, host: '127.0.0.1' },
-        plugins: [spaDevPlugin(webRoot)],
-      })
-
-      const address = previewServer.httpServer.address()
-      if (!address || typeof address === 'string') {
-        throw new Error('Expected TCP address for preview server')
-      }
-
-      const docRes = await httpGet(`http://127.0.0.1:${address.port}/dify/apps`)
-      expect(docRes.status).toBe(200)
-      expect(docRes.body).toContain('data-base-path="/dify"')
-      expect(docRes.body.match(/data-base-path=/g)).toHaveLength(1)
-      expect(docRes.body).toContain('data-api-prefix="http://preview-api:5001/console/api"')
-
-      const assetRes = await httpGet(`http://127.0.0.1:${address.port}/dify/assets/app-123.js`)
-      expect(assetRes.status).toBe(200)
-      expect(assetRes.headers['cache-control']).toBe('public, max-age=31536000, immutable')
-      expect(assetRes.body).toBe('console.log("preview-ok")')
-    } finally {
-      if (previousBasePath === undefined) delete process.env.NEXT_PUBLIC_BASE_PATH
-      else process.env.NEXT_PUBLIC_BASE_PATH = previousBasePath
-      if (previousApiPrefix === undefined) delete process.env.NEXT_PUBLIC_API_PREFIX
-      else process.env.NEXT_PUBLIC_API_PREFIX = previousApiPrefix
-      previewServer?.httpServer.close()
-      fs.rmSync(previewRoot, { recursive: true, force: true })
-    }
-  })
-
+describe('SPA document', () => {
   it('preloads the files of the requested route ahead of the import map', async () => {
     const { injectRoutePreloads } = await import('../route-preloads')
     const preloads = {

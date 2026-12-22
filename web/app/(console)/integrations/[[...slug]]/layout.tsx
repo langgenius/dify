@@ -2,7 +2,7 @@ import type { PropsWithChildren } from 'react'
 import type { IntegrationSection } from '@/app/components/integrations/routes'
 import type { Metadata } from '@/next'
 import { getIntegrationRouteTargetBySlug } from '@/app/components/integrations/routes'
-import { getLocaleOnServer, getTranslation } from '@/i18n/server'
+import { getTranslation } from '@/i18n/server'
 
 type IntegrationsMetadataProps = {
   params: Promise<{
@@ -11,26 +11,24 @@ type IntegrationsMetadataProps = {
 }
 
 const getIntegrationSectionTitle = async (section: IntegrationSection) => {
-  const locale = await getLocaleOnServer()
-
   if (section === 'mcp') return 'MCP'
   if (section === 'workflow-tool') {
-    const { t } = await getTranslation(locale, 'navigation')
+    const { t } = await getTranslation('navigation')
     return t(($) => $['common.workflowAsTool'], { ns: 'navigation' })
   }
   if (section === 'trigger' || section === 'agent-strategy' || section === 'extension') {
-    const { t } = await getTranslation(locale, 'plugin')
+    const { t } = await getTranslation('plugin')
     if (section === 'trigger') return t(($) => $['categorySingle.trigger'], { ns: 'plugin' })
     if (section === 'agent-strategy') return t(($) => $['categorySingle.agent'], { ns: 'plugin' })
     return t(($) => $['categorySingle.extension'], { ns: 'plugin' })
   }
 
   if (section === 'file-scan') {
-    const { t } = await getTranslation(locale, 'fileScan')
+    const { t } = await getTranslation('fileScan')
     return t(($) => $['settings.title'], { ns: 'fileScan' })
   }
 
-  const { t } = await getTranslation(locale, 'navigation')
+  const { t } = await getTranslation('navigation')
   if (section === 'provider') return t(($) => $['settings.provider'], { ns: 'navigation' })
   if (section === 'builtin') return t(($) => $['toolsPage.toolPlugin'], { ns: 'navigation' })
   if (section === 'custom-tool')
@@ -42,8 +40,7 @@ const getIntegrationSectionTitle = async (section: IntegrationSection) => {
 export async function generateMetadata({ params }: IntegrationsMetadataProps): Promise<Metadata> {
   const { slug } = await params
   const target = getIntegrationRouteTargetBySlug(slug)
-  const locale = await getLocaleOnServer()
-  const { t } = await getTranslation(locale, 'navigation')
+  const { t } = await getTranslation('navigation')
   const integrationsTitle = t(($) => $['mainNav.integrations'], { ns: 'navigation' })
 
   if (target.type !== 'section') return { title: integrationsTitle }

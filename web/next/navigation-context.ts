@@ -1,5 +1,3 @@
-import { createContext } from 'react'
-
 export type NavigateOptions = {
   scroll?: boolean
 }
@@ -31,5 +29,3 @@ export class ReadonlyURLSearchParams extends URLSearchParams {
     throw new Error('Method unavailable on `ReadonlyURLSearchParams`')
   }
 }
-
-export const StandaloneRouterContext = createContext<Partial<AppRouterInstance> | null>(null)

@@ -5,7 +5,6 @@ import ConsoleNotFound from './(console)/not-found'
 import RootLayout from './layout'
 import {
   AppRouteErrorBoundary,
-  CanonicalPathGuard,
   ExploreAppsRedirect,
   RootErrorBoundary,
   RootHydrateFallback,
@@ -796,7 +795,6 @@ export const appRoutes: RouteObject[] = withRouteDefaults([
     HydrateFallback: RootHydrateFallback,
     children: [
       {
-        Component: CanonicalPathGuard,
         ErrorBoundary: AppRouteErrorBoundary,
         children: rootChildren,
       },
