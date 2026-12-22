@@ -7,10 +7,10 @@ from typing import Any, cast
 from packaging.version import Version
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from core.agent.entities import AgentToolEntity
 from core.agent.plugin_entities import AgentStrategyParameter
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.entities.provider_configuration import configuration_for_model
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
@@ -19,7 +19,6 @@ from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolParameter, ToolProviderType
 from core.tools.tool_manager import ToolManager
 from core.workflow.system_variables import SystemVariableKey, get_system_text
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
@@ -319,17 +318,24 @@ class AgentRuntimeSupport:
         app_id: str,
         model_instance: ModelInstance,
     ) -> TokenBufferMemory | None:
+        """Build memory for the run's conversation, or return None when there is none.
+
+        Precondition: the backend session factory is configured. Postcondition: the
+        lookup session is closed, and the memory reads history in sessions of its own
+        on the same bind, never through the thread-scoped ``db.session``.
+        """
         conversation_id = get_system_text(variable_pool, SystemVariableKey.CONVERSATION_ID)
         if conversation_id is None:
             return None
 
-        with Session(db.engine, expire_on_commit=False) as session:
+        with session_factory.create_session() as session:
+            session_maker = sessionmaker_for(session)
             stmt = select(Conversation).where(Conversation.app_id == app_id, Conversation.id == conversation_id)
             conversation = session.scalar(stmt)
             if not conversation:
                 return None
 
-        return TokenBufferMemory(conversation=conversation, model_instance=model_instance)
+        return TokenBufferMemory(conversation=conversation, model_instance=model_instance, session_maker=session_maker)
 
     def fetch_model(
         self,

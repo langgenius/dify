@@ -763,7 +763,7 @@ class ToolManager:
                 api_provider_controllers: list[ApiProviderControllerItem] = []
                 for api_provider in db_api_providers:
                     try:
-                        controller = ToolTransformService.api_provider_to_controller(api_provider)
+                        controller = ToolTransformService.api_provider_to_controller(api_provider, session=session)
                         api_provider_controllers.append({"provider": api_provider, "controller": controller})
                     except Exception:
                         # Skip invalid providers but continue processing others

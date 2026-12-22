@@ -987,8 +987,7 @@ class TestToolsTransformServiceCases:
     class TestApiProviderToController:
         def test_api_key_header_auth(self, sqlite_session: Session) -> None:
             db_provider = _api_provider(sqlite_session, "api_key_header")
-            with patch(f"{MODULE}.db.session", return_value=sqlite_session):
-                controller = ToolTransformService.api_provider_to_controller(db_provider)
+            controller = ToolTransformService.api_provider_to_controller(db_provider, session=sqlite_session)
             assert controller.entity.identity.author == "Test User"
             assert [c.name for c in controller.entity.credentials_schema] == [
                 "auth_type",
@@ -999,8 +998,7 @@ class TestToolsTransformServiceCases:
 
         def test_api_key_query_auth(self, sqlite_session: Session) -> None:
             db_provider = _api_provider(sqlite_session, "api_key_query")
-            with patch(f"{MODULE}.db.session", return_value=sqlite_session):
-                controller = ToolTransformService.api_provider_to_controller(db_provider)
+            controller = ToolTransformService.api_provider_to_controller(db_provider, session=sqlite_session)
             assert controller.entity.identity.author == "Test User"
             assert [c.name for c in controller.entity.credentials_schema] == [
                 "auth_type",
@@ -1010,8 +1008,7 @@ class TestToolsTransformServiceCases:
 
         def test_legacy_api_key_maps_to_header(self, sqlite_session: Session) -> None:
             db_provider = _api_provider(sqlite_session, "api_key")
-            with patch(f"{MODULE}.db.session", return_value=sqlite_session):
-                controller = ToolTransformService.api_provider_to_controller(db_provider)
+            controller = ToolTransformService.api_provider_to_controller(db_provider, session=sqlite_session)
             assert controller.entity.identity.author == "Test User"
             assert [c.name for c in controller.entity.credentials_schema] == [
                 "auth_type",
@@ -1022,7 +1019,6 @@ class TestToolsTransformServiceCases:
 
         def test_unknown_auth_defaults_to_none(self, sqlite_session: Session) -> None:
             db_provider = _api_provider(sqlite_session, "something_else")
-            with patch(f"{MODULE}.db.session", return_value=sqlite_session):
-                controller = ToolTransformService.api_provider_to_controller(db_provider)
+            controller = ToolTransformService.api_provider_to_controller(db_provider, session=sqlite_session)
             assert controller.entity.identity.author == "Test User"
             assert [c.name for c in controller.entity.credentials_schema] == ["auth_type"]

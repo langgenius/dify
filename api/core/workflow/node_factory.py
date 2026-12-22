@@ -13,7 +13,7 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, UserFrom
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
-from core.db.session_factory import get_session_maker, session_factory
+from core.db.session_factory import get_session_maker, session_factory, sessionmaker_for
 from core.file import remote_fetcher
 from core.helper.code_executor.code_executor import (
     CodeExecutionError,
@@ -297,7 +297,11 @@ def fetch_memory(
     node_data_memory: MemoryConfig | None,
     model_instance: ModelInstance,
 ) -> TokenBufferMemory | None:
-    """Build prompt memory for node construction without requiring Flask-local state."""
+    """Build prompt memory for node construction without requiring Flask-local state.
+
+    The memory reads history in short sessions on the lookup session's bind, so a node
+    that later waits on its model holds no transaction opened for that history.
+    """
     if not node_data_memory or not conversation_id:
         return None
 
@@ -305,12 +309,13 @@ def fetch_memory(
     # app context is not active. Use the app-configured session factory instead
     # of resolving db.engine through Flask-SQLAlchemy's current_app proxy.
     with session_factory.create_session() as session:
+        session_maker = sessionmaker_for(session)
         stmt = select(Conversation).where(Conversation.app_id == app_id, Conversation.id == conversation_id)
         conversation = session.scalar(stmt)
         if not conversation:
             return None
 
-    return TokenBufferMemory(conversation=conversation, model_instance=model_instance)
+    return TokenBufferMemory(conversation=conversation, model_instance=model_instance, session_maker=session_maker)
 
 
 class DefaultWorkflowCodeExecutor:
