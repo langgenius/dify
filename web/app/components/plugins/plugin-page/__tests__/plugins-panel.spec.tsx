@@ -15,6 +15,7 @@ import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginCategoryEnum } from '../../types'
 import { PluginPageContext } from '../context'
 import PluginsPanel from '../plugins-panel'
@@ -42,14 +43,15 @@ vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list',
 
 // Detail editors and marketplace catalogs are independently tested feature boundaries.
 vi.mock('@/app/components/tools/provider/detail', () => ({
-  default: ({ collection, onHide }: { collection: Collection; onHide: () => void }) => (
-    <section aria-label="Builtin tool details">
-      <span>{collection.id}</span>
-      <button type="button" onClick={onHide}>
-        Close builtin details
-      </button>
-    </section>
-  ),
+  default: ({ collection, onHide }: { collection?: Collection; onHide: () => void }) =>
+    collection ? (
+      <section aria-label="Builtin tool details">
+        <span>{collection.id}</span>
+        <button type="button" onClick={onHide}>
+          Close builtin details
+        </button>
+      </section>
+    ) : null,
 }))
 vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
   default: ({
@@ -162,22 +164,22 @@ function Harness({
         setFilters,
         selectedItem,
         setSelectedItem,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       {children}
     </ContextSelectorProvider>
   )
 }
+
+const render = createNuqsTestRenderer(renderWithConsoleQuery)
+
 const renderPanel = async (
   props: ComponentProps<typeof PluginsPanel> = {},
   filters = initialFilters,
   marketplace = true,
   selection?: PluginPageSelection,
 ) => {
-  const result = renderWithConsoleQuery(
+  const result = render(
     <Harness filters={filters} selection={selection}>
       <PluginsPanel {...props} />
     </Harness>,
@@ -240,8 +242,8 @@ describe('Plugin list panel', () => {
     })
     expect(pluginButton('Trigger Plugin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
-    expect(pluginButton('common.tag.tags')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'common.tag.tags' })).toBeInTheDocument()
     expect(pluginButton('Update settings')).toBeInTheDocument()
     expect(requests.list).toHaveBeenCalledWith({
       params: { category: PluginCategoryEnum.trigger },
@@ -261,8 +263,8 @@ describe('Plugin list panel', () => {
       createBuiltinTool('rag-builtin', 'Rag Builtin', ['rag']),
     ]
     await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
-    await user.click(pluginButton('common.tag.tags'))
-    await user.click(await screen.findByRole('checkbox', { name: 'pluginTags.tags.search' }))
+    await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+    await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
     await user.keyboard('{Escape}')
     await act(async () => vi.advanceTimersByTimeAsync(600))
     expect(await screen.findByRole('button', { name: 'Search Plugin' })).toBeVisible()
@@ -326,8 +328,10 @@ describe('Plugin list panel', () => {
       expect(
         screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
       ).toHaveAttribute('href', `#plugin-category-marketplace-${category}`)
-      expect(screen.queryByRole('button', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
-      expect(!!screen.queryByRole('button', { name: 'common.tag.tags' })).toBe(supportsTags)
+      expect(
+        screen.queryByRole('combobox', { name: 'plugin.allCategories' }),
+      ).not.toBeInTheDocument()
+      expect(!!screen.queryByRole('combobox', { name: 'common.tag.tags' })).toBe(supportsTags)
       expect(document.querySelector(getStepByStepTourTargetSelector(target))).toContainElement(
         screen.getByText(`plugin.list.${empty}`),
       )

@@ -209,6 +209,7 @@ describe('KnowledgeOverviewPage activity', () => {
     await expect.element(dialog.getByRole('listitem')).toBeVisible()
   })
 
+  // spec: knowledge-spaces/filtering-the-history
   it('applies member and date filters to activity requests', async () => {
     await renderOverview()
     await page.getByRole('button', { name: 'knowledgeOverview.overview.allActivity' }).click()
@@ -232,6 +233,7 @@ describe('KnowledgeOverviewPage activity', () => {
       })
   })
 
+  // spec: knowledge-spaces/cloud-history-limit
   it('limits cloud activity filters to the most recent 90 calendar days', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 8, 8, 12))

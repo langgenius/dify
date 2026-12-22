@@ -29,7 +29,7 @@ from core.helper.code_executor.code_node_provider import CodeNodeProvider
 from core.helper.code_executor.javascript.javascript_code_provider import JavascriptCodeProvider
 from core.helper.code_executor.python3.python3_code_provider import Python3CodeProvider
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
-from core.llm_generator.llm_generator import LLMGenerator
+from core.llm_generator.llm_generator import LLMGenerator, WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
@@ -142,7 +142,7 @@ class WorkflowInstructionSuggestionsPayload(BaseModel):
     ``suggestions`` list is a valid 200 (soft-fail).
     """
 
-    mode: Literal["workflow", "advanced-chat"] = Field(..., description="Target app mode for the suggestions")
+    mode: WorkflowGraphMode = Field(..., description="Target app mode for the suggestions")
     language: str | None = Field(default=None, description="Optional language to write the suggestions in")
     count: int = Field(default=4, ge=1, le=6, description="Number of suggestions to return (1-6)")
 
@@ -667,14 +667,37 @@ class WorkflowInstructionSuggestionsApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_tenant_id
+    @with_session(write=False)
     @model_validate(WorkflowInstructionSuggestionsPayload)
-    def post(self, req_data: WorkflowInstructionSuggestionsPayload, current_tenant_id: str):
-        suggestions = LLMGenerator.generate_workflow_instruction_suggestions(
-            tenant_id=current_tenant_id,
-            mode=req_data.mode,
-            language=req_data.language,
-            count=req_data.count,
-        )
+    def post(
+        self,
+        req_data: WorkflowInstructionSuggestionsPayload,
+        session: Session,
+        current_tenant_id: str,
+    ) -> dict[str, Any]:
+        """Generate suggestions using the request-scoped read-only Session.
+
+        Preconditions: decorators validate the payload and tenant ID; session is the
+        active SQLAlchemy Session injected by with_session.
+        Args:
+            req_data: Validated workflow instruction suggestion options.
+            session: Request-scoped Session used for tenant context reads.
+            current_tenant_id: Tenant whose default model generates suggestions.
+        Returns: The response payload containing generated suggestions, including an
+            empty list when the generator soft-fails.
+        Side effects: Calls the LLM generator with the injected Session. The handler
+            does not commit or close the request-scoped Session.
+        Failure behavior: Validation failures remain handled by the decorators; the
+            generator's soft-failure result is returned as an empty suggestions list.
+        """
+        call: WorkflowInstructionSuggestionsCall = {
+            "tenant_id": current_tenant_id,
+            "session": session,
+            "mode": req_data.mode,
+            "language": req_data.language,
+            "count": req_data.count,
+        }
+        suggestions = LLMGenerator.generate_workflow_instruction_suggestions(**call)
         return dump_response(WorkflowInstructionSuggestionsResponse, {"suggestions": suggestions})
 
 

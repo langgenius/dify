@@ -69,7 +69,7 @@ describe('embedded user id propagation in authentication flows', () => {
     webAppLoginMock.mockResolvedValue({ result: 'success', data: { access_token: 'login-token' } })
     fetchAccessTokenMock.mockResolvedValue({ access_token: 'passport-token' })
 
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={vi.fn()} isEmailSetup />)
 
     await user.type(screen.getByLabelText('login.email'), 'user@example.com')
     await user.type(screen.getByLabelText(/login\.password/), 'strong-password')
@@ -96,7 +96,7 @@ describe('embedded user id propagation in authentication flows', () => {
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
     useSearchParamsMock.mockReturnValue(params)
 
-    render(<MailAndPasswordAuth isEmailSetup />)
+    render(<MailAndPasswordAuth email="" onEmailChange={vi.fn()} isEmailSetup />)
 
     await user.type(screen.getByLabelText('login.email'), 'user@example.com')
     await user.type(screen.getByLabelText(/login\.password/), 'strong-password')
@@ -115,9 +115,8 @@ describe('embedded user id propagation in authentication flows', () => {
     params.set('redirect_url', 'https://evil.example/chatbot/evil-app')
     useSearchParamsMock.mockReturnValue(params)
 
-    render(<MailAndCodeAuth />)
+    render(<MailAndCodeAuth email="user@example.com" onEmailChange={vi.fn()} />)
 
-    await user.type(screen.getByLabelText('login.email'), 'user@example.com')
     await user.click(screen.getByRole('button', { name: 'login.signup.verifyMail' }))
 
     await waitFor(() => {

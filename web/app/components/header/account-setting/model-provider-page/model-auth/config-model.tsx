@@ -26,7 +26,7 @@ const ConfigModel = ({
     return (
       <Button
         variant="ghost"
-        size="small"
+        size="sm"
         loading={loading}
         disabled={disabled}
         className="relative h-4.5 rounded-[5px] border border-text-warning bg-components-badge-bg-dimm px-1.5 system-2xs-medium-uppercase text-text-warning shadow-none hover:bg-components-badge-bg-dimm"
@@ -34,7 +34,7 @@ const ConfigModel = ({
       >
         <span aria-hidden className="i-ri-scales-3-line size-3" />
         {t(($) => $['modelProvider.auth.authorizationError'], { ns: 'modelProvider' })}
-        <StatusDot status="warning" size="small" className="absolute -inset-e-px -top-px" />
+        <StatusDot status="warning" size="sm" className="absolute -inset-e-px -top-px" />
       </Button>
     )
   }
@@ -42,7 +42,7 @@ const ConfigModel = ({
   return (
     <Button
       variant="secondary"
-      size="small"
+      size="sm"
       loading={loading}
       disabled={disabled}
       className={cn('hidden shrink-0 group-hover:flex', credentialRemoved && 'flex')}

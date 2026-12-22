@@ -108,7 +108,7 @@ export default function CreatorSidebar({ profile }: CreatorSidebarProps) {
                 href={link.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-w-0 items-center gap-1.5 system-sm-regular text-text-secondary outline-hidden transition-colors hover:text-text-accent focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                className="flex min-w-0 items-center gap-1.5 system-sm-regular text-text-secondary outline-hidden outline-offset-0 outline-state-accent-solid transition-colors hover:text-text-accent focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-solid"
               >
                 <SocialIcon platform={link.platform} />
                 <span className="truncate">{link.label}</span>

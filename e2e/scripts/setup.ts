@@ -106,6 +106,24 @@ function getAgentBackendBaseUrl() {
   return undefined
 }
 
+const getConfiguredAgentBackendApiToken = () =>
+  process.env.DIFY_AGENT_API_TOKEN || process.env.AGENT_BACKEND_API_TOKEN || ''
+
+export const getManagedAgentBackendEnvironment = () => {
+  const token = getConfiguredAgentBackendApiToken() || randomBytes(32).toString('hex')
+
+  if (!token.trim()) {
+    throw new Error(
+      'A nonblank Agent backend API token (DIFY_AGENT_API_TOKEN or AGENT_BACKEND_API_TOKEN) is required when explicitly configured.',
+    )
+  }
+
+  return {
+    AGENT_BACKEND_API_TOKEN: token,
+    DIFY_AGENT_API_TOKEN: token,
+  }
+}
+
 export const getManagedSandboxEnvironment = () => {
   const externalSandbox =
     process.env.DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT?.trim() ||
@@ -140,6 +158,8 @@ export const getAgentBackendEnvironment = async () => {
     ''
 
   return {
+    // Pass '' explicitly when unset so a stray local dify-agent/.env cannot activate silently.
+    DIFY_AGENT_API_TOKEN: getConfiguredAgentBackendApiToken(),
     DIFY_AGENT_INNER_API_KEY:
       process.env.DIFY_AGENT_INNER_API_KEY ||
       process.env.INNER_API_KEY_FOR_PLUGIN ||

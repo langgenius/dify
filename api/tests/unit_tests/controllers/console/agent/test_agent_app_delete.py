@@ -38,6 +38,7 @@ from models.resource_access_token import ResourceAccessToken, ResourceAccessToke
 from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.agent_app_service import AgentAppDeletionService
 from services.entities.app_entities import AppDeletion, AppEvent
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.controllers.console.agent.test_api_access import Harness
@@ -51,6 +52,13 @@ class RecordedCleanup:
 
     sessions: sessionmaker[Session]
     published: list[AppDeletion] = field(default_factory=list)
+    deployment_refusal: Exception | None = None
+    deployments_asked: list[str] = field(default_factory=list)
+
+    def require_undeployed(self, app_id: str) -> None:
+        self.deployments_asked.append(app_id)
+        if self.deployment_refusal is not None:
+            raise self.deployment_refusal
 
     def deleted(self, context: RequestContext, deleted: AppDeletion) -> None:
         assert context.active_workspace_id == deleted.app.tenant_id
@@ -74,7 +82,9 @@ def cleanup(harness: Harness) -> RecordedCleanup:
         services,
         agent_apps=replace(
             services.agent_apps,
-            lifecycle=AgentAppDeletionService(store=repository, notify_deleted=recorded.deleted),
+            lifecycle=AgentAppDeletionService(
+                store=repository, require_undeployed=recorded.require_undeployed, notify_deleted=recorded.deleted
+            ),
         ),
     )
     return recorded
@@ -310,6 +320,29 @@ def test_delete_rejects_cross_tenant_and_wrong_app_mode(harness: Harness, cleanu
     with harness.sessions() as session:
         assert session.get(App, foreign_app_id) is not None
         assert session.get(App, wrong_app_id) is not None
+    assert cleanup.published == []
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [
+        (AppStillDeployedError(), HTTPStatus.CONFLICT, "app_in_use"),
+        (AppDeploymentCheckError(), HTTPStatus.SERVICE_UNAVAILABLE, "app_deploy_unavailable"),
+    ],
+)
+def test_an_agent_that_may_still_be_deployed_is_not_deleted(
+    harness: Harness, cleanup: RecordedCleanup, refusal: Exception, status: HTTPStatus, code: str
+) -> None:
+    agent_id, app_id = harness.create_agent()
+    cleanup.deployment_refusal = refusal
+
+    response = harness.client.delete(f"/console/api/agent/{agent_id}", headers=harness.headers)
+
+    assert response.status_code == status
+    assert response.get_json()["code"] == code
+    assert cleanup.deployments_asked == [app_id]
+    with harness.sessions() as session:
+        assert session.get(App, app_id) is not None
     assert cleanup.published == []
 
 

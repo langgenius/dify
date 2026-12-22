@@ -554,7 +554,7 @@ class DatasetKnowledgeFSUpgradeJobsApi(Resource):
         "Recoverable upgrade jobs from the Classic Knowledge Base to an Agent Knowledge Base",
         console_ns.models[KnowledgeFSUpgradeJobListResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.DATASET_READONLY, Workspace()),))
+    @console_account_admission()
     def get(self, request_context: RequestContext):
         jobs = application_services().knowledge.upgrades.list_recoverable_jobs(request_context)
         return dump_response(KnowledgeFSUpgradeJobListResponse, {"data": [upgrade_job_response(job) for job in jobs]})

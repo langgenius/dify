@@ -14,14 +14,17 @@ import {
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { appChatMessagesSender } from '@/service/console-chat-messages'
 import { fetchConversationMessages, fetchSuggestedQuestions } from '@/service/debug'
 import { getAvatarInitial } from '@/utils/avatar'
 import { matchesProviderReference } from '@/utils/provider-reference'
-import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../hooks'
+import {
+  useConfigFromDebugContext,
+  useDebugEventSubscription,
+  useFormattingChangedSubscription,
+} from '../hooks'
 import { APP_CHAT_WITH_MULTIPLE_MODEL, APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../types'
 import { useDebugWithMultipleModelContext } from './context'
 
@@ -137,9 +140,12 @@ const ChatItem = ({ modelAndParameter }: ChatItemProps) => {
     ],
   )
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) void doSend(v.payload.message, v.payload.files)
+  useDebugEventSubscription((v) => {
+    if (typeof v === 'string') return
+    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) {
+      const { message, files } = v.payload as { message: string; files?: Parameters<OnSend>[1] }
+      void doSend(message, files)
+    }
     if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL_RESTART) handleRestart()
   })
 

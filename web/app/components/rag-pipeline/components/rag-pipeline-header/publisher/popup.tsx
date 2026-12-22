@@ -139,24 +139,25 @@ export function Popup({
             app_name: params?.title || '',
           })
           if (res) {
+            const toastId = `publish-pipeline:${datasetId}`
             toast.success(
               t(($) => $['publishPipeline.success.message'], { ns: 'datasetPipeline' }),
               {
+                id: toastId,
                 description: (
-                  <div className="system-xs-regular text-text-secondary">
-                    <Trans
-                      i18nKey={($) => $['publishPipeline.success.tip']}
-                      ns="datasetPipeline"
-                      components={{
-                        CustomLink: (
-                          <TextLink
-                            className="system-xs-medium"
-                            render={<Link href={`/datasets/${datasetId}/documents`} />}
-                          />
-                        ),
-                      }}
-                    />
-                  </div>
+                  <Trans
+                    i18nKey={($) => $['publishPipeline.success.tip']}
+                    ns="datasetPipeline"
+                    components={{
+                      CustomLink: (
+                        <TextLink
+                          className="system-xs-medium"
+                          render={<Link href={`/datasets/${datasetId}/documents`} />}
+                          onClick={() => toast.dismiss(toastId)}
+                        />
+                      ),
+                    }}
+                  />
                 ),
               },
             )

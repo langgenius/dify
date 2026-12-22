@@ -122,7 +122,7 @@ const FireCrawl = ({
       : crawlFailure.message || unknownErrorMessage
   const showError = isCrawlFinished && crawlErrorMessage
   const waitForCrawlFinished = useCallback(
-    async (jobId: string): Promise<CrawlFinishedResult> => {
+    async function pollCrawlStatus(jobId: string): Promise<CrawlFinishedResult> {
       const cancelledResult: CrawlFinishedResult = {
         isCancelled: true,
         isError: false,
@@ -167,7 +167,7 @@ const FireCrawl = ({
         onCheckedCrawlResultChange(res.data || []) // default select the crawl result
         await sleep(2500)
         if (!isMountedRef.current) return cancelledResult
-        return await waitForCrawlFinished(jobId)
+        return await pollCrawlStatus(jobId)
       } catch (e: any) {
         if (!isMountedRef.current) return cancelledResult
         return {

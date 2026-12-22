@@ -1,7 +1,9 @@
+import type { Ref } from 'react'
 import type { KnowledgeBaseNodeType } from '../types'
 import type { PanelProps } from '@/types/workflow'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef, useImperativeHandle } from 'react'
 import { useNodes, useStoreApi } from 'reactflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -52,14 +54,11 @@ const panelProps: PanelProps = {
   setRunInputData: vi.fn(),
   runResult: undefined,
 }
-let flowStore: ReturnType<typeof useStoreApi>
-const getData = () =>
-  flowStore
-    .getState()
-    .getNodes()
-    .find((node) => node.id === 'knowledge')!.data as KnowledgeBaseNodeType
-function NodePanel() {
-  flowStore = useStoreApi()
+type FlowStore = ReturnType<typeof useStoreApi>
+
+function NodePanel({ flowRef }: { flowRef: Ref<FlowStore> }) {
+  const flowStore = useStoreApi()
+  useImperativeHandle(flowRef, () => flowStore, [flowStore])
   const node = useNodes<KnowledgeBaseNodeType>().find((node) => node.id === 'knowledge')
   return node ? <Panel id={node.id} data={node.data} panelProps={panelProps} /> : null
 }
@@ -122,9 +121,10 @@ function setup(data = createData(), readonly = false) {
   )
   const { wrapper: UrlState } = createNuqsTestWrapper()
   const sync = vi.fn(async () => null)
+  const flowRef = createRef<FlowStore>()
   const rendered = renderWorkflowFlowComponent(
     <UrlState>
-      <NodePanel />
+      <NodePanel flowRef={flowRef} />
     </UrlState>,
     {
       queryClient,
@@ -147,11 +147,16 @@ function setup(data = createData(), readonly = false) {
       hooksStoreProps: { doSyncWorkflowDraft: sync },
     },
   )
-  return { ...rendered, user: userEvent.setup(), sync }
+  const getData = () =>
+    flowRef
+      .current!.getState()
+      .getNodes()
+      .find((node) => node.id === 'knowledge')!.data as KnowledgeBaseNodeType
+  return { ...rendered, user: userEvent.setup(), sync, getData }
 }
 
 it('starts with chunk selection and exposes configuration after choosing a structure', async () => {
-  const { user, store, sync } = setup(
+  const { user, store, sync, getData } = setup(
     createData({ chunk_structure: undefined, indexing_technique: undefined }),
   )
   expect(screen.queryByText('workflow.nodes.knowledgeBase.chunksInput')).not.toBeInTheDocument()
@@ -170,7 +175,7 @@ it('starts with chunk selection and exposes configuration after choosing a struc
 })
 
 it('switches indexing modes and retains keyword settings while updating retrieval defaults', async () => {
-  const { user } = setup()
+  const { user, getData } = setup()
   expect(
     screen.getByRole('switch', { name: 'datasetSettings.form.summaryAutoGen' }),
   ).toBeInTheDocument()
@@ -198,7 +203,7 @@ it('switches indexing modes and retains keyword settings while updating retrieva
 })
 
 it('forces high-quality indexing when changing an economical node to parent-child chunks', async () => {
-  const { user } = setup(
+  const { user, getData } = setup(
     createData({
       indexing_technique: IndexMethodEnum.ECONOMICAL,
       retrieval_model: {
@@ -226,7 +231,7 @@ it('forces high-quality indexing when changing an economical node to parent-chil
 })
 
 it('persists embedding selection and retrieval limits in the node draft', async () => {
-  const { user } = setup()
+  const { user, getData } = setup()
   await user.click(screen.getByRole('button', { name: /Embedding Large/ }))
   await user.click(within(await screen.findByRole('dialog')).getByText('Embedding Small'))
   expect(getData()).toMatchObject({
@@ -257,7 +262,7 @@ it('persists embedding selection and retrieval limits in the node draft', async 
 })
 
 it('preserves summary instructions when summary generation is disabled and enabled again', async () => {
-  const { user } = setup(
+  const { user, getData } = setup(
     createData({
       summary_index_setting: {
         enable: false,
@@ -290,7 +295,7 @@ it('preserves summary instructions when summary generation is disabled and enabl
 })
 
 it('prevents node edits on a readonly canvas', async () => {
-  const { user, store, sync } = setup(createData(), true)
+  const { user, store, sync, getData } = setup(createData(), true)
   const before = getData()
   expect(screen.getByRole('button', { name: 'workflow.panel.change' })).toBeDisabled()
   expect(screen.getByRole('button', { name: /Embedding Large/ })).toBeDisabled()
@@ -305,7 +310,7 @@ it('prevents node edits on a readonly canvas', async () => {
 })
 
 it('selects only compatible chunk outputs, clears them, and resets them when the structure changes', async () => {
-  const { user } = setup()
+  const { user, getData } = setup()
   const selectChunks = async () => {
     await user.click(screen.getByRole('button', { name: /workflow.common.setVarValuePlaceholder/ }))
     const picker = await screen.findByRole('dialog')
@@ -337,7 +342,7 @@ it('selects only compatible chunk outputs, clears them, and resets them when the
 })
 
 it('preserves custom weights through reranking mode and embedding model changes', async () => {
-  const { user } = setup()
+  const { user, getData } = setup()
   await user.click(screen.getByRole('radio', { name: /dataset.retrieval.full_text_search.title/ }))
   expect(getData().retrieval_model).toMatchObject({
     search_method: RetrievalSearchMethodEnum.fullText,

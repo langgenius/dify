@@ -110,7 +110,7 @@ def harness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[_Harness]:
     monkeypatch.setattr(
-        "services.agent.difyctl_pat_service.encrypt_token",
+        "extensions.application_services.agent.encrypt_token",
         lambda tenant_id, secret: f"enc:{tenant_id}:{secret}",
     )
     with config_overrides_context(

@@ -90,9 +90,9 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': mocks.accessSubjectsQueryFn,
+      'apps.byAppId.webappAccess.subjects.get': mocks.accessSubjectsQueryFn,
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
-      'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccessMutation,
+      'apps.byAppId.webappAccess.put': mocks.updateAccessMutation,
       'apps.byAppId.siteEnable.post': mocks.siteEnableMutation,
       'apps.byAppId.site.post': mocks.siteMutation,
       'apps.byAppId.site.accessTokenReset.post': mocks.siteAccessTokenResetMutation,
@@ -374,7 +374,8 @@ describe('Agent access surface cards', () => {
 
       await waitFor(() =>
         expect(mocks.updateAccessMutation).toHaveBeenCalledExactlyOnceWith({
-          body: { appId: 'app-1', accessMode: AccessMode.ORGANIZATION },
+          params: { app_id: 'app-1' },
+          body: { access_mode: AccessMode.ORGANIZATION },
         }),
       )
       expect(await screen.findByRole('link', { name: /webApp\.actions\.open/ })).toHaveAttribute(
@@ -1279,7 +1280,8 @@ describe('Agent access surface cards', () => {
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
       await waitFor(() =>
         expect(mocks.updateAccessMutation).toHaveBeenCalledExactlyOnceWith({
-          body: { appId: 'backing-app-1', accessMode: AccessMode.EXTERNAL_MEMBERS },
+          params: { app_id: 'backing-app-1' },
+          body: { access_mode: AccessMode.EXTERNAL_MEMBERS },
         }),
       )
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

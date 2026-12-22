@@ -6,6 +6,7 @@ from typing import NamedTuple
 from celery import shared_task
 from kombu.exceptions import OperationalError as BrokerOperationalError
 from sqlalchemy import String, and_, cast, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config

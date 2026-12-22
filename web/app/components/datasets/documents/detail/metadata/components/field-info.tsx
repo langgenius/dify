@@ -6,10 +6,12 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import AutoHeightTextarea from '@/app/components/base/auto-height-textarea'
@@ -60,8 +62,11 @@ const FieldInfo = ({
           }}
         >
           <SelectTrigger aria-label={label} className={cn(s.select, s.selectWrapper)}>
-            {selectedOption?.name ??
-              `${t(($) => $['metadata.placeholder.select'], { ns: 'datasetDocuments' })}${label}`}
+            <SelectValue>
+              {selectedOption?.name ??
+                `${t(($) => $['metadata.placeholder.select'], { ns: 'datasetDocuments' })}${label}`}
+            </SelectValue>
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {selectOptions.map((option) => (

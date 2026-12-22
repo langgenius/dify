@@ -55,7 +55,7 @@ const CredentialItem = ({
             )}
           </span>
         )}
-        <StatusDot className="shrink-0" size="small" status={isUnavailable ? 'error' : 'success'} />
+        <StatusDot className="shrink-0" size="sm" status={isUnavailable ? 'error' : 'success'} />
         <span
           className="truncate system-md-regular text-text-secondary"
           title={credential.credential_name}
