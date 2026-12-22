@@ -5,25 +5,19 @@ import { env } from '@/env'
 import { isAccessMode } from '@/models/access-control'
 import { parseWebAppAddress } from '@/service/webapp-address'
 import { stripBasePath } from '@/utils/url-path'
-import { APP_UNAVAILABLE_IP_HEADER, APP_UNAVAILABLE_PATH } from './document-constants'
+import { APP_UNAVAILABLE_PATH } from './document-constants'
 
 const PROXY_SECRET_HEADER = 'x-dify-webapp-proxy-secret'
 const VERIFIED_IP_HEADER = 'x-dify-webapp-client-ip'
 const MAX_PREFLIGHT_BYTES = 8192
 
-export type ProxyRequestLike = {
-  headers: Headers
-  url?: string
-  nextUrl?: URL
+type WebAppDocumentRejection = {
+  status: 404 | 503
+  /** The visitor IP attested by the ingress, shown on the not-found page. */
+  clientIp?: string
 }
 
-export function resolveRequestUrl(request: ProxyRequestLike): URL {
-  if (request.nextUrl) return new URL(request.nextUrl.href)
-  if (request.url) return new URL(request.url, 'http://localhost')
-  return new URL('http://localhost/')
-}
-
-function authenticatedProxyIp(request: ProxyRequestLike) {
+function authenticatedProxyIp(request: Request) {
   const expected = env.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET
   const supplied = request.headers.get(PROXY_SECRET_HEADER)
   const ip = request.headers.get(VERIFIED_IP_HEADER)
@@ -58,56 +52,24 @@ async function readPreflightPayload(response: Response): Promise<unknown> {
 }
 
 /** A protocol failure is not evidence that an application does not exist. */
-function unavailable() {
-  return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } })
-}
-
-function notFoundDocument(requestUrl: URL, requestHeaders: Headers, ip?: string) {
-  const basePath = env.NEXT_PUBLIC_BASE_PATH || ''
-  const destination = new URL(requestUrl.href)
-  const hasLeadingBase =
-    basePath && (requestUrl.pathname === basePath || requestUrl.pathname.startsWith(`${basePath}/`))
-  destination.pathname = `${hasLeadingBase ? basePath : ''}${APP_UNAVAILABLE_PATH}`
-  destination.search = ''
-  requestHeaders.set('x-dify-pathname', APP_UNAVAILABLE_PATH)
-  requestHeaders.set('x-dify-search', '')
-  if (ip) requestHeaders.set(APP_UNAVAILABLE_IP_HEADER, ip)
-  const nonce = requestHeaders.get('x-nonce')
-
-  return new Response(null, {
-    status: 404,
-    headers: {
-      'Cache-Control': 'no-store',
-      'x-middleware-rewrite': destination.href,
-      ...(nonce ? { 'x-middleware-request-x-nonce': nonce } : {}),
-      ...(ip ? { [`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`]: ip } : {}),
-    },
-  })
-}
+const UNAVAILABLE: WebAppDocumentRejection = { status: 503 }
 
 /**
  * Only the configured ingress can attest the visitor IP. The Gateway remains
  * the authorization owner; neither browser forwarding headers nor a direct
  * Core request can substitute for its decision.
  */
-export async function getWebAppDocumentResponse(
-  request: ProxyRequestLike,
-  requestHeaders: Headers,
-) {
-  // These values must never survive from a browser request or reach page props.
-  requestHeaders.delete(APP_UNAVAILABLE_IP_HEADER)
-  requestHeaders.delete(PROXY_SECRET_HEADER)
-  requestHeaders.delete(VERIFIED_IP_HEADER)
-
-  const requestUrl = resolveRequestUrl(request)
-  const pathname = stripBasePath(requestUrl.pathname, env.NEXT_PUBLIC_BASE_PATH)
-  if (pathname === APP_UNAVAILABLE_PATH) return notFoundDocument(requestUrl, requestHeaders)
+export async function getWebAppDocumentRejection(
+  request: Request,
+): Promise<WebAppDocumentRejection | undefined> {
+  const pathname = stripBasePath(new URL(request.url).pathname, env.NEXT_PUBLIC_BASE_PATH)
+  if (pathname === APP_UNAVAILABLE_PATH) return { status: 404 }
 
   const address = parseWebAppAddress(pathname)
   if (!address || address.kind !== 'default' || !env.WEBAPP_ACCESS_PREFLIGHT_URL) return undefined
 
   const clientIp = authenticatedProxyIp(request)
-  if (!clientIp) return unavailable()
+  if (!clientIp) return UNAVAILABLE
 
   try {
     const url = new URL(env.WEBAPP_ACCESS_PREFLIGHT_URL)
@@ -118,7 +80,7 @@ export async function getWebAppDocumentResponse(
       url.hash ||
       url.search
     )
-      return unavailable()
+      return UNAVAILABLE
     url.searchParams.set('appCode', decodeURIComponent(address.code))
     // oxlint-disable-next-line no-restricted-globals -- Pre-render proxy queries the external Gateway preflight URL with strict size, redirect, and timeout bounds.
     const response = await fetch(url, {
@@ -128,9 +90,9 @@ export async function getWebAppDocumentResponse(
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
     })
-    if (response.status !== 200 && response.status !== 404) return unavailable()
+    if (response.status !== 200 && response.status !== 404) return UNAVAILABLE
     const payload = await readPreflightPayload(response)
-    if (typeof payload !== 'object' || payload === null) return unavailable()
+    if (typeof payload !== 'object' || payload === null) return UNAVAILABLE
     if (
       response.status === 200 &&
       'accessMode' in payload &&
@@ -147,10 +109,10 @@ export async function getWebAppDocumentResponse(
       'message' in payload &&
       payload.message === 'App not found.'
     )
-      return notFoundDocument(requestUrl, requestHeaders, clientIp)
-    return unavailable()
+      return { status: 404, clientIp }
+    return UNAVAILABLE
   } catch {
     // Do not log the URL, ingress proof, visitor IP, or upstream error body.
-    return unavailable()
+    return UNAVAILABLE
   }
 }

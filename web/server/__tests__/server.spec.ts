@@ -213,6 +213,17 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(protocolRelativeSlashRes.headers.get('location')).toBe('/evil.example?x=1')
   })
 
+  it('protects server routes from framing without overriding the policy they set', async () => {
+    const { createWebServerApp } = await import('../app')
+    const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })
+
+    const refresh = await app.fetch(new Request('https://cloud.example/auth/refresh'))
+    expect(refresh.status).toBe(303)
+    expect(refresh.headers.get('location')).toMatch(/^\/signin\?/)
+    expect(refresh.headers.get('x-frame-options')).toBe('DENY')
+    expect(refresh.headers.get('content-security-policy')).toBe("frame-ancestors 'none';")
+  })
+
   it('injects verified visitor IP and CSP nonces into 404 preflight error HTML documents', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     configuration.NEXT_PUBLIC_CSP_WHITELIST = 'https://cdn.example.com'

@@ -14,7 +14,6 @@ export function I18nClientProvider({
   resource,
   children,
 }: {
-  nonce?: string
   locale: Locale
   resource: Resource
   children: React.ReactNode

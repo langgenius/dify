@@ -13,11 +13,9 @@ vi.mock('@/env', () => ({
   env: mockEnv,
 }))
 
+// happy-dom's Request drops `Sec-*` headers, so pass the two fields the proxy reads.
 const createRequest = (url: string, headers?: HeadersInit) =>
-  ({
-    headers: new Headers(headers),
-    nextUrl: new URL(url),
-  }) as Parameters<typeof proxy>[0]
+  ({ headers: new Headers(headers), url }) as Request
 
 afterEach(() => {
   mockEnv.NEXT_PUBLIC_ALLOW_EMBED = false

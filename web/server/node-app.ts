@@ -32,9 +32,7 @@ export function createNodeWebApp(options: NodeWebAppOptions = {}): Hono {
   const currentDir = path.dirname(fileURLToPath(import.meta.url))
   const clientDistDir = options.clientDistDir
     ? path.resolve(options.clientDistDir)
-    : process.env.DIFY_WEB_CLIENT_DIR
-      ? path.resolve(process.env.DIFY_WEB_CLIENT_DIR)
-      : resolveDefaultClientDistDir(currentDir)
+    : resolveDefaultClientDistDir(currentDir)
   const relativeClientRoot = path.relative(process.cwd(), clientDistDir) || '.'
 
   const indexHtmlPath = path.join(clientDistDir, 'index.html')

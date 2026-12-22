@@ -11,10 +11,6 @@ export type LoadServerEnvOptions = {
 }
 
 function resolveDefaultEnvDirs(): string[] {
-  if (process.env.DIFY_WEB_ENV_DIR) {
-    return [path.resolve(process.env.DIFY_WEB_ENV_DIR)]
-  }
-
   const currentDir = path.dirname(fileURLToPath(import.meta.url))
   const normalizedParts = currentDir.split(path.sep)
   const distIndex = normalizedParts.lastIndexOf('dist')

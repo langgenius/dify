@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { proxy } from '@/proxy'
-import { APP_UNAVAILABLE_IP_HEADER } from '../document-constants'
-import { getWebAppDocumentResponse } from '../document-response'
+import { getWebAppDocumentRejection } from '../document-response'
 
 const configuration = vi.hoisted(() => ({
   NEXT_PUBLIC_BASE_PATH: '',
@@ -22,8 +21,7 @@ function request(path = '/chat/code', headers: Record<string, string> = {}) {
     },
   })
 }
-const gate = (incoming: Request) =>
-  getWebAppDocumentResponse(incoming, new Headers(incoming.headers))
+const gate = getWebAppDocumentRejection
 
 beforeEach(() => {
   configuration.NEXT_PUBLIC_BASE_PATH = ''
@@ -90,9 +88,9 @@ describe('WebApp document admission', () => {
     { 'X-Dify-Webapp-Client-Ip': '203.0.113.42, 198.51.100.1' },
     { 'X-Dify-Webapp-Client-Ip': 'unknown' },
   ])('fails closed without trusted ingress proof %j', async (headers) => {
-    const result = await gate(request('/chat/code', headers))
-    expect(result?.status).toBe(503)
-    expect(result?.headers.get('cache-control')).toBe('no-store')
+    const result = await proxy(request('/chat/code', headers))
+    expect(result.status).toBe(503)
+    expect(result.headers.get('cache-control')).toBe('no-store')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -110,85 +108,32 @@ describe('WebApp document admission', () => {
     },
   )
 
-  it('rewrites canonical missing/denied responses to one 404 without exposing application data', async () => {
+  it('answers canonical missing/denied responses with one uncached 404 for the attested visitor', async () => {
     fetchMock.mockResolvedValue(
       Response.json(
         { code: 'app_not_found', status: 404, message: 'App not found.' },
         { status: 404 },
       ),
     )
-    const incoming = request('/workflow/code?client_ip=198.51.100.1', {
-      [APP_UNAVAILABLE_IP_HEADER]: '198.51.100.2',
-    })
-    const forwarded = new Headers(incoming.headers)
-    const result = await getWebAppDocumentResponse(incoming, forwarded)
-    expect(result?.status).toBe(404)
-    expect(result?.headers.get('x-middleware-rewrite')).toBe(
-      'https://apps.example/webapp-unavailable',
+    const result = await proxy(
+      request('/workflow/code?client_ip=198.51.100.1', { 'X-Forwarded-For': '198.51.100.2' }),
     )
-    expect(result?.headers.get('location')).toBeNull()
-    expect(result?.headers.get('cache-control')).toBe('no-store')
-    expect(result?.headers.get(`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`)).toBe(
-      '203.0.113.42',
-    )
-    expect(forwarded.get(APP_UNAVAILABLE_IP_HEADER)).toBe('203.0.113.42')
-    expect(forwarded.has('x-dify-webapp-proxy-secret')).toBe(false)
-    expect(forwarded.has('x-dify-webapp-client-ip')).toBe(false)
+    expect(result.status).toBe(404)
+    expect(result.clientIp).toBe('203.0.113.42')
+    expect(result.headers.get('cache-control')).toBe('no-store')
   })
 
-  it('clears fabricated internal IP data on a direct error-page visit', async () => {
-    const incoming = request('/webapp-unavailable?client_ip=198.51.100.1', {
-      [APP_UNAVAILABLE_IP_HEADER]: '198.51.100.2',
+  it('shows no visitor IP on a direct error-page visit', async () => {
+    expect(await gate(request('/webapp-unavailable?client_ip=198.51.100.1'))).toEqual({
+      status: 404,
     })
-    const forwarded = new Headers(incoming.headers)
-    const result = await getWebAppDocumentResponse(incoming, forwarded)
-    expect(result?.status).toBe(404)
-    expect(result?.headers.has(`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`)).toBe(false)
-    expect(forwarded.has(APP_UNAVAILABLE_IP_HEADER)).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('removes application query state on rewrite to webapp-unavailable', async () => {
-    fetchMock.mockResolvedValue(
-      Response.json(
-        { code: 'app_not_found', status: 404, message: 'App not found.' },
-        { status: 404 },
-      ),
-    )
-    const result = await gate(request('/chat/code?client_ip=198.51.100.1'))
-    expect(result?.status).toBe(404)
-    expect(result?.headers.get('x-middleware-rewrite')).toBe(
-      'https://apps.example/webapp-unavailable',
-    )
-  })
-
-  it('keeps the configured basePath on the internal destination', async () => {
+  it('checks web app documents below the configured basePath', async () => {
     configuration.NEXT_PUBLIC_BASE_PATH = '/dify'
-    fetchMock.mockResolvedValue(
-      Response.json(
-        { code: 'app_not_found', status: 404, message: 'App not found.' },
-        { status: 404 },
-      ),
-    )
-    const incoming = request('/dify/chat/code')
-    const result = await gate(incoming)
-    expect(result?.status).toBe(404)
-    expect(result?.headers.get('x-middleware-rewrite')).toBe(
-      'https://apps.example/dify/webapp-unavailable',
-    )
-  })
-
-  it('does not let a browser choose the root error-layout branch for an allowed app', async () => {
-    const result = await proxy(
-      request('/chat/code', {
-        'x-dify-pathname': '/webapp-unavailable',
-        [APP_UNAVAILABLE_IP_HEADER]: '198.51.100.1',
-      }),
-    )
-    expect(result.status).toBe(200)
-    expect(result.headers.get('x-middleware-rewrite')).toBeNull()
-    expect(result.headers.get('x-middleware-request-x-dify-pathname')).toBe('/chat/code')
-    expect(result.headers.has(`x-middleware-request-${APP_UNAVAILABLE_IP_HEADER}`)).toBe(false)
+    await gate(request('/dify/chat/code'))
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 
   it.each([401, 403, 429, 500, 502, 503])(

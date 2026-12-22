@@ -102,13 +102,5 @@ export function injectSpaHtmlRuntime(html: string, options: InjectSpaHtmlOptions
     )
   }
 
-  const basePath = attrMap.get('data-base-path')
-  if (typeof basePath === 'string' && basePath) {
-    transformed = transformed.replace(
-      'href="/favicon.ico"',
-      `href="${escapeAttr(basePath)}/favicon.ico"`,
-    )
-  }
-
   return transformed
 }

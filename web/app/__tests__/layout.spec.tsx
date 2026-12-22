@@ -1,10 +1,10 @@
+import type { ReactNode } from 'react'
 import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
-import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import RootLayout from '../layout'
 import { resolveRootMetadata } from '../root-metadata'
@@ -24,24 +24,26 @@ vi.mock('../query-provider', async () => {
   }
 })
 
+const renderRootLayout = (url: string, page: ReactNode) =>
+  render(
+    <RouterProvider
+      router={createMemoryRouter(
+        [{ element: <RootLayout />, children: [{ path: '*', element: page }] }],
+        { initialEntries: [url] },
+      )}
+    />,
+  )
+
 describe('RootLayout and metadata resolution (SPA)', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.restoreAllMocks()
     delete document.documentElement.dataset.appUnavailable
   })
 
   it('skips console bootstrap when rendering the terminal error document route', () => {
-    const { NavigationProvider } = createTestNavigation({ url: '/webapp-unavailable' })
-    render(
-      <NavigationProvider>
-        <RootLayout>
-          <main>App unavailable</main>
-        </RootLayout>
-      </NavigationProvider>,
-    )
+    renderRootLayout('/webapp-unavailable', <main>App unavailable</main>)
 
     expect(screen.getByRole('main')).toHaveTextContent('App unavailable')
-    expect(resolveRootMetadata(undefined, true)).toEqual({ icons: { icon: '/favicon.ico' } })
   })
 
   it('uses optional System Features for branded metadata', () => {
@@ -109,14 +111,8 @@ describe('RootLayout and metadata resolution (SPA)', () => {
       return <kbd data-testid="shortcut">{formatForDisplay('Mod+K')}</kbd>
     }
 
-    const { NavigationProvider } = createTestNavigation({ url: '/' })
-    render(
-      <NavigationProvider>
-        <RootLayout userAgent={userAgent}>
-          <ShortcutProbe />
-        </RootLayout>
-      </NavigationProvider>,
-    )
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent)
+    renderRootLayout('/', <ShortcutProbe />)
 
     expect(screen.getByTestId('shortcut')).toHaveTextContent(expectedShortcut)
   })

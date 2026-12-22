@@ -4,9 +4,9 @@ import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { Provider as JotaiProvider } from 'jotai/react'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
-import { Suspense, use, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Outlet, UNSAFE_DataRouterStateContext, useMatches } from 'react-router'
+import { Outlet, useMatches } from 'react-router'
 import { IS_PROD } from '@/config'
 import AppAccessBoundary from '@/features/app-access-error/boundary'
 import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
@@ -15,7 +15,6 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ThemeProvider } from '@/features/theme/provider'
 import dynamic from '@/next/dynamic'
 import { useParams, usePathname, useSearchParams } from '@/next/navigation'
-import { isClient } from '@/utils/client'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/document-title'
 import { searchParamsToRecord } from '@/utils/url-path'
@@ -55,7 +54,7 @@ function syncFaviconLinks(iconHref: string, includeAppleIcon: boolean) {
   }
 }
 
-function DataRouterTitleSync({ applicationTitle }: { applicationTitle: string }) {
+function RouteTitleSync({ applicationTitle }: { applicationTitle: string }) {
   const { i18n } = useTranslation([])
   const language = i18n.language
   const matches = useMatches()
@@ -125,11 +124,7 @@ function DataRouterTitleSync({ applicationTitle }: { applicationTitle: string })
 }
 
 function DocumentMetadataSync() {
-  const { data: systemFeatures } = useQuery({
-    ...systemFeaturesQueryOptions(),
-    enabled: isClient,
-  })
-  const dataRouterState = use(UNSAFE_DataRouterStateContext)
+  const { data: systemFeatures } = useQuery(systemFeaturesQueryOptions())
   const rootMeta = resolveRootMetadata(systemFeatures)
   const applicationTitle =
     rootMeta.title && typeof rootMeta.title === 'object' && 'default' in rootMeta.title
@@ -142,36 +137,16 @@ function DocumentMetadataSync() {
     syncFaviconLinks(iconHref, includeAppleIcon)
   }, [iconHref, includeAppleIcon])
 
-  useEffect(() => {
-    if (!dataRouterState && (!document.title || document.title === 'Dify')) {
-      document.title = applicationTitle
-    }
-  }, [applicationTitle, dataRouterState])
-
-  if (!dataRouterState) return null
-  return <DataRouterTitleSync applicationTitle={applicationTitle} />
+  return <RouteTitleSync applicationTitle={applicationTitle} />
 }
 
-export default function RootLayout({
-  children,
-  userAgent,
-}: {
-  children?: React.ReactNode
-  userAgent?: string | null
-}) {
+export default function RootLayout() {
   const pathname = usePathname()
   const nonce = IS_PROD ? getRuntimeCspNonce() : undefined
-  const isServerFlaggedUnavailable =
-    typeof document !== 'undefined' && document.documentElement.dataset.appUnavailable === '1'
+  const isServerFlaggedUnavailable = document.documentElement.dataset.appUnavailable === '1'
   const isErrorDocument = pathname === APP_UNAVAILABLE_PATH || isServerFlaggedUnavailable
-  const hotkeyPlatform = isErrorDocument
-    ? null
-    : getHotkeyPlatform(
-        userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : null),
-      )
-  const content = isServerFlaggedUnavailable
-    ? (children ?? <UnavailableWebAppDocument />)
-    : (children ?? <Outlet />)
+  const hotkeyPlatform = isErrorDocument ? null : getHotkeyPlatform(navigator.userAgent)
+  const content = isServerFlaggedUnavailable ? <UnavailableWebAppDocument /> : <Outlet />
 
   return (
     <>

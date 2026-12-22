@@ -1,8 +1,8 @@
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
 import RootLayout from '../layout'
 
 setupFakeApi({
@@ -27,15 +27,16 @@ describe('RootLayout real browser mount with Suspense i18n', () => {
     })
 
     try {
-      const { NavigationProvider } = createTestNavigation({ url: '/signin' })
-
-      const screen = await render(
-        <NavigationProvider>
-          <RootLayout>
-            <main>Console Sign-in Ready</main>
-          </RootLayout>
-        </NavigationProvider>,
+      const router = createMemoryRouter(
+        [
+          {
+            element: <RootLayout />,
+            children: [{ path: '/signin', element: <main>Console Sign-in Ready</main> }],
+          },
+        ],
+        { initialEntries: ['/signin'] },
       )
+      const screen = await render(<RouterProvider router={router} />)
 
       await expect.element(screen.getByRole('main')).toHaveTextContent('Console Sign-in Ready')
       await expect

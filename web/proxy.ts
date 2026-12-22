@@ -1,10 +1,6 @@
-import type { ProxyRequestLike } from '@/features/app-access-error/document-response'
 import { Buffer } from 'node:buffer'
 import { env } from '@/env'
-import {
-  getWebAppDocumentResponse,
-  resolveRequestUrl,
-} from '@/features/app-access-error/document-response'
+import { getWebAppDocumentRejection } from '@/features/app-access-error/document-response'
 import { CONSENT_PAGE_PATHS } from '@/features/auth-consent/consent-page-paths'
 import {
   canUseLogExportDownloadFrame,
@@ -15,8 +11,6 @@ import { stripBasePath } from '@/utils/url-path'
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
 const COOKIEYES_LOGGING_ORIGIN = 'https://log.cookieyes.com'
-const CURRENT_PATHNAME_HEADER = 'x-dify-pathname'
-const CURRENT_SEARCH_HEADER = 'x-dify-search'
 const EMBEDDABLE_PATH_SEGMENTS = [
   '/agent',
   '/chat',
@@ -44,64 +38,52 @@ const matchesPathSegment = (pathname: string, segments: string[]) =>
 export const canEmbedPath = (pathname: string) =>
   matchesPathSegment(pathname, EMBEDDABLE_PATH_SEGMENTS)
 
-const appendFrameAncestors = (response: Response, frameOrigin: string) => {
-  const existingCsp = response.headers.get('Content-Security-Policy')
-  if (existingCsp?.includes('frame-ancestors')) return
-  response.headers.set(
-    'Content-Security-Policy',
-    `${existingCsp ? `${existingCsp} ` : ''}frame-ancestors ${frameOrigin};`,
-  )
+type DocumentGate = {
+  status: 200 | 404 | 503
+  /** Security and cache headers for the response. */
+  headers: Headers
+  nonce?: string
+  clientIp?: string
 }
 
-const wrapResponseWithFrameProtection = (response: Response, pathname: string) => {
+const applyFrameProtection = (headers: Headers, pathname: string) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
     matchesPathSegment(pathname.toLowerCase(), CONSENT_PAGE_PATHS) ||
     (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
+  if (!preventEmbedding) return
 
-  if (preventEmbedding) {
-    response.headers.set('X-Frame-Options', 'DENY')
-    appendFrameAncestors(response, FRAME_ANCESTORS_NONE)
-  }
-
-  return response
+  const csp = headers.get('Content-Security-Policy')
+  headers.set('X-Frame-Options', 'DENY')
+  headers.set(
+    'Content-Security-Policy',
+    `${csp ? `${csp} ` : ''}frame-ancestors ${FRAME_ANCESTORS_NONE};`,
+  )
 }
 
-function createPassThroughResponse(requestHeaders: Headers): Response {
-  const responseHeaders = new Headers()
-  requestHeaders.forEach((value, key) => {
-    responseHeaders.set(`x-middleware-request-${key}`, value)
-  })
-  return new Response(null, { status: 200, headers: responseHeaders })
-}
-
-export async function proxy(request: ProxyRequestLike) {
-  const url = resolveRequestUrl(request)
+export async function proxy(request: Request): Promise<DocumentGate> {
+  const url = new URL(request.url)
   const pathname = stripBasePath(url.pathname, env.NEXT_PUBLIC_BASE_PATH)
-  const { search } = url
-
-  const requestHeaders = new Headers(request.headers)
-  requestHeaders.delete('x-nonce')
-  requestHeaders.set(CURRENT_PATHNAME_HEADER, pathname)
-  requestHeaders.set(CURRENT_SEARCH_HEADER, search)
 
   // The download route sets its own same-origin frame policy and signed storage origin.
   if (
     /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(pathname) &&
     url.searchParams.get(LOG_EXPORT_AUTO_DOWNLOAD_PARAM) === '1' &&
     canUseLogExportDownloadFrame(request.headers)
-  ) {
-    return createPassThroughResponse(requestHeaders)
-  }
+  )
+    return { status: 200, headers: new Headers() }
 
-  const isWhiteListEnabled =
-    !!env.NEXT_PUBLIC_CSP_WHITELIST && process.env.NODE_ENV === 'production'
-  if (!isWhiteListEnabled) {
-    const response =
-      (await getWebAppDocumentResponse(request, requestHeaders)) ??
-      createPassThroughResponse(requestHeaders)
-    return wrapResponseWithFrameProtection(response, pathname)
-  }
+  const rejection = await getWebAppDocumentRejection(request)
+  const headers = new Headers(rejection ? { 'Cache-Control': 'no-store' } : undefined)
+  const csp = createContentSecurityPolicy()
+  if (csp) headers.set('Content-Security-Policy', csp.value)
+  applyFrameProtection(headers, pathname)
+
+  return { status: 200, ...rejection, headers, nonce: csp?.nonce }
+}
+
+function createContentSecurityPolicy() {
+  if (!env.NEXT_PUBLIC_CSP_WHITELIST || process.env.NODE_ENV !== 'production') return undefined
 
   const turnstileOrigin = env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
     ? ' https://challenges.cloudflare.com'
@@ -130,16 +112,5 @@ export async function proxy(request: ProxyRequestLike) {
     form-action 'self';
     upgrade-insecure-requests;
 `
-  const contentSecurityPolicyHeaderValue = cspHeader.replace(/\s{2,}/g, ' ').trim()
-
-  requestHeaders.set('x-nonce', nonce)
-  requestHeaders.set('Content-Security-Policy', contentSecurityPolicyHeaderValue)
-
-  const response =
-    (await getWebAppDocumentResponse(request, requestHeaders)) ??
-    createPassThroughResponse(requestHeaders)
-
-  response.headers.set('Content-Security-Policy', contentSecurityPolicyHeaderValue)
-
-  return wrapResponseWithFrameProtection(response, pathname)
+  return { value: cspHeader.replace(/\s{2,}/g, ' ').trim(), nonce }
 }

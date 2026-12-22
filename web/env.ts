@@ -191,10 +191,6 @@ export const env = createEnv({
      * Maximum length of segmentation tokens for indexing
      */
     INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: coercedNumber.default(4000),
-    /**
-     * Disable Next.js Telemetry (https://nextjs.org/telemetry)
-     */
-    NEXT_TELEMETRY_DISABLED: coercedBoolean.optional(),
     PORT: coercedNumber.default(3000),
     /**
      * The timeout for the text generation in millisecond
@@ -218,7 +214,6 @@ export const env = createEnv({
     INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: isServer
       ? process.env.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
       : undefined,
-    NEXT_TELEMETRY_DISABLED: isServer ? process.env.NEXT_TELEMETRY_DISABLED : undefined,
     PORT: isServer ? process.env.PORT : undefined,
     TEXT_GENERATION_TIMEOUT_MS: isServer ? process.env.TEXT_GENERATION_TIMEOUT_MS : undefined,
     WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: isServer

@@ -2,18 +2,14 @@ import type { Metadata } from '@/next'
 import { getApplicationTitle } from '@/utils/document-title'
 import { basePath } from '@/utils/var'
 
-export function resolveRootMetadata(
-  systemFeatures?: {
-    branding?: {
-      enabled: boolean
-      application_title?: string
-      favicon?: string
-    }
-  },
-  isErrorDocument = false,
-): Metadata {
+export function resolveRootMetadata(systemFeatures?: {
+  branding?: {
+    enabled: boolean
+    application_title?: string
+    favicon?: string
+  }
+}): Metadata {
   const defaultFavicon = `${basePath}/favicon.ico`
-  if (isErrorDocument) return { icons: { icon: defaultFavicon } }
 
   const branding = systemFeatures?.branding
   const applicationTitle = getApplicationTitle(

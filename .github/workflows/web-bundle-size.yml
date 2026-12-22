@@ -28,7 +28,6 @@ jobs:
           - revision: merge
             sha: ${{ github.sha }}
     env:
-      NEXT_TELEMETRY_DISABLED: '1'
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       # Keep one collector for both revisions, including when it does not exist on base yet.

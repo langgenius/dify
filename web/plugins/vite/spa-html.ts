@@ -5,9 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { getRequestListener } from '@hono/node-server'
 import { loadEnv } from 'vite'
 import { buildServerBundle } from '../../scripts/build-server.ts'
-import { canonicalizeRedirectPathname, stripBasePath } from '../../utils/url-path.ts'
+import { stripBasePath } from '../../utils/url-path.ts'
+
+/** URL namespaces that `server/routes.ts` owns; everything else is a client route. */
+const SERVER_ROUTE_RE = /^\/(?:auth\/refresh$|log-exports\/)/
 
 const devRequestHeadersStorage = new AsyncLocalStorage<Headers>()
 
@@ -37,64 +41,19 @@ export function spaDevPlugin(projectRoot: string): Plugin {
       const configuredBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
 
       server.middlewares.use((req, res, next) => {
-        const rawUrl = req.url ?? '/'
-        const queryIndex = rawUrl.indexOf('?')
-        const pathname = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex)
-        const search = queryIndex === -1 ? '' : rawUrl.slice(queryIndex)
-        const routePathname = stripBasePath(pathname, configuredBasePath)
+        const [pathname = '/'] = (req.url ?? '/').split('?')
 
-        if (routePathname.length > 1 && routePathname.endsWith('/')) {
-          const canonicalRoutePath = canonicalizeRedirectPathname(routePathname)
-          res.statusCode = 308
-          res.setHeader('Location', `${configuredBasePath}${canonicalRoutePath}${search}`)
-          res.end()
-          return
-        }
-
-        if (routePathname === '/explore/apps') {
-          res.statusCode = 308
-          res.setHeader('Location', `${configuredBasePath || '/'}${search}`)
-          res.end()
-          return
-        }
-
-        const headers = toWebHeaders(req.headers)
-
-        if (
-          routePathname === '/auth/refresh' ||
-          /^\/log-exports\/[^/]+\/(?:conversation|workflow|agent)\/[^/]+\/[^/]+\/?$/.test(
-            routePathname,
-          )
-        ) {
+        if (SERVER_ROUTE_RE.test(stripBasePath(pathname, configuredBasePath))) {
           void (async () => {
-            const mod = await server.ssrLoadModule('/server/routes.ts')
-            const app = mod.createServerRoutesApp() as {
-              fetch: (request: Request) => Promise<Response>
-            }
-            const host = req.headers.host ?? 'localhost:3000'
-            const webReq = new Request(`http://${host}${rawUrl}`, {
-              method: req.method ?? 'GET',
-              headers,
-            })
-            const webRes = await app.fetch(webReq)
-            res.statusCode = webRes.status
-            webRes.headers.forEach((value, key) => {
-              if (key.toLowerCase() === 'set-cookie') return
-              res.setHeader(key, value)
-            })
-            const setCookies =
-              typeof webRes.headers.getSetCookie === 'function' ? webRes.headers.getSetCookie() : []
-            if (setCookies.length) res.setHeader('Set-Cookie', setCookies)
-            if (webRes.body) {
-              res.end(new Uint8Array(await webRes.arrayBuffer()))
-            } else {
-              res.end()
-            }
+            const { createServerRoutesApp } = (await server.ssrLoadModule(
+              '/server/routes.ts',
+            )) as typeof import('../../server/routes.ts')
+            await getRequestListener(createServerRoutesApp().fetch)(req, res)
           })().catch(next)
           return
         }
 
-        devRequestHeadersStorage.run(headers, next)
+        devRequestHeadersStorage.run(toWebHeaders(req.headers), next)
       })
     },
     async configurePreviewServer(server) {
@@ -106,12 +65,9 @@ export function spaDevPlugin(projectRoot: string): Plugin {
         await buildServerBundle(projectRoot)
       }
 
-      const [{ getRequestListener }, { createNodeWebApp }] = await Promise.all([
-        import('@hono/node-server'),
-        import(pathToFileURL(builtNodeAppPath).href) as Promise<
-          typeof import('../../server/node-app.ts')
-        >,
-      ])
+      const { createNodeWebApp } = (await import(
+        pathToFileURL(builtNodeAppPath).href
+      )) as typeof import('../../server/node-app.ts')
 
       const configuredBasePath = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '')
       const app = createNodeWebApp({
