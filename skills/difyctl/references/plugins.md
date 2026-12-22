@@ -18,7 +18,7 @@ difyctl create dataset_document --dataset-id <id> --name <name>.txt --text "<tex
 difyctl get dataset_document --dataset-id <id> --json
 ```
 
-- `high_quality` finds text by meaning. It needs a default embedding model in the workspace, also when you name a model yourself; without one the server answers `Default model not found`. Only a person sets it, in Dify. `economy` finds text by keywords and needs no model. Ask the human which one.
+- `high_quality` finds text by meaning. It needs a default embedding model in the workspace, also when you name a model yourself; without one the server answers `Default model not found`. Only a person sets it, in Dify. `economy` finds text by keywords and needs no model. It can miss words that are in the text, and the step still says `succeeded` with an empty `result`: test it with several wordings. Ask the human which one.
 - Indexing goes on in the background. Wait until the document's `display_status` is `available`.
 - Then `difyctl get knowledge_base --query <name>` has its `node_data`.
 

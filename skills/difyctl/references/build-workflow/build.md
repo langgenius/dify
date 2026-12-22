@@ -46,7 +46,7 @@ For a standalone Agent, test as [agent.md](agent.md) says, then go to step 6.
    difyctl test console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json
    ```
 
-6. Review the slice against the plan, and `app.yaml` against the node table.
+6. Review the slice against the plan, and `app.yaml` against the node table. A `code` step that the plan does not give a reason for is a fault.
 7. Tick the slice in `plan.md` with its run ids, or the message ids of a standalone Agent. A new session resumes at the first unticked slice.
 
 ## When something fails

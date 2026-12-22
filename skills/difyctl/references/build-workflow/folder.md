@@ -25,7 +25,7 @@ Only files that belong to the app go in this folder. Keep notes, plans and copie
 
 Check and import answer the same way; import adds `saved`, and may say again what an Agent still needs connected.
 
-- `changes`: what the save changes in the draft. **Read it every time.** If it lists something you did not change, someone else edited the draft: export again into a new folder and redo your edit there. Never import over it.
+- `changes`: what the save changes in the draft. **Read it every time.** If it lists something you did not change, someone else edited the draft: export again into `tmp/`, redo your edit there, and make it the new `app/`. Never import over it.
 - `savable: false`: import refuses the folder. Fix the errors.
 - `valid: false` with `savable: true`: it can be saved, but not run or published as it is.
 - `issues`: each has a `code`, a `severity`, a `message`, and where it is (`path`, `node_id`, `loc`). Fix every `error`. Read every `warning`; these need the human:

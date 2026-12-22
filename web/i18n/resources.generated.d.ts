@@ -5830,8 +5830,6 @@ export default interface Resources {
     'menus.appDetail': 'App Detail'
     'menus.apps': 'Studio'
     'menus.datasets': 'Knowledge'
-    'menus.exploreMarketplace': 'Explore Marketplace'
-    'menus.plugins': 'Integrations'
     'menus.status': 'beta'
     'menus.tools': 'Tools'
     'settings.accessToken': 'Access Tokens'

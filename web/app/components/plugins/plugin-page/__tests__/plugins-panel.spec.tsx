@@ -164,9 +164,6 @@ function Harness({
         setFilters,
         selectedItem,
         setSelectedItem,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       {children}

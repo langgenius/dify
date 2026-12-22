@@ -168,7 +168,6 @@ beforeEach(() => {
   }))
   api.saveAutoUpgrade.mockReset().mockResolvedValue({ success: true })
   api.debug.mockReset().mockResolvedValue({ key: 'test-debug-key', host: 'localhost', port: 5003 })
-  vi.spyOn(window, 'open').mockImplementation(() => null)
   document.title = ''
 })
 afterEach(() => {
@@ -184,6 +183,7 @@ function renderPage({
   restrictLocalPackages = false,
   localPackageEnabled = true,
   fileScanEnabled = false,
+  marketplaceEnabled = true,
   ui,
 }: {
   props?: ComponentProps<typeof IntegrationsPage>
@@ -193,6 +193,7 @@ function renderPage({
   restrictLocalPackages?: boolean
   localPackageEnabled?: boolean
   fileScanEnabled?: boolean
+  marketplaceEnabled?: boolean
   ui?: ReactElement
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
@@ -204,7 +205,7 @@ function renderPage({
     },
     systemFeatures: {
       rbac_enabled: rbacEnabled,
-      enable_marketplace: true,
+      enable_marketplace: marketplaceEnabled,
       plugin_installation_permission: { restrict_to_marketplace_only: restrictLocalPackages },
     },
   })
@@ -223,6 +224,12 @@ function renderPage({
     queryClient,
     rerender: (content: ReactElement) => view.rerender(renderOwner(content)),
   }
+}
+function expectMarketplaceLink(link: HTMLElement, path: string) {
+  const url = new URL(link.getAttribute('href')!, window.location.origin)
+  expect(url.pathname).toBe(path)
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
 }
 function SettingsIntegrations() {
   const [section, setSection] =
@@ -452,29 +459,27 @@ it.each([
 it.each([
   ['provider', '/plugins/model'],
   ['data-source', '/plugins/datasource'],
-] as const)('opens the %s marketplace from its actual section action', async (section, path) => {
-  const user = userEvent.setup()
+] as const)('links the %s section to its marketplace category', async (section, path) => {
   renderPage({ props: { section } })
-  const action = 'plugin.marketplace.difyMarketplace'
-  await user.click(await screen.findByRole('button', { name: action }))
-  expect(window.open).toHaveBeenCalledWith(
-    expect.stringContaining(`${path}?source=`),
-    '_blank',
-    'noopener,noreferrer',
-  )
+  const link = await screen.findByRole('link', {
+    name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+  })
+  expectMarketplaceLink(link, path)
 })
 
-it('opens the category marketplace path from the install menu', async () => {
-  const user = userEvent.setup()
-  renderPage({ props: { section: 'trigger' } })
-  await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
-  await user.click(screen.getByRole('menuitem', { name: 'plugin.source.marketplace' }))
-  expect(window.open).toHaveBeenCalledExactlyOnceWith(
-    expect.stringContaining('/plugins/trigger?source='),
-    '_blank',
-    'noopener,noreferrer',
-  )
-})
+it.each([
+  ['provider', '/plugins/model'],
+  ['mcp', '/plugins/tool'],
+  ['trigger', '/plugins/trigger'],
+] as const)(
+  'links the install menu to the marketplace category of the %s section',
+  async (section, path) => {
+    const user = userEvent.setup()
+    renderPage({ props: { section } })
+    await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
+    expectMarketplaceLink(screen.getByRole('menuitem', { name: 'plugin.source.marketplace' }), path)
+  },
+)
 
 it('saves category-specific automatic update settings from the toolbar', async () => {
   const user = userEvent.setup()
@@ -500,6 +505,16 @@ it('saves category-specific automatic update settings from the toolbar', async (
   )
 })
 
+it('omits Marketplace from the install menu when the deployment disables it', async () => {
+  const user = userEvent.setup()
+  renderPage({ props: { section: 'data-source' }, marketplaceEnabled: false })
+  await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
+  expect(screen.getByRole('menuitem', { name: 'plugin.source.local' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'plugin.source.marketplace' }),
+  ).not.toBeInTheDocument()
+})
+
 it('shows a real remote debug connection from the sidebar', async () => {
   const user = userEvent.setup()
   renderPage({ props: { section: 'data-source' } })
@@ -517,9 +532,6 @@ it('hides install, debug, and settings actions for a reader without requesting d
   renderPage({ props: { section: 'trigger' }, workspacePermissionKeys: [] })
   await screen.findByText('plugin.list.noTriggerFound')
   expect(screen.queryByRole('button', { name: 'plugin.installAction' })).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'plugin.source.marketplace' }),
-  ).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'plugin.debugInfo.title' })).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }),

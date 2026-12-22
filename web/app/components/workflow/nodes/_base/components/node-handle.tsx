@@ -124,7 +124,7 @@ export const NodeTargetHandle = memo(
               side="left"
               showStartTab
               triggerClassName={`
-                absolute -left-1 -top-1 opacity-0 pointer-events-none transition-opacity duration-150
+                absolute -inset-s-1 -top-1 opacity-0 pointer-events-none transition-opacity duration-150
                 ${nodeSelectorClassName}
                 group-hover:opacity-100 focus:opacity-100
                 ${data.selected && 'opacity-100'}
@@ -285,7 +285,7 @@ export const NodeSourceHandle = memo(
               prevNodeSourceHandle: handleId,
             }}
             triggerClassName={`
-              absolute -top-1 -left-1 opacity-0 pointer-events-none transition-opacity duration-150
+              absolute -top-1 -inset-s-1 opacity-0 pointer-events-none transition-opacity duration-150
               ${nodeSelectorClassName}
               group-hover:opacity-100 focus:opacity-100
               ${data.selected && 'opacity-100'}

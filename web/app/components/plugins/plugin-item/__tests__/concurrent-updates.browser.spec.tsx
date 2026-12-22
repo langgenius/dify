@@ -84,11 +84,28 @@ async function renderWithInstallMenu() {
   await render(
     <UrlProvider>
       <PluginUpdateAction name="first" />
-      <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
+      <InstallPluginMenu marketplaceHref="https://marketplace.dify.ai/plugins/tool" />
     </UrlProvider>,
     { wrapper },
   )
 }
+
+it('discards a pending update check when the user follows the marketplace link', async () => {
+  const preventNavigation = vi.fn((event: MouseEvent) => event.preventDefault())
+  window.addEventListener('click', preventNavigation)
+  onTestFinished(() => window.removeEventListener('click', preventNavigation))
+  const release = createDeferred<GitHubRepoReleaseResponse[]>()
+  vi.mocked(fetchReleases).mockReturnValueOnce(release.promise)
+  await renderWithInstallMenu()
+  await page.getByRole('button', { name: 'plugin.action.checkForUpdates' }).click()
+  await page.getByRole('button', { name: 'plugin.installPlugin' }).click()
+  await page.getByRole('menuitem', { name: 'plugin.source.marketplace' }).click()
+  await expect.element(page.getByRole('menu')).not.toBeInTheDocument()
+  await act(async () => {
+    release.resolve([{ tag_name: '2.0.0', assets: [] }])
+  })
+  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+})
 
 it('discards a pending update check when the user chooses a local install', async () => {
   const release = createDeferred<GitHubRepoReleaseResponse[]>()

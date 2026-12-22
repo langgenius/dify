@@ -46,7 +46,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
 
    Then, if the human chose to turn the Service API off in step 5, turn it off now with `--enabled=false`.
 
-7. Close. Mark `plan.md` as published with the `version_id`, the date and the url. Give the human a short summary that lists every change from the spec and plan, and when the human approved it.
+7. Close. Mark `plan.md` as published with the `version_id`, the date and the url. Delete `tmp/`, and anything you wrote outside the workspace. Keep `spec.md`, `plan.md` and `app/` for the next change. Delete `before/` only when the human says the change is good: it is the way back. Give the human a short summary that lists every change from the spec and plan, and when the human approved it.
 
 ## Standalone Agent
 
