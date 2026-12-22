@@ -25,7 +25,6 @@ const BaseField = withForm({
       options,
       required,
       showOptional,
-      popupProps,
       allowedFileExtensions,
       allowedFileTypes,
       allowedFileUploadMethods,
@@ -122,7 +121,6 @@ const BaseField = withForm({
                 showOptional,
               }}
               options={options!}
-              popupProps={popupProps}
             />
           )}
         </form.AppField>
