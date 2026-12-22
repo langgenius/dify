@@ -137,6 +137,47 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(res.headers.get('content-type')).not.toContain('text/html')
   })
 
+  it.each([
+    { name: 'a webhook delivery', path: '/triggers/webhook/x', method: 'POST', status: 404 },
+    { name: 'a POST to a page', path: '/apps', method: 'POST', status: 404 },
+    { name: 'a HEAD of a page', path: '/apps', method: 'HEAD', status: 200 },
+    { name: 'the console API', path: '/console/api/system-features', status: 404 },
+    { name: 'the web app API', path: '/api/site', status: 404 },
+    { name: 'the service API', path: '/v1/info', status: 404 },
+    { name: 'the OpenAPI', path: '/openapi/v1/mcp', status: 404 },
+    { name: 'a backend file', path: '/files/id/file-preview', status: 404 },
+    { name: 'a plugin endpoint', path: '/e/hook/path', status: 404 },
+    { name: 'the MCP server', path: '/mcp/server/x/mcp', status: 404 },
+    { name: 'the socket', path: '/socket.io', status: 404 },
+    { name: 'a trigger', path: '/triggers/webhook/x', status: 404 },
+    { name: 'an IM callback', path: '/callbacks/human-input/v2/im/x', status: 404 },
+    { name: 'OAuth discovery', path: '/.well-known/openid-configuration', status: 404 },
+    { name: 'a backend path in a browser', path: '/api/x', accept: 'text/html', status: 404 },
+    { name: 'a backend path below the base path', path: '/dify/api/x', base: '/dify', status: 404 },
+    { name: 'a missing script', path: '/vs/none.js', status: 404 },
+    { name: 'a missing image', path: '/logo/none.PNG', accept: 'image/*,*/*;q=0.8', status: 404 },
+    { name: 'a page that shares a prefix', path: '/apiary', status: 200 },
+    { name: 'a dataset API page', path: '/datasets/id/api', status: 200 },
+    { name: 'a page with a dot', path: '/marketplace/creator/jane.doe', status: 200 },
+    {
+      name: 'a page that looks like a file',
+      path: '/marketplace/creator/next.js',
+      accept: 'text/html,*/*;q=0.8',
+      status: 200,
+    },
+  ])('answers $name with $status', async ({ path, method, accept, base = '', status }) => {
+    configuration.NEXT_PUBLIC_BASE_PATH = base
+    const { createNodeWebApp } = await import('../node-app')
+    const app = createNodeWebApp({ clientDistDir: clientDir })
+
+    const res = await app.fetch(
+      new Request(`http://localhost:3000${path}`, { method, headers: accept ? { accept } : {} }),
+    )
+    expect(res.status).toBe(status)
+    expect(!!res.headers.get('content-type')?.includes('text/html')).toBe(status === 200)
+    expect(res.headers.get('cache-control')).toContain('no-store')
+  })
+
   it('revalidates public files that keep their name across releases', async () => {
     const { createNodeWebApp } = await import('../node-app')
     const app = createNodeWebApp({ clientDistDir: clientDir })

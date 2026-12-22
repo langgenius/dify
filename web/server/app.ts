@@ -9,6 +9,26 @@ import { getStartupAttributes } from './startup-shell'
 
 const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
+/** Paths of other services, as in `docker/nginx/conf.d/default.conf.template`. */
+const BACKEND_PATH_RE =
+  /^\/(?:console\/api|api|v1|openapi|files|e|mcp|socket\.io|triggers|callbacks\/human-input|\.well-known)(?:\/|$)/
+const STATIC_FILE_RE =
+  /\.(?:avif|bmp|css|gif|ico|jpe?g|js|json|map|md|mjs|mp3|mp4|onnx|otf|pdf|png|svg|ttf|txt|wasm|webm|webmanifest|webp|woff2?|xml)$/i
+
+const notFound = () =>
+  new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+
+/**
+ * Whether a page may answer. For anything else, the document would tell a webhook sender that its
+ * delivery succeeded, or hand an API client HTML with a success status.
+ */
+function isDocumentRequest(request: Request, pathname: string) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false
+  if (BACKEND_PATH_RE.test(pathname)) return false
+  // Page parameters can look like a file, so opening an address always reaches the client router.
+  return !STATIC_FILE_RE.test(pathname) || !!request.headers.get('accept')?.includes('text/html')
+}
+
 export function finalizeImmutableAssetResponse(
   response: Response | null | undefined | void,
 ): Response {
@@ -23,10 +43,7 @@ export function finalizeImmutableAssetResponse(
     }
     return response
   }
-  return new Response('Not Found', {
-    status: 404,
-    headers: { 'Cache-Control': 'no-store' },
-  })
+  return notFound()
 }
 
 export type WebServerOptions = {
@@ -50,8 +67,7 @@ export function createWebServerApp({
 
   // Tabs opened on the Next.js build still request its chunks. An HTML answer would load as a
   // script without an error and leave them waiting forever.
-  for (const base of basePath ? [basePath, ''] : [''])
-    app.all(`${base}/_next/*`, () => finalizeImmutableAssetResponse(undefined))
+  for (const base of basePath ? [basePath, ''] : ['']) app.all(`${base}/_next/*`, notFound)
 
   // The log export download frame sets its own policy; every other server route gets the default.
   app.route(
@@ -64,6 +80,11 @@ export function createWebServerApp({
       gate.headers.forEach((value, name) => c.res.headers.set(name, value))
     }),
   )
+
+  app.use('*', async (c, next) => {
+    const pathname = stripBasePath(new URL(c.req.url).pathname, basePath)
+    return isDocumentRequest(c.req.raw, pathname) ? next() : notFound()
+  })
 
   // All remaining routes serve the SPA HTML document (or the 404/503 preflight results).
   app.all('*', async (c) => {
