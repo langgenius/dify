@@ -1624,8 +1624,8 @@ class TestAppDslService:
 
     def test_extract_dependencies_from_workflow_graph_handles_exceptions(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(
-            app_dsl_service.ToolNodeData,
-            "model_validate",
+            app_dsl_service.DependenciesAnalysisService,
+            "extract_node_dependencies",
             lambda _d: (_ for _ in ()).throw(ValueError("bad")),
         )
         deps = AppDslService._extract_dependencies_from_workflow_graph(

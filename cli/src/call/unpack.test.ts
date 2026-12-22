@@ -24,7 +24,7 @@ const ZIP = zipSync({ 'a.txt': strToU8('a'), 'b.txt': strToU8('b'), 'c.txt': str
 it('takes back the files already moved when a later one cannot be', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'difyctl-unpack-'))
 
-  disk.failOn = `${folder}/b.txt`
+  disk.failOn = join(folder, 'b.txt')
   await expect(unpackInto(folder, ZIP)).rejects.toMatchObject({
     message: `failed to unpack into folder: ${folder}`,
   })
@@ -38,8 +38,8 @@ it('takes back the files already moved when a later one cannot be', async () => 
 it('names the files it could not take back', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'difyctl-unpack-'))
 
-  disk.failOn = `${folder}/c.txt`
-  disk.stuck = `${folder}/a.txt`
+  disk.failOn = join(folder, 'c.txt')
+  disk.stuck = join(folder, 'a.txt')
   await expect(unpackInto(folder, ZIP)).rejects.toMatchObject({
     message: `failed to unpack, and part of the app is still in ${folder}: a.txt`,
   })
