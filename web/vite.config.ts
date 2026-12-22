@@ -66,6 +66,24 @@ export default defineConfig(({ mode }) => {
       // Match package.json's browserslist; these targets support native top-level await.
       target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
     },
+    environments: {
+      // Only the browser build: a Cloudflare Worker must keep the exports of its entry.
+      client: {
+        build: {
+          rolldownOptions: {
+            // `inlineChunks` requires an explicit value; nothing imports the exports of our entry.
+            preserveEntrySignatures: false,
+            output: {
+              codeSplitting: {
+                // Code shared by lazy routes otherwise becomes hundreds of tiny files, which queue up on
+                // HTTP/1.1 because browsers open six connections per host. Copies share one module state.
+                inlineChunks: { maxSize: 30 * 1024 },
+              },
+            },
+          },
+        },
+      },
+    },
     plugins: lazyPlugins(async () => {
       const { default: react } = await import('@vitejs/plugin-react')
 
