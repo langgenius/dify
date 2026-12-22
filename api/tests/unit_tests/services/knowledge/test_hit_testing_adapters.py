@@ -650,6 +650,7 @@ def test_recall_test_uses_dataset_embedding_for_unscored_hybrid_hit(
 @pytest.mark.parametrize(
     "weights",
     [
+        pytest.param("invalid", id="non-dict"),
         pytest.param({}, id="empty"),
         pytest.param({"weight_type": None, "vector_setting": None, "keyword_setting": None}, id="null-settings"),
     ],
@@ -657,7 +658,7 @@ def test_recall_test_uses_dataset_embedding_for_unscored_hybrid_hit(
 def test_recall_test_ignores_incomplete_hybrid_weights(
     service: HitTestingApplicationService,
     monkeypatch: pytest.MonkeyPatch,
-    weights: dict[str, object],
+    weights: dict[str, object] | str,
 ) -> None:
     retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
     monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
