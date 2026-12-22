@@ -42,7 +42,8 @@ describe('token refresh lock', () => {
     const previousDocument = await import('./refresh-token')
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
     void previousDocument.refreshAccessTokenOrReLogin(100_000).catch(() => {})
-    expect(localStorage.getItem('is_other_tab_refreshing')).toBeTruthy()
+    // Tabs running an earlier build look for exactly this value.
+    expect(localStorage.getItem('is_other_tab_refreshing')).toBe('1')
     fetchMock.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
     if (isPageClosed) window.dispatchEvent(new Event('pagehide'))
     vi.resetModules()
