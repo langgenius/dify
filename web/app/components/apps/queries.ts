@@ -36,7 +36,7 @@ export function buildAppListQueryInput({
   category,
   creatorIDs,
   keywords,
-  published = 'all',
+  published,
   sort_by: sortBy,
   tagIDs,
 }: Pick<AppListUrlQuery, 'category' | 'creatorIDs' | 'keywords' | 'sort_by' | 'tagIDs'> & {
@@ -50,8 +50,8 @@ export function buildAppListQueryInput({
     ...(tagIDs.length ? { tag_ids: tagIDs } : {}),
     ...(creatorIDs.length ? { creator_ids: creatorIDs } : {}),
     ...(category !== 'all' ? { mode: category } : {}),
-    ...(supportsPublishStatusFilter(category) && published !== 'all'
-      ? { published: published === 'published' }
+    ...(supportsPublishStatusFilter(category) && published === 'unpublished'
+      ? { published: false }
       : {}),
   }
 }

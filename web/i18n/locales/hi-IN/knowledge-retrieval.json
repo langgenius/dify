@@ -30,6 +30,7 @@
   "retrievalTest.quality": "गुणवत्ता",
   "retrievalTest.queryImages": "क्वेरी इमेज",
   "retrievalTest.queryPlaceholder": "रिट्रीवल जाँचने के लिए क्वेरी दर्ज करें…",
+  "retrievalTest.recordCount": "{{count}} खंड",
   "retrievalTest.recordSummary": "{{duration}} में {{count}} खंड",
   "retrievalTest.records": "रिकॉर्ड",
   "retrievalTest.removeImage": "{{name}} हटाएँ",

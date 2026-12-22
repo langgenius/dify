@@ -122,7 +122,7 @@ def test_space_creation_refused_by_rbac_is_never_charged_against_the_rate_limit(
     charged: list[str] = []
     monkeypatch.setattr(wraps, "check_knowledge_rate_limit", lambda: charged.append("knowledge"))
     monkeypatch.setattr(
-        "controllers.common.rbac.checks.RBACService.CheckAccess.check",
+        "services.rbac.resource_access.RBACService.CheckAccess.check",
         lambda *_args, **_kwargs: False,
     )
 

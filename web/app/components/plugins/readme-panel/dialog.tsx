@@ -6,26 +6,42 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
 import { ReadmePanelContent } from './content'
 
-type ReadmeDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
-  detail: ReadmePanelState['detail']
-  triggerId?: string
-}
+type ReadmeDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> &
+  Pick<DialogProps, 'onOpenChangeComplete'> & {
+    detail: ReadmePanelState['detail']
+    triggerId?: string
+  }
 
-export function ReadmeDialog({ detail, open, onOpenChange, triggerId }: ReadmeDialogProps) {
+export function ReadmeDialog({
+  detail,
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+  triggerId,
+}: ReadmeDialogProps) {
   const { t } = useTranslation(['common', 'plugin'])
+  const title = t(($) => $['readmeInfo.title'], { ns: 'plugin' })
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} triggerId={triggerId}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+      triggerId={triggerId}
+    >
       <DialogContent className="h-dvh w-200 overflow-hidden">
         <ReadmePanelContent
           detail={detail}
           title={
-            <DialogTitle
-              // oxlint-disable-next-line shadcn/no-restyle -- README panel title is a section label in the panel header.
-              className="truncate text-xs font-medium text-text-tertiary uppercase"
-            >
-              {t(($) => $['readmeInfo.title'], { ns: 'plugin' })}
-            </DialogTitle>
+            <>
+              <DialogTitle className="sr-only">{title}</DialogTitle>
+              <span
+                aria-hidden="true"
+                className="truncate text-xs font-medium text-text-tertiary uppercase"
+              >
+                {title}
+              </span>
+            </>
           }
           closeButton={
             <DialogClose

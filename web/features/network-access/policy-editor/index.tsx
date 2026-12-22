@@ -54,11 +54,7 @@ export function IpPolicyDialogContent({
   finalFocus,
 }: Pick<DialogContentProps, 'children' | 'finalFocus'>) {
   return (
-    <DialogContent
-      backdropProps={{ forceRender: true }}
-      className="max-h-[80dvh] w-120"
-      finalFocus={finalFocus}
-    >
+    <DialogContent className="max-h-[80dvh] w-120" finalFocus={finalFocus}>
       {children}
     </DialogContent>
   )

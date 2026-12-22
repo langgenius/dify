@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
@@ -81,6 +80,11 @@ from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
+from extensions.application_services.system import (
+    build_code_based_extension_service,
+    build_feature_queries,
+    build_version_service,
+)
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
@@ -174,6 +178,7 @@ from services.agent.resource_collection_service import AgentResourceCollectionSe
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.runtime_usage_service import SandboxUsageService
+from services.agent.statistics_service import AgentStatisticsService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
@@ -202,6 +207,7 @@ from services.app_task_service import AppTaskControlService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
+from services.code_based_extension_service import CodeBasedExtensionService
 from services.compliance_download_service import ComplianceDownloadService
 from services.consumer_service import ConsumerService
 from services.conversation_command_service import ConversationCommandService
@@ -213,6 +219,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -333,6 +340,7 @@ from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.workflow_dispatch_gateway import AppScopedTriggerEndUsers
 from services.upload_file_delivery_service import UploadFileDeliveryService
+from services.version_service import VersionService
 from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,
@@ -450,8 +458,10 @@ class ApplicationServices:
     agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
     agent_log_commands: AgentLogCommandService
+    agent_statistics: AgentStatisticsService
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
     advanced_prompt_templates: AdvancedPromptTemplateService
+    code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
     workflow_test_credentials: WorkflowTestCredentialService
@@ -494,6 +504,7 @@ class ApplicationServices:
     explore_banner_queries: ExploreBannerQueryService
     schema_definitions: SchemaDefinitionService
     setup: SetupService
+    versions: VersionService
     feature_queries: FeatureQueryService
     file_grants: FileGrantService
     files: FileService
@@ -702,6 +713,7 @@ def build_application_services(
     workspace_repository = WorkspaceRepository(session_factory=database_client)
     invitation_tokens = RedisInvitationTokenStore(redis=redis)
     workspace_members, workspace_provisioning = build_workspace_membership_services(
+        database_client=database_client,
         workspaces=workspace_repository,
         accounts=accounts,
         invitation_tokens=invitation_tokens,
@@ -759,6 +771,7 @@ def build_application_services(
         agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
+        rbac_resources=rbac.queries,
         tracing_configs=tracing_configs,
     )
     tag_repository = TagRepository(session_factory=database_client)
@@ -931,7 +944,9 @@ def build_application_services(
             include_evaluation=dify_config.ENABLE_EVALUATION,
         ),
     )
-    agent_observability, agent_log_commands = build_agent_observability(database_client=database_client)
+    agent_observability, agent_log_commands, agent_statistics = build_agent_observability(
+        database_client=database_client
+    )
     agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
     personal_access_tokens = build_personal_access_token_service(
         database_client=database_client, apps=apps.console, datasets=knowledge.datasets
@@ -1090,6 +1105,7 @@ def build_application_services(
         ),
         agent_observability=agent_observability,
         agent_log_commands=agent_log_commands,
+        agent_statistics=agent_statistics,
         agent_log_exports=LogExportTaskService(
             task_type=AgentLogExportTask,
             tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
@@ -1199,14 +1215,13 @@ def build_application_services(
                 workspaces=workspace_services.provisioning,
                 installation=installation_state,
                 telemetry=InstallationTelemetryGateway(session_factory=database_client),
+                credential_keys=build_deployment_credential_service(session_maker=database_client),
             ),
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,
         ),
-        feature_queries=FeatureQueryService(
-            features=feature_gateway,
-            app_dsl_version=CURRENT_APP_DSL_VERSION,
-        ),
+        versions=build_version_service(),
+        feature_queries=build_feature_queries(feature_gateway),
         file_grants=_build_file_grant_service(repository=file_grant_repository, files=file_service),
         files=file_service,
         human_input_file_uploads=HumanInputFileUploadService(
@@ -1359,6 +1374,7 @@ def build_application_services(
         end_user_connection_preflight=end_user_connection_preflight,
         end_user_connection_oauth=end_user_connection_oauth,
         web_passport=web_passport,
+        code_based_extensions=build_code_based_extension_service(),
         api_based_extensions=APIBasedExtensionApplicationService(
             extensions=APIBasedExtensionRepository(session_factory=database_client),
             secrets=WorkspaceTokenCipher(),

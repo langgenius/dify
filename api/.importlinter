@@ -975,13 +975,19 @@ name = Feature query application service is framework and persistence neutral
 type = forbidden
 source_modules =
     services.feature_query_service
+    services.entities.feature_entities
 forbidden_modules =
+    adapters
+    celery
+    configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:data-source-oauth-service-boundary]
@@ -1262,12 +1268,58 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:console-system-services]
+name = Version checks and code extension queries use only plain values and injected dependencies
+type = forbidden
+source_modules =
+    services.version_service
+    services.code_based_extension_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    httpx
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-system-controllers]
+name = Console system and feature handlers consume application queries through the composition root
+type = forbidden
+source_modules =
+    controllers.console.system
+    controllers.console.feature
+forbidden_modules =
+    adapters
+    configs
+    core
+    extensions.ext_database
+    httpx
+    models
+    repositories
+    services.feature_service
+    services.feature_service_gateway
+    services.system_feature_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:console-extension-controller-boundary]
 name = Console extension controller reaches persistence only through the composition root
 type = forbidden
 source_modules =
     controllers.console.extension
 forbidden_modules =
+    adapters
+    configs
+    core
+    extensions.ext_code_based_extension
     extensions.ext_database
     models
     repositories
@@ -2745,15 +2797,17 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:agent-observability-query-boundary]
-name = Agent observability contracts and log commands are framework and persistence neutral
+name = Agent observability contracts, log commands and statistics are framework and persistence neutral
 type = forbidden
 source_modules =
     services.agent.observability_contracts
     services.agent.log_command_service
+    services.agent.statistics_service
 forbidden_modules =
     configs
     controllers
     extensions
+    fields
     flask
     models
     repositories
@@ -2767,6 +2821,7 @@ type = forbidden
 source_modules =
     repositories.agent.agent_observability_repository
 forbidden_modules =
+    fields
     services.agent
 allow_indirect_imports = True
 ignore_imports =
@@ -3631,3 +3686,20 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:app-run-access-boundary]
+name = App access rules are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.app.run_access
+    services.app.webapp_access_settings
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    services.enterprise
+    sqlalchemy
+    werkzeug
