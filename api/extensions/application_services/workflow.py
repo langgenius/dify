@@ -18,7 +18,7 @@ from extensions.ext_redis import RedisClientWrapper
 from models.agent_runtime_contracts import WorkflowAgentRuntimeBindings
 from models.annotation_reply import AnnotationReplies
 from models.human_input_contracts import HumanInputFormFactory
-from models.model import Message
+from models.model import App, Message
 from models.tool_runtime_contracts import WorkflowToolQueries
 from services.agent.chat.ports import AgentDatasetTools, AgentToolInvoker
 from services.app.generation.agent_config import AgentAppConfigurations
@@ -29,6 +29,7 @@ from services.rbac.members import MemberService
 from services.tools.provider_queries import ToolProviders
 from services.tools.tool_engine import ToolEngine
 from services.trigger.debug_service import TriggerDebugService
+from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.chatflow_ports import ChatflowRecords, ConversationVariables
 from services.workflow.execution.node_queries import ConversationHistory, DatasourceCredentials, RetrieverAttachments
 from services.workflow.execution.ports import (
@@ -248,6 +249,14 @@ if TYPE_CHECKING:
     from services.workflow_service import WorkflowService
 
 
+def _sync_publication_knowledge_spaces(*, session: Session, app: App, workflow: WorkflowSnapshot) -> None:
+    """Run the existing KnowledgeFS publication handler in the caller's transaction."""
+    from events.event_handlers.sync_knowledge_fs_bindings_when_app_published_workflow_updated import handle
+    from repositories.workflow.definition_repository import workflow_from_snapshot
+
+    handle(app, session=session, published_workflow=workflow_from_snapshot(workflow))
+
+
 def build_console_workflow_service(
     *,
     database_client: sessionmaker[Session],
@@ -281,7 +290,10 @@ def build_console_workflow_service(
 
     workflows = WorkflowService(session_maker=database_client)
 
-    definitions = WorkflowDefinitionRepository(session_factory=database_client)
+    definitions = WorkflowDefinitionRepository(
+        session_factory=database_client,
+        publication_knowledge_spaces=_sync_publication_knowledge_spaces,
+    )
     drafts = WorkflowDraftRepository(database_client)
     lifecycle = build_workflow_definition_gateway(database_client, definitions, workflows, drafts=drafts)
     apps = ConsoleAppRepository(session_factory=database_client)
@@ -345,9 +357,11 @@ def build_workflow_draft_service(
     from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
     from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
     from services.agent.workflow_binding_service import WorkflowAgentPublishService
+    from services.workflow.draft_creation_lock import lock_draft_creation
     from services.workflow.draft_service import WorkflowDraftService
 
     return WorkflowDraftService(
+        creation_lock=lock_draft_creation,
         agent_services=WorkflowAgentPublishService,
         definitions=definitions,
         lifecycle=lifecycle,
@@ -364,7 +378,11 @@ def build_workflow_drafts(
     from repositories.workflow.draft_repository import WorkflowDraftRepository
     from services.workflow_service import WorkflowService
 
-    definitions = WorkflowDefinitionRepository(session_factory=database_client, import_session=import_session)
+    definitions = WorkflowDefinitionRepository(
+        session_factory=database_client,
+        import_session=import_session,
+        publication_knowledge_spaces=_sync_publication_knowledge_spaces,
+    )
     drafts = WorkflowDraftRepository(database_client, import_session=import_session)
     lifecycle = build_workflow_definition_gateway(
         database_client,

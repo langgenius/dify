@@ -15,7 +15,6 @@ from services.workflow.contracts import (
     WorkflowOwner,
     WorkflowSnapshot,
 )
-from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.snippet_policy import validate_snippet_graph_forbidden_nodes
 
 
@@ -45,16 +44,22 @@ class DraftAgentRetirement(Protocol):
     def retire_unowned(self, *, tenant_id: str, agent_ids: list[str], account_id: str) -> None: ...
 
 
+class DraftCreationLock(Protocol):
+    def __call__(self, *, tenant_id: str, app_id: str) -> AbstractContextManager[None]: ...
+
+
 class WorkflowDraftService[BindingStore]:
     def __init__(
         self,
         *,
         definitions: DraftDefinitions[BindingStore],
+        creation_lock: DraftCreationLock,
         lifecycle: DraftLifecycle,
         retirement: DraftAgentRetirement,
         agent_services: WorkflowAgentServices[BindingStore],
     ):
         self._definitions = definitions
+        self._creation_lock = creation_lock
         self._lifecycle = lifecycle
         self._retirement = retirement
         self._agent_services = agent_services
@@ -84,7 +89,7 @@ class WorkflowDraftService[BindingStore]:
             and materialize is None
         )
         with (
-            lock_draft_creation(tenant_id=context.active_workspace_id, app_id=owner.id)
+            self._creation_lock(tenant_id=context.active_workspace_id, app_id=owner.id)
             if initializing
             else nullcontext(),
             self._definitions.draft_sync(context, owner, command, prepared) as transaction,
