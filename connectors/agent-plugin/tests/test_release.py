@@ -123,6 +123,7 @@ class VersionRule(unittest.TestCase):
                  ("1.22.0", "1.22.0", Action.SKIP, None),
                  ("1.22.0+3", "1.22.0", Action.SKIP, None),
                  ("1.23.0", "1.22.1", Action.SKIP, None),
+                 (None, "1.21.1", Action.PUBLISH, "1.21.1"),
                  (None, "1.21.0", Action.SKIP, None))
         for published, tag, action, version in cases:
             got = self.plan(Kind.RELEASE, published, tag)

@@ -4,7 +4,7 @@ Build, test and publish [Dify](https://dify.ai) apps without leaving Claude Code
 
 Connect your Dify workspace (Dify Cloud or self-hosted), describe the app you need in plain words, and the agent builds a working Workflow or Chatflow app in your workspace, runs test cases against it, and publishes it when you say yes.
 
-> Status: beta. The plugin's version follows the Dify release whose difyctl it installs, such as `1.22.0`; `1.22.0+1` is a fix published after that release.
+> Status: beta. The plugin's version follows the Dify release whose difyctl it installs, such as `1.21.1`; `1.21.1+1` is a fix published after that release.
 
 ## What you get
 
@@ -115,7 +115,7 @@ The plugin collects no data of its own. `difyctl` and the plugin's scripts talk 
 The source in this folder is not installable on its own: the difyctl skill and the difyctl checksums are added when the plugin is built. Build a local copy from a published Dify release, then try it:
 
 ```bash
-python3 release/build.py --release-tag 1.22.0 --out /tmp/dify-plugin   # downloads that release's difyctl
+python3 release/build.py --release-tag 1.21.1 --out /tmp/dify-plugin   # downloads that release's difyctl
 claude --plugin-dir /tmp/dify-plugin/connectors/agent-plugin            # try it without installing
 claude plugin validate /tmp/dify-plugin/connectors/agent-plugin --profile directory
 python3 scripts/check_manifests.py                                      # manifests and marketplaces agree
