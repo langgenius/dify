@@ -214,7 +214,7 @@ class TestAdmissionPoints:
         run_guardrails = mocker.patch.object(
             app_generate_module.AppGenerateService, "_run_with_guardrails", return_value={"ok": True}
         )
-        app_model = SimpleNamespace(tenant_id="tenant-1", id="app-1")
+        app_model = SimpleNamespace(tenant_id="tenant-1", id="app-1", mode="chat")
         generator = app_generate_module.AppGenerateService(knowledge_retrieval=MagicMock())
 
         result = generator.generate(
@@ -451,8 +451,8 @@ class TestAdmissionPoints:
         )
         mocker.patch.object(api, "_validate_server_status")
         mocker.patch.object(
-            mcp_controller_module,
-            "mcp_ns",
+            api,
+            "_request_namespace",
             SimpleNamespace(payload={"jsonrpc": "2.0", "id": 7, "method": "tools/list"}),
         )
         mocker.patch.object(

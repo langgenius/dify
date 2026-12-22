@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useState } from 'react'
@@ -132,7 +133,7 @@ export function TriggerAccessPointRow({
               : 'text-text-tertiary',
         )}
       >
-        <StatusDot size="small" status={isPaused ? 'warning' : enabled ? 'success' : 'disabled'} />
+        <StatusDot size="sm" status={isPaused ? 'warning' : enabled ? 'success' : 'disabled'} />
         {statusLabel}
       </span>
       <Switch
@@ -196,7 +197,7 @@ export function TriggerAccessPointRow({
             <div className="shrink-0 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
               <CopyFeedback
                 content={webhookUrl}
-                size="sm"
+                render={(props) => <IconButton size="sm" {...props} />}
                 className="hover:bg-state-base-hover-alt"
                 copyLabel={copyWebhookUrlLabel}
                 copiedLabel={copiedWebhookUrlLabel}
@@ -231,7 +232,7 @@ export function TriggerAccessPointRow({
               </span>
               <CopyFeedback
                 content={webhookUrl}
-                size="sm"
+                render={(props) => <IconButton size="sm" {...props} />}
                 className="shrink-0 hover:bg-state-base-hover-alt"
                 copyLabel={copyWebhookUrlLabel}
                 copiedLabel={copiedWebhookUrlLabel}

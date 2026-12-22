@@ -20,7 +20,7 @@ from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.oauth_bearer import extract_bearer
+from libs.token import extract_bearer_token
 from machinery.context import RequestContext
 from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenForbiddenError,
@@ -122,7 +122,7 @@ class EnterpriseKnowledgeRetrieveApi(Resource):
     )
     def post(self) -> dict[str, object]:
         """After EE admission, authorize the validated tenant and all datasets before native retrieval."""
-        token = extract_bearer(request)
+        token = extract_bearer_token(request)
         if not token:
             raise InnerApiUnauthorizedError()
         payload = _payload()
