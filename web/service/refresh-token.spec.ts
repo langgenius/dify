@@ -5,6 +5,7 @@ import { refreshAccessTokenOrReLogin } from './refresh-token'
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 afterEach(() => {
@@ -31,5 +32,40 @@ describe('token refresh HTTP failures', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ result: 'success' }))
     await expect(refreshAccessTokenOrReLogin(1000)).resolves.toBeUndefined()
     expect(localStorage.getItem('is_other_tab_refreshing')).toBeNull()
+  })
+})
+
+describe('token refresh lock', () => {
+  /** Starts a refresh that never finishes, as when its page is replaced, and returns its lock. */
+  async function leaveLockBehind() {
+    vi.resetModules()
+    const previousDocument = await import('./refresh-token')
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+    void previousDocument.refreshAccessTokenOrReLogin(100_000).catch(() => {})
+    expect(localStorage.getItem('is_other_tab_refreshing')).toBeTruthy()
+    fetchMock.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+    vi.resetModules()
+    return { nextDocument: await import('./refresh-token'), fetchMock }
+  }
+
+  it('does not wait for a lock left by the previous document of this tab', async () => {
+    const { nextDocument, fetchMock } = await leaveLockBehind()
+
+    await expect(nextDocument.refreshAccessTokenOrReLogin(100_000)).resolves.toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('waits for a refresh in another tab instead of starting its own', async () => {
+    const { nextDocument, fetchMock } = await leaveLockBehind()
+    sessionStorage.clear()
+
+    const refresh = nextDocument.refreshAccessTokenOrReLogin(100_000)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    localStorage.removeItem('is_other_tab_refreshing')
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(refresh).resolves.toBeUndefined()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
