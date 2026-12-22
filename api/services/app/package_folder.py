@@ -39,7 +39,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
-from domain.workflow.agent_node import iter_agent_v2_nodes
+from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION, iter_agent_v2_nodes
 from enums import IconType
 from libs.archive_writer import ArchiveEntry, ArchivePathError, StrictPathPolicy
 from services.agent.editing_view import refused_settings, shown_settings, unconnected_settings, with_hidden_settings
@@ -101,6 +101,10 @@ _PACKAGE_REF_KEY: Final = "package_ref"
 _AGENT_ID_KEY: Final = "agent_id"
 _AGENT_BINDING_KEY: Final = "agent_binding"
 _AGENT_JOB_KEY: Final = "agent_job"
+_USES_AN_AGENT: Final = (
+    f"a step uses one with type agent, version {AGENT_NODE_VERSION!r}, agent_node_kind {AGENT_NODE_KIND} "
+    "and the Agent's name in agent_binding.package_ref"
+)
 _NODE_SESSION_GENERATION_KEY: Final = "agent_session_generation"
 _JOB_SESSION_GENERATION_KEY: Final = "session_generation"
 _NAME_KEY: Final = "name"
@@ -961,7 +965,7 @@ def package_of_folder(folder: Folder) -> PackedFolder:
     for ref in sorted(used_refs - set(packages)):
         packing.refuse(APP_FILE, f"the Agent {ref!r} is used, but it is not in agent_packages")
     for ref in sorted(set(packages) - used_refs):
-        packing.refuse(APP_FILE, f"nothing uses the Agent {ref!r}")
+        packing.refuse(APP_FILE, f"nothing uses the Agent {ref!r}: {_USES_AN_AGENT}")
     for ref in packages:
         if _segment(ref) != ref:
             packing.refuse(APP_FILE, f"the Agent name {ref!r} must be one path segment")

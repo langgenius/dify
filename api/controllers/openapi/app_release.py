@@ -15,7 +15,7 @@ from controllers.openapi._models import (
     ReleaseCheckRow,
     ReleaseState,
 )
-from controllers.openapi.app_dsl import AppDslExportApi
+from controllers.openapi.app_package import AppPackageExportApi
 from controllers.openapi.app_run import draft_test_hint
 from controllers.openapi.app_workflow import VERSION_READ_GUARDS, require_draft
 from controllers.openapi.auth.context import Context
@@ -100,7 +100,7 @@ class ReleaseCheckApi(Resource):
             hints.append(
                 Hint(
                     summary="Export the draft, fix each issue by its loc, then check and import",
-                    op=op_of(AppDslExportApi.get),
+                    op=op_of(AppPackageExportApi.get),
                     input={"app_id": ctx.app.id},
                 )
             )

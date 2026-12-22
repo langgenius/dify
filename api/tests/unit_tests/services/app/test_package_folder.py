@@ -320,10 +320,10 @@ def test_web_page_settings_are_refused() -> None:
 def test_agents_and_the_steps_that_use_them_must_match() -> None:
     folder = {APP_FILE: _app(agents={"idle": _agent()}, bound=["missing"])}
 
-    assert _problems(folder) == [
-        FolderProblem(APP_FILE, "the Agent 'missing' is used, but it is not in agent_packages"),
-        FolderProblem(APP_FILE, "nothing uses the Agent 'idle'"),
-    ]
+    missing, idle = _problems(folder)
+    assert missing == FolderProblem(APP_FILE, "the Agent 'missing' is used, but it is not in agent_packages")
+    assert idle.message.startswith("nothing uses the Agent 'idle'")
+    assert "agent_binding.package_ref" in idle.message
 
 
 def test_every_problem_is_reported_at_once() -> None:

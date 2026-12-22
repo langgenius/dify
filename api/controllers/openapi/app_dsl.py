@@ -112,10 +112,11 @@ class AppDslImportApi(Resource):
     @endpoint(
         context="workspace",
         op="import.console_app.dsl",
+        deprecated=True,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Import an app from DSL text or URL",
+        summary="Import an app from DSL text or URL; use import.console_app.package instead",
         examples=(
             Example(
                 title="Import an app from inline YAML",
@@ -175,10 +176,11 @@ class AppDslCheckApi(Resource):
     @endpoint(
         context="workspace",
         op="check.console_app.dsl",
+        deprecated=True,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.READ,
-        summary="Check a DSL without importing it: every problem with its node and field",
+        summary="Check a DSL without importing it; use check.console_app.package instead",
         examples=(Example(title="Check a DSL (pipe the YAML)", input={"yaml_content": "<yaml text of the app DSL>"}),),
         requirements=_DSL_WRITE_GUARDS,
         body=DslCheckPayload,
@@ -214,10 +216,11 @@ class AppDslImportConfirmApi(Resource):
     @endpoint(
         context="workspace",
         op="confirm.console_app.dsl_import",
+        deprecated=True,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Confirm a pending DSL import",
+        summary="Confirm a pending DSL import; import.console_app.package needs no confirmation",
         examples=(Example(title="Confirm an import that is pending confirmation", input={"import_id": "<import_id>"}),),
         requirements=_DSL_WRITE_GUARDS,
         returns=((HTTPStatus.OK, Import, "Import confirmed"), (HTTPStatus.BAD_REQUEST, Import, "Import failed")),
@@ -251,10 +254,11 @@ class AppDslExportApi(Resource):
     @endpoint(
         context="app",
         op="export.console_app.dsl",
+        deprecated=True,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         grant_scope=Scope.OPENAPI_WRITE,
         kind=Kind.OBJECT,
-        summary="Export app DSL as YAML text inside a JSON object",
+        summary="Export app DSL as YAML text inside a JSON object; use export.console_app.package instead",
         examples=(
             Example(title="Export the current draft as YAML", input={"app_id": "<app_id>"}),
             Example(

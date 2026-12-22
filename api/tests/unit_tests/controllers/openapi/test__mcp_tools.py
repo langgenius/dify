@@ -71,6 +71,15 @@ def _ids(found: Mapping[str, list[dict[str, str]]]) -> list[str]:
     return [item["op"] for item in found["ops"]]
 
 
+def _every_found_op() -> list[str]:
+    page = find_ops("", token=_ACCOUNT)
+    seen = _ids(page)
+    while "next_offset" in page:
+        page = find_ops("", token=_ACCOUNT, offset=page["next_offset"])
+        seen.extend(_ids(page))
+    return seen
+
+
 @pytest.mark.usefixtures("in_request")
 @pytest.mark.parametrize(
     ("token", "seen", "hidden", "against_account"),
@@ -97,9 +106,15 @@ def test_a_token_sees_the_ops_that_admit_its_kind(
 
 
 @pytest.mark.usefixtures("in_request")
-def test_deprecated_ops_are_hidden() -> None:
-    listed = callable_ops(None)
-    assert not [op for op, entry in listed.items() if entry["deprecated"] or entry["internal"]]
+def test_a_deprecated_op_is_never_offered_and_can_still_be_described_and_called() -> None:
+    usable = callable_ops(_ACCOUNT)
+    deprecated = {op for op, entry in usable.items() if entry["deprecated"]}
+
+    assert _CHECK_DSL in deprecated
+    assert not [op for op, entry in usable.items() if entry["internal"]]
+    assert deprecated.isdisjoint(_every_found_op())
+    assert deprecated.isdisjoint(_ids(find_ops("export import check DSL", token=_ACCOUNT)))
+    assert describe_op(_CHECK_DSL, token=_ACCOUNT)["op"] == _CHECK_DSL
 
 
 @pytest.mark.usefixtures("in_request")
@@ -132,10 +147,8 @@ def test_a_query_without_words_lists_every_op_by_id(query: str) -> None:
 @pytest.mark.parametrize(
     ("query", "first"),
     [
-        ("check DSL before import validate import operation inputs", _CHECK_DSL),
-        ("DSL import check validate", _CHECK_DSL),
-        ("import DSL", _CHECK_DSL),
-        ("read-only checks before importing DSL what does each check", _CHECK_DSL),
+        ("check app folder without saving", _CHECK_FOLDER),
+        ("check console app package", _CHECK_FOLDER),
         ("dependencies plugins operation", _CHECK_DEPENDENCY),
         ("list app plugins dependency", _CHECK_DEPENDENCY),
         ("plugin dependencies operation app dependencies what information does it take", _CHECK_DEPENDENCY),
@@ -147,23 +160,16 @@ def test_a_natural_question_finds_its_op_first(query: str, first: str) -> None:
 
 @pytest.mark.usefixtures("in_request")
 def test_a_question_lists_every_op_it_is_about() -> None:
-    found = _ids(find_ops("read-only checks before importing DSL what does each check", token=_ACCOUNT))
-    assert {_CHECK_DSL, _CHECK_DEPENDENCY} <= set(found)
+    found = _ids(find_ops("read-only checks before importing an app what does each check", token=_ACCOUNT))
+    assert {_CHECK_FOLDER, _CHECK_DEPENDENCY} <= set(found)
 
 
 @pytest.mark.usefixtures("in_request")
 def test_reading_on_by_next_offset_lists_every_op_once() -> None:
-    seen: list[str] = []
-    page = find_ops("", token=_ACCOUNT)
-    seen.extend(_ids(page))
-    pages = 1
-    while "next_offset" in page:
-        page = find_ops("", token=_ACCOUNT, offset=page["next_offset"])
-        seen.extend(_ids(page))
-        pages += 1
+    seen = _every_found_op()
 
-    assert seen == sorted(callable_ops(_ACCOUNT))
-    assert pages == -(-len(seen) // _mcp_tools.FIND_PAGE_SIZE)
+    assert seen == sorted(op for op, entry in callable_ops(_ACCOUNT).items() if not entry["deprecated"])
+    assert len(seen) > _mcp_tools.FIND_PAGE_SIZE
 
 
 @pytest.mark.usefixtures("in_request")

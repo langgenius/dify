@@ -2,9 +2,10 @@
 which returns Dify's own skill for agents, read from skills/difyctl/.
 
 A caller's token decides which catalog ops it can call. The filter hides, per entry,
-what an agent could not use anyway (internal or deprecated ops, and ops whose MCP switch is off) and,
+what an agent could not use anyway (internal ops, and ops whose MCP switch is off) and,
 when the token kind is known, what the op itself would refuse that kind. The refusal
 stays the op's: an unknown token or none sees every entry that passes the first rules.
+A deprecated op can be described and called by its id, and is never offered.
 """
 
 from __future__ import annotations
@@ -145,11 +146,9 @@ class McpCaller:
 type _HiddenWhen = Callable[[RegisteredOp, TokenType | None], bool]
 
 
-def _hides_flagged_ops(registered: RegisteredOp, token_type: TokenType | None) -> bool:
-    """Hides internal and deprecated ops: they are not part of the surface agents should use."""
-    if registered.entry["internal"]:
-        return True
-    return registered.entry["deprecated"]
+def _hides_internal_ops(registered: RegisteredOp, token_type: TokenType | None) -> bool:
+    """Hides internal ops: they are not part of the surface agents should use."""
+    return registered.entry["internal"]
 
 
 def _hides_ops_off_mcp(registered: RegisteredOp, token_type: TokenType | None) -> bool:
@@ -165,7 +164,7 @@ def _hides_refused_kinds(registered: RegisteredOp, token_type: TokenType | None)
 
 
 _RULES: Final[tuple[_HiddenWhen, ...]] = (
-    _hides_flagged_ops,
+    _hides_internal_ops,
     _hides_ops_off_mcp,
     _hides_refused_kinds,
 )
@@ -234,7 +233,7 @@ def _ranked(query_words: frozenset[str], entries: Mapping[str, CatalogOp]) -> li
 
 
 def find_ops(query: str, *, token: str | None, offset: int = 0) -> dict[str, Any]:
-    """The ops the token can call that best match the words of ``query``, one page at a time.
+    """The ops the token can call that best match the words of ``query``, one page at a time, without deprecated ones.
 
     Precondition: inside a Flask request; offset is 0 or more. Postcondition: ``{"total", "ops"}``, each op
     ``{"op", "summary", "effect", "tool"}`` where "tool" is the call tool for that effect. An op's score is how
@@ -243,7 +242,7 @@ def find_ops(query: str, *, token: str | None, offset: int = 0) -> dict[str, Any
     page holds at most ``FIND_PAGE_SIZE`` matches from ``offset`` on; ``total`` counts every match, and
     ``next_offset`` is present only when more matches follow the page.
     """
-    entries = callable_ops(token)
+    entries = {op: entry for op, entry in callable_ops(token).items() if not entry["deprecated"]}
     matched = _ranked(_words(query), entries)
     end = offset + FIND_PAGE_SIZE
     ops = [
@@ -319,7 +318,7 @@ MCP_INSTRUCTIONS: Final = """This server runs operations of a Dify server. Five 
 2. Operations on a workspace, such as plugins, model providers and tool credentials, take workspace_id. Nothing fills it in for you: pass an id from the workspace list in step 1, and do not guess one.
 3. Before calling an operation, look it up: dify_find with a few words lists operations; dify_find with op "<id>" returns its input schema and examples. Operation ids can change between server versions, so do not guess them.
 4. Call an operation with the tool that dify_find names for it. dify_destructive operations cannot be undone: confirm with the human first.
-5. To run or test an app, call the operation dify_find shows for it, then call wait.job with the returned job id until the status is final. One call waits at most 10 seconds. To stop a job, call stop.job. A status of "paused" means the run needs human input: follow the hints, or tell the human what the note says. Repeating an idempotency_key returns the same job, also when it failed (for example as not confirmed): to run again, use a new key. Chat, agent and completion apps cannot be run over MCP yet, and their run operations are not listed. Tell the human to run them with difyctl or in Dify.
+5. To run or test an app, call the operation dify_find shows for it, then call wait.job with the returned job id until the status is final. One call waits at most 10 seconds. To stop a job, call stop.job. A status of "paused" means the run needs human input: follow the hints, or tell the human what the note says. Repeating an idempotency_key returns the same job, also when it failed (for example as not confirmed): to run again, use a new key. Basic chat, basic agent and completion apps cannot be run over MCP yet, and their run operations are not listed: tell the human to run them with difyctl or in Dify. Workflows, chatflows and standalone Agents can.
 6. Every result may carry "hints": ready-made next calls. Prefer them over building a call yourself.
 7. Files on your machine stay out of the call. In a file field write where the file is: {"file": "<path>"}, or {"folder": "<path>"} where dify_find shows a folder. An operation that returns a file takes "save_as", a path that does not exist yet. The answer is then a command, and nothing has run: run it in your shell within five minutes, and it prints the operation's answer or saves the file. It works once. An operation that changes something also needs each file's sha256: call it without, and the answer is the line that prints it. For a file variable of an app, the field is "files": {"<variable name>": {"file": "<path>"}} on the run or test operation. A file variable also takes a URL in "inputs": {"transfer_method": "remote_url", "url": "https://...", "type": "document"}. Only send files and folders you were asked to work on.
 8. An operation that dify_find does not list is not available to this login.
