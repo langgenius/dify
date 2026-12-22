@@ -29,6 +29,8 @@
       #app-loading {
         --bar: rgb(16 24 40 / 0.06);
         --panel: #ffffff;
+        --auth-page: #e9ebf0;
+        --auth-card: #fcfcfd;
         position: fixed;
         inset: 0;
         display: flex;
@@ -39,6 +41,8 @@
       [data-theme='dark'] #app-loading {
         --bar: rgb(200 206 218 / 0.08);
         --panel: #222225;
+        --auth-page: #1d1d20;
+        --auth-card: #222225;
         background: #1d1d20;
         color: #6694ff;
       }
@@ -53,10 +57,30 @@
         /* Fast starts never show it. */
         animation: app-loading-appear 0s 200ms backwards;
       }
-      /* `data-startup-shell` comes from the web server. The main navigation is a top bar on phones. */
-      html:not([data-startup-shell]) #app-loading-nav {
+      /* `data-startup-shell` comes from the web server. An outline needs no indicator. */
+      [data-startup-shell] #app-loading-content {
+        animation: none;
+      }
+      [data-startup-shell] #app-loading-content svg {
         display: none;
       }
+      [data-startup-shell='auth'] #app-loading {
+        background: var(--auth-card);
+      }
+      html:not([data-startup-shell='main'], [data-startup-shell^='detail']) #app-loading-nav {
+        display: none;
+      }
+      @media (width >= 40rem) {
+        [data-startup-shell='auth'] #app-loading {
+          padding: 24px;
+          background: var(--auth-page);
+        }
+        [data-startup-shell='auth'] #app-loading-content {
+          border-radius: 16px;
+          background: var(--auth-card);
+        }
+      }
+      /* The main navigation is a top bar on phones. */
       #app-loading-nav {
         display: flex;
         flex-direction: column;

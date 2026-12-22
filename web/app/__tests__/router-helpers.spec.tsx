@@ -428,14 +428,37 @@ describe('startup outline', () => {
     expect(resolveStartupShell(url, headers) !== undefined).toBe(!shouldHideMainNavigation(url))
   })
 
-  it('is left out of every page outside the console', () => {
+  it('is the sign-in card on every other page except these', () => {
     const otherRoutes = appRoutes[0]!.children![0]!.children!.filter(
       (route) => route !== consoleRoute,
     )
-    const outlined = listPaths(otherRoutes).filter(
-      (path) => resolveStartupShell(toUrl(path), headers) !== undefined,
-    )
+    const paths = listPaths(otherRoutes)
+    const shellOf = (path: string) => resolveStartupShell(toUrl(path), headers)
 
-    expect(outlined).toEqual([])
+    expect(paths.filter((path) => shellOf(path) && shellOf(path) !== 'auth')).toEqual([])
+    expect(paths.filter((path) => !shellOf(path))).toEqual([
+      '/explore/apps',
+      '/webapp-unavailable',
+      '/oauth-callback',
+      '/account',
+      '/chat/:token/migrate-conversations',
+      '/education',
+      '/education/apply',
+      '/education/verify',
+      '/connections',
+      '/connections/:provider',
+      '/my-account',
+      '/my-apps',
+      '/form/:token',
+      '/form-v2/:token',
+      '/human-input/:formToken',
+      '/agent/:token',
+      '/chat/:token',
+      '/chatbot/:token',
+      '/completion/:token',
+      '/environment/chat/:token',
+      '/environment/workflow/:token',
+      '/workflow/:token',
+    ])
   })
 })
