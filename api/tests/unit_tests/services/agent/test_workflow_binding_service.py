@@ -236,7 +236,7 @@ def test_draft_sync_resolves_roster_agents(sqlite_session: Session) -> None:
     sqlite_session.add_all([*roster_agents, *roster_snapshots])
     sqlite_session.commit()
 
-    retirement_candidates = build_workflow_agent_service(sqlite_session)._synchronize_bindings(
+    retirement_candidates, graph = build_workflow_agent_service(sqlite_session).synchronize_draft(
         draft_workflow=workflow_binding_scope(draft_workflow),
         account_id="account-1",
     )
@@ -252,6 +252,8 @@ def test_draft_sync_resolves_roster_agents(sqlite_session: Session) -> None:
         ).all()
     }
     assert set(bindings) == {"node-a", "node-b"}
+    for node in graph["nodes"]:
+        assert node["data"]["agent_session_generation"] == bindings[node["id"]].node_job_config.session_generation
     for node_id, agent_id in (("node-a", "agent-a"), ("node-b", "agent-b")):
         assert bindings[node_id].binding_type == WorkflowAgentBindingType.ROSTER_AGENT
         assert bindings[node_id].agent_id == agent_id
@@ -692,7 +694,7 @@ def test_output_routes_round_trip_through_sync_projection_and_publication(sqlite
     }
     workflow = _workflow()
     workflow.graph = json.dumps({"nodes": [{"id": "route-node", "data": node_data}], "edges": []})
-    build_workflow_agent_service(sqlite_session)._synchronize_bindings(
+    build_workflow_agent_service(sqlite_session).synchronize_draft(
         draft_workflow=workflow_binding_scope(workflow), account_id="account-1"
     )
     projected = build_workflow_agent_service(sqlite_session).project_draft_bindings_to_graph(
@@ -711,7 +713,7 @@ def test_output_routes_round_trip_through_sync_projection_and_publication(sqlite
     assert WorkflowNodeJobConfig.model_validate(frozen.node_job_config_dict).output_routes.model_dump() == routes
     node_data["agent_output_routes"] = {"enabled": False, "routes": routes["routes"]}
     workflow.graph = json.dumps({"nodes": [{"id": "route-node", "data": node_data}], "edges": []})
-    build_workflow_agent_service(sqlite_session)._synchronize_bindings(
+    build_workflow_agent_service(sqlite_session).synchronize_draft(
         draft_workflow=workflow_binding_scope(workflow), account_id="account-1"
     )
     projected = build_workflow_agent_service(sqlite_session).project_draft_bindings_to_graph(

@@ -111,6 +111,7 @@ from models.workflow import (
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
+    allocate_version_number,
     delete_workflow,
     find_draft_workflow,
     list_workflow_versions,
@@ -150,7 +151,6 @@ from services.workflow.tree_depth import validate_workflow_tree_depth
 from services.workflow.workflow_converter import WorkflowConverter
 from services.workflow_node_variables import get_human_input_form_variable_mapping
 from services.workflow_run_agg import WorkflowRunAgg
-from services.workflow_version_number_service import allocate_version_number
 
 from .human_input_delivery_test_service import (
     DeliveryTestContext,
