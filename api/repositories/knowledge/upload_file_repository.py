@@ -9,7 +9,7 @@ from models.model import UploadFile
 from services.extraction.contracts import UploadFileExtractionInput
 
 
-def _query_files(session: Session, *, workspace_id: str, file_ids: Sequence[str]) -> dict[str, UploadFile]:
+def query_upload_files(session: Session, *, workspace_id: str, file_ids: Sequence[str]) -> dict[str, UploadFile]:
     if not file_ids:
         return {}
     uploads = session.scalars(
@@ -24,7 +24,7 @@ def query_upload_extraction_inputs(
     """Read detached extraction inputs without changing the caller's session lifecycle."""
     return {
         upload.id: UploadFileExtractionInput.model_validate(upload)
-        for upload in _query_files(session, workspace_id=workspace_id, file_ids=file_ids).values()
+        for upload in query_upload_files(session, workspace_id=workspace_id, file_ids=file_ids).values()
     }
 
 
@@ -41,7 +41,7 @@ class SQLAlchemyKnowledgeUploadRepository:
 
     def get_files(self, *, workspace_id: str, file_ids: Sequence[str]) -> dict[str, UploadFile]:
         with self._session_factory() as session:
-            return _query_files(session, workspace_id=workspace_id, file_ids=file_ids)
+            return query_upload_files(session, workspace_id=workspace_id, file_ids=file_ids)
 
     def get_existing_file_ids(self, *, workspace_id: str, file_ids: Sequence[str]) -> frozenset[str]:
         if not file_ids:
