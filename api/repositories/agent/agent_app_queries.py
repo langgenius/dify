@@ -80,6 +80,30 @@ def find_app_roster_agent(session: Session, app: App) -> Agent | None:
     return get_app_backing_agent(session, tenant_id=app.tenant_id, app_id=app.id)
 
 
+def lock_app_with_agent(session: Session, app: App) -> tuple[App | None, Agent | None]:
+    """Lock and refresh an App and the active standalone Agent that shares its name and icon.
+
+    Everyone who writes an Agent locks the Agent first, then its App, then its draft. A second order would deadlock
+    with a rename, a publish or an import of the same Agent. The App is None when it is gone.
+    """
+    agent = None
+    if app.mode == AppMode.AGENT:
+        agent = session.scalar(
+            select(Agent)
+            .where(active_app_backed_agent_filter(app.tenant_id), Agent.app_id == app.id)
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    locked = session.scalar(
+        select(App)
+        .where(App.id == app.id, App.tenant_id == app.tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return locked, agent
+
+
 def is_agent_app_access_ready(session: Session, app: App) -> bool:
     """Require a publish-visible active snapshot only for Agent Apps."""
     if app.mode != AppMode.AGENT:

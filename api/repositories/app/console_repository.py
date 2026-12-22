@@ -49,6 +49,7 @@ from repositories.agent.agent_app_queries import (
     find_app_roster_agent,
     find_published_agent_soul,
     is_agent_app_access_ready,
+    lock_app_with_agent,
 )
 from repositories.agent.agent_runtime_app import sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
@@ -632,8 +633,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     def update(self, context: RequestContext, app_id: str, params: UpdateAppParams) -> AppRecord:
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
-            app = self._lock_app_for_update(app, session=session)
-            agent = find_app_roster_agent(session, app)
+            app, agent = self._lock_app_for_update(app, session=session)
             agent_id = agent.id if agent is not None else None
             self.update_locked_app(app, params, agent=agent, account_id=context.account_id, session=session)
             return app_record(app, session=session, projection="detail-with-site", bound_agent_id=agent_id)
@@ -1215,7 +1215,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     @classmethod
     def update_app_fields(cls, app: App, changes: AppFieldChanges, *, account_id: str, session: Session) -> App:
         """Write only the fields in `changes`; the others keep their stored values."""
-        app = cls._lock_app_for_update(app, session=session)
+        app, agent = cls._lock_app_for_update(app, session=session)
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = changes.get("name", app.name)
         app.description = changes.get("description", app.description)
@@ -1228,7 +1228,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         app.updated_by = account_id
         app.updated_at = naive_utc_now()
         sync_backing_agent_identity(
-            find_app_roster_agent(session, app),
+            agent,
             name=changes.get("name"),
             description=changes.get("description"),
             role=changes.get("role"),
@@ -1249,11 +1249,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         :param name: new name
         :return: App instance
         """
+        app, agent = cls._lock_app_for_update(app, session=session)
         app.name = name
         app.updated_by = account_id
         app.updated_at = naive_utc_now()
         sync_backing_agent_identity(
-            find_app_roster_agent(session, app),
+            agent,
             name=app.name,
             account_id=account_id,
             updated_at=app.updated_at,
@@ -1281,7 +1282,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         :param icon_type: new icon type
         :return: App instance
         """
-        app = cls._lock_app_for_update(app, session=session)
+        app, agent = cls._lock_app_for_update(app, session=session)
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.icon = icon
         app.icon_background = icon_background
@@ -1291,7 +1292,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         app.updated_by = account_id
         app.updated_at = naive_utc_now()
         sync_backing_agent_identity(
-            find_app_roster_agent(session, app),
+            agent,
             icon_type=app.icon_type,
             icon=app.icon,
             icon_background=app.icon_background,
@@ -1303,16 +1304,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         return app
 
     @staticmethod
-    def _lock_app_for_update(app: App, *, session: Session) -> App:
-        locked = session.scalar(
-            select(App)
-            .where(App.id == app.id, App.tenant_id == app.tenant_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
+    def _lock_app_for_update(app: App, *, session: Session) -> tuple[App, Agent | None]:
+        locked, agent = lock_app_with_agent(session, app)
         if locked is None:
             raise ConsoleAppNotFoundError("App not found")
-        return locked
+        return locked, agent
 
     @staticmethod
     def _lock_new_image_icon(app: App, *, previous_icon_id: str | None, session: Session) -> None:

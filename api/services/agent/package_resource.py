@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
 import mimetypes
 import os
 import re
 import zipfile
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, Self
 from uuid import uuid4
 
 from configs import dify_config
@@ -55,6 +56,8 @@ from services.agent.skill_package_service import SkillPackageError, SkillPackage
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.entities.dsl_entities import DslImportWarning
 from services.file_upload_policy import file_size_limit
+
+logger = logging.getLogger(__name__)
 
 
 class PackageStorageReader(Protocol):
@@ -420,6 +423,39 @@ class AgentPackageResourceExporter:
 class PackageStorageWriter(Protocol):
     def save(self, filename: str, data: bytes) -> None: ...
 
+    def delete(self, filename: str) -> None: ...
+
+
+class _StoredFiles:
+    """The files one batch has stored and not yet handed to the resource store.
+
+    Leaving the block with an error deletes them. After it, whoever records them decides.
+    """
+
+    def __init__(self, storage_backend: PackageStorageWriter) -> None:
+        self._storage = storage_backend
+        self.records: list[PackageImportedToolFile | PackageImportedUploadFile] = []
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, failure: type[BaseException] | None, *_: object) -> None:
+        if failure is None:
+            return
+        for file in self.records:
+            try:
+                self._storage.delete(file.storage_key)
+            except Exception:
+                logger.exception("A failed import left an orphaned package file, key=%s", file.storage_key)
+
+    def add(self, file: PackageImportedToolFile | PackageImportedUploadFile, payload: bytes) -> None:
+        """Store one file. A failed write may leave part of it, so the file counts as stored from here on."""
+        self.records.append(file)
+        try:
+            self._storage.save(file.storage_key, payload)
+        except Exception as exc:
+            raise RosterAgentPackageResourceUnavailableError() from exc
+
 
 class ReusableAssets:
     """One Agent's saved skills and files during an in-place update, so unchanged ones are not stored again.
@@ -550,10 +586,9 @@ class AgentPackageResourceImporter:
         skills and files: unchanged ones keep their entries, shared skills stay links, and an unreadable skill
         fails the update instead of becoming a missing skill.
         Build destination references only for successfully restored files. Storage writes
-        and Soul validation happen before the metadata transaction. Failure may leave
-        unreferenced storage objects, but it does not commit partial file metadata.
+        and Soul validation happen before the metadata transaction. A failure before it deletes
+        what was stored; from there on the resource store owns the files.
         """
-        files: list[PackageImportedToolFile | PackageImportedUploadFile] = []
         warnings: list[DslImportWarning] = []
         soul_data = agent_package.soul.model_dump(mode="json")
         skill_refs_by_package_id = {
@@ -569,81 +604,84 @@ class AgentPackageResourceImporter:
         stored_skills = [
             skill for skill in resources.skills if reuse is None or skill.scope != PackageSkillScope.WORKSPACE
         ]
-        for skill_resource in stored_skills:
-            target_ref = skill_refs_by_package_id.get(skill_resource.id)
-            if target_ref is None:
-                target_ref = {}
-                soul_data["config_skills"].append(target_ref)
-            target_ref.update(
-                {
-                    "name": skill_resource.name,
-                    "description": skill_descriptions.get(skill_resource.name, ""),
-                    "file_kind": "tool_file",
-                    "file_id": "",
-                    "is_missing": True,
-                    "size": skill_resource.size,
-                    "hash": skill_resource.sha256,
-                    "mime_type": "application/zip",
-                }
-            )
-            reason = invalid_skills.get(skill_resource.id)
-            normalized = None
-            try:
-                if reason is None:
-                    payload = read_member(skill_resource.path, dify_config.UPLOAD_SKILL_FILE_SIZE_LIMIT * 1024 * 1024)
-                    normalized = self._skill_packages.validate_and_normalize(
-                        content=payload, filename=skill_resource.path
-                    )
-            except SkillPackageError as exc:
-                reason = exc.code
-            except InvalidRosterAgentPackageError:
-                reason = "archive_integrity_failed"
-            if normalized is None and reuse is not None:
-                raise InvalidRosterAgentPackageError(f"Skill {skill_resource.name!r} can't be read: {reason}")
-            kept = reuse.skill(skill_resource.name, normalized.archive_bytes) if reuse and normalized else None
-            if kept is not None:
-                target_ref.update(kept)
-            elif normalized is None:
-                warnings.append(
-                    DslImportWarning(
-                        code="agent_skill_missing",
-                        path=f"skills.{skill_resource.id}",
-                        message=f"Skill {skill_resource.name!r} is damaged and must be uploaded again.",
-                        details={"name": skill_resource.name, "reason": reason, "path": skill_resource.path},
-                    )
-                )
-            else:
-                tool_file = PackageImportedToolFile(
-                    id=str(uuid4()),
-                    storage_key=f"tools/{tenant_id}/{uuid4().hex}.zip",
-                    mime_type="application/zip",
-                    name=f"{skill_resource.name}.zip",
-                    size=len(normalized.archive_bytes),
-                )
-                self._save_resource(payload=normalized.archive_bytes, files=files, file=tool_file)
+        with _StoredFiles(self._storage) as files:
+            for skill_resource in stored_skills:
+                target_ref = skill_refs_by_package_id.get(skill_resource.id)
+                if target_ref is None:
+                    target_ref = {}
+                    soul_data["config_skills"].append(target_ref)
                 target_ref.update(
                     {
-                        "description": normalized.manifest.description,
-                        "file_id": tool_file.id,
-                        "is_missing": False,
-                        "size": tool_file.size,
-                        "hash": normalized.manifest.hash,
+                        "name": skill_resource.name,
+                        "description": skill_descriptions.get(skill_resource.name, ""),
+                        "file_kind": "tool_file",
+                        "file_id": "",
+                        "is_missing": True,
+                        "size": skill_resource.size,
+                        "hash": skill_resource.sha256,
+                        "mime_type": "application/zip",
                     }
                 )
+                reason = invalid_skills.get(skill_resource.id)
+                normalized = None
+                try:
+                    if reason is None:
+                        payload = read_member(
+                            skill_resource.path, dify_config.UPLOAD_SKILL_FILE_SIZE_LIMIT * 1024 * 1024
+                        )
+                        normalized = self._skill_packages.validate_and_normalize(
+                            content=payload, filename=skill_resource.path
+                        )
+                except SkillPackageError as exc:
+                    reason = exc.code
+                except InvalidRosterAgentPackageError:
+                    reason = "archive_integrity_failed"
+                if normalized is None and reuse is not None:
+                    raise InvalidRosterAgentPackageError(f"Skill {skill_resource.name!r} can't be read: {reason}")
+                kept = reuse.skill(skill_resource.name, normalized.archive_bytes) if reuse and normalized else None
+                if kept is not None:
+                    target_ref.update(kept)
+                elif normalized is None:
+                    warnings.append(
+                        DslImportWarning(
+                            code="agent_skill_missing",
+                            path=f"skills.{skill_resource.id}",
+                            message=f"Skill {skill_resource.name!r} is damaged and must be uploaded again.",
+                            details={"name": skill_resource.name, "reason": reason, "path": skill_resource.path},
+                        )
+                    )
+                else:
+                    tool_file = PackageImportedToolFile(
+                        id=str(uuid4()),
+                        storage_key=f"tools/{tenant_id}/{uuid4().hex}.zip",
+                        mime_type="application/zip",
+                        name=f"{skill_resource.name}.zip",
+                        size=len(normalized.archive_bytes),
+                    )
+                    files.add(tool_file, normalized.archive_bytes)
+                    target_ref.update(
+                        {
+                            "description": normalized.manifest.description,
+                            "file_id": tool_file.id,
+                            "is_missing": False,
+                            "size": tool_file.size,
+                            "hash": normalized.manifest.hash,
+                        }
+                    )
 
-        for file_resource in resources.files:
-            package_ref = file_refs_by_package_id[file_resource.id]
-            payload = read_member(file_resource.path, file_resource.size)
-            kept = reuse.file(package_ref["name"], package_ref["file_kind"], payload) if reuse is not None else None
-            package_ref.update(
-                kept
-                if kept is not None
-                else self._store_file(package_ref=package_ref, payload=payload, tenant_id=tenant_id, files=files)
-            )
+            for file_resource in resources.files:
+                package_ref = file_refs_by_package_id[file_resource.id]
+                payload = read_member(file_resource.path, file_resource.size)
+                kept = reuse.file(package_ref["name"], package_ref["file_kind"], payload) if reuse is not None else None
+                package_ref.update(
+                    kept
+                    if kept is not None
+                    else self._store_file(package_ref=package_ref, payload=payload, tenant_id=tenant_id, files=files)
+                )
 
-        soul = AgentSoulConfig.model_validate(soul_data)
-        if files:
-            self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
+            soul = AgentSoulConfig.model_validate(soul_data)
+        if files.records:
+            self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files.records)
         # Localized Skills must not bind to same-named Skills in the target workspace; an in-place update keeps
         # the Agent's links.
         shared = agent_package.workspace_skills if reuse is not None else []
@@ -673,26 +711,26 @@ class AgentPackageResourceImporter:
         from package references to committed upload IDs. No database session is used
         while copying the bytes.
         """
-        files: list[PackageImportedToolFile | PackageImportedUploadFile] = []
         mapping: dict[str, str] = {}
-        for icon in icons:
-            payload = read_member(icon.path, dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT * 1024 * 1024)
-            extension = self._extension(icon.path)
-            file_id = str(uuid4())
-            file = PackageImportedUploadFile(
-                id=file_id,
-                storage_key=f"upload_files/{tenant_id}/{file_id}.{extension}",
-                name=icon.path,
-                size=len(payload),
-                extension=extension,
-                mime_type=mimetypes.guess_type(icon.path)[0] or "application/octet-stream",
-                created_at=naive_utc_now(),
-                content_hash=hashlib.sha3_256(payload).hexdigest(),
-            )
-            self._save_resource(payload=payload, files=files, file=file)
-            mapping[icon.id] = file_id
-        if files:
-            self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files)
+        with _StoredFiles(self._storage) as files:
+            for icon in icons:
+                payload = read_member(icon.path, dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT * 1024 * 1024)
+                extension = self._extension(icon.path)
+                file_id = str(uuid4())
+                file = PackageImportedUploadFile(
+                    id=file_id,
+                    storage_key=f"upload_files/{tenant_id}/{file_id}.{extension}",
+                    name=icon.path,
+                    size=len(payload),
+                    extension=extension,
+                    mime_type=mimetypes.guess_type(icon.path)[0] or "application/octet-stream",
+                    created_at=naive_utc_now(),
+                    content_hash=hashlib.sha3_256(payload).hexdigest(),
+                )
+                files.add(file, payload)
+                mapping[icon.id] = file_id
+        if files.records:
+            self._store.persist_resources(tenant_id=tenant_id, account_id=account_id, files=files.records)
         return mapping
 
     def _store_file(
@@ -701,7 +739,7 @@ class AgentPackageResourceImporter:
         package_ref: Mapping[str, Any],
         payload: bytes,
         tenant_id: str,
-        files: list[PackageImportedToolFile | PackageImportedUploadFile],
+        files: _StoredFiles,
     ) -> dict[str, Any]:
         """Save one Agent file under the destination tenant, add it to ``files`` and return its new entry fields.
 
@@ -731,22 +769,8 @@ class AgentPackageResourceImporter:
                 content_hash=hashlib.sha3_256(payload).hexdigest(),
             )
             hash_value = file.content_hash
-        self._save_resource(payload=payload, files=files, file=file)
+        files.add(file, payload)
         return {"file_id": file.id, "is_missing": False, "size": file.size, "hash": hash_value, "mime_type": mime_type}
-
-    def _save_resource(
-        self,
-        *,
-        payload: bytes,
-        files: list[PackageImportedToolFile | PackageImportedUploadFile],
-        file: PackageImportedToolFile | PackageImportedUploadFile,
-    ) -> None:
-        """Register the file in the pending batch only once the storage write succeeds."""
-        try:
-            self._storage.save(file.storage_key, payload)
-        except Exception as exc:
-            raise RosterAgentPackageResourceUnavailableError() from exc
-        files.append(file)
 
     @staticmethod
     def _extension(filename: str) -> str:

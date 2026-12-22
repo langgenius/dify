@@ -2494,7 +2494,9 @@ class SkillManagementService:
         if len(set(skill_ids)) != len(skill_ids):
             raise SkillManagementServiceError("duplicate_skill_binding", "skill binding list contains duplicates")
         with self._session_scope() as session:
-            agent = session.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id))
+            agent = session.scalar(
+                select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id).with_for_update()
+            )
             if agent is None:
                 raise SkillManagementServiceError("agent_not_found", "agent not found", status_code=404)
             skills = list(session.scalars(select(Skill).where(Skill.tenant_id == tenant_id, Skill.id.in_(skill_ids))))

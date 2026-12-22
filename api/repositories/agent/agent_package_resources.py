@@ -2,11 +2,11 @@
 
 import logging
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import event, select
+from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction
 
 from enums.creator import CreatorUserRole
@@ -237,7 +237,8 @@ class SessionAgentPackageResourceRecords:
 
     Invariant: a blob whose record this adds outlives its transaction only if that transaction commits as part of
     the outermost commit. A rolled-back savepoint deletes the blobs added inside it; a rolled-back or closed outermost
-    transaction deletes every blob still pending.
+    transaction deletes every blob still pending. When the commit was sent and its answer never came, the records may
+    exist, so the blobs are kept and their keys logged.
     """
 
     def __init__(self, session: Session, *, storage_type: StorageType, delete_blob: Callable[[str], None]) -> None:
@@ -256,7 +257,8 @@ class SessionAgentPackageResourceRecords:
         """Add a record for each already saved file to the caller's Session without flushing or committing.
 
         Postconditions: the records are pending in the Session's innermost transaction; each blob is kept when the
-        outermost transaction commits and deleted when the transaction holding its record ends any other way.
+        outermost transaction commits or may have, and deleted when the transaction holding its record ends any
+        other way.
         """
         self._session.add_all(
             _resource_row(file, tenant_id=tenant_id, account_id=account_id, storage_type=self._storage_type)
@@ -266,17 +268,12 @@ class SessionAgentPackageResourceRecords:
         transaction = self._session.get_nested_transaction() or self._session.get_transaction()
         if transaction is None:
             raise RuntimeError("Package file records were added outside a transaction")
-        _uncommitted_blobs(self._session).extend(
+        _pending_blobs(self._session).blobs.extend(
             _PendingBlob(file.storage_key, self._delete_blob, transaction) for file in files
         )
-        if not event.contains(self._session, "after_commit", _keep_committed_blobs):
-            # First in line: another after_commit listener that raises must not leave committed blobs pending.
-            event.listen(self._session, "after_commit", _keep_committed_blobs, insert=True)
-            event.listen(self._session, "after_soft_rollback", _delete_rolled_back_blobs)
-            event.listen(self._session, "after_transaction_end", _delete_uncommitted_blobs)
 
 
-_UNCOMMITTED_BLOBS: Final = "agent_package_uncommitted_blobs"
+_PENDING_BLOBS: Final = "agent_package_pending_blobs"
 
 
 @dataclass(frozen=True)
@@ -293,11 +290,29 @@ class _PendingBlob:
         return transaction is not None
 
 
-def _uncommitted_blobs(session: Session) -> list[_PendingBlob]:
-    """The Session's blobs waiting for their records to commit; installs an empty list on first use."""
-    pending = session.info.setdefault(_UNCOMMITTED_BLOBS, [])
-    if not isinstance(pending, list):
-        raise TypeError(f"Invalid {_UNCOMMITTED_BLOBS} Session state")
+@dataclass
+class _PendingBlobs:
+    """The blobs one outermost transaction still owes a decision."""
+
+    blobs: list[_PendingBlob] = field(default_factory=list)
+    commit_sent: bool = False
+
+    def note_commit(self, _connection: Connection) -> None:
+        self.commit_sent = True
+
+
+def _pending_blobs(session: Session) -> _PendingBlobs:
+    """The blobs of the Session's running transaction. The first call in a transaction starts watching how it ends."""
+    pending = session.info.get(_PENDING_BLOBS)
+    if isinstance(pending, _PendingBlobs):
+        return pending
+    pending = session.info[_PENDING_BLOBS] = _PendingBlobs()
+    event.listen(session.connection(), "commit", pending.note_commit)
+    if not event.contains(session, "after_commit", _keep_committed_blobs):
+        # First in line: another after_commit listener that raises must not leave committed blobs pending.
+        event.listen(session, "after_commit", _keep_committed_blobs, insert=True)
+        event.listen(session, "after_soft_rollback", _delete_rolled_back_blobs)
+        event.listen(session, "after_transaction_end", _settle_pending_blobs)
     return pending
 
 
@@ -305,23 +320,33 @@ def _keep_committed_blobs(session: Session) -> None:
     """Forget the pending blobs once the outermost transaction commits their records."""
     # A released savepoint also emits after_commit; only the outermost commit makes the records durable.
     if not session.in_nested_transaction():
-        session.info.pop(_UNCOMMITTED_BLOBS, None)
+        session.info.pop(_PENDING_BLOBS, None)
 
 
 def _delete_rolled_back_blobs(session: Session, rolled_back: SessionTransaction) -> None:
-    """Delete the blobs whose records ``rolled_back`` discarded; blobs of outer transactions stay pending."""
-    pending = _uncommitted_blobs(session)
-    _delete_blobs(blob for blob in pending if blob.within(rolled_back))
-    pending[:] = [blob for blob in pending if not blob.within(rolled_back)]
+    """Delete the blobs whose records a savepoint discarded; blobs of outer transactions stay pending."""
+    pending = session.info.get(_PENDING_BLOBS)
+    if rolled_back.parent is None or not isinstance(pending, _PendingBlobs):
+        return
+    _delete_blobs(blob for blob in pending.blobs if blob.within(rolled_back))
+    pending.blobs = [blob for blob in pending.blobs if not blob.within(rolled_back)]
 
 
-def _delete_uncommitted_blobs(session: Session, transaction: SessionTransaction) -> None:
-    """Delete the blobs still pending when the outermost transaction ends; their records never committed.
+def _settle_pending_blobs(session: Session, transaction: SessionTransaction) -> None:
+    """Decide on the blobs still pending when the outermost transaction ends without a confirmed commit.
 
-    A Session closed without a commit or rollback ends here without a rollback event.
+    A Session closed without a commit or rollback ends here too.
     """
-    if transaction.parent is None:
-        _delete_blobs(session.info.pop(_UNCOMMITTED_BLOBS, []))
+    if transaction.parent is not None:
+        return
+    pending = session.info.pop(_PENDING_BLOBS, None)
+    if not isinstance(pending, _PendingBlobs):
+        return
+    if pending.commit_sent:
+        keys = [blob.key for blob in pending.blobs]
+        logger.error("A commit ended without an answer; its package files are kept, keys=%s", keys)
+        return
+    _delete_blobs(pending.blobs)
 
 
 def _delete_blobs(blobs: Iterable[_PendingBlob]) -> None:

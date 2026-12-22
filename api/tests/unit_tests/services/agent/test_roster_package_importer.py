@@ -935,8 +935,8 @@ def test_import_does_not_create_records_when_storage_fails(
             interface_language=_INTERFACE_LANGUAGE,
         )
 
-    assert len(storage.files) == (2 if fail_after_write else 1)
-    assert storage.deleted == []
+    assert storage.files == {}
+    assert len(storage.deleted) == 2
     with sqlite_session_factory() as session:
         assert _count(session, App) == 0
         assert _count(session, ToolFile) == 0

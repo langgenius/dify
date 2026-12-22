@@ -59,6 +59,7 @@ from repositories.agent.agent_app_queries import (
     active_app_backed_agent_filter,
     find_roster_agent_app_id,
     get_app_backing_agent,
+    lock_app_with_agent,
     roster_agent_app_statement,
 )
 from repositories.agent.agent_debug_conversations import (
@@ -1392,12 +1393,10 @@ class AgentAppRepository:
     def update_agent(self, context: RequestContext, agent_id: str, params: UpdateAppParams) -> str:
         """Commit updates for the tenant's active roster Agent App and return its id."""
         with self._session_factory() as session:
-            stmt = roster_agent_app_statement(tenant_id=context.active_workspace_id, agent_id=agent_id)
-            # Lock both rows so a concurrent rename cannot leave us with a stale Agent identity.
-            row = session.execute(stmt.with_for_update()).one_or_none()
-            if row is None:
+            _, found = self._require_roster_agent_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            app, agent = lock_app_with_agent(session, found)
+            if app is None or agent is None or agent.id != agent_id:
                 raise AgentAppNotFoundError
-            agent, app = row
             app_id = app.id
             ConsoleAppRepository.update_locked_app(
                 app, params, agent=agent, account_id=context.account_id, session=session

@@ -157,6 +157,6 @@ def test_an_operation_asks_for_the_rights_the_console_asks_for_the_same_act(
 
     # One guard per right: several checks inside one guard would admit whoever holds any of them.
     assert [[check.scene for check in guard.checks] for guard in asked] == [
-        [check.scene] for check in getattr(console_view, RBAC_CHECKS_ATTR)
+        [check.scene] for check in vars(console_view)[RBAC_CHECKS_ATTR]
     ]
     assert roles == [console_roles]

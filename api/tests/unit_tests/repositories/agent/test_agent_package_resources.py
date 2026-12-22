@@ -7,7 +7,7 @@ transaction, so the records commit with the draft, and a blob whose record never
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import Connection, event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -248,6 +248,39 @@ def test_a_commit_listener_that_raises_does_not_delete_committed_blobs(
 
     assert _rows(sqlite_session_factory) == [SKILL.id, GUIDE.id]
     assert blobs.deleted == []
+
+
+def test_blobs_are_kept_when_nobody_knows_whether_the_commit_went_through(
+    sqlite_session_factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
+    def lose_the_answer(_connection: Connection) -> None:
+        raise OSError("connection lost")
+
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        _join(session, blobs)
+        session.flush()
+        event.listen(session.connection(), "commit", lose_the_answer)
+        with pytest.raises(OSError, match="connection lost"):
+            session.commit()
+        session.rollback()
+
+    assert blobs.deleted == []
+    assert SKILL.storage_key in caplog.text
+    assert GUIDE.storage_key in caplog.text
+
+
+def test_a_flush_that_fails_inside_the_commit_deletes_the_blobs(sqlite_session_factory: sessionmaker[Session]) -> None:
+    blobs = _Blobs()
+    with sqlite_session_factory() as session:
+        _join(session, blobs, SKILL)
+        session.commit()
+    with sqlite_session_factory() as session:
+        _join(session, blobs, SKILL)
+        with pytest.raises(IntegrityError):
+            session.commit()
+
+    assert blobs.deleted == [SKILL.storage_key]
 
 
 def test_a_reused_session_deletes_only_what_its_ended_transaction_left(

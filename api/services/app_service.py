@@ -43,7 +43,11 @@ from models.agent_soul_state import build_initial_agent_soul
 from models.model import App, AppMode, AppModelConfig, IconType, Site, load_annotation_reply_config
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow, resolve_workflow_kind
-from repositories.agent.agent_app_queries import find_app_roster_agent, is_agent_app_access_ready
+from repositories.agent.agent_app_queries import (
+    find_app_roster_agent,
+    is_agent_app_access_ready,
+    lock_app_with_agent,
+)
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app, sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -449,12 +453,7 @@ class AppService:
         only after committing both records, and roll back on name conflicts.
         """
         assert current_user is not None
-        locked_app = session.scalar(
-            select(App)
-            .where(App.id == app.id, App.tenant_id == app.tenant_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
+        locked_app, agent = lock_app_with_agent(session, app)
         if locked_app is None:
             raise ValueError("App not found")
         app = locked_app
@@ -479,7 +478,7 @@ class AppService:
         app.updated_by = current_user.id
         app.updated_at = naive_utc_now()
         sync_backing_agent_identity(
-            find_app_roster_agent(session, app),
+            agent,
             name=app.name,
             description=app.description,
             # Omitted role must stay omitted here: None means "preserve current
