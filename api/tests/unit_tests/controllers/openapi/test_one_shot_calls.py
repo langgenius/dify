@@ -32,6 +32,7 @@ from machinery.context import RequestContext
 from models import TenantAccountJoin
 from services.app.package_folder import Folder
 from services.app.package_folder_service import FolderCheck, FolderExport, FolderImport
+from services.authorization_server.contracts import AuthorizationUrlSettings
 from services.errors.app import DraftChangedError
 from services.file_service import FileUploadActor
 from services.one_shot_call import OneShotCallService, PlannedCall
@@ -162,6 +163,22 @@ def test_a_check_is_answered_with_a_command_that_runs_it_once(world: World) -> N
     assert (first.status_code, first.get_json()["valid"]) == (200, True)
     assert world.folders.checked == [FOLDER]
     assert (second.status_code, second.get_json()["code"]) == (404, "one_shot_call_gone")
+
+
+def test_the_command_uses_the_configured_public_address_not_the_one_a_proxy_forwarded(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services = one_shot_calls.application_services()
+    urls = AuthorizationUrlSettings(service_api_url="https://api.example.com/", console_web_url="")
+    public = dataclasses.replace(
+        services, authorization_server=dataclasses.replace(services.authorization_server, urls=urls)
+    )
+    monkeypatch.setattr(one_shot_calls, "application_services", lambda: public)
+
+    lines = json.dumps(world.answer(CallTool.READ, CHECK, files={"folder": "./my-app"})["run_this"])
+
+    assert "https://api.example.com/openapi/v1/one-shot-calls/" in lines
+    assert "http://" not in lines
 
 
 def test_an_import_runs_once_and_the_same_command_again_gets_the_same_answer(world: World) -> None:
