@@ -1,4 +1,6 @@
 import json
+import re
+from collections.abc import Mapping
 from typing import override
 
 from core.agent.cot_agent_runner import CotAgentRunner
@@ -11,10 +13,37 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 
 
+def _interpolate_template(template: str, values: Mapping[str, str]) -> str:
+    """Replace every ``{{key}}`` placeholder in ``template`` with ``values[key]`` in a single pass.
+
+    Preconditions:
+        - Each key in ``values`` is a placeholder name free of ``{`` and ``}``, so the compiled
+          alternatives are brace-delimited and unambiguous.
+
+    Postconditions:
+        - Every ``{{key}}`` occurrence in ``template`` is replaced by the mapped value;
+          substitution is global and text without placeholders is returned unchanged.
+        - Substituted values are never re-scanned: placeholder-like tokens, backslashes, and
+          regex metacharacters inside values are emitted verbatim.
+
+    Invariant:
+        - Values are inserted as literal text (function-form ``re.sub`` replacement), so
+          placeholder-like tokens inside stored answers, tool observations, or tool payloads
+          are not re-expanded during this interpolation pass.
+    """
+    if not values:
+        return template
+    pattern = re.compile("|".join(r"\{\{" + re.escape(key) + r"\}\}" for key in values))
+    return pattern.sub(lambda match: values[match.group(0)[2:-2]], template)
+
+
 class CotCompletionAgentRunner(CotAgentRunner):
     def _organize_instruction_prompt(self) -> str:
         """
-        Organize instruction prompt
+        Organize instruction prompt.
+
+        Placeholder values are substituted in a single pass, so literal ``{{...}}`` tokens inside
+        the instruction or the tool payloads are never re-expanded.
         """
         if self.app_config.agent is None:
             raise ValueError("Agent configuration is not set")
@@ -23,13 +52,14 @@ class CotCompletionAgentRunner(CotAgentRunner):
             raise ValueError("prompt entity is not set")
         first_prompt = prompt_entity.first_prompt
 
-        system_prompt = (
-            first_prompt.replace("{{instruction}}", self._instruction)
-            .replace("{{tools}}", json.dumps(jsonable_encoder(self._prompt_messages_tools)))
-            .replace("{{tool_names}}", ", ".join([tool.name for tool in self._prompt_messages_tools]))
+        return _interpolate_template(
+            first_prompt,
+            {
+                "instruction": self._instruction,
+                "tools": json.dumps(jsonable_encoder(self._prompt_messages_tools)),
+                "tool_names": ", ".join([tool.name for tool in self._prompt_messages_tools]),
+            },
         )
-
-        return system_prompt
 
     def _organize_historic_prompt(self, current_session_messages: list[PromptMessage] | None = None) -> str:
         """
@@ -57,7 +87,10 @@ class CotCompletionAgentRunner(CotAgentRunner):
     @override
     def _organize_prompt_messages(self) -> list[PromptMessage]:
         """
-        Organize prompt messages
+        Organize prompt messages.
+
+        Placeholder values (historic messages, scratchpad, query) are substituted in a single
+        pass, so literal ``{{...}}`` tokens inside stored answers are never re-expanded.
         """
         # organize system prompt
         system_prompt = self._organize_instruction_prompt()
@@ -81,11 +114,15 @@ class CotCompletionAgentRunner(CotAgentRunner):
         # query messages
         query_prompt = f"Question: {self._query}"
 
-        # join all messages
-        prompt = (
-            system_prompt.replace("{{historic_messages}}", historic_prompt)
-            .replace("{{agent_scratchpad}}", assistant_prompt)
-            .replace("{{query}}", query_prompt)
+        # join all messages; single-pass substitution keeps placeholder-like tokens inside the
+        # historic prompt, scratchpad, and query verbatim.
+        prompt = _interpolate_template(
+            system_prompt,
+            {
+                "historic_messages": historic_prompt,
+                "agent_scratchpad": assistant_prompt,
+                "query": query_prompt,
+            },
         )
 
         return [UserPromptMessage(content=prompt)]
