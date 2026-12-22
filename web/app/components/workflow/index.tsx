@@ -498,8 +498,8 @@ export const Workflow = memo(
 
     // Set up scroll to node event listener using the utility function
     useEffect(() => {
-      return setupScrollToNodeListener(nodes, reactflow)
-    }, [nodes, reactflow])
+      return setupScrollToNodeListener(currentNodes, reactflow)
+    }, [currentNodes, reactflow])
 
     const { schemaTypeDefinitions } = useMatchSchemaType()
     const { fetchInspectVars } = useSetWorkflowVarsWithValue()

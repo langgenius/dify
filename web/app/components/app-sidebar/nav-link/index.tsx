@@ -56,7 +56,7 @@ const NavLink = ({
   const iconClassName = isActive ? iconMap.selected : iconMap.normal
 
   const isCollapsed = mode !== 'expand'
-  const borderClassName = 'border-t-[0.75px] border-r-[0.25px] border-b-[0.25px] border-l-[0.75px]'
+  const borderClassName = 'border-t-[0.75px] border-e-[0.25px] border-b-[0.25px] border-s-[0.75px]'
   const linkClassName = cn(
     borderClassName,
     isActive

@@ -86,6 +86,7 @@ function NormalForm() {
     systemFeatures.deployment_edition === 'COMMUNITY' ||
     systemFeatures.deployment_edition === 'ENTERPRISE'
   const [selectedAuthType, setSelectedAuthType] = useState<AuthType | null>(null)
+  const [email, setEmail] = useState(() => decodeURIComponent(searchParams.get('email') || ''))
 
   const {
     data: invitationCheckResp,
@@ -327,9 +328,11 @@ function NormalForm() {
         {hasEmailLogin && (
           <>
             {authType === 'code' ? (
-              <MailAndCodeAuth isInvite={isInviteLink} />
+              <MailAndCodeAuth email={email} onEmailChange={setEmail} isInvite={isInviteLink} />
             ) : (
               <MailAndPasswordAuth
+                email={email}
+                onEmailChange={setEmail}
                 isInvite={isInviteLink}
                 isEmailSetup={systemFeatures.is_email_setup}
               />

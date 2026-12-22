@@ -52,7 +52,7 @@ const AppInfo = ({
         <div className="relative shrink-0">
           <AppIcon size="large" icon={appDetail.site} />
           <AppTypeIcon
-            wrapperClassName="absolute -bottom-0.5 -right-0.5 w-4 h-4 shadow-sm"
+            wrapperClassName="absolute -bottom-0.5 -inset-e-0.5 w-4 h-4 shadow-sm"
             className="size-3"
             type={mode}
           />

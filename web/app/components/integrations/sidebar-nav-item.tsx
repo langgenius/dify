@@ -5,23 +5,15 @@ import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import Link from '@/next/link'
 import { buildIntegrationPath } from './routes'
-import {
-  integrationSidebarActiveNavItemClassName,
-  integrationSidebarDisabledNavItemClassName,
-  integrationSidebarInactiveNavItemClassName,
-  integrationSidebarNavItemClassName,
-} from './sidebar-nav-item-styles'
+import { integrationSidebarRowVariants } from './sidebar-nav-item-styles'
 
 type IconComponent = ComponentType<{ className?: string }>
 
 export type IntegrationSidebarNavItemData = {
-  activeIcon?: IconComponent | string
-  className?: string
-  disabled?: boolean
   icon: IconComponent | string
   iconClassName?: string
   label: string
-  section?: IntegrationSection
+  section: IntegrationSection
   stepByStepTourTarget?: string
 }
 
@@ -64,45 +56,16 @@ export function IntegrationSidebarNavItem({
   section,
 }: IntegrationSidebarNavItemProps) {
   const isActive = item.section === section
-  const icon = isActive && item.activeIcon ? item.activeIcon : item.icon
-
   const className = cn(
-    integrationSidebarNavItemClassName,
+    integrationSidebarRowVariants({ active: isActive }),
     item.stepByStepTourTarget && 'relative',
-    isActive
-      ? integrationSidebarActiveNavItemClassName
-      : integrationSidebarInactiveNavItemClassName,
-    item.className,
     classNameProp,
   )
-
-  if (!item.section) {
-    return (
-      <div
-        className={cn(
-          integrationSidebarNavItemClassName,
-          integrationSidebarDisabledNavItemClassName,
-          item.stepByStepTourTarget && 'relative',
-          item.className,
-          classNameProp,
-        )}
-        aria-disabled="true"
-      >
-        <StepByStepTourTargetAnchor target={item.stepByStepTourTarget} />
-        <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-          <IntegrationNavIcon icon={item.icon} className={item.iconClassName} />
-        </span>
-        <span className="min-w-0 truncate" title={item.label}>
-          {item.label}
-        </span>
-      </div>
-    )
-  }
 
   const content = (
     <>
       <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-        <IntegrationNavIcon icon={icon} className={item.iconClassName} />
+        <IntegrationNavIcon icon={item.icon} className={item.iconClassName} />
       </span>
       <span className="min-w-0 truncate" title={item.label}>
         {item.label}
@@ -116,7 +79,7 @@ export function IntegrationSidebarNavItem({
         type="button"
         aria-current={isActive ? 'true' : undefined}
         className={cn('border-none bg-transparent', className)}
-        onClick={() => onSelect(item.section!)}
+        onClick={() => onSelect(item.section)}
       >
         <StepByStepTourTargetAnchor target={item.stepByStepTourTarget} />
         {content}

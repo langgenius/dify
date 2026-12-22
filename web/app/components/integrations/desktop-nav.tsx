@@ -9,10 +9,7 @@ import { useRouter } from '@/next/navigation'
 import { useIntegrationNav } from './hooks/use-integration-nav'
 import { buildIntegrationPath, toolCategoryBySection } from './routes'
 import { IntegrationSidebarNavItem } from './sidebar-nav-item'
-import {
-  integrationSidebarInactiveNavItemClassName,
-  integrationSidebarNavItemClassName,
-} from './sidebar-nav-item-styles'
+import { integrationSidebarRowVariants } from './sidebar-nav-item-styles'
 import { ToolsDisclosureIcon } from './tools-disclosure-icon'
 
 type IntegrationsDesktopNavProps = {
@@ -21,12 +18,6 @@ type IntegrationsDesktopNavProps = {
   section: IntegrationSection
   titleId: string
 }
-
-const toolsNavItemClassName = cn(
-  integrationSidebarNavItemClassName,
-  integrationSidebarInactiveNavItemClassName,
-  'group/collapsible',
-)
 
 export function IntegrationsDesktopNav({
   onSectionChange,
@@ -70,8 +61,8 @@ export function IntegrationsDesktopNav({
         <Collapsible open={isToolsExpanded} onOpenChange={handleToolsOpenChange}>
           <CollapsibleTrigger
             className={cn(
-              toolsNavItemClassName,
-              'min-h-8 touch-manipulation justify-between border-none bg-transparent select-none data-panel-open:text-components-menu-item-text',
+              integrationSidebarRowVariants(),
+              'group/collapsible min-h-8 touch-manipulation justify-between border-none bg-transparent select-none data-panel-open:text-components-menu-item-text',
             )}
           >
             <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">

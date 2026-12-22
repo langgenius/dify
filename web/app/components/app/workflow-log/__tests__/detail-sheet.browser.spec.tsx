@@ -45,7 +45,7 @@ setupFakeApi({
               graph: { nodes: [], edges: [] },
               inputs: {},
               status: 'succeeded',
-              outputs: {},
+              outputs: { result: 'Workflow completed successfully' },
               error: null,
               elapsed_time: 1.25,
               total_tokens: 42,
@@ -204,6 +204,15 @@ it('opens and animates the workflow log sheet immediately while the runLog trans
   // Resolving runLog populates the Run tabs inside the already-mounted sheet.
   runLogBundle.resolve(runLog)
   await expect.element(dialog.getByRole('tab', { name: runLog.tracing })).toBeVisible()
+
+  // The tabs render before the run detail and node execution requests finish.
+  await expect
+    .element(
+      dialog
+        .getByRole('tabpanel', { name: runLog.result })
+        .getByText('Workflow completed successfully'),
+    )
+    .toBeVisible()
 
   await userEvent.keyboard('{Escape}')
   await expect.element(dialog).not.toBeInTheDocument()

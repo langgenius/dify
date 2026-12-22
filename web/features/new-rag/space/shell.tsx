@@ -203,7 +203,7 @@ export function KnowledgeSpaceShell({
   const qualityActive = pathname === qualityPath || pathname.startsWith(`${qualityPath}/`)
   const settingsActive = pathname === settingsPath || pathname.startsWith(`${settingsPath}/`)
   const navItemLayoutClassName =
-    'flex h-8 shrink-0 items-center gap-2 rounded-lg pr-1 pl-3 system-sm-medium'
+    'flex h-8 shrink-0 items-center gap-2 rounded-lg ps-3 pe-1 system-sm-medium'
   const navItemClassName = cn(
     navItemLayoutClassName,
     'text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-[current=page]:bg-components-menu-item-bg-active aria-[current=page]:font-semibold aria-[current=page]:text-text-accent',
