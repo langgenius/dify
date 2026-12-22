@@ -1,7 +1,6 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import dynamic from 'next/dynamic'
 import { memo, useMemo, useState } from 'react'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
@@ -20,6 +19,7 @@ import {
   difyBuilderStartRunFixAtom,
 } from '@/features/dify-builder/state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 

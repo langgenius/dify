@@ -1,13 +1,11 @@
 // @vitest-environment node
 
+import { resolveRequestLocale } from '@/server/html'
+
 const mocks = vi.hoisted(() => ({
   loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
-  cookies: vi.fn(),
-  headers: vi.fn(),
-  getCookie: vi.fn(),
 }))
 
-vi.mock('@/next/headers', () => ({ cookies: mocks.cookies, headers: mocks.headers }))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.loadResource }))
 
 describe('server translations', () => {
@@ -64,30 +62,23 @@ describe('server translations', () => {
 })
 
 describe('server locale', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.resetModules()
-    mocks.getCookie.mockReturnValue(undefined)
-    mocks.cookies.mockResolvedValue({ get: mocks.getCookie })
-    mocks.headers.mockResolvedValue(new Headers())
-  })
+  it('prefers the locale cookie over the browser language', () => {
+    const headers = new Headers({
+      cookie: 'locale=zh-Hans',
+      'accept-language': 'en-US',
+    })
 
-  it('prefers the locale cookie over the browser language', async () => {
-    mocks.getCookie.mockReturnValue({ value: 'zh-Hans' })
-    mocks.headers.mockResolvedValue(new Headers({ 'accept-language': 'en-US' }))
-    const { getLocaleOnServer } = await import('../server')
-
-    await expect(getLocaleOnServer()).resolves.toBe('zh-Hans')
-    expect(mocks.headers).not.toHaveBeenCalled()
+    expect(resolveRequestLocale(headers)).toBe('zh-Hans')
   })
 
   it.each([undefined, 'bad value'])(
     'uses the default language for an absent or unusable preference: %s',
-    async (locale) => {
-      mocks.getCookie.mockReturnValue(locale ? { value: locale } : undefined)
-      const { getLocaleOnServer } = await import('../server')
+    (locale) => {
+      const headers = new Headers(
+        locale ? { cookie: `locale=${encodeURIComponent(locale)}` } : undefined,
+      )
 
-      await expect(getLocaleOnServer()).resolves.toBe('en-US')
+      expect(resolveRequestLocale(headers)).toBe('en-US')
     },
   )
 
@@ -96,23 +87,21 @@ describe('server locale', () => {
     ['zh_Hans', 'zh-Hans'],
     ['ja_JP', 'ja-JP'],
     ['ZH-hans', 'zh-Hans'],
-  ])('normalizes the saved locale %s to %s', async (saved, expected) => {
-    mocks.getCookie.mockReturnValue({ value: saved })
-    const { getLocaleOnServer } = await import('../server')
+  ])('normalizes the saved locale %s to %s', (saved, expected) => {
+    const headers = new Headers({ cookie: `locale=${saved}` })
 
-    await expect(getLocaleOnServer()).resolves.toBe(expected)
-    expect(mocks.headers).not.toHaveBeenCalled()
+    expect(resolveRequestLocale(headers)).toBe(expected)
   })
 
   it.each(['en--US', 'en_US_invalid', '*', 'zz-ZZ'])(
     'falls back for an unusable cookie without consulting the browser: %s',
-    async (saved) => {
-      mocks.getCookie.mockReturnValue({ value: saved })
-      mocks.headers.mockResolvedValue(new Headers({ 'accept-language': 'ja-JP' }))
-      const { getLocaleOnServer } = await import('../server')
+    (saved) => {
+      const headers = new Headers({
+        cookie: `locale=${saved}`,
+        'accept-language': 'ja-JP',
+      })
 
-      await expect(getLocaleOnServer()).resolves.toBe('en-US')
-      expect(mocks.headers).not.toHaveBeenCalled()
+      expect(resolveRequestLocale(headers)).toBe('en-US')
     },
   )
 
@@ -122,10 +111,9 @@ describe('server locale', () => {
     ['en-US;q=0.5,zh-CN;q=0.9', 'zh-Hans'],
     ['*,en--US;q=0.5', 'en-US'],
     ['ja-JP;q=0,en-US;q=0.5', 'en-US'],
-  ])('negotiates valid header preferences from %s', async (header, expected) => {
-    mocks.headers.mockResolvedValue(new Headers({ 'accept-language': header }))
-    const { getLocaleOnServer } = await import('../server')
+  ])('negotiates valid header preferences from %s', (header, expected) => {
+    const headers = new Headers({ 'accept-language': header })
 
-    await expect(getLocaleOnServer()).resolves.toBe(expected)
+    expect(resolveRequestLocale(headers)).toBe(expected)
   })
 })

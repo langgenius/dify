@@ -1,19 +1,11 @@
 import { singleSearchParam } from '@/features/new-rag/routes'
 import { AddSourcePage } from '@/features/new-rag/sources/create/page'
+import { useParams, useSearchParams } from '@/next/navigation'
+import { searchParamsToRecord } from '@/utils/url-path'
 
-export default async function Page({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ knowledgeSpaceId: string }>
-  searchParams: Promise<{
-    draft?: string | string[]
-    provider?: string | string[]
-    type?: string | string[]
-  }>
-}) {
-  const { knowledgeSpaceId } = await params
-  const { draft, provider, type } = await searchParams
+export default function Page() {
+  const { knowledgeSpaceId = '' } = useParams<{ knowledgeSpaceId: string }>()
+  const { draft, provider, type } = searchParamsToRecord(useSearchParams())
 
   return (
     <AddSourcePage

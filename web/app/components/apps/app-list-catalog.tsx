@@ -21,7 +21,7 @@ import {
   useQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
@@ -420,29 +420,31 @@ export function AppListCatalog(props: AppListCatalogProps) {
     return <CatalogSkeleton />
 
   return (
-    <AppListCatalogContent
-      appListPages={appList.data.pages}
-      canCreateApp={canCreateApp}
-      hasActiveFilters={hasActiveFilters}
-      hasNextPage={appList.hasNextPage}
-      isFetchNextPageError={appList.isFetchNextPageError}
-      isError={appList.isError}
-      isFetching={appList.isFetching}
-      isFetchingNextPage={appList.isFetchingNextPage}
-      isPlaceholderData={appList.isPlaceholderData}
-      isCollaborationEnabled={isCollaborationEnabled}
-      isBuilderEnabled={isBuilderEnabled}
-      isBuilderFeaturePending={isBuilderFeaturePending}
-      onCreateBlank={onCreateBlank}
-      onCreateLearnDify={onCreateLearnDify}
-      onCreateTemplate={onCreateTemplate}
-      onFetchNextPage={() => appList.fetchNextPage({ cancelRefetch: false })}
-      onImportDSL={onImportDSL}
-      onOpenTagManagement={onOpenTagManagement}
-      onTryLearnDify={onTryLearnDify}
-      scrollViewportRef={scrollViewportRef}
-      starredApps={starredAppList.data?.data ?? emptyStarredApps}
-      systemFeatures={systemFeatures}
-    />
+    <Suspense fallback={<CatalogSkeleton />}>
+      <AppListCatalogContent
+        appListPages={appList.data.pages}
+        canCreateApp={canCreateApp}
+        hasActiveFilters={hasActiveFilters}
+        hasNextPage={appList.hasNextPage}
+        isFetchNextPageError={appList.isFetchNextPageError}
+        isError={appList.isError}
+        isFetching={appList.isFetching}
+        isFetchingNextPage={appList.isFetchingNextPage}
+        isPlaceholderData={appList.isPlaceholderData}
+        isCollaborationEnabled={isCollaborationEnabled}
+        isBuilderEnabled={isBuilderEnabled}
+        isBuilderFeaturePending={isBuilderFeaturePending}
+        onCreateBlank={onCreateBlank}
+        onCreateLearnDify={onCreateLearnDify}
+        onCreateTemplate={onCreateTemplate}
+        onFetchNextPage={() => appList.fetchNextPage({ cancelRefetch: false })}
+        onImportDSL={onImportDSL}
+        onOpenTagManagement={onOpenTagManagement}
+        onTryLearnDify={onTryLearnDify}
+        scrollViewportRef={scrollViewportRef}
+        starredApps={starredAppList.data?.data ?? emptyStarredApps}
+        systemFeatures={systemFeatures}
+      />
+    </Suspense>
   )
 }

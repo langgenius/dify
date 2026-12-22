@@ -1,11 +1,11 @@
 'use client'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import dynamic from 'next/dynamic'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import DocumentFileIcon from '@/app/components/datasets/common/document-file-icon'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import dynamic from '@/next/dynamic'
 import { formatFileSize, getFileExtension } from '@/utils/format'
 import { PROGRESS_COMPLETE, PROGRESS_ERROR } from '../constants'
 

@@ -35,7 +35,7 @@ test('workspace TS 7.1 resolves composed Console completions and request types f
           options: { sources: [document] },
         },
       ],
-      include: ['index.ts', '../next-env.d.ts', '../global.d.ts', '../types/**/*.d.ts'],
+      include: ['index.ts', '../global.d.ts', '../types/**/*.d.ts'],
     }),
   )
   const rpc = rpcProcess(process.execPath, [compiler, '--lsp', '--stdio'], repo, 60000)

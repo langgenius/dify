@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { useStore as usePluginDependencyStore } from '@/app/components/workflow/plugin-dependency/store'
 
 const mocks = vi.hoisted(() => ({
-  guardAgentV2Route: vi.fn(),
+  isAgentV2Enabled: vi.fn(),
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-bundle', () => ({
@@ -15,13 +15,14 @@ vi.mock('@/app/components/plugins/install-plugin/install-bundle', () => ({
     ),
 }))
 
-vi.mock('../feature-guard', () => ({
-  guardAgentV2Route: () => mocks.guardAgentV2Route(),
+// boundary: the flag is supplied by the deployment environment.
+vi.mock('@/features/agent-v2/feature-flag', () => ({
+  isAgentV2Enabled: () => mocks.isAgentV2Enabled(),
 }))
 
 describe('RosterLayout', () => {
   beforeEach(() => {
-    mocks.guardAgentV2Route.mockReset()
+    mocks.isAgentV2Enabled.mockReturnValue(true)
     usePluginDependencyStore.setState({ dependencies: [] })
   })
 
@@ -51,23 +52,19 @@ describe('RosterLayout', () => {
       'bundle-size:1',
     )
     expect(screen.getByText('Agent route content')).toBeInTheDocument()
-    expect(mocks.guardAgentV2Route).toHaveBeenCalledOnce()
   })
 
-  it('should block rendering when the roster guard throws notFound', async () => {
-    mocks.guardAgentV2Route.mockImplementation(() => {
-      throw new Error('NEXT_NOT_FOUND')
-    })
-
+  it('shows the not-found page instead of Agent routes when Agent v2 is disabled', async () => {
+    mocks.isAgentV2Enabled.mockReturnValue(false)
     const { default: RosterLayout } = await import('../layout')
 
-    expect(() =>
-      render(
-        <RosterLayout>
-          <div>Roster content</div>
-        </RosterLayout>,
-      ),
-    ).toThrow('NEXT_NOT_FOUND')
-    expect(mocks.guardAgentV2Route).toHaveBeenCalled()
+    render(
+      <RosterLayout>
+        <div>Roster content</div>
+      </RosterLayout>,
+    )
+
+    expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument()
+    expect(screen.queryByText('Roster content')).not.toBeInTheDocument()
   })
 })

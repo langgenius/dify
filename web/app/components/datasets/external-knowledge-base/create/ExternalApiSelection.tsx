@@ -9,7 +9,6 @@ import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ExternalApiDialogContent } from '@/app/components/datasets/external-api/external-api-modal/dialog-content'
 import { useSaveExternalApi } from '@/app/components/datasets/external-api/external-api-modal/use-save-external-api'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import ExternalApiSelect from './ExternalApiSelect'
 
@@ -25,7 +24,6 @@ const ExternalApiSelection = ({
   onChange,
 }: ExternalApiSelectionProps) => {
   const { t } = useTranslation(['dataset'])
-  const router = useRouter()
   const externalKnowledgeApiQueryOptions =
     consoleQuery.datasets.externalKnowledgeApi.get.queryOptions({ input: {} })
   const { data } = useQuery(externalKnowledgeApiQueryOptions)
@@ -110,7 +108,6 @@ const ExternalApiSelection = ({
             {
               onSuccess: () => {
                 actionsRef.current?.close()
-                router.refresh()
               },
             },
           )

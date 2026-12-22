@@ -8,6 +8,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Navigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   workspacePermissionKeysAtom,
@@ -17,7 +18,7 @@ import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/wor
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { redirect, usePathname } from '@/next/navigation'
+import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { getRedirectionPath } from '@/utils/app-redirection'
@@ -119,10 +120,10 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   )
 
   if (appDetailError && !appDetail) {
-    if (isNotFoundError(appDetailError)) redirect('/apps')
+    if (isNotFoundError(appDetailError)) return <Navigate to="/apps" replace />
     throw appDetailError
   }
-  if (redirectPath) redirect(redirectPath)
+  if (redirectPath) return <Navigate to={redirectPath} replace />
 
   const isWorkflowPage = pathname.endsWith('/workflow')
   const content =

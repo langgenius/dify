@@ -2,9 +2,10 @@ import { Suspense } from 'react'
 import Main from '@/app/components/app/log-annotation'
 import { PageType } from '@/app/components/base/features/new-feature-panel/annotation-reply/type'
 import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
+import { useParams } from '@/next/navigation'
 
-export default async function Page({ params }: { params: Promise<{ appId: string }> }) {
-  const { appId } = await params
+export default function Page() {
+  const { appId = '' } = useParams<{ appId: string }>()
   return (
     <Suspense
       fallback={
