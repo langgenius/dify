@@ -15,12 +15,17 @@ async function startServer() {
   })
   const port = Number(process.env.PORT || env.PORT || 3000)
   const hostname = process.env.HOSTNAME || '0.0.0.0'
+  // Must exceed the idle timeout of a load balancer that reuses connections.
+  const keepAliveTimeout = /^\d+$/.test(process.env.KEEP_ALIVE_TIMEOUT ?? '')
+    ? Number(process.env.KEEP_ALIVE_TIMEOUT)
+    : undefined
 
   const server = serve(
     {
       fetch: app.fetch,
       port,
       hostname,
+      serverOptions: { keepAliveTimeout },
     },
     (info) => {
       process.stdout.write(`Dify Web SPA server listening on http://${info.address}:${info.port}\n`)
