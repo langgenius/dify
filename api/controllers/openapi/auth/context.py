@@ -54,7 +54,7 @@ class Context:
     resource_app_ids: frozenset[str] | None = field(default=None, init=False)
     personal_workspace_ids: IdScope = field(default=UNRESTRICTED, init=False)
     personal_app_ids: IdScope = field(default=UNRESTRICTED, init=False)
-    # Set by the job layer when it starts a graph run as a job; None in stream mode.
+    # Set by the job layer when it starts a run as a job; None in stream mode.
     run_plan: RunPlan | None = field(default=None, init=False)
     _app: App | None = field(default=None, init=False)
     _workspace: Tenant | None = field(default=None, init=False)

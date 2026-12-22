@@ -143,6 +143,7 @@ class AppGenerateService:
         root_node_id: str | None = None,
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
+        agent_task_id: str | None = None,
     ):
         """
         App Content Generate
@@ -157,6 +158,7 @@ class AppGenerateService:
         :param streamed_run_id: the run id of a streamed workflow or chatflow run; a fresh uuid4 when None
         :param stream_idle_timeout: seconds a streamed workflow or chatflow run's stream may stay silent before it
             ends; core's default when None
+        :param agent_task_id: the task id of an Agent run; a fresh one when None
         :return:
         """
         used_at = naive_utc_now()
@@ -175,6 +177,7 @@ class AppGenerateService:
                 request_id=request_id,
                 streamed_run_id=streamed_run_id,
                 stream_idle_timeout=stream_idle_timeout,
+                agent_task_id=agent_task_id,
             ),
         )
         if (
@@ -247,6 +250,7 @@ class AppGenerateService:
         request_id: str,
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
+        agent_task_id: str | None = None,
     ):
         # Passed only when given, so every other caller makes the call it made before.
         idle_timeout = {} if stream_idle_timeout is None else {"idle_timeout": stream_idle_timeout}
@@ -297,6 +301,7 @@ class AppGenerateService:
                             invoke_from=invoke_from,
                             session=session,
                             streaming=streaming,
+                            task_id=agent_task_id,
                         ),
                     ),
                     request_id,

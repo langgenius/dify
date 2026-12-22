@@ -1539,6 +1539,7 @@ export type NodeTypeRow = {
 
 export type OpenApiErrorCode =
   | 'agent_not_published'
+  | 'agent_preview_unavailable'
   | 'app_folder_invalid'
   | 'app_folder_not_exportable'
   | 'app_mode_mismatch'
@@ -2920,6 +2921,30 @@ export type PostAppsByAppIdAdvancedChatRunResponses = {
 export type PostAppsByAppIdAdvancedChatRunResponse =
   PostAppsByAppIdAdvancedChatRunResponses[keyof PostAppsByAppIdAdvancedChatRunResponses]
 
+export type PostAppsByAppIdAgentRunData = {
+  body: ChatRunPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent:run'
+}
+
+export type PostAppsByAppIdAgentRunErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentRunError =
+  PostAppsByAppIdAgentRunErrors[keyof PostAppsByAppIdAgentRunErrors]
+
+export type PostAppsByAppIdAgentRunResponses = {
+  200: EventStreamResponse
+}
+
+export type PostAppsByAppIdAgentRunResponse =
+  PostAppsByAppIdAgentRunResponses[keyof PostAppsByAppIdAgentRunResponses]
+
 export type GetAppsByAppIdApiKeysData = {
   body?: never
   path: {
@@ -3391,6 +3416,30 @@ export type PostAppsByAppIdDraftAdvancedChatRunResponses = {
 
 export type PostAppsByAppIdDraftAdvancedChatRunResponse =
   PostAppsByAppIdDraftAdvancedChatRunResponses[keyof PostAppsByAppIdDraftAdvancedChatRunResponses]
+
+export type PostAppsByAppIdDraftAgentRunData = {
+  body: ChatRunPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/draft/agent:run'
+}
+
+export type PostAppsByAppIdDraftAgentRunErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdDraftAgentRunError =
+  PostAppsByAppIdDraftAgentRunErrors[keyof PostAppsByAppIdDraftAgentRunErrors]
+
+export type PostAppsByAppIdDraftAgentRunResponses = {
+  200: EventStreamResponse
+}
+
+export type PostAppsByAppIdDraftAgentRunResponse =
+  PostAppsByAppIdDraftAgentRunResponses[keyof PostAppsByAppIdDraftAgentRunResponses]
 
 export type PostAppsByAppIdDraftWorkflowNodesByNodeIdRunData = {
   body: NodeRunPayload

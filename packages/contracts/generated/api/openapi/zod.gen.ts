@@ -2071,6 +2071,7 @@ export const zNodeTypeListResponse = z.object({
  */
 export const zOpenApiErrorCode = z.enum([
   'agent_not_published',
+  'agent_preview_unavailable',
   'app_folder_invalid',
   'app_folder_not_exportable',
   'app_mode_mismatch',
@@ -3854,6 +3855,17 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
+export const zPostAppsByAppIdAgentRunBody = zChatRunPayload
+
+export const zPostAppsByAppIdAgentRunPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
+ */
+export const zPostAppsByAppIdAgentRunResponse = zEventStreamResponse
+
 export const zGetAppsByAppIdApiKeysPath = z.object({
   app_id: z.string(),
 })
@@ -4056,6 +4068,17 @@ export const zPostAppsByAppIdDraftAdvancedChatRunPath = z.object({
  * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
  */
 export const zPostAppsByAppIdDraftAdvancedChatRunResponse = zEventStreamResponse
+
+export const zPostAppsByAppIdDraftAgentRunBody = zChatRunPayload
+
+export const zPostAppsByAppIdDraftAgentRunPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Run result (SSE stream); with X-Dify-Stream-Result: job, the job's state (JobState)
+ */
+export const zPostAppsByAppIdDraftAgentRunResponse = zEventStreamResponse
 
 export const zPostAppsByAppIdDraftWorkflowNodesByNodeIdRunBody = zNodeRunPayload
 

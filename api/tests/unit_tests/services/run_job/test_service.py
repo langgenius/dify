@@ -17,6 +17,7 @@ from repositories.run_job_store import RedisRunJobStore
 from services.app_generate_service import AppGenerateService
 from services.run_job.contracts import JobEnding, JobFailure, JobIds, JobOwner, JobRecord, JobStatus, RunPlan
 from services.run_job.service import (
+    AGENT_JOBS,
     ANSWER_SAVE_GRACE,
     GRAPH_JOBS,
     POLL_INTERVAL_SECONDS,
@@ -34,6 +35,7 @@ from services.run_job.service import (
 )
 from services.workflow.graph_check import MESSAGE_MODES
 from tests.unit_tests.services.run_job.fakes import (
+    AGENT_RUN_TIME_LIMIT,
     PAUSED_JOB_LIFE,
     RUN_TIME_LIMIT,
     CoreRunStream,
@@ -121,6 +123,7 @@ def _harness(
         results=results,
         tasks=tasks,
         run_time_limit=RUN_TIME_LIMIT,
+        agent_run_time_limit=AGENT_RUN_TIME_LIMIT,
         paused_job_life=PAUSED_JOB_LIFE,
         sleep=time.sleep if real_clock else clock.sleep,
         monotonic=time.monotonic if real_clock else clock.monotonic,
@@ -165,6 +168,20 @@ def _finished(run_id: str, status: WorkflowExecutionStatus, error: str | None = 
     return f"data: {finished.model_dump_json()}\n\n"
 
 
+@dataclass(frozen=True)
+class GraphPlan:
+    run_id: str
+    idle_timeout: float
+
+
+def _graph(plan: RunPlan | None) -> GraphPlan:
+    """The two values every graph job's plan must carry."""
+    assert plan is not None
+    assert plan.run_id is not None
+    assert plan.idle_timeout_seconds is not None
+    return GraphPlan(run_id=plan.run_id, idle_timeout=plan.idle_timeout_seconds)
+
+
 @dataclass
 class Launches:
     """Records each launch's plan and hands out the frames make_frames builds for it."""
@@ -205,7 +222,7 @@ def test_start_fails_before_any_run_when_the_store_is_unavailable() -> None:
     assert launches.count == 0
 
 
-@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.CHANNEL, AppMode.RAG_PIPELINE])
+@pytest.mark.parametrize("mode", [AppMode.CHANNEL, AppMode.RAG_PIPELINE])
 def test_a_mode_without_a_family_is_refused_before_anything_is_stored_or_launched(mode: AppMode) -> None:
     launches = Launches()
     harness = _harness()
@@ -225,8 +242,8 @@ def test_a_graph_job_chooses_a_fresh_run_id_and_launches_with_it_and_the_wait() 
     second = _start(harness, launches, opening=_opening(key="k2"), wait_seconds=3)
 
     assert launches.plans == [
-        RunPlan(run_id=first.record.run_id or "", idle_timeout_seconds=3),
-        RunPlan(run_id=second.record.run_id or "", idle_timeout_seconds=3),
+        RunPlan(job=first.record.key, run_id=first.record.run_id, idle_timeout_seconds=3),
+        RunPlan(job=second.record.key, run_id=second.record.run_id, idle_timeout_seconds=3),
     ]
     assert first.record.run_id != second.record.run_id
     assert first.record.run_id not in {first.record.id, second.record.id}
@@ -298,9 +315,9 @@ def test_a_graph_job_holds_no_subscription_or_app_slot_after_the_start_call_whil
     run = CoreRunStream()
 
     def launch(plan: RunPlan | None) -> Iterable[str]:
-        assert plan is not None
-        run.subscription.publish(_started(plan.run_id).removeprefix("data: ").encode())
-        return run.frames(idle_timeout=plan.idle_timeout_seconds)
+        graph = _graph(plan)
+        run.subscription.publish(_started(graph.run_id).removeprefix("data: ").encode())
+        return run.frames(idle_timeout=graph.idle_timeout)
 
     view = _start(harness, launch, wait_seconds=1)
 
@@ -318,7 +335,7 @@ def test_a_queued_silent_run_answers_within_twice_the_wait_and_one_second() -> N
     began = time.monotonic()
     view = _start(
         harness,
-        lambda plan: run.frames(idle_timeout=plan.idle_timeout_seconds if plan else 0),
+        lambda plan: run.frames(idle_timeout=_graph(plan).idle_timeout),
         wait_seconds=wait_seconds,
     )
     held = time.monotonic() - began
@@ -337,9 +354,9 @@ def test_a_wait_of_zero_still_enqueues_the_run(channel_type: str, monkeypatch: p
     enqueued: list[str] = []
 
     def launch(plan: RunPlan | None) -> Iterable[str]:
-        assert plan is not None
-        on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(lambda: enqueued.append(plan.run_id))
-        return run.frames(idle_timeout=plan.idle_timeout_seconds, on_subscribe=on_subscribe)
+        graph = _graph(plan)
+        on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(lambda: enqueued.append(graph.run_id))
+        return run.frames(idle_timeout=graph.idle_timeout, on_subscribe=on_subscribe)
 
     view = _start(harness, launch, wait_seconds=0)
 
@@ -351,9 +368,9 @@ def test_a_run_that_finishes_inside_the_hold_answers_final_in_the_start_call() -
     harness = _harness()
 
     def launch(plan: RunPlan | None) -> list[str]:
-        assert plan is not None
-        harness.results.runs[("t1", plan.run_id)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
-        return [PING, _started(plan.run_id), _finished(plan.run_id, WorkflowExecutionStatus.SUCCEEDED)]
+        graph = _graph(plan)
+        harness.results.runs[("t1", graph.run_id)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
+        return [PING, _started(graph.run_id), _finished(graph.run_id, WorkflowExecutionStatus.SUCCEEDED)]
 
     view = _start(harness, launch, wait_seconds=WAIT_MAX_SECONDS)
 
@@ -365,9 +382,9 @@ def test_bad_inputs_answer_the_failure_with_cores_reason_in_the_start_call() -> 
     harness = _harness()
 
     def launch(plan: RunPlan | None) -> list[str]:
-        assert plan is not None
-        failed = _finished(plan.run_id, WorkflowExecutionStatus.FAILED, "topic is required")
-        return [PING, _started(plan.run_id), failed]
+        graph = _graph(plan)
+        failed = _finished(graph.run_id, WorkflowExecutionStatus.FAILED, "topic is required")
+        return [PING, _started(graph.run_id), failed]
 
     view = _start(harness, launch, wait_seconds=WAIT_MAX_SECONDS)
 
@@ -377,7 +394,7 @@ def test_bad_inputs_answer_the_failure_with_cores_reason_in_the_start_call() -> 
 def test_a_longer_run_answers_running_and_then_final_from_its_run_row_alone() -> None:
     harness = _harness()
 
-    started = _start(harness, lambda plan: [PING, _started(plan.run_id if plan else "")], wait_seconds=0)
+    started = _start(harness, lambda plan: [PING, _started(_graph(plan).run_id)], wait_seconds=0)
     harness.results.runs[_run_of(started.record)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
     later = harness.service.wait(OWNER, started.record.id, wait_seconds=WAIT_MAX_SECONDS)
 
@@ -685,6 +702,7 @@ def test_wait_observes_a_chatflow_reply_saved_without_a_run_row(retry_start: boo
         results=harness.results,
         tasks=harness.tasks,
         run_time_limit=RUN_TIME_LIMIT,
+        agent_run_time_limit=AGENT_RUN_TIME_LIMIT,
         paused_job_life=PAUSED_JOB_LIFE,
         sleep=save_reply_during_sleep,
         monotonic=harness.clock.monotonic,
@@ -728,9 +746,186 @@ def test_wait_keeps_looking_at_a_paused_job_without_a_waiting_form() -> None:
     assert harness.clock.slept == [POLL_INTERVAL_SECONDS] * 2
 
 
-def test_workflow_and_chatflow_run_as_graph_jobs_and_message_apps_are_not_supported() -> None:
+def test_each_mode_runs_as_a_job_of_its_family_and_message_apps_are_not_supported() -> None:
+    assert family_of(AppMode.AGENT) is AGENT_JOBS
     for mode in GRAPH_JOBS.modes:
         assert family_of(mode) is GRAPH_JOBS
     for mode in MESSAGE_MODES:
         with pytest.raises(JobNotSupportedError):
             family_of(mode)
+
+
+# Agent jobs: a worker reads the run
+
+
+def _agent_job(harness: Harness, *, wait_seconds: int = 0, launches: Launches | None = None) -> JobRecord:
+    launches = launches or Launches(make_frames=lambda _plan: ())
+    return _start(harness, launches, opening=_opening(AppMode.AGENT), wait_seconds=wait_seconds).record
+
+
+def _agent_frame(event: StreamEvent, task_id: str, **fields: object) -> str:
+    ids = {"task_id": task_id, "message_id": "m1", "conversation_id": "c1"}
+    return _data({"event": event.value, **ids, **fields})
+
+
+def _answering(task_id: str) -> str:
+    return _agent_frame(StreamEvent.AGENT_MESSAGE, task_id, id="m1", answer="hel")
+
+
+def _answered(task_id: str) -> str:
+    return _agent_frame(StreamEvent.MESSAGE_END, task_id, id="m1", metadata={})
+
+
+def _run_to_end(harness: Harness, job: JobRecord, start: Callable[[str], Iterable[str]]) -> None:
+    harness.service.run_to_end(job.key, start, describe_error=lambda error: f"told: {error}")
+
+
+def _save_answer(harness: Harness, answer: str) -> None:
+    harness.results.messages[("a1", "m1")] = MessageResult(
+        message_id="m1", conversation_id="c1", answer=answer, saved=True
+    )
+
+
+def test_an_agent_job_is_handed_over_with_its_key_and_the_start_call_reads_nothing() -> None:
+    harness = _harness()
+
+    def unread(_plan: RunPlan | None) -> Iterator[str]:
+        pytest.fail("the start call read the run")
+        yield PING
+
+    launches = Launches(make_frames=unread)
+    job = _agent_job(harness, launches=launches)
+
+    assert launches.plans == [RunPlan(job=job.key)]
+    assert job.task_id is not None
+    assert job.run_id is None
+    assert harness.service.view(OWNER, job.id).status is JobStatus.RUNNING
+
+
+def test_a_worker_reads_an_agent_run_past_its_ending_and_the_answer_is_the_saved_message() -> None:
+    harness = _harness()
+    job = _agent_job(harness)
+    read: list[str] = []
+    seen: list[JobView] = []
+
+    def frames(task_id: str) -> Iterator[str]:
+        read.append(task_id)
+        yield PING
+        yield _answering(task_id)
+        seen.append(harness.service.view(OWNER, job.id))
+        _save_answer(harness, "hello")
+        yield _answered(task_id)
+        read.append("after the ending")
+
+    _run_to_end(harness, job, frames)
+    view = harness.service.view(OWNER, job.id)
+
+    assert read == [job.task_id, "after the ending"]
+    assert [(early.status, early.conversation_id, early.answer) for early in seen] == [(JobStatus.RUNNING, "c1", None)]
+    assert (view.status, view.answer, view.message_id) == (JobStatus.SUCCEEDED, "hello", "m1")
+
+
+def test_an_agent_run_that_reports_an_error_fails_the_job_with_it() -> None:
+    harness = _harness()
+    job = _agent_job(harness)
+
+    _run_to_end(
+        harness,
+        job,
+        lambda task_id: [_agent_frame(StreamEvent.ERROR, task_id, code="x", status=400, message="no quota")],
+    )
+
+    view = harness.service.view(OWNER, job.id)
+    assert (view.status, view.error) == (JobStatus.FAILED, "no quota")
+
+
+def test_an_agent_run_that_cannot_start_fails_the_job_with_the_described_error() -> None:
+    harness = _harness()
+    job = _agent_job(harness)
+
+    def refuse(_task_id: str) -> Iterable[str]:
+        raise ValueError("no model")
+
+    _run_to_end(harness, job, refuse)
+
+    view = harness.service.view(OWNER, job.id)
+    assert (view.status, view.error) == (JobStatus.FAILED, "told: no model")
+
+
+def test_an_agent_stream_that_ends_or_breaks_without_a_result_fails_the_job() -> None:
+    def breaks(task_id: str) -> Iterator[str]:
+        yield _answering(task_id)
+        raise ConnectionError("lost")
+
+    for start in (breaks, lambda task_id: [_answering(task_id)]):
+        harness = _harness()
+        job = _agent_job(harness)
+
+        _run_to_end(harness, job, start)
+
+        view = harness.service.view(OWNER, job.id)
+        assert (view.status, view.error) == (JobStatus.FAILED, JobFailure.RUN_INTERRUPTED.message)
+
+
+def test_a_stop_reaches_a_running_agent_by_its_task_id_and_keeps_the_answer_so_far() -> None:
+    harness = _harness()
+    job = _agent_job(harness)
+    asked: list[JobStatus] = []
+
+    def frames(task_id: str) -> Iterator[str]:
+        yield _answering(task_id)
+        asked.append(harness.service.stop(OWNER, job.id).status)
+        _save_answer(harness, "hel")
+        yield _answered(task_id)
+
+    _run_to_end(harness, job, frames)
+
+    view = harness.service.view(OWNER, job.id)
+    assert asked == [JobStatus.RUNNING]
+    assert harness.tasks.task_stops == [job.task_id]
+    assert (view.status, view.answer) == (JobStatus.STOPPED, "hel")
+
+
+def test_an_agent_job_stopped_or_ended_before_its_worker_came_never_starts() -> None:
+    def never(_task_id: str) -> Iterable[str]:
+        pytest.fail("the run started")
+
+    stopped = _harness()
+    job = _agent_job(stopped)
+    stopped.service.stop(OWNER, job.id)
+    _run_to_end(stopped, job, never)
+    assert stopped.service.view(OWNER, job.id).status is JobStatus.STOPPED
+
+    late = _harness()
+    job = _agent_job(late)
+    late.clock.wall += AGENT_RUN_TIME_LIMIT + RUN_TIME_LIMIT_MARGIN + ONE_SECOND
+    assert late.service.view(OWNER, job.id).error == JobFailure.RUN_STALLED.message
+    _run_to_end(late, job, never)
+
+    gone = _harness()
+    job = _agent_job(gone)
+    gone.store.discard(job.key)
+    _run_to_end(gone, job, never)
+
+
+def test_an_agent_job_is_held_to_the_agent_time_limit() -> None:
+    harness = _harness()
+    job = _agent_job(harness)
+
+    harness.clock.wall += AGENT_RUN_TIME_LIMIT
+
+    assert harness.service.view(OWNER, job.id).status is JobStatus.RUNNING
+
+
+def test_waiting_for_an_agent_job_sees_the_ending_a_worker_wrote_meanwhile(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _harness()
+    job = _agent_job(harness)
+
+    def worker_finishes(_seconds: float) -> None:
+        _save_answer(harness, "done")
+        harness.store.record_ids(job.key, JobIds(message_id="m1", conversation_id="c1"))
+        harness.store.settle(job.key, JobEnding(status=JobStatus.SUCCEEDED))
+
+    monkeypatch.setattr(harness.service, "_sleep", worker_finishes)
+
+    assert harness.service.wait(OWNER, job.id, wait_seconds=1).answer == "done"

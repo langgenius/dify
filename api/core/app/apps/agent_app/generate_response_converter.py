@@ -9,7 +9,10 @@ from core.app.apps.agent_chat.generate_response_converter import AgentChatAppGen
 
 
 class AgentAppGenerateResponseConverter(AgentChatAppGenerateResponseConverter):
-    pass
+    @classmethod
+    def error_message(cls, error: Exception) -> str:
+        """Postcondition: the text the stream's error event carries for this error."""
+        return str(cls._error_to_stream_response(error)["message"])
 
 
 __all__ = ["AgentAppGenerateResponseConverter"]

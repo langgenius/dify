@@ -70,6 +70,7 @@ class OpenApiErrorCode(StrEnum):
     # classes raised on the openapi surface)
     APP_UNAVAILABLE = "app_unavailable"
     AGENT_NOT_PUBLISHED = "agent_not_published"
+    AGENT_PREVIEW_UNAVAILABLE = "agent_preview_unavailable"
     APP_NOT_PUBLISHED = "app_not_published"
     CONVERSATION_COMPLETED = "conversation_completed"
     PROVIDER_NOT_INITIALIZE = "provider_not_initialize"
@@ -419,6 +420,19 @@ class AppNotPublished(OpenApiError):  # noqa: N818
     hint = "Publish the draft with publish.console_app, or test the draft with the test.console_app op for its mode."
 
 
+class AgentNotPublished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.AGENT_NOT_PUBLISHED
+    description = "This Agent has never been published, so it has no version to run."
+    hint = "Test the draft with test.roster_agent, or publish it first."
+
+
+class AgentPreviewUnavailable(OpenApiError):  # noqa: N818
+    code = 403
+    error_code = OpenApiErrorCode.AGENT_PREVIEW_UNAVAILABLE
+    description = "Testing an Agent's draft is not available in this edition."
+
+
 class RunNotFound(OpenApiError):  # noqa: N818
     code = 404
     error_code = OpenApiErrorCode.RUN_NOT_FOUND
@@ -436,7 +450,7 @@ class JobNotSupported(OpenApiError):  # noqa: N818
 
     code = 422
     error_code = OpenApiErrorCode.JOB_NOT_SUPPORTED
-    description = "Chat, agent and completion apps cannot run as a job."
+    description = "Chat, agent-chat and completion apps cannot run as a job."
     hint = "Call it without the job header to stream it."
 
 

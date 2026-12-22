@@ -27,6 +27,8 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._audit import emit_app_run
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
 from controllers.openapi._errors import (
+    AgentNotPublished,
+    AgentPreviewUnavailable,
     AppModeMismatch,
     AppNotPublished,
     RunNotFound,
@@ -51,11 +53,14 @@ from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppAccess,
     CheckAppApiEnabled,
+    CheckJobAppApi,
+    CheckRosterAgent,
     CheckScope,
     CheckSubject,
     CheckWorkspaceMember,
     Requirement,
     account_app_guards,
+    roster_agent_guards,
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
 from controllers.openapi.human_input_form import with_form_hints
@@ -69,6 +74,7 @@ from controllers.service_api.app.error import (
     TriggerWorkflowServiceModeUnavailableError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import MessageEndStreamResponse, StreamEvent
 from core.errors.error import (
@@ -80,6 +86,7 @@ from core.errors.error import (
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
+from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
 from services.app_task_service import WorkflowStopOutcome
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
@@ -139,6 +146,15 @@ def _translate_service_errors() -> Generator[None]:
         raise TestCredentialsNotReady.listing(caught_error) from caught_error
     except WorkflowNotPublishedError as caught_error:
         raise AppNotPublished() from caught_error
+    except AgentConsolePreviewDisabledError as caught_error:
+        raise AgentPreviewUnavailable() from caught_error
+    except AgentConsoleConversationMissingError as caught_error:
+        raise NotFound("Conversation Not Exists.") from caught_error
+    except AgentAppNotPublishedError as caught_error:
+        raise AgentNotPublished() from caught_error
+    except AgentAppGeneratorError as caught_error:
+        # Written for whoever builds the Agent, as for a draft without a model.
+        raise BadRequest(str(caught_error)) from caught_error
     except ValueError as caught_error:
         logger.warning("run input refused by the service.", exc_info=True)
         raise BadRequest(_INVALID_RUN_INPUT) from caught_error
@@ -150,13 +166,22 @@ def _translate_service_errors() -> Generator[None]:
 
 
 # A job is found only by its owner, so the job routes need no web-access check: a draft test has none.
+_TEST_AGENT_GUARDS: Final = roster_agent_guards(
+    RBACPermission.AGENT_TEST_AND_RUN, scope=Scope.APPS_RUN, roles=EDITOR_ROLES
+)
 JOB_GUARDS: Final = (
+    CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
+    CheckJobAppApi(test_agent=_TEST_AGENT_GUARDS),
+    CheckWorkspaceMember(),
+    CheckScope(Scope.APPS_RUN),
+)
+RUN_GUARDS: Final = (
     CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
+    CheckAppAccess(),
 )
-RUN_GUARDS: Final = (*JOB_GUARDS, CheckAppAccess())
 _DRAFT_FORM_NOTE: Final = "A human-input pause in a draft run cannot be resumed over openapi."
 _STREAM_RESULT: Final = (
     200,
@@ -170,7 +195,7 @@ _CONVERSATION_FIELD: Final = "conversation_id"
 def _generate(
     app: App, caller: Any, args: dict[str, Any], session: Session, invoke_from: InvokeFrom, plan: RunPlan | None
 ):
-    """Start a streamed run: the one place every run route reaches core.
+    """Start a streamed run: the one place the run routes of every mode but the Agent's reach core.
 
     Postcondition: the run's frames. With a plan (a graph run started as a job) the run takes its run id and its
     stream the plan's idle timeout; without one, the service's own.
@@ -206,6 +231,19 @@ def generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[
 def run_stream(ctx: Context, args: dict[str, Any], invoke_from: InvokeFrom):
     with _translate_service_errors():
         return _generate(ctx.app, ctx.caller, args, ctx.session, invoke_from, ctx.run_plan)
+
+
+def run_agent(ctx: Context, args: dict[str, Any], invoke_from: InvokeFrom) -> Iterable[str]:
+    """Start a standalone Agent's run. Postcondition: its frames, or none when it was handed to a worker as a job."""
+    with _translate_service_errors():
+        return application_services().agent_runs.start(
+            ctx.session,
+            app=ctx.app,
+            caller=ctx.caller,
+            args=args,
+            invoke_from=invoke_from,
+            job=ctx.run_plan.job if ctx.run_plan is not None else None,
+        )
 
 
 def require_mode(app: App, *modes: AppMode) -> None:
@@ -250,6 +288,7 @@ def with_reply_hints(events: Iterable[str], *, op: str, app_id: str) -> Generato
     return attach_stream_hints(events, event=StreamEvent.MESSAGE_END.value, build=build)
 
 
+_StartRun = Callable[[Context, dict[str, Any], InvokeFrom], Iterable[str]]
 HintLayer = Callable[[Iterable[str], str, str], Generator[str]]
 
 
@@ -277,6 +316,9 @@ class _RunRoute:
     hints: tuple[HintLayer, ...] = ()
     examples: tuple[Example, ...] = ()
     invoke_from: InvokeFrom = InvokeFrom.OPENAPI
+    # The guards of a route that does not take the ones its kind of run has.
+    guards: tuple[Requirement, ...] | None = None
+    start: _StartRun = run_stream
     # Chat, agent-chat and completion runs cannot run as a job, so the MCP tools do not offer them.
     mcp: bool = True
 
@@ -287,6 +329,8 @@ class _RunRoute:
     @property
     def requirements(self) -> tuple[Requirement, ...]:
         """Draft runs are account-only, so their guards check the mode before RBAC as other account routes do."""
+        if self.guards is not None:
+            return self.guards
         if self.draft:
             return account_app_guards(
                 RBACPermission.APP_TEST_AND_RUN, scope=Scope.APPS_RUN, roles=EDITOR_ROLES, modes=self.modes
@@ -441,6 +485,57 @@ _RUN_ROUTES: Final = (
         ),
         invoke_from=InvokeFrom.DEBUGGER,
     ),
+    _RunRoute(
+        resource="RosterAgentRunApi",
+        segment="agent",
+        op="run.roster_agent",
+        summary="Run a published standalone Agent; streams message events",
+        payload=ChatRunPayload,
+        modes=(AppMode.AGENT,),
+        guards=(*RUN_GUARDS, CheckRosterAgent()),
+        start=run_agent,
+        hints=(_reply_layer,),
+        examples=(
+            Example(
+                title="Start a new conversation",
+                input={"app_id": "<app_id>", "query": "Summarise the latest release"},
+            ),
+            Example(
+                title="Reply in an existing conversation",
+                input={
+                    "app_id": "<app_id>",
+                    "query": "Make it shorter",
+                    "conversation_id": "<conversation_id>",
+                },
+            ),
+            Example(
+                title="Ask about a local file attached to the message",
+                input={"app_id": "<app_id>", "query": "What is in this file?", "attachments": ["./report.pdf"]},
+            ),
+        ),
+    ),
+    _RunRoute(
+        resource="RosterAgentDraftRunApi",
+        segment="draft/agent",
+        op="test.roster_agent",
+        summary=(
+            "Test-run the draft of a standalone Agent; streams message events. Without a conversation_id it replaces "
+            "your preview conversation in the console"
+        ),
+        payload=ChatRunPayload,
+        modes=(AppMode.AGENT,),
+        guards=_TEST_AGENT_GUARDS,
+        start=run_agent,
+        hints=(_reply_layer,),
+        examples=(
+            Example(title="Test the draft with one message", input={"app_id": "<app_id>", "query": "hello"}),
+            Example(
+                title="Test the draft with a local file attached to the message",
+                input={"app_id": "<app_id>", "query": "What is in this file?", "attachments": ["./report.pdf"]},
+            ),
+        ),
+        invoke_from=InvokeFrom.DEBUGGER,
+    ),
 )
 
 _DRAFT_TEST_ROUTES: Final = {mode: route for route in _RUN_ROUTES if route.draft for mode in route.modes}
@@ -480,7 +575,7 @@ def _run_api(route: _RunRoute) -> type[Resource]:
         """
         if not route.draft:
             require_mode(ctx.app, *route.modes)
-        stream = run_stream(ctx, generate_args(ctx, body), route.invoke_from)
+        stream = route.start(ctx, generate_args(ctx, body), route.invoke_from)
         for layer in route.hints:
             stream = layer(stream, route.op, ctx.app.id)
         emit_run_audit(ctx)
@@ -497,6 +592,8 @@ def _run_api(route: _RunRoute) -> type[Resource]:
     CompletionRunApi,
     WorkflowDraftRunApi,
     AdvancedChatDraftRunApi,
+    RosterAgentRunApi,
+    RosterAgentDraftRunApi,
 ) = (_run_api(route) for route in _RUN_ROUTES)
 
 

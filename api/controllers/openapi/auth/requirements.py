@@ -20,6 +20,7 @@ from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 from configs import dify_config
 from constants.oauth_bearer import Scope, TokenType
 from controllers.common.rbac import (
+    AgentBehindApp,
     PlainApp,
     RBACCheck,
     RBACPermission,
@@ -145,6 +146,25 @@ class CheckAppApiEnabled(Requirement):
             raise ServiceApiDisabled(hints=[hint])
 
 
+class CheckJobAppApi(CheckAppApiEnabled):
+    """The job routes' form of `CheckAppApiEnabled`. A draft of an Agent is tested with its API off, so the right to
+    test it admits a caller to the jobs of that Agent as well; the job service still finds only the caller's own."""
+
+    def __init__(self, *, test_agent: tuple[Requirement, ...]) -> None:
+        self.test_agent = test_agent
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        app = load_app(ctx)
+        if app.enable_api:
+            return
+        if app.mode != AppMode.AGENT or not isinstance(subject, AccountSubject):
+            super().run(subject, ctx, session)
+            return
+        for requirement in self.test_agent:
+            requirement.run(subject, ctx, session)
+
+
 class CheckWorkspaceMember(Requirement):
     """Resolving the role *is* the check: `load_workspace_role` 404s a non-member.
 
@@ -242,6 +262,18 @@ class CheckAppMode(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if load_app(ctx).mode not in self.modes:
             raise AppModeMismatch()
+
+
+class CheckRosterAgent(Requirement):
+    """The app belongs to an active standalone Agent, not to one that lives inside a workflow step."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        app = load_app(ctx)
+        if app.mode != AppMode.AGENT:
+            raise AppModeMismatch()
+        if not application_services().agent_apps.access.is_roster_app(tenant_id=app.tenant_id, app_id=app.id):
+            raise NotFound("Agent not found")
 
 
 class CheckWebAppAuthEnterprise(Requirement):
@@ -478,6 +510,19 @@ def account_app_guards(
     """Guards for an account-only op on one app; `modes` limits it to apps of those modes."""
     head = (CheckSubject(allowed=(AccountSubject,)), CheckAppApiEnabled(), CheckWorkspaceMember())
     return _app_guards(head, RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
+
+
+def roster_agent_guards(permission: RBACPermission, *, scope: Scope, roles: Roles) -> tuple[Requirement, ...]:
+    """Guards for an account-only op on one standalone Agent, addressed by its app. Its API may be off: an Agent that
+    was never published has it off, and is still edited and tested."""
+    return (
+        CheckSubject(allowed=(AccountSubject,)),
+        CheckWorkspaceMember(),
+        CheckRosterAgent(),
+        CheckScope(scope),
+        CheckRBACPermission(RBACCheck(permission, AgentBehindApp())),
+        *_role_gate(roles),
+    )
 
 
 def account_settings_guards(

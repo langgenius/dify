@@ -56,9 +56,11 @@ from controllers.openapi.auth.requirements import (
     CheckAppMode,
     CheckAppQuota,
     CheckDocumentsUploadQuota,
+    CheckJobAppApi,
     CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
     CheckRBACPermission,
+    CheckRosterAgent,
     CheckScope,
     CheckSkillEnabled,
     CheckSubject,
@@ -1095,6 +1097,13 @@ ROUTES: tuple[Route, ...] = (
         "/apps/{app_id}/draft/advanced-chat:run",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
+    Route("app_run.agent", "POST", "/apps/{app_id}/agent:run", _RUN_TRAITS),
+    Route(
+        "app_run.draft.agent",
+        "POST",
+        "/apps/{app_id}/draft/agent:run",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
     Route("app_workflow.run.list", "GET", "/apps/{app_id}/runs", frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED})),
     Route(
         "app_workflow.run.describe",
@@ -2104,13 +2113,27 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
+_REQ_AGENT_TEST = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.APPS_RUN),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentBehindApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
 _RESOURCE_JOB = (
+    CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
+    CheckJobAppApi(test_agent=_REQ_AGENT_TEST),
+    CheckWorkspaceMember(),
+    CheckScope(Scope.APPS_RUN),
+)
+_RESOURCE_RUN = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
+    CheckAppAccess(),
 )
-_RESOURCE_RUN = (*_RESOURCE_JOB, CheckAppAccess())
 
 # apps.list and apps.list.everywhere are one handler: a workspace is optional.
 _REQ_APPS_LIST: tuple[Requirement, ...] = (
@@ -2279,6 +2302,8 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_run.chat": _RESOURCE_RUN,
     "app_run.advanced_chat": _RESOURCE_RUN,
     "app_run.completion": _RESOURCE_RUN,
+    "app_run.agent": (*_RESOURCE_RUN, CheckRosterAgent()),
+    "app_run.draft.agent": _REQ_AGENT_TEST,
     "jobs.wait": _RESOURCE_JOB,
     "jobs.stop": _RESOURCE_JOB,
     "app_run.draft.workflow": _draft_req(_auth_matrix_AppMode.WORKFLOW),
@@ -2736,6 +2761,11 @@ def _(requirement: CheckWorkspaceRole) -> object:
     return requirement.allowed_roles
 
 
+@_config.register
+def _(requirement: CheckJobAppApi) -> object:
+    return tuple(map(_canonical, requirement.test_agent))
+
+
 def _canonical(requirement: Requirement) -> tuple[type[Requirement], object]:
     """`Requirement` has no `__eq__`, so compare by type plus the config that sets it apart."""
     return type(requirement), _config(requirement)
@@ -2934,6 +2964,8 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/apps/{app_id}/jobs/{job_id}:wait"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/jobs/{job_id}:stop"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/draft/workflow:run"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/agent:run"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/draft/agent:run"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/draft/advanced-chat:run"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/runs/{run_id}"): frozenset({"200", "default"}),

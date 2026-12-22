@@ -173,6 +173,7 @@ from services.agent.observability_contracts import AgentLogExportFilters, AgentO
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.run_service import AgentRunService
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
@@ -356,6 +357,7 @@ from services.workflow_test_credential_adapters import (
 )
 from services.workflow_test_credentials import WorkflowTestCredentialService
 from services.workspace.gateways import WorkspaceInvitationGateway
+from tasks.agent_run_task import enqueue_agent_job
 from tasks.annotation.add_annotation_to_index_task import add_annotation_to_index_task
 from tasks.annotation.batch_import_annotations_task import batch_import_annotations_task
 from tasks.annotation.delete_annotation_index_task import delete_annotation_index_task
@@ -423,6 +425,7 @@ class ApplicationServices:
     annotation_reply: AnnotationReplyService
     rbac: RBACServices
     agent_apps: AgentAppServices
+    agent_runs: AgentRunService
     agent_resource_collection: AgentResourceCollectionService
     workflow_agent_retirement: WorkflowAgentRetirementService
     agent_file_requests: AgentFileRequestService
@@ -940,6 +943,22 @@ def build_application_services(
         database_client=database_client, retirement=workflow_agent_retirement
     )
 
+    agent_apps = build_agent_app_services(
+        database_client=database_client,
+        rbac_members=rbac.members,
+        apps=agent_app_repository,
+        app_generation=app_generation,
+        config_files=file_grant_repository,
+        workspace_skills=workspace_skills,
+    )
+    run_jobs = RunJobService(
+        store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
+        results=SQLAlchemyRunResultReader(session_factory=database_client),
+        tasks=app_tasks,
+        run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
+        agent_run_time_limit=timedelta(seconds=dify_config.APP_MAX_EXECUTION_TIME),
+        paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
+    )
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -1053,13 +1072,13 @@ def build_application_services(
                 auth=PluginCredentialAuthClient(),
             ),
         ),
-        agent_apps=build_agent_app_services(
-            database_client=database_client,
-            rbac_members=rbac.members,
-            apps=agent_app_repository,
-            app_generation=app_generation,
-            config_files=file_grant_repository,
-            workspace_skills=workspace_skills,
+        agent_apps=agent_apps,
+        agent_runs=AgentRunService(
+            session_factory=database_client,
+            generate=app_generation.generate,
+            open_debug_conversation=agent_apps.runtime.open_debug_conversation,
+            jobs=run_jobs,
+            enqueue=enqueue_agent_job,
         ),
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
@@ -1270,13 +1289,7 @@ def build_application_services(
             saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         ),
         app_tasks=app_tasks,
-        run_jobs=RunJobService(
-            store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
-            results=SQLAlchemyRunResultReader(session_factory=database_client),
-            tasks=app_tasks,
-            run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
-            paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
-        ),
+        run_jobs=run_jobs,
         file_transfers=_build_file_transfer_service(database_client=database_client),
         one_shot_calls=OneShotCallService(
             store=RedisOneShotCallStore(redis_client=redis),

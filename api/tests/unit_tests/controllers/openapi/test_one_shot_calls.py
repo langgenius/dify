@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 from werkzeug.wrappers import Response as RawResponse
 
@@ -508,9 +508,10 @@ def test_a_run_gets_its_file_and_frees_the_slot_before_it_is_read(
     files: RecordingFiles,
     account_application_services: ApplicationServices,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    jobs = job_world(world.caller, account_application_services, sqlite_session, monkeypatch)
+    jobs = job_world(world.caller, account_application_services, sqlite_session, sqlite_session_factory, monkeypatch)
     jobs.set_mode(WORKFLOW_ROUTE.mode)
     slot_free_when_read: list[bool] = []
 

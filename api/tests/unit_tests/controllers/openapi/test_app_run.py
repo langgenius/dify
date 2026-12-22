@@ -52,6 +52,7 @@ from services.errors.app import (
 )
 from services.errors.app import WorkflowNotPublishedError
 from services.errors.llm import InvokeRateLimitError
+from services.workflow.graph_check import GRAPH_MODES
 from services.workflow_test_credentials import (
     TestCredentialNotReadyError,
     TestCredentialReadiness,
@@ -444,7 +445,11 @@ def test_chat_route_passes_a_message_end_without_conversation_through(
 def test_draft_runs_do_not_hint_the_form_submit_op() -> None:
     """A draft run's human-input form is a debugger form; the submit op only takes web-app
     forms, so hinting it would send the agent straight into a 403."""
-    draft_routes = [route for route in app_run._RUN_ROUTES if route.invoke_from == InvokeFrom.DEBUGGER]
+    draft_routes = [
+        route
+        for route in app_run._RUN_ROUTES
+        if route.invoke_from == InvokeFrom.DEBUGGER and not GRAPH_MODES.isdisjoint(route.modes)
+    ]
     assert draft_routes
     for route in draft_routes:
         assert app_run._form_layer not in route.hints

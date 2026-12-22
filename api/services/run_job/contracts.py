@@ -33,7 +33,8 @@ class JobFailure(StrEnum):
     message: str
 
     RUN_NOT_CONFIRMED = ("run_not_confirmed", "run start was not confirmed; it may still execute")
-    RUN_STALLED = ("run_stalled", "run passed the workflow time limit without finishing; its worker may have stopped")
+    RUN_STALLED = ("run_stalled", "run passed its time limit without finishing; its worker may have stopped")
+    RUN_INTERRUPTED = ("run_interrupted", "run ended without a result")
 
     def __new__(cls, value: str, message: str) -> JobFailure:
         member = str.__new__(cls, value)
@@ -74,7 +75,8 @@ class JobEnding:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class JobRecord:
-    """A job as stored. started_at is when the job was created, in naive UTC; a graph job knows its run_id from then."""
+    """A job as stored. started_at is when the job was created, in naive UTC; a graph job knows its run_id from then,
+    an Agent job its task_id."""
 
     id: str
     owner: JobOwner
@@ -119,10 +121,15 @@ class JobRecord:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RunPlan:
-    """What a graph job hands the run it starts: the run id it chose, and how long the run's stream may stay silent."""
+    """What a job hands the run it starts.
 
-    run_id: str
-    idle_timeout_seconds: float
+    A graph run takes the run id the job chose and how long its stream may stay silent. An Agent run has neither: a
+    worker starts it, reads it to its end and reports to the job (see RunJobService.run_to_end).
+    """
+
+    job: JobKey
+    run_id: str | None = None
+    idle_timeout_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

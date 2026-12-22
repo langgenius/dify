@@ -1,13 +1,15 @@
 """Use cases for non-streaming app run jobs: start, view, wait and stop.
 
-Only workflow and chatflow runs run as jobs. Such a run executes in a Celery worker and its run row holds its result,
-so its job holds nothing in the API process after the start call: the start call reads the run's frames until the
-stream ends, the job settles or the wait is used up, then closes them. A chat, agent-chat or completion run executes
+Workflow, chatflow and Agent runs run as jobs, and execute in a Celery worker, so a job holds nothing in the API process
+after the start call. A graph run's row holds its result: the start call reads the run's frames until the stream ends,
+the job settles or the wait is used up, then closes them. An Agent run has no row: the worker that starts it also reads
+its frames, to the end (``RunJobService.run_to_end``). A chat, agent-chat or completion run executes
 in the API process and has no run row, so it cannot run as a job yet.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
@@ -24,6 +26,7 @@ from services.app_task_service import WorkflowStopOutcome
 from services.run_job.contracts import (
     JobEnding,
     JobFailure,
+    JobIds,
     JobKey,
     JobOwner,
     JobRecord,
@@ -32,8 +35,10 @@ from services.run_job.contracts import (
     RunPlan,
 )
 from services.run_job.frames import RunFrame
-from services.run_job.reader import read_in_request, run_finished_ending
+from services.run_job.reader import read_in_request, read_to_end, run_finished_ending
 from services.workflow.graph_check import GRAPH_MODES, MESSAGE_MODES
+
+logger = logging.getLogger(__name__)
 
 WAIT_MAX_SECONDS: Final = 10
 POLL_INTERVAL_SECONDS: Final = 1.0
@@ -123,6 +128,10 @@ class RunTaskControl(Protocol):
     ) -> WorkflowStopOutcome:
         """Postcondition: the run is asked to stop and the outcome is reported."""
 
+    def stop_owned_task(self, *, task_id: str) -> None:
+        """Precondition: the caller was proven to own the task. Postcondition: the task stops, also when it has not
+        started yet."""
+
 
 class JobNotFoundError(Exception):
     """The job does not exist or belongs to another owner."""
@@ -137,8 +146,8 @@ class JobNotSupportedError(Exception):
     they cannot run as jobs yet."""
 
 
-# Starts the run of a new job and returns its SSE frames. A job that starts a run passes its RunPlan; a job that
-# follows a run passes None.
+# Starts the run of a new job and returns its SSE frames, or none when a worker reads them. A job that starts a run
+# passes its RunPlan; a job that follows a run passes None.
 type Launch = Callable[[RunPlan | None], Iterable[str]]
 
 
@@ -152,6 +161,8 @@ class _Deps:
     monotonic: Callable[[], float]
     now: Callable[[], datetime]
     paused_job_life: timedelta
+    run_time_limit: timedelta
+    agent_run_time_limit: timedelta
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -191,11 +202,11 @@ class GraphJobs:
     # message_end, after core saved the message.
     ending_events: Final = frozenset({StreamEvent.WORKFLOW_FINISHED, StreamEvent.MESSAGE_END})
 
-    def new_run_id(self, opening: JobOpening) -> str:
+    def new_ids(self, opening: JobOpening) -> JobIds:
         """Postcondition: the followed run's id, or a fresh uuid4 that nothing else derives from."""
         if opening.followed_run_id is not None:
-            return opening.followed_run_id
-        return str(uuid.uuid4())
+            return JobIds(run_id=opening.followed_run_id)
+        return JobIds(run_id=str(uuid.uuid4()))
 
     def at_frame(self, record: JobRecord, frame: RunFrame) -> JobEnding | None:
         """Postcondition: the finished run's ending for workflow_finished; SUCCEEDED for message_end; None for any
@@ -229,13 +240,10 @@ class GraphJobs:
         left running in this process. When launch raises, the job is removed and the error propagates.
         """
         record = begin.record
-        plan = None if begin.followed else RunPlan(run_id=_run_id(record), idle_timeout_seconds=begin.wait_seconds)
-        try:
-            frames = begin.launch(plan)
-        except BaseException:
-            deps.store.discard(record.key)
-            raise
-        begin.after_launch()
+        plan = None
+        if not begin.followed:
+            plan = RunPlan(job=record.key, run_id=_run_id(record), idle_timeout_seconds=begin.wait_seconds)
+        frames = _launched(deps, begin, plan)
         if begin.followed:
             close_stream(frames)
             return
@@ -249,9 +257,27 @@ class GraphJobs:
             monotonic=deps.monotonic,
         )
 
-    def looks(self, record: JobRecord, deps: _Deps, *, stalled_before: datetime) -> _GraphLooks:
+    def looks(self, record: JobRecord, deps: _Deps) -> _GraphLooks:
         """Postcondition: looks initialized with record, reading the run row by id each time."""
+        stalled_before = _stalled_before(deps, deps.run_time_limit)
         return _GraphLooks(family=self, record=record, deps=deps, stalled_before=stalled_before)
+
+
+def _launched(deps: _Deps, begin: _Begin, plan: RunPlan | None) -> Iterable[str]:
+    """Postcondition: launch ran once, then after_launch; the run's frames. When launch raises, the job is removed
+    and the error propagates."""
+    try:
+        frames = begin.launch(plan)
+    except BaseException:
+        deps.store.discard(begin.record.key)
+        raise
+    begin.after_launch()
+    return frames
+
+
+def _stalled_before(deps: _Deps, limit: timedelta) -> datetime:
+    """Postcondition: a run that started before this time and still runs has passed its limit and the margin."""
+    return deps.now() - (limit + RUN_TIME_LIMIT_MARGIN)
 
 
 class _GraphLooks:
@@ -293,10 +319,7 @@ class _GraphLooks:
         run = self._deps.results.run(tenant_id=record.owner.tenant_id, run_id=_run_id(record))
         if run is None:
             if refresh_missing_run:
-                refreshed = self._deps.store.get(record.key)
-                if refreshed is None or refreshed.owner != record.owner:
-                    raise JobNotFoundError(record.id)
-                record = refreshed
+                record = _refreshed(self._deps, record)
             return self._without_run(record)
         if self._stalled(run):
             return self._settle(JobFailure.RUN_STALLED)
@@ -334,9 +357,7 @@ class _GraphLooks:
 
     def _settle(self, failure: JobFailure) -> JobView:
         """Postcondition: the job is FAILED for failure unless it had an ending; the stored record's view."""
-        store = self._deps.store
-        store.settle(self._record.key, JobEnding(status=JobStatus.FAILED, failure=failure))
-        self._record = store.get(self._record.key) or self._record
+        self._record = _failed(self._deps, self._record, failure)
         return _record_view(self._record)
 
     def _stalled(self, run: RunResult) -> bool:
@@ -400,14 +421,97 @@ class _GraphLooks:
         return run.finished_at >= self._deps.now() - ANSWER_SAVE_GRACE
 
 
+class AgentJobs:
+    """Agent jobs: a worker starts the run and reads its stream to the end, as an Agent saves its answer while its
+    stream is read. The job record is the job's state, and the saved message its answer.
+
+    The task id is chosen when the job is created, so a stop reaches the run from then on.
+    """
+
+    modes: Final = frozenset({AppMode.AGENT})
+    # Core sends message_end after it saved the message, also for a stopped run. An error ends the stream without one.
+    ending_events: Final = frozenset({StreamEvent.MESSAGE_END, StreamEvent.ERROR})
+
+    def new_ids(self, opening: JobOpening) -> JobIds:
+        """Postcondition: a fresh task id."""
+        return JobIds(task_id=str(uuid.uuid4()))
+
+    def at_frame(self, record: JobRecord, frame: RunFrame) -> JobEnding | None:
+        """Postcondition: FAILED with the run's error for an error; for message_end, STOPPED when a stop was asked
+        for, else SUCCEEDED; None for any other frame."""
+        if frame.event is StreamEvent.ERROR:
+            return JobEnding(status=JobStatus.FAILED, error=frame.error)
+        if frame.event is not StreamEvent.MESSAGE_END:
+            return None
+        if record.stop_requested:
+            return JobEnding(status=JobStatus.STOPPED)
+        return JobEnding(status=JobStatus.SUCCEEDED)
+
+    def stop(self, tasks: RunTaskControl, record: JobRecord) -> None:
+        """Precondition: record is an Agent job. Postcondition: its task stops, or does not start."""
+        if record.task_id is None:
+            raise ValueError("An Agent job always has its task id")
+        tasks.stop_owned_task(task_id=record.task_id)
+
+    def begin(self, deps: _Deps, begin: _Begin) -> None:
+        """Hand the job's run to a worker.
+
+        Precondition: the record is stored.
+        Postcondition: launch ran once with the job's key, then after_launch ran; nothing is read here. When launch
+        raises, the job is removed and the error propagates.
+        """
+        close_stream(_launched(deps, begin, RunPlan(job=begin.record.key)))
+
+    def looks(self, record: JobRecord, deps: _Deps) -> _AgentLooks:
+        """Postcondition: looks initialized with record."""
+        stalled_before = _stalled_before(deps, deps.agent_run_time_limit)
+        return _AgentLooks(family=self, record=record, deps=deps, stalled_before=stalled_before)
+
+
+class _AgentLooks:
+    """One call's looks at an Agent job. Each look after a wait reads the job record again."""
+
+    def __init__(self, *, family: AgentJobs, record: JobRecord, deps: _Deps, stalled_before: datetime) -> None:
+        self._family = family
+        self._record = record
+        self._deps = deps
+        self._stalled_before = stalled_before
+
+    def request_stop(self) -> None:
+        """Postcondition: the run was asked to stop. It ends the job once it did."""
+        self._family.stop(self._deps.tasks, self._record)
+
+    def look(self, *, refresh_missing_run: bool = False) -> JobView:
+        """Look up the job as in RunJobService.view.
+
+        Precondition: refresh_missing_run is set on a repeat look after waiting; an Agent job never has a run row.
+        Postcondition: the record's own state, with the saved message's answer once it ended. A job that has no
+        ending past the stalled threshold is FAILED as RUN_STALLED, saved. JobNotFoundError when the job expired.
+        """
+        if refresh_missing_run:
+            self._record = _refreshed(self._deps, self._record)
+        if self._record.ending is None:
+            if self._record.started_at < self._stalled_before:
+                self._record = _failed(self._deps, self._record, JobFailure.RUN_STALLED)
+        if self._record.ending is None:
+            return _record_view(self._record)
+        return _answered_without_run(self._deps.results, self._record)
+
+
 GRAPH_JOBS: Final = GraphJobs()
+AGENT_JOBS: Final = AgentJobs()
+_FAMILIES: Final[Mapping[AppMode, GraphJobs | AgentJobs]] = {
+    **dict.fromkeys(GRAPH_JOBS.modes, GRAPH_JOBS),
+    **dict.fromkeys(AGENT_JOBS.modes, AGENT_JOBS),
+}
 
 
-def family_of(mode: AppMode) -> GraphJobs:
-    """Postcondition: the graph family for a workflow or chatflow app; JobNotSupportedError for a chat, agent-chat
+def family_of(mode: AppMode) -> GraphJobs | AgentJobs:
+    """Postcondition: the family of a workflow, chatflow or Agent app; JobNotSupportedError for a chat, agent-chat
     or completion app; JobModeNotSupportedError for any other mode."""
-    if mode in GRAPH_JOBS.modes:
-        return GRAPH_JOBS
+    family = _FAMILIES.get(mode)
+    if family is not None:
+        return family
     if mode in MESSAGE_MODES:
         raise JobNotSupportedError(f"App mode {mode!r} cannot run as a job yet")
     raise JobModeNotSupportedError(f"App mode {mode!r} does not support run jobs")
@@ -418,6 +522,20 @@ def _run_id(record: JobRecord) -> str:
     if record.run_id is None:
         raise ValueError("A graph job always has its run id")
     return record.run_id
+
+
+def _refreshed(deps: _Deps, record: JobRecord) -> JobRecord:
+    """Postcondition: the job as stored now; JobNotFoundError when it expired or is no longer this owner's."""
+    refreshed = deps.store.get(record.key)
+    if refreshed is None or refreshed.owner != record.owner:
+        raise JobNotFoundError(record.id)
+    return refreshed
+
+
+def _failed(deps: _Deps, record: JobRecord, failure: JobFailure) -> JobRecord:
+    """Postcondition: the job is FAILED for failure unless it had an ending; the stored record."""
+    deps.store.settle(record.key, JobEnding(status=JobStatus.FAILED, failure=failure))
+    return deps.store.get(record.key) or record
 
 
 def _record_view(record: JobRecord) -> JobView:
@@ -435,10 +553,10 @@ def _record_view(record: JobRecord) -> JobView:
 
 
 def _answered_without_run(results: RunResultReader, record: JobRecord) -> JobView:
-    """View a graph job that has an ending and no run row.
+    """View a job that has an ending and no run row: an Agent job, or a chatflow an annotation reply or input
+    moderation answered.
 
-    Postcondition: the record's view; for a chatflow that ended without a failure (an annotation reply or input
-    moderation answered it and no run started), with the saved message's answer.
+    Postcondition: the record's view; with the saved message's answer unless the service failed the job.
     """
     view = _record_view(record)
     if record.failure is not None:
@@ -474,6 +592,7 @@ class RunJobService:
         results: RunResultReader,
         tasks: RunTaskControl,
         run_time_limit: timedelta,
+        agent_run_time_limit: timedelta,
         paused_job_life: timedelta,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
@@ -481,7 +600,8 @@ class RunJobService:
     ) -> None:
         """Create the service.
 
-        Precondition: run_time_limit is core's limit on one run's execution time; paused_job_life is how long a
+        Precondition: run_time_limit and agent_run_time_limit are core's limits on the execution time of one graph
+        run and one Agent run; paused_job_life is how long a
         paused run may wait for a human; sleep and monotonic are consistent with each other; now returns naive UTC
         time, as run rows store it.
         Postcondition: nothing is stored yet.
@@ -493,8 +613,9 @@ class RunJobService:
             monotonic=monotonic,
             now=now,
             paused_job_life=paused_job_life,
+            run_time_limit=run_time_limit,
+            agent_run_time_limit=agent_run_time_limit,
         )
-        self._stalled_after = run_time_limit + RUN_TIME_LIMIT_MARGIN
         self._sleep = sleep
         self._now = now
 
@@ -509,21 +630,23 @@ class RunJobService:
         Postcondition: JobNotSupportedError for a chat, agent-chat or completion app and JobModeNotSupportedError for
         an app of any other mode without a family, each with nothing stored or launched. The job id is derived from
         the owner and the key when a key is given, so a repeated key finds the earlier job without launching; it is
-        random otherwise. For a new job, the family's begin ran (see GraphJobs.begin). after_launch ran once, right
-        after launch returned or was skipped for a repeated key, before any read or wait. Reading and waiting share
-        one budget of wait_seconds: the view is returned once the job is final or paused with a waiting form, or the
-        budget is used up. When the store raises, nothing ran.
+        random otherwise. For a new job, the family's begin ran (see GraphJobs.begin and AgentJobs.begin). after_launch
+        ran once, right after launch returned or was skipped for a repeated key, before any read or wait. Reading and
+        waiting share one budget of wait_seconds: the view is returned once the job is final or paused with a waiting
+        form, or the budget is used up. When the store raises, nothing ran.
         JobNotFoundError when a repeated key's job expired meanwhile.
         """
         family = family_of(opening.mode)
         deadline = self._deps.monotonic() + wait_seconds
+        ids = family.new_ids(opening)
         record = JobRecord(
             id=_job_id(opening),
             owner=opening.owner,
             mode=opening.mode,
             op=opening.op,
             started_at=self._now(),
-            run_id=family.new_run_id(opening),
+            task_id=ids.task_id,
+            run_id=ids.run_id,
         )
         if not self._deps.store.create(record):
             after_launch()
@@ -539,6 +662,43 @@ class RunJobService:
         family.begin(self._deps, begin)
         return self._wait_until(opening.owner, record.id, deadline)
 
+    def run_to_end(
+        self, key: JobKey, start: Callable[[str], Iterable[str]], *, describe_error: Callable[[Exception], str]
+    ) -> None:
+        """Run an Agent job in the worker that calls this, until its run ended.
+
+        Precondition: start starts the run under the task id it is given and returns its SSE frames; describe_error
+        words an error for the job's owner.
+        Postcondition: the job has its ending: the run's own, STOPPED when it was stopped before it started, FAILED
+        with the described error when start raised, or FAILED as RUN_INTERRUPTED when the stream ended without one.
+        Nothing starts for a job that is gone or already ended.
+        """
+        store = self._deps.store
+        record = store.get(key)
+        if record is None:
+            return
+        if record.ending is not None:
+            return
+        if record.stop_requested:
+            store.settle(key, JobEnding(status=JobStatus.STOPPED))
+            return
+        if record.task_id is None:
+            raise ValueError("An Agent job always has its task id")
+        try:
+            frames = start(record.task_id)
+        except Exception as error:
+            logger.exception("Run job %s did not start", key.job_id)
+            store.settle(key, JobEnding(status=JobStatus.FAILED, error=describe_error(error)))
+            return
+        read_to_end(
+            key=key,
+            frames=frames,
+            store=store,
+            stopper=lambda stopping: AGENT_JOBS.stop(self._deps.tasks, stopping),
+            endings=AGENT_JOBS,
+        )
+        _failed(self._deps, record, JobFailure.RUN_INTERRUPTED)
+
     def view(self, owner: JobOwner, job_id: str) -> JobView:
         """Describe a job's current state.
 
@@ -550,7 +710,8 @@ class RunJobService:
         not saved ANSWER_SAVE_GRACE after the run finished, the run's own ending with the message's ids and no answer.
         Without a visible run row a job shows its record's own ending (with the saved message's answer for a chatflow
         answered without a run), else RUNNING until it is older than core's time limit and the margin, and then
-        FAILED as RUN_NOT_CONFIRMED, saved. Raises JobNotFoundError when the job is missing or owned by someone else.
+        FAILED as RUN_NOT_CONFIRMED, saved. An Agent job shows its record's own state (see _AgentLooks.look).
+        Raises JobNotFoundError when the job is missing or owned by someone else.
         """
         return self._looks(self._owned(owner, job_id)).look()
 
@@ -608,10 +769,9 @@ class RunJobService:
             raise JobNotFoundError(job_id)
         return record
 
-    def _looks(self, record: JobRecord) -> _GraphLooks:
+    def _looks(self, record: JobRecord) -> _GraphLooks | _AgentLooks:
         """Postcondition: one call's looks at the job, by its family."""
-        stalled_before = self._now() - self._stalled_after
-        return family_of(record.mode).looks(record, self._deps, stalled_before=stalled_before)
+        return family_of(record.mode).looks(record, self._deps)
 
 
 def _settled(view: JobView) -> bool:

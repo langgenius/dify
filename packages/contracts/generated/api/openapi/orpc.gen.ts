@@ -288,6 +288,9 @@ import {
   zPostAppsByAppIdAdvancedChatRunBody,
   zPostAppsByAppIdAdvancedChatRunPath,
   zPostAppsByAppIdAdvancedChatRunResponse,
+  zPostAppsByAppIdAgentRunBody,
+  zPostAppsByAppIdAgentRunPath,
+  zPostAppsByAppIdAgentRunResponse,
   zPostAppsByAppIdApiKeysPath,
   zPostAppsByAppIdApiKeysResponse,
   zPostAppsByAppIdChatRunBody,
@@ -302,6 +305,9 @@ import {
   zPostAppsByAppIdDraftAdvancedChatRunBody,
   zPostAppsByAppIdDraftAdvancedChatRunPath,
   zPostAppsByAppIdDraftAdvancedChatRunResponse,
+  zPostAppsByAppIdDraftAgentRunBody,
+  zPostAppsByAppIdDraftAgentRunPath,
+  zPostAppsByAppIdDraftAgentRunResponse,
   zPostAppsByAppIdDraftWorkflowNodesByNodeIdRunBody,
   zPostAppsByAppIdDraftWorkflowNodesByNodeIdRunPath,
   zPostAppsByAppIdDraftWorkflowNodesByNodeIdRunResponse,
@@ -597,6 +603,35 @@ export const advancedChat = {
 }
 
 /**
+ * Run the app and hand back its frames
+ *
+ * Precondition: the route's guards admitted the caller for the app.
+ * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+ * the service's errors are raised as HTTP errors and nothing is audited.
+ */
+export const post2 = oc
+  .route({
+    description:
+      "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdAgentRun',
+    path: '/apps/{app_id}/agent:run',
+    summary: 'Run the app and hand back its frames',
+    tags: ['openapi'],
+  })
+  .input(z.object({ body: zPostAppsByAppIdAgentRunBody, params: zPostAppsByAppIdAgentRunPath }))
+  .output(zPostAppsByAppIdAgentRunResponse)
+
+export const run2 = {
+  post: post2,
+}
+
+export const agent = {
+  run: run2,
+}
+
+/**
  * Delete an API key of the app
  *
  * Answers 404 when `api_key_id` is not a valid id or names no key of this app.
@@ -645,7 +680,7 @@ export const get6 = oc
  * Answers 400 when the app has reached its API key limit and 409 when the
  * app is an agent app that has not been published.
  */
-export const post2 = oc
+export const post3 = oc
   .route({
     description:
       'The full token is returned only in this response; store it securely.\nAnswers 400 when the app has reached its API key limit and 409 when the\napp is an agent app that has not been published.',
@@ -662,7 +697,7 @@ export const post2 = oc
 
 export const apiKeys = {
   get: get6,
-  post: post2,
+  post: post3,
   byApiKeyId,
 }
 
@@ -725,7 +760,7 @@ export const patch2 = oc
   )
   .output(zPatchAppsByAppIdAppInfoAgentResponse)
 
-export const agent = {
+export const agent2 = {
   get: get8,
   patch: patch2,
 }
@@ -857,7 +892,7 @@ export const workflow = {
 
 export const appInfo = {
   advancedChat: advancedChat2,
-  agent,
+  agent: agent2,
   agentChat,
   chat,
   completion,
@@ -871,7 +906,7 @@ export const appInfo = {
  * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
  * the service's errors are raised as HTTP errors and nothing is audited.
  */
-export const post3 = oc
+export const post4 = oc
   .route({
     description:
       "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
@@ -885,12 +920,12 @@ export const post3 = oc
   .input(z.object({ body: zPostAppsByAppIdChatRunBody, params: zPostAppsByAppIdChatRunPath }))
   .output(zPostAppsByAppIdChatRunResponse)
 
-export const run2 = {
-  post: post3,
+export const run3 = {
+  post: post4,
 }
 
 export const chat2 = {
-  run: run2,
+  run: run3,
 }
 
 /**
@@ -900,7 +935,7 @@ export const chat2 = {
  * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
  * the service's errors are raised as HTTP errors and nothing is audited.
  */
-export const post4 = oc
+export const post5 = oc
   .route({
     description:
       "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
@@ -919,12 +954,12 @@ export const post4 = oc
   )
   .output(zPostAppsByAppIdCompletionRunResponse)
 
-export const run3 = {
-  post: post4,
+export const run4 = {
+  post: post5,
 }
 
 export const completion2 = {
-  run: run3,
+  run: run4,
 }
 
 export const get13 = oc
@@ -946,7 +981,7 @@ export const dependencies = {
   check,
 }
 
-export const post5 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -962,12 +997,12 @@ export const post5 = oc
   )
   .output(zPostAppsByAppIdDraftAdvancedChatNodesByNodeIdRunResponse)
 
-export const run4 = {
-  post: post5,
+export const run5 = {
+  post: post6,
 }
 
 export const byNodeId = {
-  run: run4,
+  run: run5,
 }
 
 export const nodes = {
@@ -981,7 +1016,7 @@ export const nodes = {
  * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
  * the service's errors are raised as HTTP errors and nothing is audited.
  */
-export const post6 = oc
+export const post7 = oc
   .route({
     description:
       "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
@@ -1000,16 +1035,50 @@ export const post6 = oc
   )
   .output(zPostAppsByAppIdDraftAdvancedChatRunResponse)
 
-export const run5 = {
-  post: post6,
+export const run6 = {
+  post: post7,
 }
 
 export const advancedChat3 = {
   nodes,
-  run: run5,
+  run: run6,
 }
 
-export const post7 = oc
+/**
+ * Run the app and hand back its frames
+ *
+ * Precondition: the route's guards admitted the caller for the app.
+ * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
+ * the service's errors are raised as HTTP errors and nothing is audited.
+ */
+export const post8 = oc
+  .route({
+    description:
+      "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postAppsByAppIdDraftAgentRun',
+    path: '/apps/{app_id}/draft/agent:run',
+    summary: 'Run the app and hand back its frames',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPostAppsByAppIdDraftAgentRunBody,
+      params: zPostAppsByAppIdDraftAgentRunPath,
+    }),
+  )
+  .output(zPostAppsByAppIdDraftAgentRunResponse)
+
+export const run7 = {
+  post: post8,
+}
+
+export const agent3 = {
+  run: run7,
+}
+
+export const post9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1025,12 +1094,12 @@ export const post7 = oc
   )
   .output(zPostAppsByAppIdDraftWorkflowNodesByNodeIdRunResponse)
 
-export const run6 = {
-  post: post7,
+export const run8 = {
+  post: post9,
 }
 
 export const byNodeId2 = {
-  run: run6,
+  run: run8,
 }
 
 export const nodes2 = {
@@ -1044,7 +1113,7 @@ export const nodes2 = {
  * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
  * the service's errors are raised as HTTP errors and nothing is audited.
  */
-export const post8 = oc
+export const post10 = oc
   .route({
     description:
       "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
@@ -1063,17 +1132,18 @@ export const post8 = oc
   )
   .output(zPostAppsByAppIdDraftWorkflowRunResponse)
 
-export const run7 = {
-  post: post8,
+export const run9 = {
+  post: post10,
 }
 
 export const workflow2 = {
   nodes: nodes2,
-  run: run7,
+  run: run9,
 }
 
 export const draft = {
   advancedChat: advancedChat3,
+  agent: agent3,
   workflow: workflow2,
 }
 
@@ -1138,7 +1208,7 @@ export const env = {
 /**
  * Upload a file to use as an input variable when running the app
  */
-export const post9 = oc
+export const post11 = oc
   .route({
     description: 'Upload a file to use as an input variable when running the app',
     inputStructure: 'detailed',
@@ -1152,10 +1222,10 @@ export const post9 = oc
   .output(zPostAppsByAppIdFilesResponse)
 
 export const files = {
-  post: post9,
+  post: post11,
 }
 
-export const post10 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1178,7 +1248,7 @@ export const post10 = oc
   })
 
 export const submit = {
-  post: post10,
+  post: post12,
 }
 
 export const get16 = oc
@@ -1212,7 +1282,7 @@ export const humanInputForms = {
  * Postcondition: a job that is not final is asked to stop and its state is returned; 404 job_not_found when
  * the job is missing, expired or not the caller's for this app.
  */
-export const post11 = oc
+export const post13 = oc
   .route({
     description:
       "Precondition: the guards admitted the caller for the app.\nPostcondition: a job that is not final is asked to stop and its state is returned; 404 job_not_found when\nthe job is missing, expired or not the caller's for this app.",
@@ -1227,7 +1297,7 @@ export const post11 = oc
   .output(zPostAppsByAppIdJobsByJobIdStopResponse)
 
 export const stop = {
-  post: post11,
+  post: post13,
 }
 
 /**
@@ -1269,7 +1339,7 @@ export const jobs = {
   byJobId,
 }
 
-export const post12 = oc
+export const post14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1283,10 +1353,10 @@ export const post12 = oc
   .output(zPostAppsByAppIdPackageCheckResponse)
 
 export const check2 = {
-  post: post12,
+  post: post14,
 }
 
-export const post13 = oc
+export const post15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1303,7 +1373,7 @@ export const post13 = oc
   .output(zPostAppsByAppIdPackageImportResponse)
 
 export const import_ = {
-  post: post13,
+  post: post15,
 }
 
 export const get18 = oc
@@ -1377,7 +1447,7 @@ export const nodes3 = {
   get: get21,
 }
 
-export const post14 = oc
+export const post16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1389,7 +1459,7 @@ export const post14 = oc
   .output(zPostAppsByAppIdRunsByRunIdStopResponse)
 
 export const stop2 = {
-  post: post14,
+  post: post16,
 }
 
 export const get22 = oc
@@ -1453,7 +1523,7 @@ export const patch7 = oc
   )
   .output(zPatchAppsByAppIdServiceApiAgentResponse)
 
-export const agent2 = {
+export const agent4 = {
   get: get24,
   patch: patch7,
 }
@@ -1485,10 +1555,10 @@ export const patch8 = oc
 export const serviceApi = {
   get: get25,
   patch: patch8,
-  agent: agent2,
+  agent: agent4,
 }
 
-export const post15 = oc
+export const post17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1500,7 +1570,7 @@ export const post15 = oc
   .output(zPostAppsByAppIdTasksByTaskIdStopResponse)
 
 export const stop3 = {
-  post: post15,
+  post: post17,
 }
 
 export const byTaskId = {
@@ -1511,7 +1581,7 @@ export const tasks = {
   byTaskId,
 }
 
-export const post16 = oc
+export const post18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1523,7 +1593,7 @@ export const post16 = oc
   .output(zPostAppsByAppIdVersionsByVersionIdRestoreResponse)
 
 export const restore = {
-  post: post16,
+  post: post18,
 }
 
 export const byVersionId = {
@@ -1578,7 +1648,7 @@ export const put2 = oc
   )
   .output(zPutAppsByAppIdWebappAccessAgentResponse)
 
-export const agent3 = {
+export const agent5 = {
   get: get27,
   put: put2,
 }
@@ -1610,7 +1680,7 @@ export const put3 = oc
 export const webappAccess = {
   get: get28,
   put: put3,
-  agent: agent3,
+  agent: agent5,
 }
 
 export const get29 = oc
@@ -1645,7 +1715,7 @@ export const advancedChat4 = {
   patch: patch9,
 }
 
-export const post17 = oc
+export const post19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1657,7 +1727,7 @@ export const post17 = oc
   .output(zPostAppsByAppIdWebappAgentResetResponse)
 
 export const reset = {
-  post: post17,
+  post: post19,
 }
 
 export const get30 = oc
@@ -1684,7 +1754,7 @@ export const patch10 = oc
   )
   .output(zPatchAppsByAppIdWebappAgentResponse)
 
-export const agent4 = {
+export const agent6 = {
   get: get30,
   patch: patch10,
   reset,
@@ -1815,7 +1885,7 @@ export const workflow3 = {
   patch: patch14,
 }
 
-export const post18 = oc
+export const post20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1827,12 +1897,12 @@ export const post18 = oc
   .output(zPostAppsByAppIdWebappResetResponse)
 
 export const reset2 = {
-  post: post18,
+  post: post20,
 }
 
 export const webapp = {
   advancedChat: advancedChat4,
-  agent: agent4,
+  agent: agent6,
   agentChat: agentChat2,
   chat: chat3,
   completion: completion3,
@@ -1847,7 +1917,7 @@ export const webapp = {
  * Postcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;
  * the service's errors are raised as HTTP errors and nothing is audited.
  */
-export const post19 = oc
+export const post21 = oc
   .route({
     description:
       "Precondition: the route's guards admitted the caller for the app.\nPostcondition: the run's SSE frames with the route's hint layers, after the run was accepted and audited;\nthe service's errors are raised as HTTP errors and nothing is audited.",
@@ -1863,15 +1933,15 @@ export const post19 = oc
   )
   .output(zPostAppsByAppIdWorkflowRunResponse)
 
-export const run8 = {
-  post: post19,
+export const run10 = {
+  post: post21,
 }
 
 export const workflow4 = {
-  run: run8,
+  run: run10,
 }
 
-export const post20 = oc
+export const post22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1887,7 +1957,7 @@ export const post20 = oc
   })
 
 export const publish = {
-  post: post20,
+  post: post22,
 }
 
 /**
@@ -1925,6 +1995,7 @@ export const byAppId = {
   delete: delete5,
   get: get35,
   advancedChat,
+  agent,
   apiKeys,
   appInfo,
   chat: chat2,
@@ -1987,7 +2058,7 @@ export const apps = {
  * per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,
  * ``dify_find`` and ``dify_skill`` have no login check.
  */
-export const post21 = oc
+export const post23 = oc
   .route({
     description:
       "Precondition: a POST to the openapi blueprint. Postcondition: 404, as for an unknown path, before\nanything else when ``OPENAPI_MCP_ENABLED`` is false. Otherwise 200 with a JSON-RPC reply\n(result, or error for an unsupported tool name); 400 with a JSON-RPC INVALID_REQUEST error, before the\nmessage is parsed, when the ``MCP-Protocol-Version`` header names a version this server does not support\n(``initialize`` is exempt; no header means 2025-03-26; the error's ``id`` is null when the message has none);\n202 with no body for a notification or an unparsable message that has no ``id``; 400 with a JSON-RPC error\nfor any other unparsable message; 413 with a JSON-RPC error when the body is above\n``MCP_MAX_BODY_BYTES`` and sent with a ``Content-Length`` (checked before the body is read and\nbefore any login check); a body above the cap sent without a ``Content-Length`` (chunked) is\ncut at the cap and answers 400 with a JSON-RPC parse error; 403 with a JSON-RPC error, before the body is\nread, when an ``Origin`` header is present and is neither this server's own nor in\n``OPENAPI_CORS_ALLOW_ORIGINS`` (no ``Origin``: unchanged). A missing or invalid bearer, on\n``initialize``, ``tools/list`` or the op a ``tools/call`` runs, answers 401 with a challenge\nthat points to this server's sign-in. A sign-in that lacks the access the op of a ``tools/call`` needs\nanswers the op's 403 with its challenge, so the client can sign in again for that access; an op's other\n403 is a tool error. Otherwise ``initialize`` and ``tools/list`` answer as any\nrequest on this surface does, with its error body and headers: 429 with Retry-After above the\nper-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping``, notifications,\n``dify_find`` and ``dify_skill`` have no login check.",
@@ -2001,7 +2072,7 @@ export const post21 = oc
   .output(zPostMcpResponse)
 
 export const mcp = {
-  post: post21,
+  post: post23,
 }
 
 export const get37 = oc
@@ -2034,7 +2105,7 @@ export const nodeTypes = {
   byNodeType,
 }
 
-export const post22 = oc
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2046,10 +2117,10 @@ export const post22 = oc
   .output(zPostOauthDeviceApproveResponse)
 
 export const approve = {
-  post: post22,
+  post: post24,
 }
 
-export const post23 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2061,10 +2132,10 @@ export const post23 = oc
   .output(zPostOauthDeviceCodeResponse)
 
 export const code = {
-  post: post23,
+  post: post25,
 }
 
-export const post24 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2076,7 +2147,7 @@ export const post24 = oc
   .output(zPostOauthDeviceDenyResponse)
 
 export const deny = {
-  post: post24,
+  post: post26,
 }
 
 export const get39 = oc
@@ -2094,7 +2165,7 @@ export const lookup = {
   get: get39,
 }
 
-export const post25 = oc
+export const post27 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2106,7 +2177,7 @@ export const post25 = oc
   .output(zPostOauthDeviceTokenResponse)
 
 export const token = {
-  post: post25,
+  post: post27,
 }
 
 export const device = {
@@ -2263,7 +2334,7 @@ export const get43 = oc
  * Answers 400 for a duplicate name, an invalid schema, or invalid
  * credentials. The response masks credential values.
  */
-export const post26 = oc
+export const post28 = oc
   .route({
     description:
       "`schema` is an OpenAPI schema of `schema_type` that defines the\nprovider's tools; `credentials` configures how calls authenticate.\nAnswers 400 for a duplicate name, an invalid schema, or invalid\ncredentials. The response masks credential values.",
@@ -2285,11 +2356,11 @@ export const post26 = oc
 
 export const apiToolProviders = {
   get: get43,
-  post: post26,
+  post: post28,
   byProviderName,
 }
 
-export const post27 = oc
+export const post29 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2307,10 +2378,10 @@ export const post27 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsAdvancedChatResponse)
 
 export const advancedChat5 = {
-  post: post27,
+  post: post29,
 }
 
-export const post28 = oc
+export const post30 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2322,14 +2393,14 @@ export const post28 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsImportsByImportIdConfirmResponse)
 
 export const confirm = {
-  post: post28,
+  post: post30,
 }
 
 export const byImportId = {
   confirm,
 }
 
-export const post29 = oc
+export const post31 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2346,10 +2417,10 @@ export const post29 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsImportsCheckResponse)
 
 export const check4 = {
-  post: post29,
+  post: post31,
 }
 
-export const post30 = oc
+export const post32 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2366,12 +2437,12 @@ export const post30 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsImportsResponse)
 
 export const imports = {
-  post: post30,
+  post: post32,
   byImportId,
   check: check4,
 }
 
-export const post31 = oc
+export const post33 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2389,7 +2460,7 @@ export const post31 = oc
   .output(zPostWorkspacesByWorkspaceIdAppsWorkflowResponse)
 
 export const workflow5 = {
-  post: post31,
+  post: post33,
 }
 
 export const apps2 = {
@@ -2432,7 +2503,7 @@ export const documentBatches = {
  * Poll the document by ID
  * to track indexing; its original import batch does not track this update.
  */
-export const post32 = oc
+export const post34 = oc
   .route({
     description:
       'Poll the document by ID\nto track indexing; its original import batch does not track this update.',
@@ -2452,7 +2523,7 @@ export const post32 = oc
   .output(zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsByDocumentIdUpdateByTextResponse)
 
 export const updateByText = {
-  post: post32,
+  post: post34,
 }
 
 /**
@@ -2503,7 +2574,7 @@ export const byDocumentId = {
  * Indexing runs asynchronously; track
  * it with the document's `display_status` or the batch indexing-status op.
  */
-export const post33 = oc
+export const post35 = oc
   .route({
     description:
       "Indexing runs asynchronously; track\nit with the document's `display_status` or the batch indexing-status op.",
@@ -2523,7 +2594,7 @@ export const post33 = oc
   .output(zPostWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentsCreateByTextResponse)
 
 export const createByText = {
-  post: post33,
+  post: post35,
 }
 
 /**
@@ -2643,7 +2714,7 @@ export const get48 = oc
  * `provider=external` binds an external
  * knowledge API instead of indexing documents locally.
  */
-export const post34 = oc
+export const post36 = oc
   .route({
     description:
       '`provider=external` binds an external\nknowledge API instead of indexing documents locally.',
@@ -2665,7 +2736,7 @@ export const post34 = oc
 
 export const datasets = {
   get: get48,
-  post: post34,
+  post: post36,
   byDatasetId,
 }
 
@@ -2774,7 +2845,7 @@ export const cat = {
  *
  * Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.
  */
-export const post35 = oc
+export const post37 = oc
   .route({
     description:
       'Performs a side-effect-free comparison, equivalent to difyctl fs diff. POST is used because this is a structured query and an optional semantic summary can consume model quota. Automatic retries are not safe when include_semantic_summary=true because each retry can consume quota again. Requires an account bearer with WORKSPACE_READ: an OAuth bearer, or a personal access token whose scope includes the workspace. Authentication and workspace scope are checked before request validation, and Agent Knowledge Base membership is revalidated for every call. A hidden or missing Agent Knowledge Base or entry uses the same 404 response. These operations are read-only and do not emit mutation audit events.',
@@ -2794,7 +2865,7 @@ export const post35 = oc
   .output(zPostWorkspacesByWorkspaceIdKnowledgeFsKnowledgeSpacesByKnowledgeSpaceIdFsDiffResponse)
 
 export const diff = {
-  post: post35,
+  post: post37,
 }
 
 /**
@@ -2990,7 +3061,7 @@ export const marketplace = {
  * list; the response reports the result. Answers 404 when `provider_id`
  * names no provider.
  */
-export const post36 = oc
+export const post38 = oc
   .route({
     description:
       'Reconnects to the stored server URL and replaces the cached tool\nlist; the response reports the result. Answers 404 when `provider_id`\nnames no provider.',
@@ -3005,7 +3076,7 @@ export const post36 = oc
   .output(zPostWorkspacesByWorkspaceIdMcpProvidersByProviderIdRefreshResponse)
 
 export const refresh = {
-  post: post36,
+  post: post38,
 }
 
 /**
@@ -3093,7 +3164,7 @@ export const byProviderId = {
  * Answers 400 for an invalid URL or a duplicate name, identifier, or
  * server URL.
  */
-export const post37 = oc
+export const post39 = oc
   .route({
     description:
       "The provider is saved with user-identity forwarding off, then the API\nmakes a best-effort connection to fetch the server's tools; a server\nthat cannot be reached yet still answers 201, just without tools.\nAnswers 400 for an invalid URL or a duplicate name, identifier, or\nserver URL.",
@@ -3114,7 +3185,7 @@ export const post37 = oc
   .output(zPostWorkspacesByWorkspaceIdMcpProvidersResponse)
 
 export const mcpProviders = {
-  post: post37,
+  post: post39,
   byProviderId,
 }
 
@@ -3166,7 +3237,7 @@ export const get59 = oc
   )
   .output(zGetWorkspacesByWorkspaceIdMembersResponse)
 
-export const post38 = oc
+export const post40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3185,7 +3256,7 @@ export const post38 = oc
 
 export const members = {
   get: get59,
-  post: post38,
+  post: post40,
   byMemberId,
 }
 
@@ -3195,7 +3266,7 @@ export const members = {
  * Answers 404 when `credential_id` is not among the credentials that
  * `describe.model_provider` lists for this provider.
  */
-export const post39 = oc
+export const post41 = oc
   .route({
     description:
       'Answers 404 when `credential_id` is not among the credentials that\n`describe.model_provider` lists for this provider.',
@@ -3218,7 +3289,7 @@ export const post39 = oc
   )
 
 export const activate = {
-  post: post39,
+  post: post41,
 }
 
 /**
@@ -3267,7 +3338,7 @@ export const byCredentialId = {
   activate,
 }
 
-export const post40 = oc
+export const post42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3285,7 +3356,7 @@ export const post40 = oc
   .output(zPostWorkspacesByWorkspaceIdModelProvidersByProviderCredentialsResponse)
 
 export const credentials = {
-  post: post40,
+  post: post42,
   byCredentialId,
 }
 
@@ -3295,7 +3366,7 @@ export const credentials = {
  * Answers 404 when `credential_id` is not among the credentials this
  * model lists.
  */
-export const post41 = oc
+export const post43 = oc
   .route({
     description: 'Answers 404 when `credential_id` is not among the credentials this\nmodel lists.',
     inputStructure: 'detailed',
@@ -3318,7 +3389,7 @@ export const post41 = oc
   )
 
 export const activate2 = {
-  post: post41,
+  post: post43,
 }
 
 /**
@@ -3377,7 +3448,7 @@ export const byCredentialId2 = {
   activate: activate2,
 }
 
-export const post42 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3395,7 +3466,7 @@ export const post42 = oc
   .output(zPostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsResponse)
 
 export const credentials2 = {
-  post: post42,
+  post: post44,
   byCredentialId: byCredentialId2,
 }
 
@@ -3567,7 +3638,7 @@ export const byPluginId = {
   delete: delete14,
 }
 
-export const post43 = oc
+export const post45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3584,7 +3655,7 @@ export const post43 = oc
   .output(zPostWorkspacesByWorkspaceIdPluginsInstallResponse)
 
 export const install = {
-  post: post43,
+  post: post45,
 }
 
 export const get64 = oc
@@ -3616,7 +3687,7 @@ export const plugins2 = {
  * Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
  * so an edit made in the same second as the export is not detected.
  */
-export const post44 = oc
+export const post46 = oc
   .route({
     description:
       "Creates a draft (201) or overwrites it (200), relaying archive and service errors.\nImport never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,\nso an edit made in the same second as the export is not detected.",
@@ -3636,7 +3707,7 @@ export const post44 = oc
   .output(zPostWorkspacesByWorkspaceIdSkillsImportsResponse)
 
 export const imports2 = {
-  post: post44,
+  post: post46,
 }
 
 export const get65 = oc
@@ -3679,7 +3750,7 @@ export const versions2 = {
   get: get66,
 }
 
-export const post45 = oc
+export const post47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3696,7 +3767,7 @@ export const post45 = oc
   .output(zPostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponse)
 
 export const publish2 = {
-  post: post45,
+  post: post47,
 }
 
 export const get67 = oc
@@ -3784,7 +3855,7 @@ export const byCredentialId3 = {
   patch: patch19,
 }
 
-export const post46 = oc
+export const post48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3802,7 +3873,7 @@ export const post46 = oc
   .output(zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponse)
 
 export const credentials3 = {
-  post: post46,
+  post: post48,
   byCredentialId: byCredentialId3,
 }
 
@@ -3866,7 +3937,7 @@ export const tools2 = {
   get: get71,
 }
 
-export const post47 = oc
+export const post49 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3884,7 +3955,7 @@ export const post47 = oc
   .output(zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse)
 
 export const apiKeySubscriptions = {
-  post: post47,
+  post: post49,
 }
 
 export const delete16 = oc
@@ -3967,7 +4038,7 @@ export const get73 = oc
   )
   .output(zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse)
 
-export const post48 = oc
+export const post50 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3986,7 +4057,7 @@ export const post48 = oc
 
 export const subscriptions = {
   get: get73,
-  post: post48,
+  post: post50,
   bySubscriptionId,
 }
 
@@ -4110,7 +4181,7 @@ export const byWorkflowToolId = {
  * the tool. Answers 400 for a duplicate name or app id, an unknown app,
  * or an app without a published workflow.
  */
-export const post49 = oc
+export const post51 = oc
   .route({
     description:
       '`workflow_app_id` names a workflow app whose published workflow backs\nthe tool. Answers 400 for a duplicate name or app id, an unknown app,\nor an app without a published workflow.',
@@ -4131,11 +4202,11 @@ export const post49 = oc
   .output(zPostWorkspacesByWorkspaceIdWorkflowToolsResponse)
 
 export const workflowTools = {
-  post: post49,
+  post: post51,
   byWorkflowToolId,
 }
 
-export const post50 = oc
+export const post52 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4147,7 +4218,7 @@ export const post50 = oc
   .output(zPostWorkspacesByWorkspaceIdSwitchResponse)
 
 export const switch_ = {
-  post: post50,
+  post: post52,
 }
 
 export const get77 = oc

@@ -174,6 +174,18 @@ def _read(
         store.settle(key, reading.unsaved)
 
 
+def read_to_end(
+    *, key: JobKey, frames: Iterable[str], store: RunJobStore, stopper: JobStopper, endings: StreamEndings
+) -> None:
+    """Read a run's stream in the worker that started it.
+
+    Precondition: the job exists.
+    Postcondition: every frame was read, also those after the job's ending, as the run saves its message while it is
+    read. Ids and endings are stored as they arrive (see _consume). frames is closed.
+    """
+    _read(key=key, frames=frames, store=store, stopper=stopper, endings=endings, after_frame=lambda _count, _: False)
+
+
 def read_in_request(
     *,
     key: JobKey,
