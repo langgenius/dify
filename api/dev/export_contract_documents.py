@@ -25,6 +25,9 @@ def export_documents() -> dict[str, Any]:
 
 
 def main() -> None:
+    from dev.cached_console_openapi import ignore_local_settings
+
+    ignore_local_settings()
     # Importing controllers may log to stdout, which must contain only the documents.
     with contextlib.redirect_stdout(sys.stderr):
         exported = export_documents()

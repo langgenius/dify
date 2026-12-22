@@ -1,6 +1,6 @@
 import type { SwaggerDocument } from './api-documents.ts'
-import type { RenderedSurface, Surface } from './render.ts'
-import { execFileSync } from 'node:child_process'
+import type { RenderedDocument, RenderedSurface, Surface } from './render.ts'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   existsSync,
@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 export const contractsRoot = import.meta.dirname
 const repo = resolve(contractsRoot, '../..')
@@ -39,6 +40,7 @@ const rendererFiles = [
   '../../pnpm-workspace.yaml',
   'api-documents.ts',
   'api-generation.ts',
+  'declarations.ts',
   'enterprise-generation.ts',
   'event-streams.ts',
   'load.ts',
@@ -62,28 +64,74 @@ export function surfaceInputs(surface: Surface): string[] {
     exclude: (path) =>
       ignoredDirectories.has(path) || ignoredDirectories.has(path.split('/').at(-1)!),
   })
-  const configuration = [
-    'api/pyproject.toml',
-    'api/uv.lock',
-    'dify-agent/pyproject.toml',
-    '.env',
-    'api/.env',
-  ]
+  const configuration = ['api/pyproject.toml', 'api/uv.lock', 'dify-agent/pyproject.toml']
   return [...rendererFiles, ...[...python, ...configuration].sort().map((file) => join(repo, file))]
 }
 
-/** Settings that backend models read while they define their schemas. */
-export const schemaVariables = ['DATASET_DESCRIPTION_MAX_LENGTH']
+function writeAtomically(file: string, value: unknown) {
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.${randomUUID()}.tmp`
+  writeFileSync(temporary, JSON.stringify(value))
+  // Parallel processes may write the same file; a rename never exposes a partial one.
+  renameSync(temporary, file)
+}
 
-/** Identifies the rendered result by the content of its inputs. */
-function surfaceRevision(surface: Surface) {
+const readJson = <T>(file: string): T | undefined =>
+  existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
+
+function hashFiles(files: string[]) {
   const hash = createHash('sha256')
-  for (const name of schemaVariables) hash.update(`${name}=${process.env[name] ?? ''}\0`)
-  for (const file of surfaceInputs(surface)) {
+  for (const file of files) {
     hash.update(`${file.replace(repo, '')}\0`)
     hash.update(existsSync(file) ? readFileSync(file) : '\0missing')
   }
   return hash.digest('hex').slice(0, 32)
+}
+
+/**
+ * Identifies the rendered result by the content of its inputs. The file attributes tell whether the
+ * last answer still holds, because reading thousands of Python files takes most of a cached load.
+ */
+function surfaceRevision(surface: Surface) {
+  const inputs = surfaceInputs(surface)
+  const attributes = createHash('sha256')
+  let changed = 0
+  // Read the attributes before the content, so an edit in between makes them outdated.
+  for (const file of inputs) {
+    const stat = statSync(file, { throwIfNoEntry: false })
+    changed = Math.max(changed, stat?.ctimeMs ?? 0)
+    attributes.update(JSON.stringify([file, stat?.mtimeMs, stat?.ctimeMs, stat?.size]))
+  }
+  const stamp = attributes.digest('hex')
+  const file = join(cacheDirectory, `${surface}.revision`)
+  const known = readJson<{ revision: string; stamp: string }>(file)
+  if (known?.stamp === stamp) return known.revision
+  const revision = hashFiles(inputs)
+  // Another edit within the timestamp resolution of the file system would keep the attributes.
+  if (Date.now() - changed > 1000) writeAtomically(file, { revision, stamp })
+  return revision
+}
+
+/**
+ * Renders only documents that are not in `previous`. Most backend edits leave the documents of
+ * nearly all Console segments unchanged.
+ */
+export function reuseDocuments(
+  previous: Record<string, RenderedDocument>,
+  renderer: string,
+  render: (document: SwaggerDocument) => Promise<RenderedDocument>,
+) {
+  const current: Record<string, RenderedDocument> = {}
+  return {
+    current,
+    render: async (document: SwaggerDocument) => {
+      const key = createHash('sha256')
+        .update(renderer)
+        .update(JSON.stringify(document))
+        .digest('hex')
+      return (current[key] ??= previous[key] ?? (await render(document)))
+    },
+  }
 }
 
 const cacheFile = (surface: Surface, revision: string) =>
@@ -91,11 +139,7 @@ const cacheFile = (surface: Surface, revision: string) =>
 
 function writeCache(surface: Surface, revision: string, rendered: RenderedSurface) {
   const directory = join(cacheDirectory, surface)
-  mkdirSync(directory, { recursive: true })
-  const temporary = join(directory, `${randomUUID()}.tmp`)
-  writeFileSync(temporary, JSON.stringify(rendered))
-  // Parallel processes may render the same revision; a rename never exposes a partial file.
-  renameSync(temporary, cacheFile(surface, revision))
+  writeAtomically(cacheFile(surface, revision), rendered)
   const outdated = readdirSync(directory)
     .filter((name) => name.endsWith('.json'))
     .map((name) => ({
@@ -132,7 +176,7 @@ function backendDocuments(surface: Surface): Record<string, SwaggerDocument> {
 async function render(surface: Surface) {
   // Hash first: a source edited during the export then invalidates this result.
   const revision = surfaceRevision(surface)
-  const { renderApi, renderConsole, renderEnterprise } = await import('./render.ts')
+  const { renderApi, renderConsole, renderDocument, renderEnterprise } = await import('./render.ts')
   if (isEnterprise(surface)) {
     const document = JSON.parse(readFileSync(enterpriseSnapshot(surface), 'utf8'))
     writeCache(surface, revision, await renderEnterprise(document))
@@ -143,42 +187,75 @@ async function render(surface: Surface) {
     if (!documents[name]) throw new Error(`The backend export has no ${name}`)
     return documents[name]
   }
+  const renderer = hashFiles(rendererFiles)
+  const renderCached = async (
+    name: Surface,
+    renderSurface: (render: typeof renderDocument) => Promise<RenderedSurface>,
+  ) => {
+    const file = join(cacheDirectory, `${name}.documents`)
+    const { current, render } = reuseDocuments(readJson(file) ?? {}, renderer, renderDocument)
+    writeCache(name, revision, await renderSurface(render))
+    writeAtomically(file, current)
+  }
   if (surface === 'console') {
-    const rendered = await renderConsole(
-      document('console-openapi.json'),
-      document('fastopenapi-console-openapi.json'),
+    await renderCached(surface, (render) =>
+      renderConsole(
+        document('console-openapi.json'),
+        document('fastopenapi-console-openapi.json'),
+        render,
+      ),
     )
-    writeCache(surface, revision, rendered)
     return
   }
   // One export contains these documents, so render them together.
   for (const name of communitySurfaces)
     if (name !== 'console')
-      writeCache(name, revision, await renderApi(document(`${name}-openapi.json`)))
+      await renderCached(name, (render) => renderApi(document(`${name}-openapi.json`), render))
 }
 
 const loaded = new Map<Surface, RenderedSurface>()
 
-/** Forgets loaded contracts after an input changed. */
-export const resetSurfaces = () => loaded.clear()
+function readCache(surface: Surface): RenderedSurface | undefined {
+  return readJson(cacheFile(surface, surfaceRevision(surface)))
+}
+
+const renderArguments = (surface: Surface) => [fileURLToPath(import.meta.url), surface]
+// A source edited before the renderer reads it gives the result a newer revision than requested.
+const unstableSources = (surface: Surface) =>
+  new Error(`The ${surface} schemas kept changing while their contracts were rendered`)
 
 /** Contracts of one surface, rendered from the current schemas and cached by content. */
 export function loadSurface(surface: Surface): RenderedSurface {
-  const known = loaded.get(surface)
-  if (known) return known
-  // A source edited before the renderer reads it gives the result a newer revision than requested.
-  for (let attempt = 0; attempt < renderAttempts; attempt++) {
-    const file = cacheFile(surface, surfaceRevision(surface))
-    if (existsSync(file)) {
-      const rendered: RenderedSurface = JSON.parse(readFileSync(file, 'utf8'))
-      loaded.set(surface, rendered)
-      return rendered
-    }
-    execFileSync(process.execPath, [fileURLToPath(import.meta.url), surface], {
-      stdio: ['ignore', 'ignore', 'inherit'],
-    })
+  let rendered = loaded.get(surface)
+  for (let attempt = 0; !rendered && attempt < renderAttempts; attempt++) {
+    rendered = readCache(surface)
+    if (!rendered)
+      execFileSync(process.execPath, renderArguments(surface), {
+        stdio: ['ignore', 'ignore', 'inherit'],
+      })
   }
-  throw new Error(`The ${surface} schemas kept changing while their contracts were rendered`)
+  if (!rendered) throw unstableSources(surface)
+  loaded.set(surface, rendered)
+  return rendered
+}
+
+/**
+ * Renders a loaded surface again without blocking, and returns the names of its changed modules.
+ * The previous contracts stay available until then, and remain if the backend cannot be exported.
+ */
+export async function refreshSurface(surface: Surface): Promise<string[]> {
+  for (let attempt = 0; attempt < renderAttempts; attempt++) {
+    const rendered = readCache(surface)
+    if (rendered) {
+      const previous = loaded.get(surface)?.modules ?? {}
+      loaded.set(surface, rendered)
+      return Object.keys({ ...previous, ...rendered.modules }).filter(
+        (module) => previous[module] !== rendered.modules[module],
+      )
+    }
+    await promisify(execFile)(process.execPath, renderArguments(surface))
+  }
+  throw unstableSources(surface)
 }
 
 const specifierPattern =

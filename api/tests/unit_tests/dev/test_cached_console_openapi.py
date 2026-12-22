@@ -135,12 +135,12 @@ def test_export_errors_never_return_old_contracts_and_recover_after_fix(backend:
     assert fixed["pid"] != first["pid"]
 
 
-def test_environment_and_file_additions_invalidate_memory_cache(backend: CacheClient) -> None:
+def test_local_settings_share_the_cache_and_file_additions_invalidate_it(backend: CacheClient) -> None:
     api, call = backend.api, backend.export
     first = call()
-    variant = call(setting="variant")
-    assert variant["setting"] == "variant"
-    assert variant["snapshot"] != first["snapshot"]
+    (api.parent / ".env").write_text("OPENAPI_TEST_SETTING=file\n")
+    assert first["setting"] is None
+    assert call(setting="variant") == first
     (api / "new_dependency.py").write_text("VALUE = 1\n")
     added = call()
     assert added["snapshot"] != first["snapshot"]

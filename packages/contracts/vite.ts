@@ -1,27 +1,89 @@
 import type { Plugin, ViteDevServer } from 'vite'
+import type { Surface } from './render.ts'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import {
   contractSource,
   parseContractFile,
-  resetSurfaces,
+  refreshSurface,
   resolveContract,
   surfaceInputs,
 } from './load.ts'
 
 /** Serves the `@dify/contracts` API modules, which are rendered from schemas and never written. */
 export function contracts(): Plugin {
+  const surfaces = new Set<Surface>()
   const watched = new Set<string>()
-  const watchedSurfaces = new Set<string>()
   let root = ''
   let server: ViteDevServer | undefined
+  let changed = false
+  let refreshing = false
+
+  function watchInputs(surface: Surface) {
+    const added = surfaceInputs(surface).filter((file) => !watched.has(file))
+    for (const file of added) watched.add(file)
+    server?.watcher.add(added)
+  }
+
+  async function refresh({ config, environments }: ViteDevServer) {
+    for (const surface of surfaces) {
+      try {
+        const modules = new Set(await refreshSurface(surface))
+        watchInputs(surface)
+        for (const environment of Object.values(environments))
+          for (const module of environment.moduleGraph.idToModuleMap.values()) {
+            const contract = module.id === null ? undefined : parseContractFile(module.id)
+            if (contract?.surface === surface && modules.has(contract.module))
+              await environment.reloadModule(module)
+          }
+      } catch (error) {
+        config.logger.error(`Kept the previous ${surface} contracts: ${String(error)}`)
+      }
+    }
+  }
+
+  // Exporting the backend takes seconds, so pages keep the previous contracts meanwhile.
+  async function onChange(file: string) {
+    if (!server || !watched.has(file)) return
+    changed = true
+    if (refreshing) return
+    refreshing = true
+    while (changed) {
+      // Collect the other files of a branch switch or a formatter run.
+      await setTimeout(100)
+      changed = false
+      await refresh(server)
+    }
+    refreshing = false
+  }
+
   return {
     name: 'dify-contracts',
     enforce: 'pre',
+    // Vite's dependency scan resolves with its plugins but loads files itself. Without these modules
+    // the whole scan fails, and each dependency found later reloads the page or the browser tests.
+    config: () => ({
+      optimizeDeps: {
+        rolldownOptions: {
+          plugins: [
+            {
+              name: 'dify-contracts-scan',
+              resolveId: resolveContract,
+              load(id) {
+                const requested = parseContractFile(id)
+                return requested && { code: contractSource(requested), moduleType: 'ts' }
+              },
+            },
+          ],
+        },
+      },
+    }),
     configResolved(config) {
       root = config.root
     },
     configureServer(value) {
       server = value
+      server.watcher.on('all', (_event, file) => void onChange(file))
     },
     resolveId(specifier, importer) {
       const contract = resolveContract(specifier, importer)
@@ -34,25 +96,11 @@ export function contracts(): Plugin {
       const requested = parseContractFile(id)
       if (!requested) return undefined
       const code = contractSource(requested)
-      if (server && !watchedSurfaces.has(requested.surface)) {
-        watchedSurfaces.add(requested.surface)
-        const added = surfaceInputs(requested.surface).filter((file) => !watched.has(file))
-        for (const file of added) watched.add(file)
-        server.watcher.add(added)
+      if (server && !surfaces.has(requested.surface)) {
+        surfaces.add(requested.surface)
+        watchInputs(requested.surface)
       }
       return { code, map: { mappings: '' }, moduleSideEffects: false }
-    },
-    hotUpdate({ file, modules }) {
-      if (!watched.has(file)) return undefined
-      resetSurfaces()
-      // Look for new inputs when the surfaces load again.
-      watchedSurfaces.clear()
-      const { moduleGraph } = this.environment
-      const affected = [...moduleGraph.idToModuleMap.values()].filter(
-        ({ id }) => id !== null && parseContractFile(id),
-      )
-      for (const module of affected) moduleGraph.invalidateModule(module)
-      return [...modules, ...affected]
     },
   }
 }

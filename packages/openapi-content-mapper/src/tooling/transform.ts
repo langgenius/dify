@@ -252,8 +252,9 @@ export function compileRuntime(
     queries: operationConfig(fileName, 'queries'),
     errors: operationConfig(fileName, 'errors'),
   },
+  allowOutdated = false,
 ) {
-  const source = resolveDocument(content, fileName)
+  const source = resolveDocument(content, fileName, allowOutdated)
   const { router } = parseSpec(source.content, fileName)
   const text =
     `export * as api from ${JSON.stringify(routerModuleId(fileName, []))};\n` +
@@ -263,11 +264,11 @@ export function compileRuntime(
       routerPath ? routerModule(router, fileName, routerPath, query, runtimeModule, configs) : text,
     {
       singleModule: () => singleModule(router, runtimeModule, configs),
-      dependencies: [
-        ...source.dependencies,
-        ...configs.queries.dependencies,
-        ...configs.errors.dependencies,
-      ],
+      dependencies: {
+        /** Inputs of the exporter command, if the document has one. */
+        source: source.dependencies,
+        sidecars: [...configs.queries.dependencies, ...configs.errors.dependencies],
+      },
     },
   )
 }

@@ -1,0 +1,7 @@
+{
+  "extends": "./community.source.json",
+  "args": [
+    "console"
+  ],
+  "select": "modules"
+}

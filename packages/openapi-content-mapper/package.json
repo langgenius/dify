@@ -165,7 +165,10 @@
   },
   "typescript": {
     "contentMapper": {
-      "compilerOptions": [],
+      "compilerOptions": [
+        "module",
+        "moduleDetection"
+      ],
       "dynamicConfig": true,
       "exec": [
         "node",

@@ -1,10 +1,10 @@
 import type { SwaggerDocument } from './api-documents.ts'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vite-plus/test'
-import { loadSurface, parseContractSpecifier, schemaVariables } from './load.ts'
-import { renderApi, renderConsole } from './render.ts'
-import communitySource from './surfaces/community.source.json' with { type: 'json' }
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { renderDeclarations } from './declarations.ts'
+import { loadSurface, parseContractSpecifier, reuseDocuments } from './load.ts'
+import { renderApi, renderConsole, renderDocument } from './render.ts'
 
 const response = (name: string) => ({
   content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } },
@@ -75,11 +75,9 @@ describe('rendered contracts', () => {
       .href.replaceAll('*', '%2A')
       .replaceAll('(', '%28')
       .replaceAll(')', '%29')
+    expect(typescript).toContain(`/** [Open backend implementation](${href}#L17) */\ntype Pet =`)
     expect(typescript).toContain(
-      `/** [Open backend implementation](${href}#L17) */\nexport type Pet =`,
-    )
-    expect(typescript).toContain(
-      `/** [Open backend implementation](${href}#L42) */\nexport type PostPetsData =`,
+      `/** [Open backend implementation](${href}#L42) */\ntype PostPetsData =`,
     )
   })
 
@@ -89,8 +87,11 @@ describe('rendered contracts', () => {
       expect.arrayContaining(['pets/zod.gen', 'toys/orpc.gen', 'orpc.gen', 'router.gen']),
     )
     expect(modules['toys/orpc.gen']).not.toContain('/pets')
-    expect(typescript.match(/^export type Pet =/gm)).toHaveLength(1)
-    expect(typescript).toContain('export const { pets } =')
+    expect(typescript.match(/^type Pet =/gm)).toHaveLength(1)
+    expect(typescript).toContain('const { pets } =')
+    // Editors offer identifiers for import, so no export of the shared file may be one.
+    expect(typescript).toContain("type Pet as '#Pet'")
+    expect(typescript).not.toMatch(/^export (?!\{)/m)
   })
 })
 
@@ -112,10 +113,6 @@ describe('contract modules', () => {
     expect(loadSurface('enterprise').modules['orpc.gen']).toContain('export const contract')
     expect(loadSurface('enterprise-app-deploy').modules['types.gen']).toContain('RuntimeState')
   })
-})
-
-it('invalidates types and modules for the same backend settings', () => {
-  expect(communitySource.env).toEqual(expect.arrayContaining(schemaVariables))
 })
 
 it('names error maps by route when a deprecated spelling shares the operation', async () => {
@@ -143,4 +140,50 @@ it('keeps the errors of a deprecated spelling separate', async () => {
   expect(modules['errors.gen']).toContain('as "POST /my-pets" }')
   expect(modules['errors.gen']).not.toContain('as "POST /my_pets" }')
   expect(modules['orpc.gen']!.match(/\.errors\(/g)).toHaveLength(1)
+})
+
+it('declares each module with only its own names', async () => {
+  const rendered = await renderConsole(document, { openapi: '3.1.0', paths: {} })
+  const declarations = renderDeclarations('console', rendered)
+  const declared = (module: string) =>
+    declarations
+      .split(`declare module '@dify/contracts/api/console/${module}' {`)[1]
+      ?.split('\n}')[0]
+  expect(Object.keys(rendered.exports).sort()).toEqual(Object.keys(rendered.modules).sort())
+  expect(declared('pets/zod.gen')).toContain('zPostPetsBody')
+  expect(declared('toys/zod.gen')).not.toContain('zPostPetsBody')
+  expect(declared('pets/types.gen')).not.toContain('zPostPetsBody')
+  expect(declared('pets/orpc.gen')).toContain("Pick<(typeof surface)['#contract'], 'pets'>")
+  expect(declared('pets/errors.gen')).toContain('errors as "POST /pets"')
+  expect(declared('cats/zod.gen')).toBeUndefined()
+  // The runtime module offers the same names, without the generator's internal steps.
+  expect(
+    [...rendered.modules['pets/orpc.gen']!.matchAll(/^export const (\w+)/gm)].map(
+      ([, name]) => name,
+    ),
+  ).toEqual(['pets', 'contract'])
+})
+
+it('renders only the segments whose document changed', async () => {
+  const fast = { openapi: '3.1.0', paths: {} }
+  const renderDocuments = vi.fn(renderDocument)
+  const first = reuseDocuments({}, 'generator', renderDocuments)
+  await renderConsole(document, fast, first.render)
+  const segments = renderDocuments.mock.calls.length
+  expect(segments).toBeGreaterThan(1)
+
+  const changed = structuredClone(document)
+  changed.paths!['/toys/new'] = {
+    get: { operationId: 'getToysNew', responses: { 200: response('Pet') } },
+  }
+  // The cache is a JSON file.
+  const cached = JSON.parse(JSON.stringify(first.current))
+  const second = reuseDocuments(cached, 'generator', renderDocuments)
+  const rendered = await renderConsole(changed, fast, second.render)
+  expect(renderDocuments).toHaveBeenCalledTimes(segments + 1)
+  expect(rendered).toEqual(await renderConsole(changed, fast))
+
+  const upgraded = reuseDocuments(cached, 'new generator', renderDocuments)
+  await renderConsole(document, fast, upgraded.render)
+  expect(renderDocuments).toHaveBeenCalledTimes(segments * 2 + 1)
 })
