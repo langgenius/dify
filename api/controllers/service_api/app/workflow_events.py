@@ -20,6 +20,7 @@ from core.app.entities.task_entities import StreamEvent
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -149,6 +150,7 @@ class WorkflowEventsApi(Resource):
                             tenant_id=app_model.tenant_id,
                             app_id=app_model.id,
                             session_maker=session_maker,
+                            tool_providers=application_services().tools.tool_providers,
                             human_input_surface=HumanInputSurface.SERVICE_API,
                             close_on_pause=not continue_on_pause,
                         )

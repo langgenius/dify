@@ -34,6 +34,7 @@ from enums.human_input import (
     RecipientType,
     ValueSourceType,
 )
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from models import Account
 from models.enums import WorkflowRunTriggeredFrom
@@ -464,6 +465,7 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     rbac_domain: RBACDomain,
+    application_service_graph: ApplicationServices,
     rbac_enabled: bool,
     has_permission: bool,
     is_maintainer: bool,
@@ -509,6 +511,10 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
         lambda *_args, **_kwargs: app_model,
     )
     monkeypatch.setattr(
+        "controllers.console.human_input_form.application_services",
+        lambda: application_service_graph,
+    )
+    monkeypatch.setattr(
         "controllers.console.human_input_form.build_workflow_event_stream",
         snapshot_builder,
     )
@@ -529,6 +535,7 @@ def test_workflow_events_snapshot_can_continue_across_pauses(
             "workflow_run": workflow_run,
             "tenant_id": "t1",
             "app_id": "app-1",
+            "tool_providers": application_service_graph.tools.tool_providers,
             "session_maker": ANY,
             "human_input_surface": HumanInputSurface.CONSOLE,
             "include_node_details": include_node_details,

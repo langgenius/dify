@@ -17,6 +17,7 @@ from graphon.enums import WorkflowExecutionStatus
 from libs.stream import close_stream
 from models.enums import MessageStatus
 from models.model import AppMode, Message
+from repositories.tools.provider_repository import ToolProviderRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.run_job import RUN_STATUS_TO_JOB_STATUS, JobStatus, MessageResult, RunResult, pending_form
 from services.workflow_event_snapshot_service import build_workflow_event_stream
@@ -142,6 +143,7 @@ class SQLAlchemyRunResultReader:
         if row.status is not WorkflowExecutionStatus.PAUSED:
             return None
         source = build_workflow_event_stream(
+            tool_providers=ToolProviderRepository(self._session_factory),
             app_mode=mode,
             workflow_run=row,
             tenant_id=tenant_id,
