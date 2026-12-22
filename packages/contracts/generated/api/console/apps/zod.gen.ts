@@ -5661,6 +5661,7 @@ export const zCallLogExchange = z.object({
   target_kind: zTargetKind,
   target_name: z.string().nullish(),
   task_name: z.string().nullish(),
+  task_title: z.string().nullish(),
 })
 
 /**
@@ -5678,6 +5679,7 @@ export const zCallLogSummary = z.object({
   target_id: z.string(),
   target_kind: zTargetKind,
   task_name: z.string().nullish(),
+  task_title: z.string().nullish(),
 })
 
 /**
@@ -6133,6 +6135,7 @@ export const zConsoleCallLogDetail = z.object({
   target_kind: zTargetKind,
   target_name: z.string().nullish(),
   task_name: z.string().nullish(),
+  task_title: z.string().nullish(),
   third_party_trace: zAgentCallTraceLink.nullish(),
   usage: zAgentCallUsageView.nullish(),
 })

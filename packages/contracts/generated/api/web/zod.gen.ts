@@ -2344,6 +2344,7 @@ export const zCallLogExchange = z.object({
   target_kind: zTargetKind,
   target_name: z.string().nullish(),
   task_name: z.string().nullish(),
+  task_title: z.string().nullish(),
 })
 
 /**

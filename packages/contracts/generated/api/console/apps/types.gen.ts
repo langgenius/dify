@@ -2469,6 +2469,7 @@ export type CallLogExchange = {
   target_kind: TargetKind
   target_name?: string | null
   task_name?: string | null
+  task_title?: string | null
 }
 
 export type AgentThought = {
@@ -2904,6 +2905,7 @@ export type ConsoleCallLogDetail = {
   target_kind: TargetKind
   target_name?: string | null
   task_name?: string | null
+  task_title?: string | null
   third_party_trace?: AgentCallTraceLink | null
   usage?: AgentCallUsageView | null
 }
@@ -4221,6 +4223,7 @@ export type CallLogSummary = {
   target_id: string
   target_kind: TargetKind
   task_name?: string | null
+  task_title?: string | null
 }
 
 export type CallStatus =

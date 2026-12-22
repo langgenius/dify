@@ -120,6 +120,11 @@ class CallLogSummary(BaseModel):
         description="Temporary assignment name, limited by the server to 64 Unicode code points.",
         exclude_if=lambda value: value is None,
     )
+    task_title: str | None = Field(
+        default=None,
+        description="First line of the original temporary task for display when no explicit task name was supplied.",
+        exclude_if=lambda value: value is None,
+    )
     context_id: str | None = None
     previous_call_id: str | None = None
     created_at: datetime
@@ -289,7 +294,11 @@ class CallLogPage(BaseModel):
 
 
 class AgentCallLogStore(Protocol):
-    """Read only handoffs owned by the exact preauthorized Parent scopes."""
+    """Read only handoffs owned by the exact preauthorized Parent scopes.
+
+    Only authorized Console logs may project the original temporary task
+    title. Live Thinking must not pull input from an earlier turn.
+    """
 
     def list_direct(
         self,
@@ -298,16 +307,24 @@ class AgentCallLogStore(Protocol):
         limit: int,
         after_call_id: str | None,
         historical: bool,
+        include_task_titles: bool,
     ) -> CallLogPage: ...
 
-    def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int) -> CallLogDetail: ...
+    def detail(
+        self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int, include_task_titles: bool
+    ) -> CallLogDetail: ...
 
 
 class AgentCallLogs:
     """Project the exact Parent exchange after the caller admits its surface resource."""
 
-    def __init__(self, store: AgentCallLogStore) -> None:
+    def __init__(self, store: AgentCallLogStore, *, include_task_titles: bool = True) -> None:
         self._store = store
+        self._include_task_titles = include_task_titles
+
+    def for_thinking(self) -> "AgentCallLogs":
+        """Restrict a live stream to the current handoff, leaving the shared Console reader unchanged."""
+        return AgentCallLogs(self._store, include_task_titles=False)
 
     def list_direct(
         self, scope: ParentScope, *, limit: int = 50, after_call_id: str | None = None, historical: bool = True
@@ -330,14 +347,22 @@ class AgentCallLogs:
             _require_id(after_call_id)
         if not scopes:
             return CallLogPage()
-        return self._store.list_direct(scopes, limit=limit, after_call_id=after_call_id, historical=historical)
+        return self._store.list_direct(
+            scopes,
+            limit=limit,
+            after_call_id=after_call_id,
+            historical=historical,
+            include_task_titles=self._include_task_titles,
+        )
 
     def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int = 0, limit: int = 100) -> CallLogDetail:
         """Return one admitted Parent/Call exchange without granting nested or trace access."""
         _require_id(call_id)
         if not 1 <= limit <= 100 or not 0 <= after_sequence <= 2_147_483_647:
             raise InvalidAgentCallError("invalid_call_log_page")
-        return self._store.detail(scope, call_id, after_sequence=after_sequence, limit=limit)
+        return self._store.detail(
+            scope, call_id, after_sequence=after_sequence, limit=limit, include_task_titles=self._include_task_titles
+        )
 
 
 def _require_id(value: str) -> None:
@@ -351,7 +376,7 @@ class AgentCallThinking:
     """Emit changed direct Calls and newly committed exchanges for one live Parent."""
 
     def __init__(self, logs: AgentCallLogs, scope: ParentScope) -> None:
-        self._logs = logs
+        self._logs = logs.for_thinking()
         self._scope = scope
         self._previous: dict[str, tuple[CallLogSummary, int]] = {}
         self._next_refresh = 0.0
