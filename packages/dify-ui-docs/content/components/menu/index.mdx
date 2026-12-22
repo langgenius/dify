@@ -72,7 +72,7 @@ import {
 
 A filterable menu wraps the root in `MenuFilterProvider` and fills `MenuContent` with `MenuInputGroup` (holding `MenuInput` and `MenuClear`), `MenuEmpty` and `MenuList`.
 
-`MenuContent` bundles the portal, positioner and styled popup. Compose `MenuPortal`, `MenuPositioner` and `MenuPopup` only when the positioner needs props that `MenuContent` does not take.
+Compose `MenuPortal`, `MenuPositioner` and `MenuPopup` only when the positioner needs props that `MenuContent` does not take.
 
 ## Examples
 
@@ -86,7 +86,7 @@ Each row has its own menu, and one `AlertDialog` serves the whole list. The Clea
 
 ### Checkbox and radio items
 
-Radio items choose one option of a group and checkbox items toggle a setting. Both keep the menu open after a change, and controlling their state preserves the selection when the popup unmounts on close.
+Radio items choose one option of a group and checkbox items toggle a setting. Both keep the menu open after a change. Control their state, because an uncontrolled selection is lost when the menu closes.
 
 <Demo preview={<MenuCheckboxRadioDemo />}>
   <include meta='title="checkbox-radio.tsx"'>./demos/checkbox-radio.tsx</include>

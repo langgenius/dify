@@ -8,7 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
 import pytest
+from psycopg2.errors import UniqueViolation
+from pymysql.err import IntegrityError as MySQLIntegrityError
 from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from constants import HIDDEN_VALUE
@@ -62,6 +65,38 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    [
+        pytest.param(UniqueViolation(), False, id="postgres-unknown-constraint"),
+        pytest.param(
+            MySQLIntegrityError(1062, "Duplicate entry for key 'providers.unique_provider_name_type_quota'"),
+            True,
+            id="mysql-matching-constraint",
+        ),
+        pytest.param(
+            MySQLIntegrityError(1062, "Duplicate entry for key 'providers.PRIMARY'"),
+            False,
+            id="mysql-unrelated-constraint",
+        ),
+        pytest.param(MySQLIntegrityError(1048, "Column cannot be null"), False, id="mysql-not-duplicate"),
+        pytest.param(ValueError("Unknown driver error"), False, id="unknown-driver"),
+    ],
+)
+def test_activation_insert_conflict_is_scoped_to_the_target_constraint(original: Exception, expected: bool) -> None:
+    """Only a duplicate target record is safe to reconcile as a concurrent activation."""
+    error = IntegrityError(None, None, original)
+    assert (
+        provider_configuration_module._is_activation_insert_conflict(
+            error,
+            table="providers",
+            constraint="unique_provider_name_type_quota",
+            columns=("tenant_id", "provider_name", "provider_type", "quota_type"),
+        )
+        is expected
+    )
 
 
 def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderConfiguration:

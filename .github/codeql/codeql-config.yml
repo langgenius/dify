@@ -1,0 +1,19 @@
+name: Dify CodeQL config
+
+# Exclude test suites, fixtures, mocks, and colocated test files from CodeQL
+# analysis to improve signal-to-noise ratio and reduce scan time.
+# Note: Do not ignore `**/test_*.py` globally because several production modules
+# under `api/` use that naming (e.g. `api/controllers/console/app/test_credentials.py`,
+# `api/services/external_agents/test_file_access.py`).
+paths-ignore:
+  - 'e2e/**'
+  - 'scripts/stress-test/**'
+  - '**/test/**'
+  - '**/tests/**'
+  - '**/__tests__/**'
+  - '**/__mocks__/**'
+  - '**/test-utils/**'
+  - '**/conftest.py'
+  - '**/*.test.*'
+  - '**/*.spec.*'
+  - '**/*_test.go'

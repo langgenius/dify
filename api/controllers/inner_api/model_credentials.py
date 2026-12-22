@@ -5,13 +5,14 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
-from werkzeug.exceptions import NotFound
+from werkzeug.exceptions import Conflict, NotFound
 
 from controllers.common.fields import SimpleMessageResponse
 from controllers.common.schema import register_response_schema_model, register_schema_model
 from controllers.console.wraps import model_validate, setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
+from core.errors.error import CredentialActivationConflictError
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType
 from services.errors.app_model_config import ProviderNotFoundError
@@ -61,13 +62,17 @@ class EnterpriseModelCredentialActivateApi(Resource):
     @inner_api_ns.response(
         404, "Provider, model or credential not found", inner_api_ns.models[SimpleMessageResponse.__name__]
     )
+    @inner_api_ns.response(
+        409, "Concurrent credential activation. Retry the request.", inner_api_ns.models[SimpleMessageResponse.__name__]
+    )
     @model_validate(EnterpriseModelCredentialActivatePayload)
     def post(self, args: EnterpriseModelCredentialActivatePayload) -> dict:
         """Select a credential in the authenticated Enterprise request's target workspace.
 
         A credential stored under another workspace, provider, or model
         fails without changing the requested workspace. Return only the
-        selected credential ID after the write and cache invalidation.
+        selected credential ID after cache invalidation. A competing first
+        activation can require the caller to retry.
         """
         service = ModelProviderService()
         try:
@@ -85,6 +90,8 @@ class EnterpriseModelCredentialActivateApi(Resource):
                         str(args.credential_id),
                         initialize_if_missing=True,
                     )
+        except CredentialActivationConflictError as exc:
+            raise Conflict("Another request initialized this model credential target. Retry the activation.") from exc
         except (ProviderNotFoundError, ValueError) as exc:
             raise NotFound("Model provider or credential not found in the requested workspace.") from exc
         return EnterpriseModelCredentialActivateResponse(credential_id=args.credential_id).model_dump(mode="json")

@@ -8,8 +8,6 @@ import type {
   EvaluationResourceType,
 } from './types'
 
-export const TAB_CLASS_NAME = 'flex-1 rounded-lg px-3 py-2 text-left system-sm-medium'
-
 const rawOperatorLabels = new Set<ComparisonOperator>(['=', '≠', '>', '<', '≥', '≤'])
 
 const noValueOperators = new Set<ComparisonOperator>([

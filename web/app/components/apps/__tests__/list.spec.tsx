@@ -504,37 +504,43 @@ it('clears category selection back to all apps', async () => {
   })
 })
 
-it.each([
-  ['published', 'workflow.common.published'],
-  ['unpublished', 'workflow.common.unpublished'],
-])('filters apps by %s publish status', async (publishStatus, label) => {
+it('filters to unpublished apps', async () => {
   const { user, onUrlUpdate } = await setup()
-  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
-  await user.click(await screen.findByRole('option', { name: label }))
+  const unpublished = screen.getByRole('checkbox', { name: 'workflow.common.unpublished' })
+  expect(unpublished).not.toBeChecked()
+
+  await user.click(unpublished)
   await waitFor(() =>
     expect(api.apps).toHaveBeenLastCalledWith({
-      query: expect.objectContaining({ published: publishStatus === 'published' }),
+      query: expect.objectContaining({ published: false }),
     }),
   )
-  expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('published')).toBe(publishStatus)
+  expect(api.starred).toHaveBeenLastCalledWith({
+    query: expect.objectContaining({ published: false }),
+  })
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('published')).toBe('unpublished')
+  expect(unpublished).toBeChecked()
 })
 
-it('clears the publish status filter back to all apps', async () => {
+it('clears the unpublished filter back to all apps', async () => {
   const { user, onUrlUpdate } = await setup('?published=unpublished')
-  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.publishStatus' }))
-  await user.click(screen.getByRole('option', { name: 'app.types.all' }))
+  const unpublished = screen.getByRole('checkbox', { name: 'workflow.common.unpublished' })
+  expect(unpublished).toBeChecked()
+
+  await user.click(unpublished)
   await waitFor(() =>
-    expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('published')).toBe(false),
+    expect(api.apps).toHaveBeenLastCalledWith({
+      query: expect.not.objectContaining({ published: expect.anything() }),
+    }),
   )
-  expect(api.apps).toHaveBeenLastCalledWith({
-    query: expect.not.objectContaining({ published: expect.anything() }),
-  })
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has('published')).toBe(false)
+  expect(unpublished).not.toBeChecked()
 })
 
 it('ignores an incompatible publish filter in a direct link and on the next category change', async () => {
   const { user, onUrlUpdate } = await setup('?category=chat&published=unpublished')
   expect(
-    screen.queryByRole('combobox', { name: 'app.studio.filters.publishStatus' }),
+    screen.queryByRole('checkbox', { name: 'workflow.common.unpublished' }),
   ).not.toBeInTheDocument()
   expect(api.apps).toHaveBeenLastCalledWith({
     query: expect.not.objectContaining({ published: expect.anything() }),
@@ -545,6 +551,7 @@ it('ignores an incompatible publish filter in a direct link and on the next cate
     expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('category')).toBe('workflow'),
   )
   expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has('published')).toBe(false)
+  expect(screen.getByRole('checkbox', { name: 'workflow.common.unpublished' })).not.toBeChecked()
 })
 
 it('drops the publish status filter when switching to a non-versioned category', async () => {

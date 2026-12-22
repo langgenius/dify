@@ -60,6 +60,19 @@ class TestBuiltinAgentKeys:
 CONTEXT = RequestContext("request", None, "acct-1", "tenant-1")
 
 
+# spec: workspace-rbac/effective-and-batch-permissions-project-legacy-capabilities
+@pytest.mark.parametrize("role", [*TenantAccountRole, None])
+def test_builtin_contact_and_channel_permissions_match_legacy_access(role: TenantAccountRole | None) -> None:
+    """Given a legacy role or no membership, grant directory and channel access only to owners and admins."""
+    keys = {"contact.view", "contact.manage", "channel.manage"}
+    expected = keys if role in {TenantAccountRole.OWNER, TenantAccountRole.ADMIN} else set()
+    permissions = builtin.builtin_permissions(role)
+
+    assert keys.intersection(permissions.workspace.permission_keys) == expected
+    for resource in (permissions.app, permissions.dataset, permissions.agent):
+        assert keys.isdisjoint(resource.default_permission_keys)
+
+
 @pytest.mark.parametrize(
     ("role", "workspace_keys", "app_keys", "dataset_keys", "agent_keys"),
     [
