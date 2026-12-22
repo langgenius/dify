@@ -130,6 +130,85 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(missingRes.headers.get('content-type')).not.toContain('text/html')
   })
 
+  it('answers a missing Next.js chunk with 404 instead of the SPA document', async () => {
+    const { createNodeWebApp } = await import('../node-app')
+    const app = createNodeWebApp({ clientDistDir: clientDir })
+
+    const res = await app.fetch(new Request('http://localhost:3000/_next/static/chunks/old.js'))
+    expect(res.status).toBe(404)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('content-type')).not.toContain('text/html')
+  })
+
+  it('revalidates public files that keep their name across releases', async () => {
+    const { createNodeWebApp } = await import('../node-app')
+    const app = createNodeWebApp({ clientDistDir: clientDir })
+    const requestIcon = (etag?: string) =>
+      app.fetch(
+        new Request('http://localhost:3000/favicon.ico', {
+          headers: etag ? { 'If-None-Match': etag } : {},
+        }),
+      )
+
+    const first = await requestIcon()
+    expect(first.status).toBe(200)
+    expect(first.headers.get('cache-control')).toBe('public, max-age=0')
+    expect(await first.text()).toBe('ico-bytes')
+    const etag = first.headers.get('etag') ?? ''
+
+    expect((await requestIcon(etag)).status).toBe(304)
+
+    fs.writeFileSync(path.join(clientDir, 'favicon.ico'), 'new-ico-bytes')
+    const changed = await requestIcon(etag)
+    expect(changed.status).toBe(200)
+    expect(await changed.text()).toBe('new-ico-bytes')
+  })
+
+  it.each([
+    { from: '//chat/token?x=1', to: '/chat/token?x=1' },
+    { from: '/account//oauth/authorize', to: '/account/oauth/authorize' },
+    { from: '//evil.example//', to: '/evil.example' },
+  ])('redirects $from to its canonical path', async ({ from, to }) => {
+    const { createWebServerApp } = await import('../app')
+    const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })
+
+    const res = await app.fetch(new Request(`https://cloud.example${from}`))
+    expect(res.status).toBe(308)
+    expect(res.headers.get('location')).toBe(to)
+  })
+
+  it.each([
+    { pathname: '/account/oauth/authorize', framing: 'DENY' },
+    { pathname: '/account/oauth/%61uthorize', framing: 'DENY' },
+    { pathname: '/%64evice', framing: 'DENY' },
+    { pathname: '/account/knowledge-agent/authorize', framing: 'DENY' },
+    { pathname: '/apps', framing: null },
+    { pathname: '/dify/device', basePath: '/dify', framing: 'DENY' },
+    { pathname: '/DIFY/device', basePath: '/dify', framing: 'DENY' },
+    { pathname: '/dify/apps', basePath: '/dify', framing: null },
+  ])('answers $pathname with framing $framing while embedding is allowed', async (row) => {
+    configuration.NEXT_PUBLIC_ALLOW_EMBED = true
+    configuration.NEXT_PUBLIC_BASE_PATH = row.basePath ?? ''
+    try {
+      const { createWebServerApp } = await import('../app')
+      const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })
+
+      const res = await app.fetch(new Request(`https://cloud.example${row.pathname}`))
+      expect(res.status).toBe(200)
+      expect(res.headers.get('x-frame-options')).toBe(row.framing)
+    } finally {
+      configuration.NEXT_PUBLIC_ALLOW_EMBED = false
+    }
+  })
+
+  it('keeps `$` sequences in configured values literal', async () => {
+    const { injectSpaHtmlRuntime } = await import('../html')
+    const html = injectSpaHtmlRuntime('<!doctype html><html lang="en"><body></body></html>', {
+      extraAttributes: { 'data-site-about': "x $& $' $1 y" },
+    })
+    expect(html).toContain(`data-site-about="x $&amp; $' $1 y">`)
+  })
+
   it('dispatches basePath-prefixed bundles and public files to ASSETS in Cloudflare Worker', async () => {
     configuration.NEXT_PUBLIC_BASE_PATH = '/dify'
     const worker = (await import('../worker')).default

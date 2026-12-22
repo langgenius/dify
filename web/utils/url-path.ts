@@ -6,9 +6,21 @@ export function normalizePathname(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname
 }
 
+/** Collapses repeated slashes and drops the trailing one, so the result never names another host. */
 export function canonicalizeRedirectPathname(pathname: string): string {
-  const trimmed = pathname.replace(/^\/+|\/+$/g, '')
-  return trimmed ? `/${trimmed}` : '/'
+  return normalizePathname(pathname.replace(/\/{2,}/g, '/'))
+}
+
+/** Decodes a pathname the way the client router does before it matches routes. */
+export function decodePathname(pathname: string): string {
+  try {
+    return pathname
+      .split('/')
+      .map((segment) => decodeURIComponent(segment).replaceAll('/', '%2F'))
+      .join('/')
+  } catch {
+    return pathname
+  }
 }
 
 export function normalizeInternalHref(href: string): string {

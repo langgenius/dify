@@ -6,7 +6,7 @@ import {
   canUseLogExportDownloadFrame,
   LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
 } from '@/features/log-export/utils'
-import { stripBasePath } from '@/utils/url-path'
+import { decodePathname, stripBasePath } from '@/utils/url-path'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -46,11 +46,20 @@ type DocumentGate = {
   clientIp?: string
 }
 
-const applyFrameProtection = (headers: Headers, pathname: string) => {
+/** The client router decodes paths and ignores the case of the base path, so this does too. */
+const isConsentPagePath = (requestPathname: string) =>
+  matchesPathSegment(
+    stripBasePath(
+      decodePathname(requestPathname).toLowerCase(),
+      env.NEXT_PUBLIC_BASE_PATH.toLowerCase(),
+    ),
+    CONSENT_PAGE_PATHS,
+  )
+
+const applyFrameProtection = (headers: Headers, pathname: string, isConsentPage: boolean) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
-    matchesPathSegment(pathname.toLowerCase(), CONSENT_PAGE_PATHS) ||
-    (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
+    isConsentPage || (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
   if (!preventEmbedding) return
 
   const csp = headers.get('Content-Security-Policy')
@@ -77,7 +86,7 @@ export async function proxy(request: Request): Promise<DocumentGate> {
   const headers = new Headers(rejection ? { 'Cache-Control': 'no-store' } : undefined)
   const csp = createContentSecurityPolicy()
   if (csp) headers.set('Content-Security-Policy', csp.value)
-  applyFrameProtection(headers, pathname)
+  applyFrameProtection(headers, pathname, isConsentPagePath(url.pathname))
 
   return { status: 200, ...rejection, headers, nonce: csp?.nonce }
 }

@@ -200,9 +200,7 @@ export function i18nAnalysisPlugin(
         rscApi = rscPlugin?.api
         root = config.root
         logger = config.logger
-        reportPath = config.build.write
-          ? path.resolve(root, config.build.outDir, 'i18n-routes.json')
-          : undefined
+        reportPath = config.build.write ? path.resolve(root, 'dist/i18n-routes.json') : undefined
       },
       async buildApp() {
         readBindings = undefined
