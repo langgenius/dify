@@ -357,7 +357,13 @@ class BasePluginClient:
         out of the response and retain them on the chained exception instead.
         """
         response = self._request_plugin_daemon(method, path, headers, data, params, files)
-        return self._parse_plugin_daemon_response(response, path, type_, transformer)
+        return self._parse_plugin_daemon_response(
+            response,
+            path,
+            type_,
+            transformer,
+            map_malformed_error_to_internal_server=map_malformed_error_to_internal_server,
+        )
 
     def _request_plugin_daemon(
         self,
@@ -395,6 +401,7 @@ class BasePluginClient:
         path: str,
         type_: type[T],
         transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse] | None = None,
+        map_malformed_error_to_internal_server: bool = False,
     ) -> T:
         """Validate a successful plugin daemon response as ``type_`` and raise the daemon's own errors."""
         try:
