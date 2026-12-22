@@ -5616,3 +5616,345 @@ def test_get_draft_workflow_dependencies_reports_live_availability_for_tools_and
             "status": "missing",
         },
     ]
+
+
+def test_sync_draft_workflow_blocks_new_disabled_workflow_tool_in_legacy_agent_v1_node(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    app = TestWorkflowAssociatedDataFactory.create_app()
+    account = TestWorkflowAssociatedDataFactory.create_account()
+    disabled_app_1 = make_app(
+        app_id="wf-v1-disabled-1", tenant_id=app.tenant_id, mode=AppMode.WORKFLOW, status=AppStatus.DISABLED
+    )
+    disabled_app_2 = make_app(
+        app_id="wf-v1-disabled-2", tenant_id=app.tenant_id, mode=AppMode.WORKFLOW, status=AppStatus.DISABLED
+    )
+    provider_1 = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=disabled_app_1.id,
+        user_id=account.id,
+        name="wf_v1_1",
+        label="WF v1 Tool 1",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    provider_1.id = "provider-v1-disabled-1"
+    provider_2 = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=disabled_app_2.id,
+        user_id=account.id,
+        name="wf_v1_2",
+        label="WF v1 Tool 2",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    provider_2.id = "provider-v1-disabled-2"
+
+    existing_graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
+            {
+                "id": "legacy-agent-1",
+                "data": {
+                    "type": "agent",
+                    "agent_parameters": {
+                        "tools": {
+                            "value": [
+                                {"type": "workflow", "provider_name": provider_1.id, "tool_name": "run"},
+                            ]
+                        }
+                    },
+                },
+            },
+        ],
+        "edges": [],
+    }
+    draft = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="wf-v1-draft", graph=existing_graph)
+    sqlite_session.add_all([disabled_app_1, disabled_app_2, provider_1, provider_2, draft])
+    sqlite_session.commit()
+
+    service = WorkflowService(sqlite_session_factory)
+    # Retaining the already-bound disabled workflow tool on a legacy Agent v1 node succeeds.
+    with patch("services.workflow_service.app_draft_workflow_was_synced"):
+        saved = service.sync_draft_workflow(
+            app_model=app,
+            graph=existing_graph,
+            features={},
+            unique_hash=draft.unique_hash,
+            account=account,
+            environment_variables=[],
+            conversation_variables=[],
+            session=sqlite_session,
+            sync_agent_bindings=False,
+        )
+
+    # Adding a new disabled workflow tool inside the legacy Agent v1 node is rejected.
+    blocked_graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
+            {
+                "id": "legacy-agent-1",
+                "data": {
+                    "type": "agent",
+                    "agent_parameters": {
+                        "tools": {
+                            "value": [
+                                {"type": "workflow", "provider_name": provider_1.id, "tool_name": "run"},
+                                {"type": "workflow", "provider_name": provider_2.id, "tool_name": "run"},
+                            ]
+                        }
+                    },
+                },
+            },
+        ],
+        "edges": [],
+    }
+    with pytest.raises(ValueError, match="disabled workflow tool"):
+        service.sync_draft_workflow(
+            app_model=app,
+            graph=blocked_graph,
+            features={},
+            unique_hash=saved.unique_hash,
+            account=account,
+            environment_variables=[],
+            conversation_variables=[],
+            session=sqlite_session,
+            sync_agent_bindings=False,
+        )
+
+
+def test_get_draft_workflow_dependencies_scans_legacy_agent_v1_and_inline_agent_v2_workflow_tools(
+    sqlite_session: Session,
+) -> None:
+    from models.agent import AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot
+    from models.agent_config_entities import AgentSoulConfig
+
+    app = TestWorkflowAssociatedDataFactory.create_app()
+    account = TestWorkflowAssociatedDataFactory.create_account()
+    available_wf_app = make_app(
+        app_id="wf-nested-avail-app", tenant_id=app.tenant_id, mode=AppMode.WORKFLOW, status=AppStatus.NORMAL
+    )
+    disabled_wf_app = make_app(
+        app_id="wf-nested-disabled-app", tenant_id=app.tenant_id, mode=AppMode.WORKFLOW, status=AppStatus.DISABLED
+    )
+    avail_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=available_wf_app.id,
+        user_id=account.id,
+        name="nested_avail",
+        label="Nested Avail Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    avail_provider.id = "provider-nested-avail"
+    disabled_provider = WorkflowToolProvider(
+        tenant_id=app.tenant_id,
+        app_id=disabled_wf_app.id,
+        user_id=account.id,
+        name="nested_disabled",
+        label="Nested Disabled Tool",
+        icon="{}",
+        description="",
+        parameter_configuration="[]",
+        version="1",
+    )
+    disabled_provider.id = "provider-nested-disabled"
+
+    inline_snap_agent = Agent(
+        id="agent-inline-snap",
+        tenant_id=app.tenant_id,
+        name="Inline Snap Agent",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=AgentSource.WORKFLOW,
+        status=AgentStatus.ACTIVE,
+        app_id=app.id,
+        workflow_id="workflow-nested-deps",
+        workflow_node_id="node-inline-snap",
+        active_config_snapshot_id="snap-inline-1",
+    )
+    inline_draft_agent = Agent(
+        id="agent-inline-draft",
+        tenant_id=app.tenant_id,
+        name="Inline Draft Agent",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=AgentSource.WORKFLOW,
+        status=AgentStatus.ACTIVE,
+        app_id=app.id,
+        workflow_id="workflow-nested-deps",
+        workflow_node_id="node-inline-draft",
+        active_config_snapshot_id="snap-inline-2",
+    )
+
+    snap_1 = AgentConfigSnapshot(
+        id="snap-inline-1",
+        tenant_id=app.tenant_id,
+        agent_id=inline_snap_agent.id,
+        version=1,
+        config_snapshot=AgentSoulConfig.model_validate(
+            {
+                "tools": {
+                    "dify_tools": [
+                        {
+                            "provider_type": "workflow",
+                            "provider_id": disabled_provider.id,
+                            "provider": disabled_provider.id,
+                            "tool_name": "run",
+                        }
+                    ]
+                }
+            }
+        ),
+    )
+    snap_2 = AgentConfigSnapshot(
+        id="snap-inline-2",
+        tenant_id=app.tenant_id,
+        agent_id=inline_draft_agent.id,
+        version=1,
+        config_snapshot=AgentSoulConfig(),
+    )
+    draft_2 = AgentConfigDraft(
+        id="draft-inline-2",
+        tenant_id=app.tenant_id,
+        agent_id=inline_draft_agent.id,
+        draft_type=AgentConfigDraftType.DRAFT,
+        account_id=None,
+        draft_owner_key="shared",
+        base_snapshot_id=snap_2.id,
+        config_snapshot=AgentSoulConfig.model_validate(
+            {
+                "tools": {
+                    "dify_tools": [
+                        {
+                            "provider_type": "workflow",
+                            "provider_id": avail_provider.id,
+                            "provider": avail_provider.id,
+                            "tool_name": "run",
+                        },
+                        {
+                            "provider_type": "workflow",
+                            "provider_id": disabled_provider.id,
+                            "provider": disabled_provider.id,
+                            "tool_name": "run",
+                        },
+                    ]
+                }
+            }
+        ),
+    )
+
+    graph = {
+        "nodes": [
+            {"id": "start", "data": {"type": "start", "title": "START", "variables": []}},
+            {
+                "id": "node-legacy-v1",
+                "data": {
+                    "type": "agent",
+                    "agent_parameters": {
+                        "tools": {
+                            "value": [
+                                {"type": "workflow", "provider_name": avail_provider.id, "tool_name": "run"},
+                                {"type": "workflow", "provider_name": disabled_provider.id, "tool_name": "run"},
+                                {"type": "builtin", "provider_name": "google", "tool_name": "search"},
+                            ]
+                        }
+                    },
+                },
+            },
+            {"id": "node-inline-snap", "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"}},
+            {"id": "node-inline-draft", "data": {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"}},
+        ],
+        "edges": [],
+    }
+    draft = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="workflow-nested-deps", graph=graph)
+    sqlite_session.add_all(
+        [
+            available_wf_app,
+            disabled_wf_app,
+            avail_provider,
+            disabled_provider,
+            inline_snap_agent,
+            inline_draft_agent,
+            snap_1,
+            snap_2,
+            draft_2,
+            draft,
+            WorkflowAgentNodeBinding(
+                id="b-inline-snap",
+                tenant_id=app.tenant_id,
+                app_id=app.id,
+                workflow_id=draft.id,
+                workflow_version=Workflow.VERSION_DRAFT,
+                node_id="node-inline-snap",
+                binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                agent_id=inline_snap_agent.id,
+                current_snapshot_id=snap_1.id,
+                node_job_config={},
+            ),
+            WorkflowAgentNodeBinding(
+                id="b-inline-draft",
+                tenant_id=app.tenant_id,
+                app_id=app.id,
+                workflow_id=draft.id,
+                workflow_version=Workflow.VERSION_DRAFT,
+                node_id="node-inline-draft",
+                binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+                agent_id=inline_draft_agent.id,
+                current_snapshot_id=snap_2.id,
+                node_job_config={},
+            ),
+        ]
+    )
+    sqlite_session.commit()
+
+    dependencies = WorkflowService.get_draft_workflow_dependencies(workflow=draft, session=sqlite_session)
+    assert dependencies == [
+        {
+            "node_id": "node-inline-draft",
+            "dependency_type": "workflow_tool",
+            "dependency_id": avail_provider.id,
+            "app_id": available_wf_app.id,
+            "name": "Nested Avail Tool",
+            "status": "available",
+        },
+        {
+            "node_id": "node-inline-draft",
+            "dependency_type": "workflow_tool",
+            "dependency_id": disabled_provider.id,
+            "app_id": disabled_wf_app.id,
+            "name": "Nested Disabled Tool",
+            "status": "disabled",
+        },
+        {
+            "node_id": "node-inline-snap",
+            "dependency_type": "workflow_tool",
+            "dependency_id": disabled_provider.id,
+            "app_id": disabled_wf_app.id,
+            "name": "Nested Disabled Tool",
+            "status": "disabled",
+        },
+        {
+            "node_id": "node-legacy-v1",
+            "dependency_type": "workflow_tool",
+            "dependency_id": avail_provider.id,
+            "app_id": available_wf_app.id,
+            "name": "Nested Avail Tool",
+            "status": "available",
+        },
+        {
+            "node_id": "node-legacy-v1",
+            "dependency_type": "workflow_tool",
+            "dependency_id": disabled_provider.id,
+            "app_id": disabled_wf_app.id,
+            "name": "Nested Disabled Tool",
+            "status": "disabled",
+        },
+    ]
