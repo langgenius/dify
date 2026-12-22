@@ -35,7 +35,7 @@ const { getExtensions, createExtension } = vi.hoisted(() => ({
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
-  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const { createConsoleQuery } = await import('@/test/console/create-console-query')
   const consoleClient = new Proxy(actual.consoleClient, {
     get(target, property, receiver) {
       if (property === 'apiBasedExtension') {

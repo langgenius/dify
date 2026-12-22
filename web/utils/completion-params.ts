@@ -92,12 +92,8 @@ export const fetchModelParameterRulesForModel = async (
   provider: string,
   modelId: string,
 ): Promise<ModelParameterRule[]> => {
-  const { consoleClient } = await import('@/service/console')
-  const { data: parameterRules } =
-    await consoleClient.workspaces.current.modelProviders.byProvider.models.parameterRules.get({
-      params: { provider },
-      query: { model: modelId },
-    })
+  const { fetchParameterRules } = await import('./model-parameter-rules')
+  const { data: parameterRules } = await fetchParameterRules(provider, modelId)
   return (parameterRules ?? []).map(normalizeModelParameterRule)
 }
 

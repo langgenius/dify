@@ -45,8 +45,10 @@ describe('startup data loaders', () => {
     vi.stubGlobal('fetch', fetchMock)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers()
+    // A failed query retries a second later, which could otherwise run after `fetch` is restored.
+    await getQueryClient().cancelQueries()
     vi.unstubAllGlobals()
     delete document.documentElement.dataset.appUnavailable
   })

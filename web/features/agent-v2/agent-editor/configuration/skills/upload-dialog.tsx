@@ -1,7 +1,6 @@
 'use client'
 
-import type { PostAgentByAgentIdConfigSkillsUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
-import type { PostAppsByAppIdAgentConfigSkillsUploadResponse } from '@dify/contracts/api/console/apps/types.gen'
+import type { AgentConfigSkillUploadResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AgentConfigApiContext } from '../config-context'
 import type { AgentSkill } from '@/features/agent-v2/agent-composer/form-state'
@@ -33,12 +32,7 @@ import { formatFileSize } from '@/utils/format'
 const getSkillNameFromFile = (file: File) =>
   file.name.replace(/\.(?:skill|zip)$/iu, '') || file.name
 
-const toUploadedSkill = (
-  response:
-    | PostAgentByAgentIdConfigSkillsUploadResponse
-    | PostAppsByAppIdAgentConfigSkillsUploadResponse,
-  file: File,
-): AgentSkill => {
+const toUploadedSkill = (response: AgentConfigSkillUploadResponse, file: File): AgentSkill => {
   const name = response.skill?.name ?? getSkillNameFromFile(file)
 
   return {
@@ -255,11 +249,7 @@ export function AgentSkillUploadDialog({
     if (uploadSkillMutation.isPending) return
 
     const options = {
-      onSuccess: (
-        response:
-          | PostAgentByAgentIdConfigSkillsUploadResponse
-          | PostAppsByAppIdAgentConfigSkillsUploadResponse,
-      ) => {
+      onSuccess: (response: AgentConfigSkillUploadResponse) => {
         toast.success(t(($) => $['agentDetail.configure.skills.upload.success']))
         onUploaded?.(toUploadedSkill(response, file))
         actionsRef.current?.close()

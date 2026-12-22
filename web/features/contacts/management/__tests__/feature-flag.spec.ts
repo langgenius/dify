@@ -25,3 +25,5 @@ describe('Contacts management release gate', () => {
     },
   )
 })
+
+export {}

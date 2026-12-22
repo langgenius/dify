@@ -17,7 +17,7 @@ const getSaveButton = () => screen.getByRole('button', { name: /operation\.(save
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
-  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const { createConsoleQuery } = await import('@/test/console/create-console-query')
   const responses = { 'workspaces.info.post': vi.fn() }
   const consoleClient = withConsoleClientResponses(actual.consoleClient, responses)
   return {

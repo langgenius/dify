@@ -89,11 +89,20 @@ export const accountLoader = loadOnce(loadAccount)
 export const consoleLoader = loadOnce(() => {
   const queryClient = getQueryClient()
   const options = { staleTime: 'static', retry: retryUnlessRefused } as const
-  const { current } = consoleQuery.workspaces
   return Promise.all([
     loadAccount(),
-    settleSoon(queryClient.query({ ...current.rbac.myPermissions.get.queryOptions(), ...options })),
-    settleSoon(queryClient.query({ ...current.summary.get.queryOptions(), ...options })),
+    settleSoon(
+      queryClient.query({
+        ...consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions(),
+        ...options,
+      }),
+    ),
+    settleSoon(
+      queryClient.query({
+        ...consoleQuery.workspaces.current.summary.get.queryOptions(),
+        ...options,
+      }),
+    ),
     settleSoon(queryClient.query({ ...consoleQuery.features.get.queryOptions(), ...options })),
   ])
 })
