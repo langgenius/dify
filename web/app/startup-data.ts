@@ -70,22 +70,25 @@ export const translationsLoader = loadOnce(loadTranslations)
 /** For routes that need a signed-in account and every translation. */
 export const accountLoader = loadOnce(loadAccount)
 
+const retryUnlessSignedOut = (failureCount: number, error: Error) =>
+  !isUnauthorizedError(error) && failureCount < 3
+
 /**
- * For the console, whose pages lay out differently depending on what the account may do. Loading the
- * permissions here keeps actions from appearing late and moving the page.
+ * For the console, whose navigation and pages lay out differently depending on what the account may
+ * do, its role in the workspace and the features that are on. Loading these here keeps links and
+ * actions from appearing late and moving the page.
  */
-export const consoleLoader = loadOnce(() =>
-  Promise.all([
+export const consoleLoader = loadOnce(() => {
+  const queryClient = getQueryClient()
+  const options = { staleTime: 'static', retry: retryUnlessSignedOut } as const
+  const { current } = consoleQuery.workspaces
+  return Promise.all([
     loadAccount(),
-    settleSoon(
-      getQueryClient().query({
-        ...consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions(),
-        staleTime: 'static',
-        retry: (failureCount, error) => !isUnauthorizedError(error) && failureCount < 3,
-      }),
-    ),
-  ]),
-)
+    settleSoon(queryClient.query({ ...current.rbac.myPermissions.get.queryOptions(), ...options })),
+    settleSoon(queryClient.query({ ...current.summary.get.queryOptions(), ...options })),
+    settleSoon(queryClient.query({ ...consoleQuery.features.get.queryOptions(), ...options })),
+  ])
+})
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>

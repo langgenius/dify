@@ -99,15 +99,18 @@ describe('startup data loaders', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('has the permissions ready before a console page lays out', async () => {
-    fetchMock.mockImplementation(async () =>
-      json({ workspace: { permission_keys: ['app.create_and_management'] } }),
-    )
+  it('has everything the navigation depends on ready before the console lays out', async () => {
+    fetchMock.mockImplementation(async () => json({}))
 
     await runLoader(consoleLoader)
 
-    const { queryKey } = consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions()
-    expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
+    const { current } = consoleQuery.workspaces
+    for (const { queryKey } of [
+      current.rbac.myPermissions.get.queryOptions(),
+      current.summary.get.queryOptions(),
+      consoleQuery.features.get.queryOptions(),
+    ])
+      expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
   })
 
   it('loads the namespaces a route asks for', async () => {
