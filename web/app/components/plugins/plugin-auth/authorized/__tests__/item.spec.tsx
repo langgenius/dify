@@ -78,7 +78,7 @@ it('routes default, edit and delete actions without selecting the credential', a
   await user.click(screen.getByRole('button', { name: 'plugin.auth.setDefault' }))
   expect(onSetDefault).toHaveBeenCalledExactlyOnceWith('credential-id')
   await user.click(screen.getByRole('button', { name: 'common.operation.edit' }))
-  expect(onEdit).toHaveBeenCalledExactlyOnceWith('credential-id', {
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith({
     api_key: 'test-key',
     __name__: 'Test Credential',
     __credential_id__: 'credential-id',

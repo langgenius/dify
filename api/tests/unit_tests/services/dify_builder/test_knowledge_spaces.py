@@ -11,8 +11,8 @@ from services.dify_builder import knowledge_spaces
 from services.dify_builder.agent import build, resources
 from services.dify_builder.knowledge_spaces import KnowledgeSelectionError
 from services.dify_builder.plan import WorkflowPlan
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import KnowledgeFSSpaceListItemResponse, KnowledgeFSTechnicalSummary
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.workflow.graph_check import validate_runtime_node
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent

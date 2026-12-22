@@ -27,8 +27,6 @@ export function CommunityEditionTip({ tip, side, align, className }: CommunityEd
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         aria-label={tip}
         render={
           <button

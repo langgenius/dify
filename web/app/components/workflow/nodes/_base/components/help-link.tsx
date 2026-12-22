@@ -8,10 +8,12 @@ import { useNodeHelpLink } from '../hooks/use-node-help-link'
 
 type HelpLinkProps = {
   nodeType: BlockEnum
+  href?: string
 }
-const HelpLink = ({ nodeType }: HelpLinkProps) => {
+const HelpLink = ({ nodeType, href }: HelpLinkProps) => {
   const { t } = useTranslation(['common'])
-  const link = useNodeHelpLink(nodeType)
+  const defaultLink = useNodeHelpLink(nodeType)
+  const link = href ?? defaultLink
 
   if (!link) return null
 

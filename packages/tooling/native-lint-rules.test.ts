@@ -3,8 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { expect, it } from 'vite-plus/test'
+import { expect, it, vi } from 'vite-plus/test'
 import { lintConfig } from './lint.config.ts'
+
+// Each case starts several real Oxlint processes, which can exceed the default 5s on CI.
+vi.setConfig({ testTimeout: 15_000 })
 
 type Diagnostic = {
   code?: string
@@ -16,6 +19,7 @@ const targetRules = new Set([
   'no-restricted-imports',
   'node-js/no-restricted-require',
   'node/no-top-level-await',
+  'unicorn/import-style',
 ])
 
 const selectTargetRules = (rules: Record<string, unknown>) =>
@@ -31,7 +35,7 @@ function fixture() {
     JSON.stringify({
       categories: { correctness: 'off' },
       env: lintConfig.env,
-      plugins: ['node'],
+      plugins: ['node', 'unicorn'],
       jsPlugins: lintConfig.jsPlugins.filter(
         (plugin) => typeof plugin === 'object' && plugin.name === 'node-js',
       ),
@@ -232,6 +236,159 @@ it('enforces native node/no-top-level-await with scoped exemptions for tests, sc
       'packages/dev-proxy/bin/dev-proxy.js',
     ]) {
       expect(test.lint(topLevelAwait, file)).toEqual([])
+    }
+  } finally {
+    test.close()
+  }
+})
+
+it('enforces named React imports in web/ while keeping namespace imports in dify-ui', () => {
+  const test = fixture()
+  try {
+    const namedImports = [
+      "import { useState } from 'react'",
+      "import { createPortal } from 'react-dom'",
+      "import { createRoot } from 'react-dom/client'",
+      "import { renderToString } from 'react-dom/server'",
+      'void useState; void createPortal; void createRoot; void renderToString',
+    ].join('\n')
+    const namespaceImports = [
+      "import * as React from 'react'",
+      "import * as ReactDOM from 'react-dom'",
+      "import * as ReactDOMClient from 'react-dom/client'",
+      "import * as ReactDOMServer from 'react-dom/server'",
+      'void React; void ReactDOM; void ReactDOMClient; void ReactDOMServer',
+    ].join('\n')
+    const defaultImport = "import React from 'react'\nvoid React\n"
+
+    expect(test.lint(namedImports, 'web/components/example.tsx')).toEqual([])
+    expect(
+      test
+        .lint(namespaceImports, 'web/components/example.tsx')
+        .filter((d) => d.code === 'unicorn(import-style)')
+        .map((d) => [d.code, d.labels[0]!.span.line] as const)
+        .sort((a, b) => a[1] - b[1]),
+    ).toEqual([
+      ['unicorn(import-style)', 1],
+      ['unicorn(import-style)', 2],
+      ['unicorn(import-style)', 3],
+      ['unicorn(import-style)', 4],
+    ])
+    expect(
+      test
+        .lint(defaultImport, 'web/components/example.tsx')
+        .map((d) => [d.code, d.labels[0]!.span.line] as const),
+    ).toEqual([['unicorn(import-style)', 1]])
+
+    expect(test.lint(namespaceImports, 'packages/dify-ui/src/example.tsx')).toEqual([])
+    expect(
+      test
+        .lint(namedImports, 'packages/dify-ui/src/example.tsx')
+        .map((d) => [d.code, d.labels[0]!.span.line] as const)
+        .sort((a, b) => a[1] - b[1]),
+    ).toEqual([
+      ['unicorn(import-style)', 1],
+      ['unicorn(import-style)', 2],
+      ['unicorn(import-style)', 3],
+      ['unicorn(import-style)', 4],
+    ])
+  } finally {
+    test.close()
+  }
+})
+
+it('blocks React FC and FunctionComponent imports in web/ production and test files while allowing other React type imports', () => {
+  const test = fixture()
+  try {
+    const blockedSource = [
+      "import type { FC } from 'react'",
+      "import type { FunctionComponent } from 'react'",
+      "import type { VFC, SFC } from 'react'",
+      'export type A = FC',
+      'export type B = FunctionComponent',
+      'export type C = VFC',
+      'export type D = SFC',
+    ].join('\n')
+
+    const allowedSource = [
+      "import type { ComponentProps, ReactNode } from 'react'",
+      'export type Props = ComponentProps<"div"> & { children?: ReactNode }',
+    ].join('\n')
+
+    const expectedMessage =
+      'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.'
+
+    for (const file of [
+      'web/components/example.tsx',
+      'web/service/client.ts',
+      'web/features/theme/provider.tsx',
+      'web/components/example.spec.tsx',
+      'web/components/__tests__/example.test.tsx',
+    ]) {
+      const blocked = test.lint(blockedSource, file)
+      expect(
+        blocked
+          .map((d) => [d.code, d.labels[0]!.span.line, d.help] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-imports)', 1, expectedMessage],
+        ['eslint(no-restricted-imports)', 2, expectedMessage],
+        ['eslint(no-restricted-imports)', 3, expectedMessage],
+        ['eslint(no-restricted-imports)', 3, expectedMessage],
+      ])
+
+      expect(test.lint(allowedSource, file)).toEqual([])
+    }
+  } finally {
+    test.close()
+  }
+})
+
+it('restricts @langgenius/dify-ui/drawer imports in web/ while allowing sheet and dify-ui packages', () => {
+  const test = fixture()
+  try {
+    const drawerSource = [
+      "import type { DrawerProps } from '@langgenius/dify-ui/drawer'",
+      "import { Drawer } from '@langgenius/dify-ui/drawer'",
+      'export type Props = DrawerProps',
+      'export const Component = Drawer',
+    ].join('\n')
+
+    const sheetSource = [
+      "import type { SheetProps } from '@langgenius/dify-ui/sheet'",
+      "import { Sheet } from '@langgenius/dify-ui/sheet'",
+      'export type Props = SheetProps',
+      'export const Component = Sheet',
+    ].join('\n')
+
+    const expectedMessage =
+      'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.'
+
+    for (const file of [
+      'web/components/example.tsx',
+      'web/service/client.ts',
+      'web/features/theme/provider.tsx',
+      'web/components/example.spec.tsx',
+      'web/components/__tests__/example.test.tsx',
+    ]) {
+      const blocked = test.lint(drawerSource, file)
+      expect(
+        blocked
+          .map((d) => [d.code, d.labels[0]!.span.line, d.help] as const)
+          .sort((a, b) => a[1] - b[1]),
+      ).toEqual([
+        ['eslint(no-restricted-imports)', 1, expectedMessage],
+        ['eslint(no-restricted-imports)', 2, expectedMessage],
+      ])
+
+      expect(test.lint(sheetSource, file)).toEqual([])
+    }
+
+    for (const file of [
+      'packages/dify-ui/src/drawer/index.spec.tsx',
+      'packages/dify-ui-docs/src/examples/drawer.tsx',
+    ]) {
+      expect(test.lint(drawerSource, file)).toEqual([])
     }
   } finally {
     test.close()

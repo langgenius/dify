@@ -5,7 +5,6 @@ import type {
   VectorSpaceLimitationModel,
 } from '@dify/contracts/api/console/features/types.gen'
 import dayjs from 'dayjs'
-import { getDaysUntilEndOfMonth } from '@/utils/time'
 
 export type BillingQuota = {
   usage: number
@@ -50,15 +49,10 @@ export const getTriggerEventsQuota = (quota: Quota, plan: CloudPlan): BillingQuo
   return { ...periodicQuota, resetInDays: getResetInDays(quota.reset_date) }
 }
 
-// Billing counts every app run against `api_rate_limit`; the Sandbox quota renews monthly.
-export const getAppRunsQuota = (quota: Quota, plan: CloudPlan): BillingQuota => {
+// Billing reports App Runs separately from `api_rate_limit`; only a limited quota has a reset date.
+export const getAppRunsQuota = (quota: Quota): BillingQuota => {
   const periodicQuota = getPeriodicQuota(quota)
   if (periodicQuota.limit === 'unlimited') return periodicQuota
 
-  return {
-    ...periodicQuota,
-    resetInDays:
-      getResetInDays(quota.reset_date) ??
-      (plan === 'sandbox' ? getDaysUntilEndOfMonth() : undefined),
-  }
+  return { ...periodicQuota, resetInDays: getResetInDays(quota.reset_date) }
 }

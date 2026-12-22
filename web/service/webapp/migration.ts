@@ -1,10 +1,10 @@
 import type { ClaimablePassportResponse } from '@dify/contracts/api/web/types.gen'
-import { basePath } from '@/utils/var'
 import {
   captureWebAppAuthSession,
   getAnonymousWebAppPassports,
   removeAnonymousWebAppPassport,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
+import { basePath } from '@/utils/var'
 import { webAppClient } from './index'
 import { resolveWebAppAccountReturn } from './login'
 

@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
+from controllers.common import bearer_rate_limit
 from controllers.console import bp
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
@@ -20,7 +21,6 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader, bind_account_only_loader, login_manager
 from extensions.ext_redis import RedisClientWrapper
-from libs import rate_limit
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from models import App, AppMode
@@ -66,7 +66,9 @@ def client(
         ENABLE_OAUTH_BEARER=True,
         RBAC_ENABLED=rbac_enabled,
     )
-    monkeypatch.setattr(rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0))
+    monkeypatch.setattr(
+        bearer_rate_limit, "LIMIT_BEARER_PER_TOKEN", replace(bearer_rate_limit.LIMIT_BEARER_PER_TOKEN, limit=0)
+    )
     account = make_account(account_id=str(uuid4()), tenant=None)
     with sqlite_session_factory.begin() as session:
         session.add(account)
@@ -287,6 +289,26 @@ def test_retrying_create_with_the_same_key_returns_the_original_pat(client: Flas
     assert client.get(BASE).get_json()["total"] == 1
     changed = client.post(BASE, json={"name": "different"}, headers=headers)
     assert changed.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/openapi/v1/oauth/device/approve",
+        "/openapi/v1/oauth/device/deny",
+        "/console/api/mcp/authorize",
+        "/console/api/knowledge-fs/agent-access/tokens",
+    ],
+)
+def test_admin_api_key_cannot_get_a_credential_for_an_account(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    apply_config_overrides(monkeypatch, ADMIN_API_KEY_ENABLE=True, ADMIN_API_KEY="test-admin-key")
+
+    response = client.post(path, json={}, headers={"Authorization": "Bearer test-admin-key"})
+
+    assert response.status_code == 401
+    assert response.get_json()["message"] == "This action requires a browser session."
 
 
 def test_admin_api_key_cannot_bypass_personal_pat_browser_admission(
@@ -740,7 +762,7 @@ def test_create_retry_after_membership_loss_returns_the_existing_pat_and_issue_s
 
 
 @pytest.mark.parametrize("mode", ["chat", "agent-chat", "completion"])
-def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_access(
+def test_pat_stops_only_its_own_replies_and_only_in_its_apps(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
@@ -752,7 +774,12 @@ def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_acces
     workspace = make_tenant(tenant_id=str(uuid4()))
     app = make_app(app_id=str(uuid4()), tenant_id=workspace.id, mode=AppMode.value_of(mode))
     other_app = make_app(app_id=str(uuid4()), tenant_id=workspace.id, mode=AppMode.value_of(mode))
-    redis_transport[1].side_effect = lambda *_args, **_kwargs: None
+    own_task, others_task = str(uuid4()), str(uuid4())
+    owners = {
+        f"generate_task_belong:{own_task}": f"end-user-{account.id}".encode(),
+        f"generate_task_belong:{others_task}": f"end-user-{uuid4()}".encode(),
+    }
+    redis_transport[1].side_effect = lambda command, *args, **_: owners.get(args[0]) if command == "GET" else None
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
@@ -780,10 +807,10 @@ def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_acces
         "Authorization": f"Bearer {secret}",
         CATALOG_HEADER: client.get("/openapi/v1/_catalog").headers[CATALOG_HEADER],
     }
-    stopped = client.post(f"/openapi/v1/apps/{app.id}/tasks/{uuid4()}:stop", headers=headers)
+    stopped = client.post(f"/openapi/v1/apps/{app.id}/tasks/{own_task}:stop", headers=headers)
     assert stopped.status_code == 200, stopped.get_json()
-    assert client.post(f"/openapi/v1/apps/{app.id}/tasks/{uuid4()}:stop", headers=headers).status_code == 200
-    assert client.post(f"/openapi/v1/apps/{other_app.id}/tasks/{uuid4()}:stop", headers=headers).status_code == 403
+    assert client.post(f"/openapi/v1/apps/{app.id}/tasks/{others_task}:stop", headers=headers).status_code == 404
+    assert client.post(f"/openapi/v1/apps/{other_app.id}/tasks/{own_task}:stop", headers=headers).status_code == 403
     edited = client.patch(
         f"{BASE}/{token['id']}",
         json={
@@ -1130,16 +1157,15 @@ def test_legacy_app_runner_resource_type_is_rejected(client: FlaskClient) -> Non
 
 
 @pytest.mark.parametrize(
-    ("resource_mode", "workspace_mode", "expected_status"),
-    [("none", "none", 400), ("all", "none", 201), ("none", "all", 201)],
+    ("resource_mode", "workspace_mode"),
+    [("none", "none"), ("all", "none"), ("none", "all")],
 )
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
-def test_creation_requires_at_least_one_scope_domain(
+def test_creation_allows_dual_none_and_single_domain_scopes(
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
     resource_mode: str,
     workspace_mode: str,
-    expected_status: int,
     edition: DeploymentEdition,
 ) -> None:
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition)
@@ -1154,29 +1180,34 @@ def test_creation_requires_at_least_one_scope_domain(
             "workspace_scope": {"mode": workspace_mode, "workspace_ids": []},
         },
     )
-    assert response.status_code == expected_status, response.get_json()
-    assert client.get(BASE).get_json()["total"] == (1 if expected_status == 201 else 0)
+    assert response.status_code == 201, response.get_json()
+    body = response.get_json()
+    assert body["resource_scope_mode"] == resource_mode
+    assert body["workspace_scope_mode"] == workspace_mode
+    assert client.get(BASE).get_json()["total"] == 1
 
 
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
-def test_rejects_disabling_both_scopes_without_changing_the_token(
+def test_allows_disabling_both_scopes_on_update(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch, edition: DeploymentEdition
 ) -> None:
     token = client.post(BASE, json={"name": "unchanged"}).get_json()
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition)
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
-    original = client.get(f"{BASE}/{token['id']}").get_json()
     response = client.patch(
         f"{BASE}/{token['id']}",
         json={
-            "name": "must-not-save",
+            "name": "zero-business-scope",
             "version": token["version"],
             "resource_scope": {"mode": "none", "resources": []},
             "workspace_scope": {"mode": "none", "workspace_ids": []},
         },
     )
-    assert response.status_code == 400, response.get_json()
-    assert client.get(f"{BASE}/{token['id']}").get_json() == original
+    assert response.status_code == 200, response.get_json()
+    saved = client.get(f"{BASE}/{token['id']}").get_json()["token"]
+    assert saved["name"] == "zero-business-scope"
+    assert saved["resource_scope_mode"] == "none"
+    assert saved["workspace_scope_mode"] == "none"
 
 
 def test_rejected_scope_update_preserves_name_and_grants(client: FlaskClient) -> None:
@@ -1219,7 +1250,7 @@ def test_expiration_rejects_new_business_requests_at_the_exact_boundary(
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
 @pytest.mark.parametrize("operation", ["workflow:run", "chat:run", "advanced-chat:run", "completion:run"])
-def test_enterprise_private_app_permission_is_rechecked_on_each_business_request(
+def test_enterprise_app_access_is_rechecked_on_each_business_request(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -1249,18 +1280,19 @@ def test_enterprise_private_app_permission_is_rechecked_on_each_business_request
         )
     token = client.post(BASE, json={"name": "private-app"}).get_json()
     secret = token["secret"]
-    permission: dict[str, object] = {"allowed": True, "mode": "private"}
+    permission: dict[str, object] = {"allowed": True}
 
     def send(_method: str, endpoint: str, **_kwargs: object) -> dict[str, object]:
         if endpoint == "/info":
             return {}
-        if endpoint == "/webapp/access-mode/id":
-            return {"accessMode": permission["mode"]}
         if endpoint == "/webapp/permission":
             return {"result": permission["allowed"]}
         raise AssertionError(f"Unexpected Enterprise request: {endpoint}")
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", send)
+    # The composition root binds this to the edition; the fixture composes for Community.
+    services = client.application.extensions["application_services"]
+    monkeypatch.setattr(services.webapp_access, "_webapp_auth_enabled", True)
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     headers = {
         "Authorization": f"Bearer {secret}",
@@ -1272,13 +1304,13 @@ def test_enterprise_private_app_permission_is_rechecked_on_each_business_request
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 403
     permission["allowed"] = True
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
-    permission["mode"] = "public"
     permission["allowed"] = False
+    domain.transport.response = {"allowed": True}
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
-    permission["mode"] = "unknown-mode"
-    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 403
-
-    assert domain.transport.requests == []
+    permission["allowed"] = "not-a-decision"
+    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
+    domain.transport.response = {"allowed": False}
+    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 503
 
 
 def test_workspace_candidates_are_searchable_and_paginated_across_current_memberships(

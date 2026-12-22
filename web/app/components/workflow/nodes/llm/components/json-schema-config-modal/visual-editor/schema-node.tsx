@@ -1,10 +1,8 @@
-import type { FC } from 'react'
 import type { Field } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useMemo, useState } from 'react'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { Type } from '../../../types'
 import { getFieldType, getHasChildren } from '../../../utils'
@@ -25,34 +23,34 @@ type SchemaNodeProps = {
 
 // Support 10 levels of indentation
 const indentPadding: Record<number, string> = {
-  0: 'pl-0',
-  1: 'pl-[20px]',
-  2: 'pl-[40px]',
-  3: 'pl-[60px]',
-  4: 'pl-[80px]',
-  5: 'pl-[100px]',
-  6: 'pl-[120px]',
-  7: 'pl-[140px]',
-  8: 'pl-[160px]',
-  9: 'pl-[180px]',
-  10: 'pl-[200px]',
+  0: 'ps-0',
+  1: 'ps-[20px]',
+  2: 'ps-[40px]',
+  3: 'ps-[60px]',
+  4: 'ps-[80px]',
+  5: 'ps-[100px]',
+  6: 'ps-[120px]',
+  7: 'ps-[140px]',
+  8: 'ps-[160px]',
+  9: 'ps-[180px]',
+  10: 'ps-[200px]',
 }
 
 const indentLeft: Record<number, string> = {
-  0: 'left-0',
-  1: 'left-[20px]',
-  2: 'left-[40px]',
-  3: 'left-[60px]',
-  4: 'left-[80px]',
-  5: 'left-[100px]',
-  6: 'left-[120px]',
-  7: 'left-[140px]',
-  8: 'left-[160px]',
-  9: 'left-[180px]',
-  10: 'left-[200px]',
+  0: 'inset-s-0',
+  1: 'inset-s-[20px]',
+  2: 'inset-s-[40px]',
+  3: 'inset-s-[60px]',
+  4: 'inset-s-[80px]',
+  5: 'inset-s-[100px]',
+  6: 'inset-s-[120px]',
+  7: 'inset-s-[140px]',
+  8: 'inset-s-[160px]',
+  9: 'inset-s-[180px]',
+  10: 'inset-s-[200px]',
 }
 
-const SchemaNode: FC<SchemaNodeProps> = ({
+const SchemaNode = ({
   name,
   required,
   schema,
@@ -60,19 +58,14 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   parentPath,
   depth,
   readOnly,
-}) => {
+}: SchemaNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(true)
   const hoveringProperty = useVisualEditorStore((state) => state.hoveringProperty)
   const setHoveringProperty = useVisualEditorStore((state) => state.setHoveringProperty)
   const isAddingNewField = useVisualEditorStore((state) => state.isAddingNewField)
   const advancedEditing = useVisualEditorStore((state) => state.advancedEditing)
 
-  const { run: setHoveringPropertyDebounced } = useDebounceFn(
-    (path: string | null) => {
-      setHoveringProperty(path)
-    },
-    { wait: 50 },
-  )
+  const hoverTimeout = useTimeout()
 
   const hasChildren = useMemo(() => getHasChildren(schema), [schema])
   const type = useMemo(() => getFieldType(schema), [schema])
@@ -85,13 +78,18 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   const handleMouseEnter = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(path.join('.'))
+    const nextPath = path.join('.')
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(nextPath)
+    })
   }
 
   const handleMouseLeave = () => {
     if (readOnly) return
     if (advancedEditing || isAddingNewField) return
-    setHoveringPropertyDebounced(null)
+    hoverTimeout.start(50, () => {
+      setHoveringProperty(null)
+    })
   }
 
   return (
@@ -197,4 +195,4 @@ const SchemaNode: FC<SchemaNodeProps> = ({
   )
 }
 
-export default React.memo(SchemaNode)
+export default memo(SchemaNode)

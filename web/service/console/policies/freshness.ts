@@ -43,16 +43,21 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     webAppAuth: {
-      getWebAppWhitelistSubjects: {
-        queryOptions: { staleTime: 0, gcTime: 0 },
-      },
       searchForWhilteListCandidates: {
         infiniteOptions: { gcTime: 0, staleTime: 0 },
+      },
+      isUserAllowedToAccessWebApp: {
+        queryOptions: { staleTime: 0, gcTime: 0 },
       },
     },
   },
   apps: {
     byAppId: {
+      webappAccess: {
+        subjects: {
+          get: { queryOptions: { staleTime: 0, gcTime: 0 } },
+        },
+      },
       workflows: {
         draft: {
           environmentVariables: {
@@ -302,6 +307,12 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     byAgentId: {
+      difyctlPat: {
+        get: {
+          // Status can change outside the editor via /account revocations, membership changes, or runtime last_used_at.
+          queryOptions: { staleTime: 0 },
+        },
+      },
       config: {
         files: {
           byName: {

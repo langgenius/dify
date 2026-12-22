@@ -431,7 +431,9 @@ it('keeps the active settings panel mounted without flashing fallback while swit
   const chunkDeferred = createDeferred()
   imPlatformChunkGate.wait = chunkDeferred.promise
 
-  const { onUrlUpdate } = renderSettings(TAB.PREFERENCES)
+  const { onUrlUpdate } = renderSettings(TAB.PREFERENCES, {
+    workspacePermissionKeys: ['channel.manage'],
+  })
   const dialog = await findSettings()
   expect(within(dialog).getByText('common.theme.label')).toBeInTheDocument()
 

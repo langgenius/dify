@@ -24,15 +24,18 @@ vi.mock('react-i18next', async (importOriginal) => importOriginal())
 it('filters the active source while sharing the search and avoiding Dify requests on External', async () => {
   const { picker } = await setup()
   const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
+  const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
   await expect
     .element(picker.getByRole('tab', { name: 'All', exact: true }))
     .toHaveAttribute('aria-selected', 'true')
   await expect.element(picker.getByRole('button', { name: /Research Agent/ })).toBeVisible()
   await expect.element(picker.getByRole('button', { name: /Contract Review Agent/ })).toBeVisible()
+  await expect.element(manage).toHaveAttribute('href', '/agents')
   const externalTab = picker.getByRole('tab', { name: 'External', exact: true })
   await expect.element(externalTab.getByText('beta', { exact: true })).toBeVisible()
   await expect.element(externalTab).toHaveAccessibleDescription('beta')
   await externalTab.click()
+  await expect.element(manage).toHaveAttribute('href', '/agents?agent_type=external')
   await expect
     .element(picker.getByRole('button', { name: /Research Agent/ }))
     .not.toBeInTheDocument()
@@ -55,6 +58,7 @@ it('filters the active source while sharing the search and avoiding Dify request
   vi.useRealTimers()
 
   await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
+  await expect.element(manage).toHaveAttribute('href', '/agents')
   await expect
     .poll(() => mocks.fetchAgents.mock.calls.at(-1))
     .toEqual([{ query: { app_id: 'workflow-app', limit: 8, page: 1, keyword: 'document' } }])
@@ -233,7 +237,6 @@ it('skips disabled external agents during keyboard selection and closes with the
   await userEvent.tab()
   const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
   await expect.element(manage).toHaveFocus()
-  await expect.element(manage).toHaveAttribute('href', '/agents')
   await userEvent.tab({ shift: true })
   await expect.element(document).toHaveFocus()
   await userEvent.keyboard('{Enter}')
@@ -360,7 +363,7 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
   await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
   const candidate = picker.getByRole('button', { name: /Research Agent/ })
   await expect.element(candidate).toBeVisible()
-  const tagFilter = picker.getByRole('button', { name: 'Tags', exact: true })
+  const tagFilter = picker.getByRole('combobox', { name: 'Tags', exact: true })
   const searchBounds = picker
     .getByRole('searchbox', { name: 'Search agents' })
     .element()
@@ -372,7 +375,7 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
   expect(searchBounds.right).toBeLessThanOrEqual(tagBounds.left)
   await tagFilter.click()
   const popup = page.getByRole('dialog', { name: 'Tags', exact: true })
-  const option = popup.getByRole('checkbox', { name: 'Research', exact: true })
+  const option = popup.getByRole('option', { name: 'Research', exact: true })
   await expect.element(option).toBeVisible()
   const start = picker.getByRole('button', { name: 'Start from Scratch' })
   const popupBounds = popup.element().getBoundingClientRect()
@@ -400,11 +403,11 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
   expect(mocks.fetchAgents).toHaveBeenLastCalledWith({
     query: { app_id: 'workflow-app', tag_ids: [researchTag.id], page: 2, limit: 8 },
   })
-  await picker.getByRole('button', { name: 'Research', exact: true }).click()
-  await popup.getByRole('checkbox', { name: 'Finance', exact: true }).click()
-  await popup.getByRole('checkbox', { name: 'Support', exact: true }).click()
+  await picker.getByRole('combobox', { name: 'Research', exact: true }).click()
+  await popup.getByRole('option', { name: 'Finance', exact: true }).click()
+  await popup.getByRole('option', { name: 'Support', exact: true }).click()
   await userEvent.keyboard('{Escape}')
-  const selectedTags = picker.getByRole('button', {
+  const selectedTags = picker.getByRole('combobox', {
     name: 'Research, Finance, Support',
     exact: true,
   })
@@ -439,10 +442,10 @@ it('retains the search when clearing a tag filter', async () => {
   const contractAgent = picker.getByRole('button', { name: /Contract Review Agent/ })
   await expect.element(contractAgent).toBeVisible()
 
-  await picker.getByRole('button', { name: 'Tags', exact: true }).click()
+  await picker.getByRole('combobox', { name: 'Tags', exact: true }).click()
   const finance = page
     .getByRole('dialog', { name: 'Tags' })
-    .getByRole('checkbox', { name: 'Finance' })
+    .getByRole('option', { name: 'Finance' })
   await finance.click()
   await expect
     .poll(() => mocks.fetchExternal.mock.lastCall?.[0])
@@ -458,10 +461,10 @@ it('retains the search when clearing a tag filter', async () => {
 
 it('keeps deleted tag selections pruned across subsequent catalog refreshes and errors', async () => {
   const { picker, queryClient } = await setup()
-  await picker.getByRole('button', { name: 'Tags', exact: true }).click()
+  await picker.getByRole('combobox', { name: 'Tags', exact: true }).click()
   const popup = page.getByRole('dialog', { name: 'Tags', exact: true })
-  await popup.getByRole('checkbox', { name: 'Research', exact: true }).click()
-  await popup.getByRole('checkbox', { name: 'Finance', exact: true }).click()
+  await popup.getByRole('option', { name: 'Research', exact: true }).click()
+  await popup.getByRole('option', { name: 'Finance', exact: true }).click()
   await userEvent.keyboard('{Escape}')
 
   const expectLastTags = (tagIds: string[]) =>
@@ -479,13 +482,17 @@ it('keeps deleted tag selections pruned across subsequent catalog refreshes and 
   const pendingRefresh = createDeferred<(typeof researchTag)[]>()
   fake.console.tags.get.mockImplementationOnce(() => pendingRefresh.promise)
   const refetch = queryClient.refetchQueries({ queryKey: tagsQueryKey })
-  await expect.element(picker.getByRole('button', { name: 'Research', exact: true })).toBeVisible()
+  await expect
+    .element(picker.getByRole('combobox', { name: 'Research', exact: true }))
+    .toBeVisible()
   expect(mocks.fetchAgents.mock.lastCall?.[0]).toEqual({
     query: { app_id: 'workflow-app', tag_ids: [researchTag.id], page: 1, limit: 8 },
   })
   pendingRefresh.reject(apiError({ status: 500, message: 'Tag service unavailable' }))
   await refetch
-  await expect.element(picker.getByRole('button', { name: 'Research', exact: true })).toBeVisible()
+  await expect
+    .element(picker.getByRole('combobox', { name: 'Research', exact: true }))
+    .toBeVisible()
   expect(mocks.fetchAgents.mock.lastCall?.[0]).toEqual({
     query: { app_id: 'workflow-app', tag_ids: [researchTag.id], page: 1, limit: 8 },
   })

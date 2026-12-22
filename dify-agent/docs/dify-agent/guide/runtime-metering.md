@@ -86,8 +86,7 @@ DIFY_AGENT_SANDBOX_METERING_MAX_PAGES=1000
 ```
 
 It reuses the existing E2B key, `DIFY_AGENT_API_TOKEN`, inner API URL and inner API
-key. The new endpoint requires a nonempty Bearer-token configuration even when
-legacy control-plane routes permit unauthenticated local development.
+key, requiring a nonempty Bearer-token configuration on all control-plane routes.
 `DIFY_AGENT_SANDBOX_METERING_POLL_INTERVAL_SECONDS` is no longer used: the interval
 belongs to Celery Beat on the API side. Both metering feature flags default off.
 

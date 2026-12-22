@@ -50,7 +50,11 @@ export function AccessControlScopeList({
                 size="tiny"
                 decorative
                 icon={appIcon}
-                className="rounded-sm bg-util-colors-orange-orange-100"
+                fallback={{
+                  content: '🤖',
+                  background: 'var(--color-util-colors-orange-orange-100)',
+                }}
+                className="rounded-sm"
               />
             ) : (
               <span className="flex size-6 shrink-0 items-center justify-center rounded-sm border-[0.5px] border-divider-regular bg-components-panel-bg">

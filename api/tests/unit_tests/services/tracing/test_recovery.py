@@ -49,8 +49,9 @@ from core.app.entities.queue_entities import (
 )
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.entities.provider_entities import ProviderQuotaType, QuotaConfiguration, QuotaUnit, SystemConfiguration
+from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from domain.tracing.trace_run_agg import TraceInvocation, TraceRunState
+from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created as receiver
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks, bind_tracing

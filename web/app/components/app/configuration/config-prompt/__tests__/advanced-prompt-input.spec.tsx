@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptRole } from '@/models/debug'
 import {
   createDebugConfigurationFixture,
@@ -30,7 +31,8 @@ function renderPrompt(initialValue = 'Hello') {
     const [type, setType] = useState<PromptRole>(PromptRole.user)
     return (
       <EventEmitterContextProvider>
-        <ConfigContext.Provider
+        <ContextSelectorProvider
+          context={ConfigContext}
           value={createDebugConfigurationFixture({
             modelConfig,
             setModelConfig,
@@ -56,7 +58,7 @@ function renderPrompt(initialValue = 'Hello') {
             isContextMissing={false}
             onHideContextMissingTip={vi.fn()}
           />
-        </ConfigContext.Provider>
+        </ContextSelectorProvider>
       </EventEmitterContextProvider>
     )
   }

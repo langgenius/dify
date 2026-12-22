@@ -23,20 +23,23 @@ const forceRerunTriggers = [
   '**/packages/tsconfig/**',
   // Specs read these from disk or copy them into a temporary project.
   '**/web/public/embed{,.min}.js',
+  '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
   '**/web/i18n/lib.{client,server}.ts',
   '**/web/app/route-metadata.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
+  '**/api/controllers/console/wraps.py',
+  '**/api/services/knowledge_rate_limit_service.py',
   // Tests and the Vite plugin load this workspace package from its built `dist`.
   '**/packages/openapi-content-mapper/src/**',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
-  '**/web/app/components/base/{badge,premium-badge}/index.css',
+  '**/web/app/components/base/premium-badge/index.css',
   '**/packages/dify-ui/src/{styles,themes,plugins}/**',
 ]
 
-export default defineConfig(({ command, mode, isPreview }) => {
+export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
 
   return {
@@ -55,14 +58,6 @@ export default defineConfig(({ command, mode, isPreview }) => {
           import('vinext'),
           import('vite-plugin-inspect'),
         ])
-
-      const inspector =
-        command === 'serve' && isPreview !== true
-          ? (await import('code-inspector-plugin')).codeInspectorPlugin({
-              bundler: 'vite',
-              behavior: { locate: true, defaultAction: 'locate' },
-            })
-          : undefined
 
       return [
         openapi(),
@@ -85,15 +80,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
           ],
         }),
         Inspect(),
-        inspector,
         tailwindcss(),
         react(),
         vinext({ react: false }),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
-        // reactGrabOpenFilePlugin({
-        //   injectTarget: rootClientInjectTarget,
-        //   projectRoot,
-        // }),
       ]
     }),
     resolve: {
@@ -150,9 +140,10 @@ export default defineConfig(({ command, mode, isPreview }) => {
           '.*/**',
           '**/dist/**',
           '{coverage,build,out}/**',
-          // Keep public/embed.js, but omit its minified copy and vendored workers/editor.
+          // Keep public/embed.js, but omit its minified copy and vendored workers, editor, and Agent Faces assets.
           'public/**/*.min.{js,mjs}',
           'public/vs/**',
+          'public/agent-faces/**',
         ],
       },
       projects: [

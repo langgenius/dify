@@ -2,7 +2,7 @@
 
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverHandle } from '@langgenius/dify-ui/popover'
-import type { FC, PointerEvent as ReactPointerEvent } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -27,8 +27,8 @@ type CommentIconProps = {
   onPreview?: (commentId: string) => void
 }
 
-export const CommentIcon: FC<CommentIconProps> = memo(
-  ({ comment, threadHandle, isActive = false, onPositionUpdate, onPreview }) => {
+export const CommentIcon = memo(
+  ({ comment, threadHandle, isActive = false, onPositionUpdate, onPreview }: CommentIconProps) => {
     const markerId = getCommentMarkerId(comment.id)
     const { t } = useTranslation(['workflow'])
     const descriptionId = useId()
@@ -111,11 +111,6 @@ export const CommentIcon: FC<CommentIconProps> = memo(
       }),
       [activeFlowPosition.x, activeFlowPosition.y, viewport.x, viewport.y, viewport.zoom],
     )
-    const cursorClass = useMemo(() => {
-      if (!isAuthor) return 'cursor-pointer'
-      if (isActive) return isDragging ? 'cursor-grabbing' : ''
-      return isDragging ? 'cursor-grabbing' : 'cursor-pointer'
-    }, [isActive, isAuthor, isDragging])
 
     const handlePointerDown = useCallback(
       (event: ReactPointerEvent<HTMLElement>) => {
@@ -304,7 +299,13 @@ export const CommentIcon: FC<CommentIconProps> = memo(
               <CommentMarker
                 participants={participants}
                 selected={isActive}
-                className={cursorClass}
+                className={
+                  isAuthor && isDragging
+                    ? 'cursor-grabbing'
+                    : isAuthor && isActive
+                      ? undefined
+                      : 'cursor-pointer'
+                }
               />
             </IconButton>
           }

@@ -3,7 +3,7 @@ import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { useState } from 'react'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import VariableTrigger from '../variable-trigger'
 
@@ -58,7 +58,7 @@ describe('VariableTrigger', () => {
     const onSave = vi.fn()
 
     const TriggerHarness = () => {
-      const [open, setOpen] = React.useState(false)
+      const [open, setOpen] = useState(false)
 
       return (
         <VariableTrigger

@@ -51,7 +51,7 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Publishing resolves catalog: ranges and applies publishConfig; prepack builds and runs publint and attw.
+      # Publishing resolves catalog: ranges and applies publishConfig; prepack builds/exports docs, builds dist, and runs publint and attw.
       # Trusted publishing authenticates through OIDC, and the version stays staged until a maintainer approves it on npmjs.com.
       - name: Stage publish
         if: steps.version.outputs.published == 'false'

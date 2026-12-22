@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Checkbox } from '../../checkbox'
 import { CheckboxGroup } from '../../checkbox-group'
 import { Field, FieldDescription, FieldItem, FieldLabel } from '../../field'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
 import { Input } from '../../input'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Form } from '../index'
 
 describe('Form primitive', () => {

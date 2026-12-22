@@ -1,5 +1,6 @@
 import type { BlockEnum, CommonNodeType } from '../types'
 import type { TriggerDefaultValue } from './types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   createPreviewCardHandle,
@@ -137,9 +138,9 @@ const StartBlocks = ({
                 </span>
               )}
               {isUserInput && showMostCommonBadge && !showUserInputAdded && (
-                <span className="ms-2 shrink-0 rounded-[5px] border border-divider-deep px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
+                <Badge size="xs" className="ms-2">
                   {t(($) => $['blocks.mostCommon'], { ns: 'workflow' })}
-                </span>
+                </Badge>
               )}
               {isUserInput &&
                 !showMostCommonBadge &&

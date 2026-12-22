@@ -7,8 +7,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { InstallStep } from '../../types'
@@ -27,12 +26,12 @@ type InstallFromLocalPackageProps = {
   onClose: () => void
 }
 
-const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
+const InstallFromLocalPackage = ({
   open = true,
   file,
   installContextCategory,
   onClose,
-}) => {
+}: InstallFromLocalPackageProps) => {
   const { popupRef, foldAnimInto, setIsInstalling, handleStartToInstall } = useHideLogic(onClose)
 
   return (
@@ -42,11 +41,7 @@ const InstallFromLocalPackage: React.FC<InstallFromLocalPackageProps> = ({
         if (!nextOpen) foldAnimInto()
       }}
     >
-      <DialogContent
-        backdropProps={{ forceRender: true }}
-        ref={popupRef}
-        className="max-h-[calc(100dvh-3rem)] w-140"
-      >
+      <DialogContent ref={popupRef} className="max-h-[calc(100dvh-3rem)] w-140">
         <InstallFromLocalPackageContent
           file={file}
           installContextCategory={installContextCategory}
@@ -81,7 +76,7 @@ function InstallFromLocalPackageContent({
   const isBundle = file.name.endsWith('.difybndl')
   const [dependencies, setDependencies] = useState<Dependency[]>([])
 
-  React.useEffect(() => () => setIsInstalling(false), [setIsInstalling])
+  useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
   const getTitle = useCallback(() => {
     if (step === InstallStep.uploadFailed)

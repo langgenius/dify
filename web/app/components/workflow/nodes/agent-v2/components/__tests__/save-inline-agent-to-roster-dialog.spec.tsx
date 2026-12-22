@@ -312,7 +312,7 @@ describe('SaveInlineAgentToRosterDialog', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('roster-agent-1'))
 
     expect(onSaved).toHaveBeenCalledTimes(1)
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(toastMock.success).not.toHaveBeenCalled()
   })
 })

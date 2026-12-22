@@ -14,7 +14,14 @@ import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
-import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
@@ -126,6 +133,16 @@ export function AgentPreviewChatConversation({
   const { t } = useTranslation(['agentV2'])
   const docLink = useDocLink()
   const queryClient = useQueryClient()
+  const runLimitToastId = `agent-run-limit:${agentId}`
+  const mountedRunLimitToastIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    mountedRunLimitToastIdRef.current = runLimitToastId
+    return () => {
+      if (mountedRunLimitToastIdRef.current === runLimitToastId)
+        mountedRunLimitToastIdRef.current = null
+      toast.dismiss(runLimitToastId)
+    }
+  }, [runLimitToastId])
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
@@ -217,6 +234,7 @@ export function AgentPreviewChatConversation({
               fetchAgentSuggestedQuestions(agentId, responseItemId),
             onNotifyError: (message, errorCode) => {
               if (errorCode === 'agent_run_limit_exceeded') {
+                if (mountedRunLimitToastIdRef.current !== runLimitToastId) return
                 // The backend currently uses the same code for time and request-count limits.
                 // Pydantic AI's request-count error includes its `request_limit` field name.
                 const errorMessage = message.includes('request_limit')
@@ -226,10 +244,12 @@ export function AgentPreviewChatConversation({
                     )
                   : t(($) => $['agentDetail.configure.preview.errors.agentRunLimitExceeded'])
                 toast.error(errorMessage, {
+                  id: runLimitToastId,
                   description: (
                     <TextLink
                       href={docLink('/use-dify/build/new-agent/build#publish')}
                       target="_blank"
+                      onClick={() => toast.dismiss(runLimitToastId)}
                     >
                       {t(($) => $['agentDetail.configure.rightPanel.learnMore'])}
                     </TextLink>
@@ -273,6 +293,7 @@ export function AgentPreviewChatConversation({
       onCurrentSessionConversationIdChange,
       onSaveDraftBeforeRun,
       queryClient,
+      runLimitToastId,
       sendMessage,
       t,
     ],

@@ -30,7 +30,7 @@ export function AgentLogNav({ agentOrToolLogItemStack, onShowAgentOrToolLog }: A
         <BreadcrumbItem className="shrink-0">
           <Button
             className="px-1.25"
-            size="small"
+            size="sm"
             variant="ghost-accent"
             onClick={() => {
               onShowAgentOrToolLog()
@@ -45,7 +45,7 @@ export function AgentLogNav({ agentOrToolLogItemStack, onShowAgentOrToolLog }: A
           <BreadcrumbItem className="shrink-0">
             <Button
               className="px-1.25"
-              size="small"
+              size="sm"
               variant="ghost-accent"
               onClick={() => onShowAgentOrToolLog(first)}
             >

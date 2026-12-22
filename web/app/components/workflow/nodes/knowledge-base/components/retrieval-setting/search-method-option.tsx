@@ -4,6 +4,7 @@ import type { RerankingModelSelectorProps } from './reranking-model-selector'
 import type { TopKFieldProps, VisibleScoreThresholdFieldProps } from './top-k-and-score-threshold'
 import type { HybridSearchModeOption, Option } from './type'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -13,7 +14,6 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import WeightedScoreComponent from '@/app/components/app/configuration/dataset-config/params-config/weighted-score'
-import Badge from '@/app/components/base/badge'
 import {
   DEFAULT_WEIGHTED_SCORE,
   RerankingModeEnum as HybridSearchModeEnum,
@@ -178,7 +178,7 @@ function SearchMethodRadioCard({
             <div className="flex grow items-center system-sm-medium text-text-secondary">
               {option.title}
               {isRecommended ? (
-                <Badge className="ms-1 h-4 border-text-accent-secondary text-text-accent-secondary">
+                <Badge tone="accent" size="xs" className="ms-1">
                   {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                 </Badge>
               ) : null}

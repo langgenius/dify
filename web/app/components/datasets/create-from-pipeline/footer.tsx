@@ -1,7 +1,5 @@
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiFileUploadLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import CreateFromDSLModal from './create-options/create-from-dsl-modal'
@@ -39,7 +37,7 @@ const Footer = () => {
         className="flex items-center gap-x-3 system-md-medium text-text-accent"
         onClick={openImportFromDSL}
       >
-        <RiFileUploadLine className="size-5" />
+        <span aria-hidden="true" className="i-ri-file-upload-line size-5" />
         <span>{t(($) => $['creation.importDSL'], { ns: 'datasetPipeline' })}</span>
       </button>
       <CreateFromDSLModal
@@ -52,4 +50,4 @@ const Footer = () => {
   )
 }
 
-export default React.memo(Footer)
+export default memo(Footer)

@@ -1,5 +1,5 @@
 'use client'
-import type { ToolWithProvider } from '../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useCallback, useState } from 'react'
@@ -9,13 +9,13 @@ import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissio
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import OperationMenu from './detail/operation-menu'
 
-type Props = Readonly<{
+type Props = {
   currentProvider?: ToolWithProvider
   data: ToolWithProvider
   handleSelect: (providerID: string) => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-}>
+}
 
 const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Props) => {
   const { t } = useTranslation(['tools'])
@@ -88,13 +88,13 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
           {isConfigured && (
             <span className="flex shrink-0 items-center">
               <span className="sr-only">{t(($) => $['mcp.configured'], { ns: 'tools' })}</span>
-              <StatusDot status="success" size="small" />
+              <StatusDot status="success" size="sm" />
             </span>
           )}
           {!isConfigured && (
             <div className="flex shrink-0 items-center gap-1 rounded-md border border-util-colors-red-red-500 bg-components-badge-bg-red-soft px-1.5 py-0.5 system-xs-medium text-util-colors-red-red-500">
               {t(($) => $['mcp.noConfigured'], { ns: 'tools' })}
-              <StatusDot status="error" size="small" />
+              <StatusDot status="error" size="sm" />
             </div>
           )}
         </div>
@@ -109,7 +109,6 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
           )}
         >
           <OperationMenu
-            inCard
             onOpenChange={setIsOperationShow}
             onEdit={() => onEdit(data.id)}
             onRemove={() => onDelete(data.id)}

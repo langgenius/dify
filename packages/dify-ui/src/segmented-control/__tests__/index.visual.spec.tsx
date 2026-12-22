@@ -1,5 +1,5 @@
 import { SegmentedControl, SegmentedControlDivider, SegmentedControlItem } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 describeVisual('segmented-control', {
   matrix: {

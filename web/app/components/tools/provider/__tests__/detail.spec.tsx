@@ -8,6 +8,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -59,6 +60,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.toolProvider.api.delete.post': api.customRemove,
       'workspaces.current.toolProvider.workflow.delete.post': api.workflowRemove,
+      'workspaces.current.toolProvider.api.update.post': api.customUpdate,
+      'workspaces.current.toolProvider.workflow.update.post': api.workflowUpdate,
       // The action settings drawer reads the same lists through queries.
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.toolProvider.api.tools.get': api.customTools,
@@ -67,9 +70,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.toolProvider.api.tools.get': api.customTools,
       'workspaces.current.toolProvider.api.get.get': api.customDetail,
-      'workspaces.current.toolProvider.api.update.post': api.customUpdate,
       'workspaces.current.toolProvider.workflow.get.get': api.workflowDetail,
-      'workspaces.current.toolProvider.workflow.update.post': api.workflowUpdate,
     }),
   }
 })
@@ -144,7 +145,8 @@ const workflow = selectToolProvider(
 )
 
 const renderDetail = (collection: Collection, permissions = ['tool.manage']) => {
-  const queryClient = createConsoleQueryClient()
+  // The app's client refreshes the tool-provider reads after a successful write.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   seedModelProviderQueries(queryClient)
   const onRefreshData = vi.fn()
   renderWithConsoleQuery(
@@ -176,6 +178,11 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => cleanup())
+})
+
+it('names the drawer after the provider', () => {
+  renderDetail(builtin)
+  expect(screen.getByRole('dialog', { name: 'Time' })).toBeInTheDocument()
 })
 
 it('shows builtin actions when their request completes without offering unnecessary authorization', async () => {
@@ -231,10 +238,15 @@ it('persists custom tool labels when the refreshed parent still has the old labe
   const { onRefreshData } = renderDetail(custom)
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const editor = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
-  await user.click(within(editor).getByRole('button', { name: 'pluginTags.tags.search' }))
-  await user.click(await screen.findByRole('checkbox', { name: 'pluginTags.tags.search' }))
-  await user.click(screen.getByRole('checkbox', { name: 'pluginTags.tags.productivity' }))
+  const tagsTrigger = within(editor).getByRole('combobox', {
+    name: 'tools.createTool.toolInput.label',
+  })
+  expect(tagsTrigger).toHaveTextContent('pluginTags.tags.search')
+  await user.click(tagsTrigger)
+  await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
+  await user.click(screen.getByRole('option', { name: 'pluginTags.tags.productivity' }))
   await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
   await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
   await waitFor(() =>
     expect(api.customUpdate).toHaveBeenCalledWith({
@@ -257,8 +269,8 @@ it('persists custom tool labels when the refreshed parent still has the old labe
   await user.click(await screen.findByRole('button', { name: 'tools.createTool.editAction' }))
   const reopened = await screen.findByRole('dialog', { name: 'tools.createTool.editTitle' })
   expect(
-    within(reopened).getByRole('button', { name: 'pluginTags.tags.productivity' }),
-  ).toBeInTheDocument()
+    within(reopened).getByRole('combobox', { name: 'tools.createTool.toolInput.label' }),
+  ).toHaveTextContent('pluginTags.tags.productivity')
 })
 
 it('refreshes the cached custom tool actions after its schema is saved', async () => {

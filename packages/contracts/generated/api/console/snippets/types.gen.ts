@@ -309,6 +309,11 @@ export type WorkflowDraftVariableUpdatePayload = {
   value?: unknown | null
 }
 
+export type ConflictError = ErrorResponse & {
+  code: 'conflict'
+  status: 409
+}
+
 export type SecretVariableResetUnsupportedError = ErrorResponse & {
   code: 'secret_variable_reset_unsupported'
   status: 409
@@ -2053,6 +2058,7 @@ export type PatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdData = {
 
 export type PatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdErrors = {
   404: ErrorResponse
+  409: ConflictError | ErrorResponse
   default: ErrorResponse
 }
 

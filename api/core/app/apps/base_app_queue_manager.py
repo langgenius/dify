@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextvars import ContextVar
 from enum import IntEnum, auto
 from typing import Any
@@ -98,7 +98,7 @@ class AppQueueManager(ABC):
             on_timeout=self._publish_timeout_stop,
         )
 
-    def listen(self):
+    def listen(self) -> Generator[MessageQueueMessage | WorkflowQueueMessage]:
         """
         Listen to queue
         :return:

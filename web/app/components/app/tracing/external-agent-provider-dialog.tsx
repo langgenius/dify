@@ -75,7 +75,7 @@ export function ProviderConfigurationDialog({
         <Alert type="error" role="alert">
           <AlertTitle>{error}</AlertTitle>
           <AlertActions>
-            <Button size="small" disabled={pending} onClick={onRefresh}>
+            <Button size="sm" disabled={pending} onClick={onRefresh}>
               {t(($) => $['external.api.loadLatest'], { ns: 'agentRoster' })}
             </Button>
           </AlertActions>

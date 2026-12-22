@@ -6,6 +6,7 @@
     "use-media-query",
     "use-merged-refs",
     "use-ref-with-init",
-    "use-render"
+    "use-render",
+    "use-timeout"
   ]
 }
