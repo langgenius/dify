@@ -1,4 +1,5 @@
 import json
+
 import click
 import sqlalchemy as sa
 from sqlalchemy import select, update
@@ -566,15 +567,13 @@ def _update_upload_file_storage_types(
     """Update storage types for successfully migrated upload files."""
 
     with session_factory.begin() as session:
-        result = session.connection().execute(
-            update(UploadFile)
-            .where(
-                UploadFile.storage_type == source_storage_type,
-                UploadFile.key.in_(keys),
-            )
-            .values(storage_type=target_storage_type)
+        filters = (
+            UploadFile.storage_type == source_storage_type,
+            UploadFile.key.in_(keys),
         )
-        return result.rowcount or 0
+        updated_count = session.scalar(select(sa.func.count()).select_from(UploadFile).where(*filters)) or 0
+        session.execute(update(UploadFile).where(*filters).values(storage_type=target_storage_type))
+        return updated_count
 
 
 @click.command(
