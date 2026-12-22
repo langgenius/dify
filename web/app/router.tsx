@@ -2,7 +2,6 @@ import type { RouteObject } from 'react-router'
 import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
 import ConsoleNotFound from './(console)/not-found'
-import { bundledTranslations } from './bundled-translations'
 import RootLayout from './layout'
 import {
   AppRouteErrorBoundary,
@@ -12,6 +11,12 @@ import {
   RootHydrateFallback,
 } from './router-helpers'
 import { lazyLayout, lazyPage } from './router-lazy'
+import {
+  accountLoader,
+  namespacesLoader,
+  systemFeaturesLoader,
+  translationsLoader,
+} from './startup-data'
 
 const loadExternalAgentSidebar = () =>
   import('@/features/agent-v2/external-agent/detail-sidebar-slot').then(
@@ -57,7 +62,7 @@ const rootChildren: RouteObject[] = [
   },
   {
     path: 'account',
-    ...bundledTranslations,
+    ...accountLoader,
     ...lazyLayout(() => import('./account/layout')),
     children: [
       {
@@ -93,6 +98,7 @@ const rootChildren: RouteObject[] = [
 
   // (auth) route group
   {
+    ...namespacesLoader('common', 'login'),
     ...lazyLayout(() => import('./(auth)/layout'), { routeGroup: '(auth)' }),
     children: [
       {
@@ -174,6 +180,7 @@ const rootChildren: RouteObject[] = [
         children: [
           {
             index: true,
+            ...namespacesLoader('accountSettings'),
             ...lazyPage(() => import('./(auth)/signin/page')),
           },
           {
@@ -272,7 +279,7 @@ const rootChildren: RouteObject[] = [
     ...lazyLayout(() => import('./(webapp)/layout'), { routeGroup: '(webapp)' }),
     children: [
       {
-        ...bundledTranslations,
+        ...translationsLoader,
         children: [
           {
             path: 'agent/:token',
@@ -353,7 +360,7 @@ const rootChildren: RouteObject[] = [
 
   // (console) route group
   {
-    ...bundledTranslations,
+    ...accountLoader,
     lazy: async () => ({ Component: (await import('./console-route')).ConsoleRoute }),
     handle: { routeGroup: '(console)' },
     children: withConsoleErrorBoundary([
@@ -782,6 +789,7 @@ function withRouteDefaults(routes: RouteObject[]): RouteObject[] {
 export const appRoutes: RouteObject[] = withRouteDefaults([
   {
     path: '/',
+    ...systemFeaturesLoader,
     Component: RootLayout,
     ErrorBoundary: RootErrorBoundary,
     HydrateFallback: RootHydrateFallback,

@@ -125,7 +125,7 @@ file and never needs the English bundle as well. If a bundle fails to load, comp
 on-demand namespaces.
 
 Other public pages, such as sign-in and human input forms, keep loading namespaces on demand to stay
-small.
+small. The `(auth)` routes request the namespaces of their first render in a route `loader`.
 
 ## On-demand resources
 

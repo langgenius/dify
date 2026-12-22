@@ -13,6 +13,8 @@ cross-request server cache nor a general configuration registry.
   revalidation, while still allowing explicit invalidation or refetching.
 - `bootstrap-boundary.tsx` blocks application rendering until the browser cache has capability data. When optional SSR
   access fails, this boundary owns the client recovery request and its loading, error, and retry UI.
+- The root route's loader in `web/app/startup-data.ts` requests the capability data next to the page code, so the
+  boundary usually finds it in the cache and shows no loading state.
 - `state.ts` exposes narrow derived client atoms backed by the same TanStack Query data.
 
 Following [TanStack Query advanced SSR], server reads are limited to metadata, route gates, integration inclusion, and
