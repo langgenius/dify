@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { operationMethods } from '../api-documents.ts'
 import { readEnterpriseDocument } from '../enterprise-documents.ts'
 
 const surface = process.argv[2]
@@ -68,10 +69,9 @@ function visit(node: Record<string, unknown>, members: string[]) {
   operations++
 }
 visit(contract, prefix)
-const methods = new Set(['get', 'post', 'patch', 'put', 'delete'])
 for (const item of Object.values(document.paths ?? {}) as Record<string, unknown>[]) {
   for (const [method, operation] of Object.entries(item)) {
-    if (methods.has(method) && !(operation as Record<string, unknown>)['x-client-path'])
+    if (operationMethods.has(method) && !(operation as Record<string, unknown>)['x-client-path'])
       throw new Error(`An enterprise operation has no generated client member: ${method}`)
   }
 }

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { isObject, operationMethods, toPascalCase, toWords } from './api-documents.ts'
 import { loadOpenApiYaml } from './openapi-yaml.ts'
 import { stripEnterpriseSchemaNamePrefix } from './typescript-generation.ts'
 
@@ -35,13 +36,7 @@ type OpenApiSchema = JsonObject & {
   type?: string | string[]
 }
 
-const operationMethods = new Set(['delete', 'get', 'patch', 'post', 'put'])
-
 const isConsoleApiPath = (routePath: string) => routePath.startsWith('/console/api/')
-
-const isObject = (value: unknown): value is JsonObject => {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
 
 const isOpenApiSchema = (value: unknown): value is OpenApiSchema => {
   return isObject(value)
@@ -90,18 +85,6 @@ const stripSchemaLessResponseOperations = (pathItem: OpenApiPathItem) => {
       return !openApiOperation || !hasSchemaLessResponseContent(openApiOperation)
     }),
   )
-}
-
-const toWords = (value: string) => {
-  return value
-    .replace(/[{}]/g, '')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .split(/[^a-z0-9]+/i)
-    .filter(Boolean)
-}
-
-const toPascalCase = (words: string[]) => {
-  return words.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`).join('')
 }
 
 const commonWordPrefix = (values: string[]) => {

@@ -27,32 +27,19 @@ export type SwaggerDocument = JsonObject & {
   paths?: Record<string, Record<string, unknown>>
 }
 
-export type ApiSpec = {
-  filename: string
-  name: string
-}
-
 type ApiContractOperation = {
   method: string
   path: string
 }
 
 export const operationMethods = new Set(['delete', 'get', 'patch', 'post', 'put'])
-export const fastOpenApiConsoleSpecFilename = 'fastopenapi-console-openapi.json'
 const fastOpenApiConsolePathPrefix = '/console/api'
-
-export const apiSpecs: ApiSpec[] = [
-  { filename: 'console-openapi.json', name: 'console' },
-  { filename: 'web-openapi.json', name: 'web' },
-  { filename: 'service-openapi.json', name: 'service' },
-  { filename: 'openapi-openapi.json', name: 'openapi' },
-]
 
 export const isObject = (value: unknown): value is JsonObject => {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
-const toWords = (value: string) => {
+export const toWords = (value: string) => {
   return value
     .replace(/[{}]/g, '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -60,7 +47,7 @@ const toWords = (value: string) => {
     .filter(Boolean)
 }
 
-const toPascalCase = (words: string[]) => {
+export const toPascalCase = (words: string[]) => {
   return words.map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`).join('')
 }
 
@@ -393,7 +380,7 @@ export const mergeFastOpenApiConsoleSwagger = (
   return document
 }
 
-export const topLevelPathSegment = (routePath: string) => {
+const topLevelPathSegment = (routePath: string) => {
   return routePath.split('/').filter(Boolean)[0] ?? 'root'
 }
 
