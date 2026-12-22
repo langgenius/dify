@@ -139,7 +139,9 @@ a row, or the second overwrites what the first saved.
 `api/tests/unit_tests/services/knowledge_fs/test_vector_store.py` ›
 `test_tidb_first_writer_rechecks_schema_after_acquiring_initialization_lock`;
 `api/tests/unit_tests/controllers/inner_api/knowledge_fs/test_vectors.py` ›
-`test_http_pending_response_preserves_retry_after_header`.
+`test_http_pending_response_preserves_retry_after_header`;
+`api/tests/unit_tests/controllers/inner_api/test_model_credentials.py` ›
+`test_concurrent_first_activation_preserves_the_selected_credential`.
 
 ### DIFY-DATA-07 — Ask about known ids by id; a page is never the whole collection
 
