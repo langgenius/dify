@@ -353,7 +353,7 @@ it('imports a real marketplace download, retains attribution, and removes only i
   await waitFor(() => expect(api.push).toHaveBeenCalledWith('/app/created-app/configuration'))
   expect(api.dsl).toHaveBeenCalledExactlyOnceWith('tpl-42')
   expect(api.import).toHaveBeenCalledWith({
-    body: { mode: 'yaml-content', yaml_content: 'marketplace-dsl' },
+    body: { mode: 'yaml-content', yaml_content: 'marketplace-dsl', list_mode: 'all' },
   })
   expectCreateEvent('external', 'tpl-42')
   expect(api.track).toHaveBeenCalledWith(

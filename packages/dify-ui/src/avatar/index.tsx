@@ -1,7 +1,7 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Avatar as BaseAvatar } from '@base-ui/react/avatar'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
@@ -25,7 +25,7 @@ const avatarSizeVariants = cva('', {
 const avatarClassName =
   'relative inline-flex size-[var(--avatar-size,--spacing(8))] shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-[length:var(--avatar-font-size,var(--text-xs))] border-components-panel-bg select-none group-[&]/avatar-group:border'
 
-type AvatarSize = NonNullable<VariantProps<typeof avatarSizeVariants>['size']>
+type AvatarSize = NonNullable<NonNullableVariantProps<typeof avatarSizeVariants>['size']>
 type AvatarProps = BaseAvatar.Root.Props & {
   /**
    * The size of the avatar.

@@ -42,7 +42,7 @@ async function setup(options: Parameters<typeof createConsoleQueryWrapper>[0] = 
 
 const isBusy = (container: HTMLElement) => container.querySelector('[aria-busy="true"]') !== null
 
-it('keeps prices and interval selection available while purchases wait for features', async () => {
+it('keeps prices and interval selection available and holds purchases back while features load', async () => {
   const request = createDeferred<Awaited<ReturnType<typeof consoleClient.features.get>>>()
   fake.console.features.get.mockReturnValue(request.promise)
   const screen = await setup()
@@ -54,12 +54,12 @@ it('keeps prices and interval selection available while purchases wait for featu
       }),
     )
     .toBeVisible()
-  const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
-  await expect.element(purchase).toBeDisabled()
   await expect.element(screen.getByText('$59', { exact: true })).toBeInTheDocument()
   await screen.getByRole('radio', { name: /billing\.pricing\.annually/ }).click()
   await expect.element(screen.getByText('$590', { exact: true })).toBeInTheDocument()
-  await expect.element(purchase).toBeDisabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' }))
+    .not.toBeInTheDocument()
   request.resolve(createFeaturesFixture({ billing: { subscription: { plan: 'team' } } }))
   await expect
     .element(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
@@ -105,7 +105,7 @@ it('preserves the chosen monthly interval when education eligibility arrives and
   )
   const annual = screen.getByRole('radio', { name: /billing\.pricing\.annually/ })
   const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
-  await expect.element(purchase).toBeDisabled()
+  await expect.element(purchase).toHaveAttribute('aria-disabled', 'true')
   await annual.click()
   await screen.getByRole('radio', { name: 'billing.pricing.monthly' }).click()
   request.resolve({
@@ -121,6 +121,24 @@ it('preserves the chosen monthly interval when education eligibility arrives and
   const { consoleQuery } = await import('@/service/console')
   await queryClient.invalidateQueries({ queryKey: consoleQuery.account.education.get.key() })
   await expect.element(annual).not.toBeChecked()
+})
+
+it('keeps the purchase button appearance while education eligibility loads', async () => {
+  const request = createDeferred<Awaited<ReturnType<typeof consoleClient.account.education.get>>>()
+  fake.console.account.education.get.mockReturnValueOnce(request.promise)
+  const screen = await setup({ features: { education: { enabled: true } } })
+  const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
+  await expect.element(purchase).toHaveAttribute('aria-disabled', 'true')
+  const pendingBackground = getComputedStyle(purchase.element()).backgroundColor
+  request.resolve({
+    is_student: false,
+    allow_refresh: false,
+    can_redeem_discount: false,
+    expire_at: null,
+    result: false,
+  })
+  await expect.element(purchase).toBeEnabled()
+  expect(getComputedStyle(purchase.element()).backgroundColor).toBe(pendingBackground)
 })
 
 it('starts cached eligible education accounts on annual pricing with the discount available', async () => {
@@ -146,10 +164,13 @@ it('keeps prices readable after features fail and restores purchases through Ret
     .mockResolvedValue(createFeaturesFixture())
   const screen = await setup()
   await expect.element(screen.getByRole('alert')).toMatchTextContent('common.error')
-  const purchase = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
-  await expect.element(purchase).toBeDisabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' }))
+    .not.toBeInTheDocument()
   await expect.element(screen.getByText('$59', { exact: true })).toBeInTheDocument()
   await screen.getByRole('button', { name: 'common.operation.retry' }).click()
-  await expect.element(purchase).toBeEnabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' }))
+    .toBeEnabled()
   await expect.element(screen.getByRole('alert')).not.toBeInTheDocument()
 })

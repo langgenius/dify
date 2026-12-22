@@ -203,16 +203,10 @@ def test_init_sets_cluster_handles(couchbase_module: ModuleType) -> None:
 
 
 def test_create_and_create_collection_branches(couchbase_module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pre: the Couchbase SDK is faked. Post: creation and collection branches preserve their expected calls."""
     sleep = MagicMock()
     monkeypatch.setattr(couchbase_module, "time", SimpleNamespace(sleep=sleep))
-    vector = couchbase_module.CouchbaseVector.__new__(couchbase_module.CouchbaseVector)
-    vector._collection_name = "collection_1"
-    vector._client_config = _config(couchbase_module)
-    vector._scope_name = "scope"
-    vector._bucket_name = "bucket"
-    vector._bucket = MagicMock()
-    vector._scope = MagicMock()
-    vector._collection_exists = MagicMock(return_value=False)
+    vector = couchbase_module.CouchbaseVector("collection_1", _config(couchbase_module))
     vector.add_texts = MagicMock()
 
     monkeypatch.setattr(couchbase_module.uuid, "uuid4", lambda: "a-b-c")

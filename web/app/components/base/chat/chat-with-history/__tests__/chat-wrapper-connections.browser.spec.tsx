@@ -223,6 +223,8 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
 }
 
 it('rechecks and confirms installed app connections when starting another unsent chat', async () => {
+  localStorage.setItem('webappSidebarCollapse', 'expanded')
+  onTestFinished(() => localStorage.removeItem('webappSidebarCollapse'))
   const { fake, credential, alternateCredential } = setupInstalledConnectionApi()
   const client = createTestQueryClient()
   seedAccountProfileQuery(client)

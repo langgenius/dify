@@ -96,6 +96,45 @@ describe('list operator use-config helpers', () => {
     expect(nextInputs.order_by.key).toBe('name')
   })
 
+  it.each([
+    {
+      condition: { key: 'name', comparison_operator: 'contains', value: 'report' },
+      varType: VarType.arrayFile,
+      expectedKey: 'name',
+    },
+    {
+      condition: { key: 'size', comparison_operator: '>', value: 10 },
+      varType: VarType.arrayFile,
+      expectedKey: 'name',
+    },
+    {
+      condition: { key: 'name', comparison_operator: 'contains', value: 'report' },
+      varType: VarType.arrayString,
+      expectedKey: '',
+    },
+  ] as const)(
+    'resets the $condition.key file filter when switching to $varType',
+    ({ condition, varType, expectedKey }) => {
+      const nextInputs = updateListFilterVariable({
+        inputs: {
+          ...createInputs(),
+          variable: ['node', 'files'],
+          var_type: VarType.arrayFile,
+          item_var_type: VarType.file,
+          filter_by: { enabled: true, conditions: [condition] },
+        },
+        variable: ['other-node', 'list'],
+        varType,
+        itemVarType: getItemVarType(varType),
+      })
+
+      expect(nextInputs.filter_by).toEqual({
+        enabled: true,
+        conditions: [{ key: expectedKey, comparison_operator: 'contains', value: '' }],
+      })
+    },
+  )
+
   it('updates filter, extract, limit and order by sections', () => {
     const condition: ListFilterNodeType['filter_by']['conditions'][number] = {
       key: 'size',

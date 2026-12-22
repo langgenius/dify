@@ -17,13 +17,11 @@ import { useMarketplaceAllPlugins } from './hooks'
 
 type InstallFromMarketplaceProps = {
   marketplace: MarketplaceLinks
-  onOpenMarketplace?: () => void
   searchText: string
   stepByStepTourTarget?: string
 }
 const InstallFromMarketplace = ({
   marketplace,
-  onOpenMarketplace,
   searchText,
   stepByStepTourTarget,
 }: InstallFromMarketplaceProps) => {
@@ -118,27 +116,13 @@ const InstallFromMarketplace = ({
             <span className="system-sm-regular text-text-tertiary">
               {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
             </span>
-            {onOpenMarketplace ? (
-              <button
-                type="button"
-                className="inline-flex items-center border-0 bg-transparent p-0 system-sm-medium text-text-accent"
-                onClick={onOpenMarketplace}
-              >
-                {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                <span
-                  className="i-ri-arrow-right-up-line size-4 [&:dir(rtl)]:-scale-x-100"
-                  aria-hidden="true"
-                />
-              </button>
-            ) : (
-              <TextLink
-                target="_blank"
-                href={marketplace.category(PluginCategoryEnum.model, { theme })}
-                className="system-sm-medium"
-              >
-                {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              </TextLink>
-            )}
+            <TextLink
+              target="_blank"
+              href={marketplace.category(PluginCategoryEnum.model, { theme })}
+              className="system-sm-medium"
+            >
+              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+            </TextLink>
           </div>
         </div>
         {!collapse && shouldLoadMarketplace && !hasLoadedInstalledPluginIds && (

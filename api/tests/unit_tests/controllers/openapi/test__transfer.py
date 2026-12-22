@@ -17,7 +17,7 @@ from constants import HEADER_NAME_FILE_RESULT
 from constants.oauth_bearer import TokenType
 from controllers.openapi._errors import OpenApiErrorCode, UploadTooLarge
 from controllers.openapi._transfer import FileResult, answers_file_as_transfer
-from libs.oauth_bearer import AuthContext
+from controllers.openapi.auth.data import AuthContext
 from models import Account
 from services.skill_management_service import PublishedSkillArchive, SkillManagementService
 from tests.unit_tests.controllers.openapi.test_transfers import (

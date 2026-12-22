@@ -7,7 +7,6 @@ import { createDeferred } from '@/test/deferred'
 import { usePluginAuthAction } from '../../hooks/use-plugin-auth-action'
 import { AuthCategory } from '../../types'
 
-const mockDeletePluginCredential = vi.fn().mockResolvedValue({})
 const mockSetPluginDefaultCredential = vi.fn().mockResolvedValue({})
 const mockUpdatePluginCredential = vi.fn().mockResolvedValue({})
 const toastMocks = vi.hoisted(() => ({
@@ -37,9 +36,6 @@ vi.mock('@/app/notifications', () => ({
   }),
 }))
 vi.mock('../../hooks/use-credential', () => ({
-  useDeletePluginCredentialHook: () => ({
-    mutateAsync: mockDeletePluginCredential,
-  }),
   useSetPluginDefaultCredentialHook: () => ({
     mutateAsync: mockSetPluginDefaultCredential,
   }),
@@ -65,58 +61,6 @@ function createWrapper() {
 describe('usePluginAuthAction', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  it('should open and close confirm dialog', () => {
-    const { result } = renderHook(() => usePluginAuthAction(pluginPayload), {
-      wrapper: createWrapper(),
-    })
-
-    act(() => {
-      result.current.openConfirm('cred-1')
-    })
-    expect(result.current.deleteCredentialId).toBe('cred-1')
-
-    act(() => {
-      result.current.closeConfirm()
-    })
-    expect(result.current.deleteCredentialId).toBeNull()
-  })
-
-  it('opens deletion confirmation for the credential being edited', () => {
-    const { result } = renderHook(() => usePluginAuthAction(pluginPayload), {
-      wrapper: createWrapper(),
-    })
-
-    act(() => {
-      result.current.handleEdit('cred-1', { key: 'value' })
-    })
-    expect(result.current.editValues).toEqual({ key: 'value' })
-
-    act(() => {
-      result.current.handleRemove()
-    })
-    expect(result.current.deleteCredentialId).toBe('cred-1')
-  })
-
-  it('should handle confirm delete', async () => {
-    const mockOnUpdate = vi.fn()
-    const { result } = renderHook(() => usePluginAuthAction(pluginPayload, mockOnUpdate), {
-      wrapper: createWrapper(),
-    })
-
-    act(() => {
-      result.current.openConfirm('cred-1')
-    })
-
-    await act(async () => {
-      await result.current.handleConfirm()
-    })
-
-    expect(mockDeletePluginCredential).toHaveBeenCalledWith({ credential_id: 'cred-1' })
-    expect(toastMocks.call).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }))
-    expect(mockOnUpdate).toHaveBeenCalled()
-    expect(result.current.deleteCredentialId).toBeNull()
   })
 
   it('should handle set default credential', async () => {
@@ -155,46 +99,29 @@ describe('usePluginAuthAction', () => {
     expect(mockOnUpdate).toHaveBeenCalled()
   })
 
-  it('prevents concurrent actions until the pending deletion completes', async () => {
-    const deletion = createDeferred<object>()
-    mockDeletePluginCredential.mockReturnValueOnce(deletion.promise)
+  it('prevents concurrent actions until the pending default change completes', async () => {
+    const defaultChange = createDeferred<object>()
+    mockSetPluginDefaultCredential.mockReturnValueOnce(defaultChange.promise)
     const { result } = renderHook(() => usePluginAuthAction(pluginPayload), {
       wrapper: createWrapper(),
     })
-    act(() => result.current.openConfirm('cred-1'))
     let pending: Promise<void>
     act(() => {
-      pending = result.current.handleConfirm()
+      pending = result.current.handleSetDefault('cred-1')
     })
     expect(result.current.doingAction).toBe(true)
 
     await act(async () => {
-      await result.current.handleConfirm()
       await result.current.handleSetDefault('cred-2')
       await result.current.handleRename({ credential_id: 'cred-2', name: 'New name' })
     })
-    expect(mockDeletePluginCredential).toHaveBeenCalledExactlyOnceWith({ credential_id: 'cred-1' })
-    expect(mockSetPluginDefaultCredential).not.toHaveBeenCalled()
+    expect(mockSetPluginDefaultCredential).toHaveBeenCalledExactlyOnceWith('cred-1')
     expect(mockUpdatePluginCredential).not.toHaveBeenCalled()
 
     await act(async () => {
-      deletion.resolve({})
+      defaultChange.resolve({})
       await pending
     })
     expect(result.current.doingAction).toBe(false)
-    expect(result.current.deleteCredentialId).toBeNull()
-  })
-
-  it('should handle confirm without pending credential ID', async () => {
-    const { result } = renderHook(() => usePluginAuthAction(pluginPayload), {
-      wrapper: createWrapper(),
-    })
-
-    await act(async () => {
-      await result.current.handleConfirm()
-    })
-
-    expect(mockDeletePluginCredential).not.toHaveBeenCalled()
-    expect(result.current.deleteCredentialId).toBeNull()
   })
 })

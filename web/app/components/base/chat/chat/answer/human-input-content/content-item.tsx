@@ -3,16 +3,16 @@ import { memo, useMemo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
 import HumanInputFieldRenderer from './field-renderer'
 
+const extractFieldName = (str: string): string => {
+  const outputVarRegex = /\{\{#\$output\.([^#]+)#\}\}/
+  const match = outputVarRegex.exec(str)
+  return match ? match[1]! : ''
+}
+
 const ContentItem = ({ content, formInputFields, inputs, onInputChange }: ContentItemProps) => {
   const isInputField = (field: string) => {
     const outputVarRegex = /\{\{#\$output\.[^#]+#\}\}/
     return outputVarRegex.test(field)
-  }
-
-  const extractFieldName = (str: string): string => {
-    const outputVarRegex = /\{\{#\$output\.([^#]+)#\}\}/
-    const match = outputVarRegex.exec(str)
-    return match ? match[1]! : ''
   }
 
   const fieldName = useMemo(() => {

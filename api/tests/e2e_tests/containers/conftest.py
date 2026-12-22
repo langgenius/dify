@@ -281,7 +281,7 @@ def dify_plugin_daemon_container(
     db_username = "root" if is_mysql else postgres_container.username
     db_password = postgres_container.root_password if is_mysql else postgres_container.password
 
-    plugin_daemon = DockerContainer(image="langgenius/dify-plugin-daemon:0.6.16-local").with_network(
+    plugin_daemon = DockerContainer(image="langgenius/dify-plugin-daemon:0.6.17-local").with_network(
         testcontainers_network
     )
     plugin_daemon.with_exposed_ports(5002)

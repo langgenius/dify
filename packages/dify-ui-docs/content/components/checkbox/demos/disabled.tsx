@@ -6,7 +6,7 @@ export function CheckboxDisabledDemo() {
     <div className="flex w-full max-w-80 flex-col gap-3">
       <Field name="allowSignUp" disabled>
         <FieldLabel className="flex items-start gap-2">
-          <Checkbox className="mt-0.5" />
+          <Checkbox />
           Allow members to sign up with email
         </FieldLabel>
         <FieldDescription className="ps-6">
@@ -15,7 +15,7 @@ export function CheckboxDisabledDemo() {
       </Field>
       <Field name="auditLog" disabled>
         <FieldLabel className="flex items-start gap-2">
-          <Checkbox defaultChecked className="mt-0.5" />
+          <Checkbox defaultChecked />
           Keep an audit log of workspace changes
         </FieldLabel>
         <FieldDescription className="ps-6">Required by your Enterprise plan.</FieldDescription>

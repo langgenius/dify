@@ -2,6 +2,7 @@
 
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
 import AppIcon from '@/app/components/base/app-icon'
 import { AppTypeIcon, AppTypeLabel } from './type-selector'
 
@@ -10,6 +11,7 @@ type AppCardSummaryProps = {
     AppPartial,
     'name' | 'mode' | 'icon' | 'icon_type' | 'icon_background' | 'icon_url' | 'description'
   >
+  headerClassName?: string
   nameId?: string
   descriptionId?: string
   typeLabel?: ReactNode
@@ -18,6 +20,7 @@ type AppCardSummaryProps = {
 
 export default function AppCardSummary({
   app,
+  headerClassName,
   nameId,
   descriptionId,
   typeLabel,
@@ -25,7 +28,7 @@ export default function AppCardSummary({
 }: AppCardSummaryProps) {
   return (
     <>
-      <div className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
+      <div className={cn('flex shrink-0 items-center gap-3 px-4 pt-4 pb-2', headerClassName)}>
         <div className="relative shrink-0">
           <AppIcon size="large" icon={app} />
           <AppTypeIcon

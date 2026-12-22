@@ -154,13 +154,14 @@ class CandidateSearch:
         Postconditions: active fields are normalized to ``DefaultRetrievalModelDict`` or raise a validation error.
         With the rerank-model flag off, internal hybrid search uses weights with both setting dictionaries and
         takes empty embedding settings from the dataset. Inactive settings are ignored.
+        A missing or null reranking mode defaults to the reranking model before validation.
         """
         raw: dict[str, object] = {**default_retrieval_model, **(dataset.retrieval_model or {})}
         if raw.get("score_threshold_enabled") is not True:
             raw["score_threshold"] = 0.0
 
         reranking_enabled = raw.get("reranking_enable") is True
-        reranking_mode = raw.get("reranking_mode", RerankMode.RERANKING_MODEL)
+        reranking_mode = raw.get("reranking_mode") or RerankMode.RERANKING_MODEL
         weighted_hybrid = (
             dataset.provider != "external"
             and dataset.indexing_technique != IndexTechniqueType.ECONOMY
@@ -183,6 +184,7 @@ class CandidateSearch:
             raw["reranking_model"] = default_retrieval_model["reranking_model"]
             raw["weights"] = saved_weights
         elif reranking_mode == RerankMode.RERANKING_MODEL:
+            raw["reranking_mode"] = RerankMode.RERANKING_MODEL
             raw["weights"] = None
         elif reranking_mode == RerankMode.WEIGHTED_SCORE:
             raw["reranking_model"] = default_retrieval_model["reranking_model"]

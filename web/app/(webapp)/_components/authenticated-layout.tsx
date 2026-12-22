@@ -166,13 +166,7 @@ const AuthenticatedApp = ({
       </div>
     )
   }
-  if (entry.status === 'loading') {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
-  }
+  if (entry.status === 'loading') return <LoadingPlaceholder />
   return (
     <WebAppEntryContext value={entry}>
       <WebAppSignInHandoff>{children}</WebAppSignInHandoff>

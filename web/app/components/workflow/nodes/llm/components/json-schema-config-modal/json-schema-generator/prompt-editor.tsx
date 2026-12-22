@@ -94,7 +94,7 @@ const PromptEditor = ({
         <div className="flex items-center">
           <Textarea
             aria-label={t(($) => $['nodes.llm.jsonSchema.instruction'], { ns: 'workflowModels' })}
-            className="h-91 resize-none px-2 py-1"
+            className="h-91 resize-none"
             value={instruction}
             placeholder={t(($) => $['nodes.llm.jsonSchema.promptPlaceholder'], {
               ns: 'workflowModels',

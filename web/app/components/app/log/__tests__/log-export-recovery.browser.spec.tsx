@@ -7,6 +7,7 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, networkError, setupFakeApi } from '@/test/fake-api'
@@ -91,6 +92,7 @@ const fake = setupFakeApi(() => {
   let taskNumber = 0
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 2 }) } },
@@ -205,10 +207,10 @@ it('updates active export progress in the form and offers Download when ready', 
     .element(lastExport.getByText(`Expires ${expectedExpiry}`, { exact: false }))
     .toBeVisible()
   await expect.element(lastExport.getByText(/invoice/)).toBeVisible()
-  await expect.element(lastExport.getByText(/appLog\.export\.annotated/)).toBeVisible()
+  await expect.element(lastExport.getByText(/appLog\.filter\.annotated/)).toBeVisible()
   await expect.element(lastExport.getByText('user-1024', { exact: true })).toBeVisible()
 
-  await dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }).click()
+  await dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }).click()
   await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
   await expect.element(submit).toBeEnabled()
   expect(conversationLogExports.post).not.toHaveBeenCalled()
@@ -303,7 +305,7 @@ it('keeps a passthrough create error visible when a prior completed export exist
   await submit.click()
   const alert = dialog.getByRole('alert')
   await expect.element(alert).toHaveTextContent('Export limit reached for this workspace.')
-  const timeRange = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const timeRange = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   expect(alert.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
     timeRange.element().getBoundingClientRect().top,
   )
@@ -326,7 +328,7 @@ it('lets the user retry when checking the latest export status fails', async () 
   await trigger.click()
   await expect.element(dialog.getByRole('alert')).toHaveTextContent('appLog.export.statusFailed')
   await expect
-    .element(dialog.getByRole('combobox', { name: 'appLog.export.timeRange' }))
+    .element(dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' }))
     .toBeDisabled()
 
   await dialog.getByRole('button', { name: 'common.operation.retry' }).click()
@@ -398,7 +400,7 @@ it('does not disable the open form or refetch latest on window focus', async () 
   const { trigger, dialog } = await renderLogs()
   const { conversationLogExports } = fake.console.apps.byAppId
   await trigger.click()
-  const period = dialog.getByRole('combobox', { name: 'appLog.export.timeRange' })
+  const period = dialog.getByRole('combobox', { name: 'appLog.filter.timeRange' })
   await expect.element(dialog.getByRole('button', { name: 'appLog.export.submit' })).toBeEnabled()
   await period.click()
   await userEvent.keyboard('{Escape}')

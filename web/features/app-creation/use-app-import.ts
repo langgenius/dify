@@ -1,5 +1,11 @@
-import type { Import, PostAppsImportsData } from '@dify/contracts/api/console/apps/types.gen'
-import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import type {
+  AppImportListModeMismatchDetails,
+  Import,
+  PostAppsImportsData,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
+import { safe } from '@orpc/client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createElement, useRef, useState } from 'react'
@@ -17,8 +23,16 @@ import { getRedirection } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
 import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
 
+/** The list an import is for, Studio (`all`) or the Agents roster (`agent`); the server rejects an app it does not show. */
+export type AppImportListMode = Extract<
+  AppImportListModeMismatchDetails['list_mode'],
+  'all' | 'agent'
+>
+
+type WithoutListMode<Body> = Body extends unknown ? Omit<Body, 'list_mode'> : never
+
 /** A request body, or a local file: an `.ifpkg` package is uploaded, any other file is read as DSL. */
-export type AppImportSource = PostAppsImportsData['body'] | File
+export type AppImportSource = WithoutListMode<PostAppsImportsData['body']> | File
 
 /** Callbacks are captured when the import starts and reused if it completes after the version confirmation. */
 export type AppImportCallbacks = {
@@ -35,16 +49,19 @@ type PendingImport = {
   id: string
   versions: { importedVersion: string; systemVersion: string }
   callbacks: AppImportCallbacks
-  open: boolean
 }
 
-const toImportBody = async (source: AppImportSource): Promise<PostAppsImportsData['body']> => {
-  if (!(source instanceof File)) return source
-  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source }
-  return { mode: 'yaml-content', yaml_content: await source.text() }
+const toImportBody = async (
+  source: AppImportSource,
+  listMode: AppImportListMode | undefined,
+): Promise<PostAppsImportsData['body']> => {
+  const scope = listMode ? { list_mode: listMode } : {}
+  if (!(source instanceof File)) return { ...source, ...scope }
+  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source, ...scope }
+  return { mode: 'yaml-content', yaml_content: await source.text(), ...scope }
 }
 
-export function useAppImport() {
+export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}) {
   const { t } = useTranslation(['app'], { useSuspense: false })
   const { push } = useRouter()
   const queryClient = useQueryClient()
@@ -56,15 +73,17 @@ export function useAppImport() {
   const importMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: async (source: AppImportSource) =>
-      importRequest.mutateAsync({ body: await toImportBody(source) }),
+      safe<Import, NonNullable<typeof importRequest.error>>(
+        importRequest.mutateAsync({ body: await toImportBody(source, listMode) }),
+      ),
   })
   const confirmMutation = useMutation(
     consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
-  const versionConfirmActionsRef = useRef<AlertDialogActions>(null)
+  const [versionConfirmDialog] = useState(() => createAlertDialogHandle<PendingImport>())
+  const pendingImportRef = useRef<PendingImport | null>(null)
 
   const notifyFailure = (description?: string | null) =>
     toast.error(
@@ -73,6 +92,19 @@ export function useAppImport() {
         description: description || undefined,
       },
     )
+
+  const listModeMismatchMessage = (details?: AppImportListModeMismatchDetails) => {
+    if (!details) return undefined
+    return t(
+      ($) =>
+        $[
+          details.app_mode === 'agent'
+            ? 'newApp.importBelongsInAgents'
+            : 'newApp.importBelongsInStudio'
+        ],
+      { ns: 'app' },
+    )
+  }
 
   const completeImport = async (response: Import, callbacks: AppImportCallbacks) => {
     const { status, app_id, app_mode, permission_keys } = response
@@ -118,25 +150,36 @@ export function useAppImport() {
   const startImport = async (source: AppImportSource, callbacks: AppImportCallbacks = {}) => {
     if (importMutation.isPending) return
 
-    let response: Import
+    let result: Awaited<ReturnType<typeof importMutation.mutateAsync>>
     try {
-      response = await importMutation.mutateAsync(source)
+      result = await importMutation.mutateAsync(source)
     } catch (error) {
       notifyFailure(getErrorMessage(error))
       callbacks.onAbandoned?.()
       return
     }
+    const [error, response, isDefined] = result
+    if (error) {
+      notifyFailure(
+        isDefined && error.code === 'app_import_list_mode_mismatch'
+          ? listModeMismatchMessage(error.data.details)
+          : getErrorMessage(error),
+      )
+      callbacks.onAbandoned?.()
+      return
+    }
 
     if (response.status === DSLImportStatus.PENDING) {
-      setPendingImport({
+      const pending: PendingImport = {
         id: response.id,
         versions: {
           importedVersion: response.imported_dsl_version ?? '',
           systemVersion: response.current_dsl_version ?? '',
         },
         callbacks,
-        open: true,
-      })
+      }
+      pendingImportRef.current = pending
+      versionConfirmDialog.openWithPayload(pending)
       callbacks.onPending?.()
       return
     }
@@ -148,12 +191,13 @@ export function useAppImport() {
     await completeImport(response, callbacks)
   }
 
-  const confirmPendingImport = async () => {
-    if (!pendingImport?.open || confirmMutation.isPending) return
+  const confirmPendingImport = async (payload?: PendingImport) => {
+    const target = payload ?? pendingImportRef.current
+    if (!target || confirmMutation.isPending) return
 
     let response: Import
     try {
-      response = await confirmMutation.mutateAsync({ params: { import_id: pendingImport.id } })
+      response = await confirmMutation.mutateAsync({ params: { import_id: target.id } })
     } catch (error) {
       notifyFailure(getErrorMessage(error))
       return
@@ -163,27 +207,30 @@ export function useAppImport() {
       notifyFailure(response.error)
       return
     }
-    versionConfirmActionsRef.current?.close()
-    await completeImport(response, pendingImport.callbacks)
+    pendingImportRef.current = null
+    versionConfirmDialog.close()
+    await completeImport(response, target.callbacks)
   }
 
   return {
     startImport,
     isImporting: importMutation.isPending,
     /** Drops a pending version confirmation without reporting it as abandoned. */
-    discardPendingImport: () => setPendingImport(null),
+    discardPendingImport: () => {
+      pendingImportRef.current = null
+      versionConfirmDialog.close()
+    },
     /** Props for `DSLConfirmModal`. */
     versionConfirm: {
-      open: pendingImport?.open ?? false,
-      versions: pendingImport?.versions,
+      handle: versionConfirmDialog,
       confirmLoading: confirmMutation.isPending,
-      actionsRef: versionConfirmActionsRef,
       onConfirm: confirmPendingImport,
       onOpenChange: ((nextOpen, details) => {
         if (nextOpen) return
-        setPendingImport((current) => current && { ...current, open: false })
-        if (details.reason !== 'imperative-action') pendingImport?.callbacks.onAbandoned?.()
-      }) satisfies AlertDialogProps['onOpenChange'],
+        const abandoned = pendingImportRef.current
+        pendingImportRef.current = null
+        if (details.reason !== 'imperative-action') abandoned?.callbacks.onAbandoned?.()
+      }) satisfies AlertDialogProps<PendingImport>['onOpenChange'],
     },
   }
 }
