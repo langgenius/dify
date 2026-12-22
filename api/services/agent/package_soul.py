@@ -9,7 +9,7 @@ from models.agent_config_entities import AgentSoulConfig
 from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul, portable_ref
 from services.agent.editing_view import with_hidden_settings
 from services.agent.package_store import PackageSoulFacts
-from services.entities.dsl_entities import SECRET_WITHOUT_VALUE_CODE, TOOL_WITHOUT_ACCOUNT_CODE, DslImportWarning
+from services.entities.dsl_entities import DslImportWarning
 
 
 def keep_hidden_soul_values(saved: AgentSoulConfig, sent: AgentSoulConfig) -> AgentSoulConfig:
@@ -75,9 +75,12 @@ def resolve_package_soul(
         if _needs_reconnecting(tool, shown_tool, in_place=in_place):
             warnings.append(
                 DslImportWarning(
-                    code=TOOL_WITHOUT_ACCOUNT_CODE,
+                    code="agent_tool_authorization_required",
                     path=f"{package_path}.soul.tools.dify_tools.{tool_index}",
-                    message=f"Agent tool {tool_label!r} requires authorization.",
+                    message=(
+                        f"Agent tool {tool_label!r} has no account of its own. It uses the workspace's default "
+                        "account, if there is one."
+                    ),
                     details={
                         "provider": tool.provider or tool.provider_id,
                         "tool_name": tool.tool_name,
@@ -92,7 +95,7 @@ def resolve_package_soul(
         if _needs_reconnecting(secret_ref, shown_secret_ref, in_place=in_place):
             warnings.append(
                 DslImportWarning(
-                    code=SECRET_WITHOUT_VALUE_CODE,
+                    code="agent_secret_required",
                     path=f"{package_path}.soul.env.secret_refs",
                     message=f"Agent secret {secret_name!r} must be configured.",
                     details={"name": secret_name},

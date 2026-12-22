@@ -507,6 +507,25 @@ def test_an_unfinished_agent_can_be_saved_and_says_why_it_cannot_be_published(
         ComposerConfigValidator.validate_publish_payload(payload)
 
 
+def test_a_plain_secret_saved_earlier_is_a_reason_and_not_an_error() -> None:
+    tool = {
+        "provider_type": "plugin",
+        "provider_id": "acme/x/x",
+        "tool_name": "go",
+        "credential_type": "unauthorized",
+        "runtime_parameters": {"api_key": "k"},
+    }
+    payload = ComposerSavePayload.model_validate(
+        {
+            "variant": "agent_app",
+            "agent_soul": {"tools": {"dify_tools": [tool]}},
+            "save_strategy": "save_to_current_version",
+        }
+    )
+
+    assert any("Plaintext secret" in problem for problem in ComposerConfigValidator.publish_problems(payload))
+
+
 def test_an_unapproved_dangerous_command_is_not_even_saved() -> None:
     soul = AgentSoulConfig.model_validate({"tools": {"cli_tools": [{"name": "deploy", "dangerous": True}]}})
 

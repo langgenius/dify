@@ -38,7 +38,6 @@ from services.app.workflow_folder import StepToolDefaults, StepTools, WorkflowFo
 from services.app_in_place import SavedApp
 from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
-from services.entities.dsl_entities import DslImportWarning
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
@@ -1199,16 +1198,65 @@ def test_what_an_agent_step_leaves_out_beside_its_settings_is_kept_and_reads_as_
     }
 
 
-@pytest.mark.parametrize(
-    ("code", "said"),
-    [
-        ("agent_tool_authorization_required", False),
-        ("agent_secret_required", False),
-        ("agent_knowledge_unresolved", True),
-        ("a_code_of_a_later_version", True),
-    ],
-)
-def test_a_save_repeats_no_warning_the_check_already_gave(code: str, said: bool) -> None:
-    warnings = FolderIssue.of_warnings([DslImportWarning(code=code, path="app", message="Left to do")])
+def test_a_step_that_leaves_out_its_version_gets_no_other_agents_approval() -> None:
+    saved = _folder(soul=_soul_with(_APPROVED))
+    document = yaml.safe_load(saved[APP_FILE])
+    nodes = document["workflow"]["graph"]["nodes"]
+    [step] = [node for node in nodes if "agent_binding" in node["data"]]
+    binding = {"binding_type": "inline_agent", "package_ref": "other"}
+    nodes.append({**step, "id": "second", "data": {**step["data"], "agent_binding": binding}})
+    document["agent_packages"]["other"] = {"metadata": {"name": "Other"}, "soul": _soul_with()}
+    skill = {"agents/other/skills/research/SKILL.md": _SKILL_MD}
+    app = _Exports(folder={**saved, **skill, APP_FILE: dump_yaml(document)})
+    saves = _Saves(app=app)
+    nodes[-1]["data"] = {
+        **{key: value for key, value in step["data"].items() if key != "version"},
+        "agent_binding": {"binding_type": "inline_agent", "package_ref": "helper"},
+    }
+    del document["agent_packages"]["other"]
+    document["agent_packages"]["helper"]["soul"] = _soul_with(_SHOWN)
 
-    assert [issue.message for issue in warnings] == (["Left to do"] if said else [])
+    result = _service(app, saves=saves).import_folder(_CONTEXT, _APP_ID, {**saved, APP_FILE: dump_yaml(document)})
+
+    assert [issue.message for issue in result.check.issues if issue.code is FolderIssueCode.FOLDER_INVALID] == [
+        "steps step-1, second share the Agent 'helper', but each step has its own: give each one a package_ref and an "
+        "entry in agent_packages of its own"
+    ]
+    assert saves.saved == []
+
+
+def test_a_roster_link_cannot_be_changed_by_leaving_out_the_version() -> None:
+    saved = _folder()
+    document = yaml.safe_load(saved[APP_FILE])
+    link = {"binding_type": "roster_agent", "agent_id": "agent-1"}
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_binding": link}
+    nodes = document["workflow"]["graph"]["nodes"]
+    nodes.append({"id": "desk", "data": data})
+    app = _Exports(folder={**saved, APP_FILE: dump_yaml(document)})
+    nodes[-1]["data"] = {"type": "agent", "title": "Desk", "agent_binding": {**link, "agent_id": "agent-2"}}
+
+    check = _service(app).check_folder(_CONTEXT, _APP_ID, {**saved, APP_FILE: dump_yaml(document)})
+
+    assert not check.savable
+    assert any("step 'desk' links a roster Agent" in issue.message for issue in check.issues)
+
+
+@pytest.mark.parametrize(("sent", "kept"), [({}, True), ({"workspace_skills": []}, False)])
+def test_shared_skills_left_out_are_kept_with_their_files_and_an_empty_list_drops_them(
+    sent: dict[str, object], kept: bool
+) -> None:
+    path = "agents/helper/workspace_skills/house-style/SKILL.md"
+    document = yaml.safe_load(_app_yaml())
+    package = document["agent_packages"]["helper"]
+    listed = [{"name": "house-style", "display_name": "House style", "description": "Shared", "priority": 0}]
+    package["workspace_skills"] = listed
+    saved = {**_folder(), path: b"Be brief", APP_FILE: dump_yaml(document)}
+    del package["workspace_skills"]
+    package |= sent
+
+    completed = with_hidden_agent_settings({**_folder(), APP_FILE: dump_yaml(document)}, saved)
+
+    assert (path in completed) is kept
+    assert yaml.safe_load(completed[APP_FILE])["agent_packages"]["helper"]["workspace_skills"] == (
+        listed if kept else []
+    )

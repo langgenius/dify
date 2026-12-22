@@ -6,7 +6,7 @@ read, or a graph the console refuses to save, stops a save; publishing stays str
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
@@ -15,8 +15,6 @@ from services.app.package_folder import APP_FILE, FolderProblem
 from services.entities.dsl_entities import (
     DRAFT_FOLLOW_UP_FAILED,
     OLDER_DSL_VERSION_WARNING_CODE,
-    SECRET_WITHOUT_VALUE_CODE,
-    TOOL_WITHOUT_ACCOUNT_CODE,
     DslImportWarning,
 )
 from services.workflow.draft_structure import DraftStructureIssue
@@ -68,7 +66,6 @@ class FolderIssueCode(StrEnum):
 _GRAPH_CODES_STOPPING_A_SAVE: Final = frozenset({IssueCode.GRAPH_INVALID, IssueCode.MODE_INCOMPATIBLE})
 
 # Every other import warning names something of the app a person must connect.
-_SAID_BY_THE_CHECK: Final = frozenset({TOOL_WITHOUT_ACCOUNT_CODE, SECRET_WITHOUT_VALUE_CODE})
 _CODE_OF_WARNING: Final = {
     DRAFT_FOLLOW_UP_FAILED: FolderIssueCode.SAVE_UNFINISHED,
     OLDER_DSL_VERSION_WARNING_CODE: FolderIssueCode.OLDER_VERSION,
@@ -109,11 +106,6 @@ class FolderIssue:
         """What a save warns about, in ``app.yaml``, or in no file for a step after the save that failed."""
         code = _CODE_OF_WARNING.get(warning.code, FolderIssueCode.NEEDS_CONNECTING)
         return cls(code, warning.message, None if code is FolderIssueCode.SAVE_UNFINISHED else APP_FILE)
-
-    @classmethod
-    def of_warnings(cls, warnings: Iterable[DslImportWarning]) -> tuple[FolderIssue, ...]:
-        """What a save warns about that the check of the same folder has not said."""
-        return tuple(cls.of_warning(warning) for warning in warnings if warning.code not in _SAID_BY_THE_CHECK)
 
     @classmethod
     def of_problem(cls, problem: FolderProblem) -> FolderIssue:

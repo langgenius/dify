@@ -188,6 +188,20 @@ def test_a_left_out_list_of_shared_skills_is_kept() -> None:
     assert [skill["name"] for skill in completed["agent_packages"]["agent_1"]["workspace_skills"]] == ["house-style"]
 
 
+def test_what_a_package_leaves_out_beside_its_settings_reads_as_no_change() -> None:
+    empty: dict[str, object] = {"omitted_assets": [], "schema_version": 1, "workspace_skills": []}
+    folder = {path: data for path, data in _folder().items() if not path.startswith("workspace_skills/")}
+    current = _shown({**folder, APP_FILE: _document(package=empty)})
+    document = load_app_document(current)
+    package = document["agent_packages"]["agent_1"]
+    document["agent_packages"]["agent_1"] = {"soul": package["soul"]}
+
+    completed = with_hidden_agent_settings({**current, APP_FILE: dump_yaml(document)}, current)
+
+    assert package.keys() >= empty.keys()
+    assert folder_changes(current, completed) == []
+
+
 def test_the_agents_own_name_and_reference_cannot_be_sent() -> None:
     current = _shown(_folder())
     renamed = load_app_document(current)

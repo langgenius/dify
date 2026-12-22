@@ -90,8 +90,6 @@ class PendingImportOwner(BaseModel):
 # The code of a warning that a step after the committed draft failed; the import itself saved.
 DRAFT_FOLLOW_UP_FAILED: Final = "draft_follow_up_failed"
 OLDER_DSL_VERSION_WARNING_CODE: Final = "dsl_version_older"
-TOOL_WITHOUT_ACCOUNT_CODE: Final = "agent_tool_authorization_required"
-SECRET_WITHOUT_VALUE_CODE: Final = "agent_secret_required"
 
 
 class DslImportWarning(BaseModel):

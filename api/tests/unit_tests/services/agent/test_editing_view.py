@@ -237,7 +237,19 @@ def test_a_parameter_left_out_is_kept_with_its_secret() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["authorization", "Proxy-Authorization", "x-api-key", "apiKey", "API_KEY", "secret-key", "accessToken", "token"],
+    [
+        "authorization",
+        "Proxy-Authorization",
+        "x-api-key",
+        "apiKey",
+        "API_KEY",
+        "secret-key",
+        "accessToken",
+        "token",
+        "github_token",
+        "slackToken",
+        "X-Token",
+    ],
 )
 def test_a_secret_parameter_is_hidden_however_it_is_spelled(name: str) -> None:
     saved = {"model": {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {name: "s3cr3t"}}}
@@ -259,6 +271,24 @@ def test_a_secret_inside_an_edited_parameter_is_kept_and_other_things_left_out_g
     [tool] = with_hidden_settings(saved, sent)["tools"]["dify_tools"]
 
     assert tool["runtime_parameters"] == {"headers": {"authorization": "s3cr3t", "timeout": 2}}
+
+
+@pytest.mark.parametrize(
+    ("endpoints", "named"),
+    [
+        ([{"name": "a", "token": None, "timeout": 10}], []),
+        ([{"name": "a", "token": None, "timeout": 20}], ["model.model_settings.endpoints"]),
+        ([], []),
+    ],
+)
+def test_a_secret_lost_with_an_edited_list_is_named(endpoints: list[object], named: list[str]) -> None:
+    model = {"plugin_id": "p", "model_provider": "m", "model": "x"}
+    secret = {"endpoints": [{"name": "a", "token": "s3cr3t", "timeout": 10}]}
+    saved = {"model": {**model, "model_settings": secret}}
+
+    sent = with_hidden_settings(saved, {"model": {**model, "model_settings": {"endpoints": endpoints}}})
+
+    assert unconnected_settings(saved, sent) == named
 
 
 def test_another_model_keeps_the_account_but_not_the_parameters_of_the_old_one() -> None:

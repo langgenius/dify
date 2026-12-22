@@ -15,6 +15,7 @@ from models.agent import (
     AgentScope,
 )
 from models.agent_config_entities import AgentSoulConfig
+from repositories.agent.agent_drafts import agent_soul_matches_active_config
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_ids
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.version_store import (
@@ -171,8 +172,16 @@ class SQLAlchemyAgentVersionRepository:
             draft.base_snapshot_id = snapshot.id
             draft.home_snapshot_id = snapshot.home_snapshot_id
             draft.updated_by = account_id
-            agent.active_config_is_published = snapshot.id == agent.active_config_snapshot_id
             agent.updated_by = account_id
+            session.flush()
+            # A restore leaves the draft's shared skills as they are, so they may still differ from the live ones.
+            agent.active_config_is_published = agent_soul_matches_active_config(
+                session=session,
+                tenant_id=tenant_id,
+                agent=agent,
+                agent_soul=config,
+                home_snapshot_id=draft.home_snapshot_id,
+            )
             session.flush()
             return AgentVersionRestored(
                 result="success",

@@ -405,18 +405,19 @@ class _FolderForm:
 
     def problems(self, current: Mapping[str, Any], sent: Mapping[str, Any]) -> list[FolderProblem]:
         """What only this form does not let a sent ``app.yaml`` change."""
-        return []
-
-    def with_kept_parts(self, package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
-        """An Agent's sent package with the parts beside its settings that leaving out does not remove.
-
-        Shared skills are not one of them: here leaving the list out drops it, the same as an empty one.
-        """
-        kept = {key: [] if key == _WORKSPACE_SKILLS_KEY else value for key, value in saved.items()}
-        metadata = package.get(_METADATA_KEY, {})
-        if not isinstance(metadata, dict):
-            return {**kept, **package}
-        return {**kept, **package, _METADATA_KEY: {**_mapping(saved.get(_METADATA_KEY)), **metadata}}
+        saved_refs = _saved_refs(sent, current)
+        users: dict[str, list[str]] = {}
+        for user, ref in _agent_users(sent).items():
+            users.setdefault(ref, []).append(str(user))
+        return [
+            FolderProblem(
+                APP_FILE,
+                f"steps {', '.join(steps)} share the Agent {ref!r}, but each step has its own: give each one a "
+                f"{_PACKAGE_REF_KEY} and an entry in {_AGENT_PACKAGES_KEY} of its own",
+            )
+            for ref, steps in users.items()
+            if len(steps) > 1 and ref not in saved_refs
+        ]
 
     def subjects(self, name: str, package: object) -> dict[tuple[str, ...], _Subject]:
         """What a person would name in an Agent's package."""
@@ -485,11 +486,6 @@ class _StandaloneAgentForm(_FolderForm):
         return found
 
     @override
-    def with_kept_parts(self, package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
-        kept = saved.get(_WORKSPACE_SKILLS_KEY)
-        return {_WORKSPACE_SKILLS_KEY: kept, **package} if kept else package
-
-    @override
     def subjects(self, name: str, package: object) -> dict[tuple[str, ...], _Subject]:
         parts = _mapping(package)
         named = {**_mapping(parts.get(_SOUL_KEY)), **{key: parts[key] for key in parts if key != _SOUL_KEY}}
@@ -526,27 +522,54 @@ def shown_folder(folder: Folder) -> dict[str, bytes]:
 def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:
     """``sent`` with the settings each step's Agent hides, or the sent folder leaves out, as ``saved`` has them.
 
-    ``saved`` is the app's ``unpacked_folder``. An Agent that steps with different saved Agents use gets nothing hidden
-    here, as it would reach each of those steps; an import gives each step its own back. A new CLI tool gets its id
-    here, and one sent without its id takes the id of the only saved tool of that name.
-    Precondition: both have a readable ``app.yaml``. A folder with no well-formed Agent comes back as sent.
+    ``saved`` is the app's ``unpacked_folder``. An Agent that steps with different saved Agents use gets nothing, as it
+    would reach each of those steps. A list of shared skills left out comes back with their files. A new CLI tool gets
+    its id here, and one sent without its id takes the id of the only saved tool of that name.
+    Preconditions: both have a readable ``app.yaml``, and the graph of ``sent`` is completed, so that every Agent step
+    is known as one. A folder with no well-formed Agent comes back as sent.
     """
     app, saved_app = load_app_document(sent), load_app_document(saved)
     packages, saved_packages = _mapping(app.get(_AGENT_PACKAGES_KEY)), _saved_packages(app, saved_app)
-    first_packages = _saved_packages(app, load_app_document(shown_folder(saved)), shared=True)
-    form = _form(saved_app)
-
-    def completed_package(package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
-        soul = _completed_soul(package[_SOUL_KEY], _mapping(saved.get(_SOUL_KEY)))
-        return {**form.with_kept_parts(package, saved), _SOUL_KEY: soul}
-
+    if not packages:
+        return dict(sent)
     completed = {
-        ref: completed_package(package, saved_packages.get(ref) or first_packages.get(ref, {}))
+        ref: _completed_package(package, saved_packages.get(ref, {}))
         if isinstance(package, dict) and isinstance(package.get(_SOUL_KEY), dict)
         else package
         for ref, package in packages.items()
     }
-    return {**sent, APP_FILE: dump_yaml({**app, _AGENT_PACKAGES_KEY: completed})} if packages else dict(sent)
+    return {
+        **_kept_shared_skills(packages, saved, saved_refs=_saved_refs(app, saved_app), form=_form(saved_app)),
+        **sent,
+        APP_FILE: dump_yaml({**app, _AGENT_PACKAGES_KEY: completed}),
+    }
+
+
+def _completed_package(package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
+    completed = {**saved, **package}
+    metadata, saved_metadata = completed.get(_METADATA_KEY), saved.get(_METADATA_KEY)
+    if isinstance(metadata, dict) and isinstance(saved_metadata, dict):
+        completed[_METADATA_KEY] = {**saved_metadata, **metadata}
+    completed[_SOUL_KEY] = _completed_soul(package[_SOUL_KEY], _mapping(saved.get(_SOUL_KEY)))
+    return completed
+
+
+def _kept_shared_skills(
+    packages: Mapping[str, Any], saved: Folder, *, saved_refs: Mapping[str, str], form: _FolderForm
+) -> dict[str, bytes]:
+    """The saved shared skill files of each Agent that leaves its list of them out, where the Agent has them now."""
+    shared = f"{PackageSkillScope.WORKSPACE.folder}/"
+    homes = {
+        f"{form.home(saved_refs[ref])}{shared}": f"{form.home(ref)}{shared}"
+        for ref, package in packages.items()
+        if ref in saved_refs and _WORKSPACE_SKILLS_KEY not in _mapping(package)
+    }
+    return {
+        f"{home}{path.removeprefix(saved_home)}": data
+        for saved_home, home in homes.items()
+        for path, data in saved.items()
+        if path.startswith(saved_home)
+    }
 
 
 def unconnected_agent_settings(folder: Folder, saved: Folder) -> dict[str, list[str]]:
@@ -565,23 +588,18 @@ def unconnected_agent_settings(folder: Folder, saved: Folder) -> dict[str, list[
     return {ref: settings for ref, settings in found.items() if settings}
 
 
-def _saved_packages(
-    app: Mapping[str, Any], saved_app: Mapping[str, Any], *, shared: bool = False
-) -> dict[str, dict[str, Any]]:
-    """The saved package of each Agent in ``app``, when everything that uses the Agent used that package.
-
-    With ``shared``, the first one saved for any of its users.
-    """
-    saved_refs = _agent_users(saved_app)
-    packages = _mapping(saved_app.get(_AGENT_PACKAGES_KEY))
-    used: dict[str, list[str | None]] = {}
+def _saved_refs(app: Mapping[str, Any], saved_app: Mapping[str, Any]) -> dict[str, str]:
+    """The saved name of each Agent in ``app``, when everything that uses the Agent used that saved one."""
+    saved_users = _agent_users(saved_app)
+    used: dict[str, set[str | None]] = {}
     for user, ref in _agent_users(app).items():
-        used.setdefault(ref, []).append(saved_refs.get(user))
-    return {
-        ref: _mapping(packages.get(known[0]))
-        for ref, found in used.items()
-        if (known := [saved for saved in found if saved is not None]) and (shared or set(found) == {known[0]})
-    }
+        used.setdefault(ref, set()).add(saved_users.get(user))
+    return {ref: saved for ref, found in used.items() for saved in found if len(found) == 1 and saved is not None}
+
+
+def _saved_packages(app: Mapping[str, Any], saved_app: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    packages = _mapping(saved_app.get(_AGENT_PACKAGES_KEY))
+    return {ref: _mapping(packages.get(saved)) for ref, saved in _saved_refs(app, saved_app).items()}
 
 
 def _completed_soul(sent: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:

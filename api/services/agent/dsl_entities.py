@@ -218,6 +218,12 @@ _SECRET_NAMES: Final = (
 )  # fmt: skip
 
 
+def is_sensitive_name(key: str) -> bool:
+    name = key.lower().replace("-", "").replace("_", "")
+    # Every "..._token" is taken for a secret; a count is "..._tokens".
+    return name.endswith("token") or any(part in name for part in _SECRET_NAMES) or key.lower().endswith("file_id")
+
+
 def strip_sensitive_values(value: Any) -> Any:
     """Remove nested credential, secret, and uploaded-file locators."""
 
@@ -228,9 +234,7 @@ def strip_sensitive_values(value: Any) -> Any:
 
     result: dict[str, Any] = {}
     for key, item in value.items():
-        name = key.lower().replace("-", "").replace("_", "")
-        is_sensitive = name == "token" or any(part in name for part in _SECRET_NAMES) or key.lower().endswith("file_id")
-        result[key] = None if is_sensitive else strip_sensitive_values(item)
+        result[key] = None if is_sensitive_name(key) else strip_sensitive_values(item)
     return result
 
 

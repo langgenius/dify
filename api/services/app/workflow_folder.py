@@ -167,17 +167,19 @@ class WorkflowFolder(FolderKind):
         current = shown_folder(saved_folder)
         sign_ins = self._sign_ins.saved(context, app_id)
         folder, named_accounts = without_accounts_sent(with_kept_app_settings(folder, current), current)
+        sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
+        unreadable = unreadable_parts(sent_graph)
+        tools = self._tools.defaults(context)
+        if not unreadable:
+            # First, because a step that leaves out its type or version is an Agent step only once completed.
+            folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=sign_ins.typed_keys)
         issues = [
             *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
             *account_issues(named_accounts, sign_ins.accounts),
         ]
-        sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
-        unreadable = unreadable_parts(sent_graph)
         if not unreadable:
             folder = with_hidden_agent_settings(folder, saved_folder)
             issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
-            tools = self._tools.defaults(context)
-            folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=sign_ins.typed_keys)
             issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))
             issues.extend(
                 kept_setting_issues(kept_settings(sent_graph, completed=folder_graph(folder), shown=shown_graph))

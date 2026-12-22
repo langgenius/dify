@@ -23,13 +23,13 @@ Only files that belong to the app go in this folder. Keep notes, plans and copie
 
 ## The check answer
 
-Check and import answer the same way; import adds `saved`.
+Check and import answer the same way; import adds `saved`, and may say again what an Agent still needs connected.
 
 - `changes`: what the save changes in the draft. **Read it every time.** If it lists something you did not change, someone else edited the draft: export again into a new folder and redo your edit there. Never import over it.
 - `savable: false`: import refuses the folder. Fix the errors.
 - `valid: false` with `savable: true`: it can be saved, but not run or published as it is.
 - `issues`: each has a `code`, a `severity`, a `message`, and where it is (`path`, `node_id`, `loc`). Fix every `error`. Read every `warning`; these need the human:
-  - `needs_connecting`: an Agent's tool, secret or command is new. A tool then uses the workspace's default account. Tell the human if there is none, and about every secret value or approval they must set in Dify. You see it once, before the first import.
+  - `needs_connecting`: an Agent's tool, secret or command is new. A tool then uses the workspace's default account. Tell the human if there is none, and about every secret value or approval they must set in Dify. The check says so only before the first import.
   - `account_lost`: a step no longer has its account. A person must connect one in Dify.
   - `plugin_missing`, `resource_unavailable`: a plugin, model or tool this workspace lacks or has no key for.
   - `settings_kept`: you changed a step and left settings out, so the saved ones stay. Check that they still fit.

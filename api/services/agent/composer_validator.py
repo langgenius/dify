@@ -285,7 +285,7 @@ class ComposerConfigValidator:
     def _problem(rule: Callable[[], None]) -> str | None:
         try:
             rule()
-        except InvalidComposerConfigError as error:
+        except (InvalidComposerConfigError, PlaintextSecretNotAllowedError) as error:
             return error.description
         return None
 
