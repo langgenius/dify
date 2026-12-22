@@ -61,6 +61,9 @@ from repositories.sqlalchemy_api_workflow_run_repository import WorkflowPauseSto
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
 from services.conversation_variable_updater import ConversationVariableUpdater
+from services.workflow.execution.adapters.pipeline.pipeline_runner import PipelineRunner as AdapterPipelineRunner
+from services.workflow.execution.contracts import PreparedWorkflowRun as AdapterRun
+from services.workflow.execution.contracts import WorkflowRunRunner
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
@@ -76,8 +79,8 @@ class WorkflowRunAgg:
 
     def __init__(
         self,
-        prepared: PreparedWorkflowRun,
-        runner: WorkflowBasedAppRunner,
+        prepared: PreparedWorkflowRun | AdapterRun,
+        runner: WorkflowBasedAppRunner | WorkflowRunRunner,
         pause_state_config: PauseStateLayerConfig | None,
         *,
         workflow_execution_repository: WorkflowExecutionRepository,
@@ -161,7 +164,9 @@ class WorkflowRunAgg:
             self._persistence_layer,
             build_workflow_agent_workspace_retirement_layer(dify_run_context=self._run_context),
         ]
-        if isinstance(prepared.generate_entity, AdvancedChatAppGenerateEntity):
+        if isinstance(prepared, PreparedWorkflowRun) and isinstance(
+            prepared.generate_entity, AdvancedChatAppGenerateEntity
+        ):
             application_layers.append(
                 ConversationVariablePersistenceLayer(ConversationVariableUpdater(session_factory.get_session_maker()))
             )
@@ -200,7 +205,7 @@ class WorkflowRunAgg:
     @staticmethod
     @trace_span(WorkflowAppRunnerHandler)
     def run(
-        runner: WorkflowBasedAppRunner,
+        runner: WorkflowBasedAppRunner | WorkflowRunRunner,
         pause_state_config: PauseStateLayerConfig | None,
         workflow_execution_repository: WorkflowExecutionRepository,
         workflow_node_execution_repository: WorkflowNodeExecutionRepository,
@@ -217,11 +222,13 @@ class WorkflowRunAgg:
                 workflow_node_execution_repository=workflow_node_execution_repository,
             )
         except ValueError as error:
-            if isinstance(runner, PipelineRunner):
+            if isinstance(runner, (PipelineRunner, AdapterPipelineRunner)):
                 runner.report_preparation_failure(str(error))
             raise
         with closing(aggregate.iter_events()) as events:
             for event in events:
+                # Each entry is returned by the runner that receives it. The legacy
+                # runner requires the concrete entry behind the shared protocol.
                 runner.handle_event(
                     prepared.entry,
                     event,

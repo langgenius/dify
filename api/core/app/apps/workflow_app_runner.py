@@ -2,7 +2,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
@@ -74,6 +74,7 @@ from core.workflow.variable_pool_initializer import add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
 from core.workflow.workflow_run_outputs import project_node_outputs_for_workflow_run
 from enums.human_input import HumanInputFormStatus
+from graphon.engine import Engine
 from graphon.engine.layer import Layer
 from graphon.engine_events import (
     EngineEvent,
@@ -196,6 +197,13 @@ def _merge_container_metadata(
     # Keep lifecycle details and ancestor ownership together, preserving the
     # existing node-result precedence when both sources contain the same key.
     return {**lifecycle_metadata, **node_metadata}
+
+
+class WorkflowEventEntry(Protocol):
+    """Event publication reads the engine shared by both workflow entry implementations."""
+
+    @property
+    def graph_engine(self) -> Engine: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -566,7 +574,7 @@ class WorkflowBasedAppRunner:
 
     def publish_human_input_results(
         self,
-        workflow_entry: WorkflowEntry,
+        workflow_entry: WorkflowEventEntry,
         # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         pending_forms: Mapping[str, HitlRequired],
         forms: Mapping[str, HumanInputFormRecord],
@@ -617,7 +625,7 @@ class WorkflowBasedAppRunner:
 
     def handle_event(
         self,
-        workflow_entry: WorkflowEntry,
+        workflow_entry: WorkflowEventEntry,
         event: EngineEvent,
         *,
         node_run_index: int = 1,

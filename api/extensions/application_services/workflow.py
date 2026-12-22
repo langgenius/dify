@@ -33,7 +33,8 @@ from services.workflow.execution.ports import (
 )
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
+    from services.file_service import FileService
+    from services.workflow.execution.contracts import WorkflowRunDriver
 
 
 class _SessionBoundWorkflowToolInvoker(WorkflowToolInvoker):
@@ -71,6 +72,7 @@ class _SessionBoundWorkflowToolInvoker(WorkflowToolInvoker):
 
 @dataclass(frozen=True)
 class WorkflowExecutionDependencies:
+    files: FileService
     execution_driver: WorkflowRunDriver
     history: ConversationHistory
     attachments: RetrieverAttachments
@@ -118,14 +120,17 @@ def build_workflow_execution_dependencies(
     from repositories.workflow.conversation_variable_repository import WorkflowConversationVariableRepository
     from repositories.workflow.factory import WorkflowRepositoryFactory
     from repositories.workflow.runtime_context_repository import WorkflowRuntimeContextRepository
+    from services.file_adapters import build_file_service
     from services.workflow.execution.adapters.events import enqueue_human_input_notifications
     from services.workflow.execution.adapters.human_input_events import enrich_graph_pause_reasons
     from services.workflow_run_agg import WorkflowRunAgg
 
+    files = build_file_service(session_factory=database_client)
     records = AppGenerationRepository(database_client)
     human_form_reader = HumanInputFormSubmissionRepository(sessions=database_client)
     workflow_tools = WorkflowToolRepository(database_client)
     return WorkflowExecutionDependencies(
+        files=files,
         execution_driver=WorkflowRunAgg.run,
         history=records,
         attachments=SQLAlchemySegmentRepository(session_factory=database_client),
@@ -156,6 +161,8 @@ def build_workflow_execution_dependencies(
             WorkflowRepositoryFactory.create_workflow_execution_repository, session_factory=database_client
         ),
         node_writer=partial(
-            WorkflowRepositoryFactory.create_workflow_node_execution_repository, session_factory=database_client
+            WorkflowRepositoryFactory.create_workflow_node_execution_repository,
+            session_factory=database_client,
+            files=files,
         ),
     )

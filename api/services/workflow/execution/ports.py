@@ -22,11 +22,12 @@ from services.workflow.contracts import WorkflowSnapshot
 from services.workflow.execution.node_queries import ConversationHistory, DatasourceCredentials, RetrieverAttachments
 
 if TYPE_CHECKING:
-    from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
     from core.tools.__base.tool import Tool
     from core.tools.entities.tool_entities import ToolInvokeMessage
     from core.workflow.nodes.human_input.pause_reason import PauseReason
+    from services.file_service import FileService
+    from services.workflow.execution.contracts import WorkflowRunDriver
     from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 
 
@@ -111,6 +112,8 @@ class WorkflowToolInvoker(Protocol):
 class WorkflowRuntime(Protocol):
     """Capabilities needed to execute a graph, including nested Workflow Tools."""
 
+    @property
+    def files(self) -> FileService: ...
     @property
     def execution_driver(self) -> WorkflowRunDriver: ...
 

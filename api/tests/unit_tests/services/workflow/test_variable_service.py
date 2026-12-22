@@ -70,9 +70,7 @@ def test_core_saver_and_loader_use_injected_database_without_open_transactions_d
     monkeypatch.setattr(storage, "load", download)
     monkeypatch.setattr(storage, "delete", delete)
     variables = build_workflow_variable_service(database_client=factory)
-    generator = AppInputAdapter(
-        draft_variable_loader=variables.workflow_loader, draft_variable_saver=variables.saver_factory
-    )
+    generator = AppInputAdapter(draft_variable_saver=variables.saver_factory)
     account = make_account()
     workflow = make_workflow()
     workflow.conversation_variables = [StringVariable(name="greeting", value="hello")]
