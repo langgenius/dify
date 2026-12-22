@@ -44,7 +44,7 @@ test('native TS 7.1 LSP: operation completions, hover, definition into YAML, liv
   )
   const rpc = rpcProcess(
     process.execPath,
-    [join(root, 'node_modules/typescript/bin/tsc'), '--lsp', '--stdio'],
+    [join(root, '../../node_modules/tsrs/bin/tsrs'), '--lsp', '--stdio'],
     root,
   )
   const uri = pathToFileURL(join(dir, 'index.ts')).href

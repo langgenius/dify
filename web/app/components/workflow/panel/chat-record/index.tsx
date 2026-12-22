@@ -133,7 +133,7 @@ const ChatRecord = () => {
                 setSelectedMessage({ appId, conversationId: currentConversationID, messageId })
               }
               noSpacing
-              chatAnswerContainerInner="pr-2!"
+              chatAnswerContainerInner="pe-2!"
             />
           </div>
         </>

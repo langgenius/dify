@@ -20,7 +20,6 @@ import InstallFromMarketplace from './install-from-marketplace'
 
 type DataSourcePageProps = {
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onOpenMarketplace?: () => void
   stickyToolbar?: boolean
 }
 
@@ -54,7 +53,7 @@ function DataSourceListSkeleton() {
   )
 }
 
-const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSourcePageProps) => {
+const DataSourcePage = ({ layout, stickyToolbar }: DataSourcePageProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const queryClient = useQueryClient()
   const renderI18nObject = useRenderI18nObject()
@@ -180,7 +179,6 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
           marketplace={marketplace}
           providers={dataSources}
           searchText={searchText}
-          onOpenMarketplace={onOpenMarketplace}
         />
       )}
     </>

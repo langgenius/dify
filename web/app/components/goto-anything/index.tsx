@@ -74,11 +74,7 @@ export function GotoAnything() {
   return (
     <>
       <Dialog handle={gotoAnythingDialogHandle}>
-        <DialogContent
-          initialFocus={dialogInputRef}
-          className="w-140 data-open:transition-none"
-          backdropProps={{ className: 'bg-background-overlay-alt data-open:transition-none' }}
-        >
+        <DialogContent initialFocus={dialogInputRef} className="w-140 data-open:transition-none">
           <DialogTitle className="sr-only">{searchTitle}</DialogTitle>
           <SearchSession
             surface="dialog"
@@ -100,7 +96,7 @@ export function GotoAnything() {
       >
         <DrawerVirtualKeyboardProvider>
           <DrawerPortal>
-            <DrawerBackdrop className="bg-background-overlay-alt" />
+            <DrawerBackdrop />
             <DrawerViewport>
               <DrawerPopup
                 initialFocus={drawerInputRef}

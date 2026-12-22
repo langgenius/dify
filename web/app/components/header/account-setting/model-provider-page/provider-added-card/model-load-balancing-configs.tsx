@@ -169,7 +169,7 @@ const ModelLoadBalancingConfigs = ({
     <>
       <div
         className={cn(
-          'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
+          'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
           withSwitch || !draftConfig.enabled
             ? 'border-components-panel-border'
             : 'border-util-colors-blue-blue-600',

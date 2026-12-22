@@ -36,7 +36,6 @@ from core.plugin.entities.request import (
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import (
     InvokeConnectionError,
     InvokeRateLimitError,
@@ -601,7 +600,8 @@ class PluginDownloadFileRequestApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, payload: RequestRequestDownloadFile):
+    @with_session(write=False)
+    def post(self, session: Session, payload: RequestRequestDownloadFile):
         """Adapt a shared file request result to the Plugin backward contract.
 
         ``FileRequestService`` rebuilds the caller's ``FileAccessScope`` and
@@ -609,7 +609,7 @@ class PluginDownloadFileRequestApi(Resource):
         the Plugin-selected external or internal files base URL, then returns
         the existing backward-invocation envelope.
         """
-        tenant_model = db.session.get(Tenant, payload.tenant_id)
+        tenant_model = session.get(Tenant, payload.tenant_id)
         if tenant_model is None:
             raise ValueError("tenant not found")
 

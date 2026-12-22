@@ -163,7 +163,14 @@ const DatasetDetailLayout = (props: IAppDetailLayoutProps) => {
     shouldRedirectUnauthorizedRoute
   const documentTitleOwnedByChild = isDocumentDetailPath(pathname) && !shouldShowLoading
   const content = shouldShowLoading ? (
-    <LoadingPlaceholder className="h-full" />
+    <LoadingPlaceholder
+      className={cn(
+        'grow',
+        !isPipelinePage &&
+          !isHitTestingPath &&
+          'my-1 me-1 h-auto w-auto rounded-lg bg-components-panel-bg',
+      )}
+    />
   ) : (
     <div
       className={cn(

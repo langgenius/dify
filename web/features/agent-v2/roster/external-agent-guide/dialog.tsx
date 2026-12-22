@@ -25,10 +25,10 @@ import {
   InputGroupInput,
 } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import dynamic from 'next/dynamic'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import dynamic from '@/next/dynamic'
 import { useExternalAgentGuideTracking } from './analytics'
 import { sampleAgent } from './sample'
 

@@ -1,5 +1,5 @@
 import type { CamelCase, Replace } from 'string-ts'
-import { createEnv } from '@t3-oss/env-nextjs'
+import { createEnv } from '@t3-oss/env-core'
 import { concat, kebabCase, length, slice } from 'string-ts'
 import * as z from 'zod'
 import { isClient, isServer } from './utils/client'
@@ -79,6 +79,7 @@ const clientSchema = {
   NEXT_PUBLIC_DISABLE_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
+  NEXT_PUBLIC_ENABLE_AGENTATION: coercedBoolean.default(true),
   /**
    * Enable preview features that are still in development.
    * Currently gates the `/create` and `/refine` slash commands in the
@@ -190,10 +191,6 @@ export const env = createEnv({
      * Maximum length of segmentation tokens for indexing
      */
     INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: coercedNumber.default(4000),
-    /**
-     * Disable Next.js Telemetry (https://nextjs.org/telemetry)
-     */
-    NEXT_TELEMETRY_DISABLED: coercedBoolean.optional(),
     PORT: coercedNumber.default(3000),
     /**
      * The timeout for the text generation in millisecond
@@ -208,8 +205,24 @@ export const env = createEnv({
      */
     WORKFLOW_GENERATION_TIMEOUT_MS: coercedNumber.default(180000),
   },
+  clientPrefix: CLIENT_ENV_PREFIX,
+  isServer,
   client: clientSchema,
-  experimental__runtimeEnv: {
+  runtimeEnvStrict: {
+    CONSOLE_API_URL: isServer ? process.env.CONSOLE_API_URL : undefined,
+    SERVER_CONSOLE_API_URL: isServer ? process.env.SERVER_CONSOLE_API_URL : undefined,
+    INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH: isServer
+      ? process.env.INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
+      : undefined,
+    PORT: isServer ? process.env.PORT : undefined,
+    TEXT_GENERATION_TIMEOUT_MS: isServer ? process.env.TEXT_GENERATION_TIMEOUT_MS : undefined,
+    WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: isServer
+      ? process.env.WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET
+      : undefined,
+    WEBAPP_ACCESS_PREFLIGHT_URL: isServer ? process.env.WEBAPP_ACCESS_PREFLIGHT_URL : undefined,
+    WORKFLOW_GENERATION_TIMEOUT_MS: isServer
+      ? process.env.WORKFLOW_GENERATION_TIMEOUT_MS
+      : undefined,
     NEXT_PUBLIC_ALLOW_EMBED: isServer
       ? process.env.NEXT_PUBLIC_ALLOW_EMBED
       : getRuntimeEnv('allowEmbed'),
@@ -256,6 +269,9 @@ export const env = createEnv({
     NEXT_PUBLIC_ENABLE_AGENT_V2: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
       : getRuntimeEnv('enableAgentV2'),
+    NEXT_PUBLIC_ENABLE_AGENTATION: isServer
+      ? process.env.NEXT_PUBLIC_ENABLE_AGENTATION
+      : getRuntimeEnv('enableAgentation'),
     NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW
       : getRuntimeEnv('enableFeaturePreview'),
