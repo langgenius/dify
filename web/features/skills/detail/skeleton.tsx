@@ -74,17 +74,17 @@ export function SkillDetailSkeleton() {
         aria-hidden
         className="relative my-1 me-1 flex w-99 shrink-0 flex-col overflow-hidden rounded-lg inset-ring-[0.5px] inset-ring-divider-subtle"
       >
-        <div className="pointer-events-none absolute inset-0 z-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2" />
-        <SkillBuilderGridTexture className="pointer-events-none absolute inset-s-0 top-0 z-2" />
-        <SkillBuilderGridTexture className="pointer-events-none absolute inset-s-0 bottom-0 z-1 origin-center scale-y-[-1]" />
-        <div className="relative z-10 flex h-12 shrink-0 items-center justify-between px-4">
+        <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2" />
+        <SkillBuilderGridTexture className="pointer-events-none absolute inset-s-0 bottom-0 origin-center scale-y-[-1]" />
+        <SkillBuilderGridTexture className="pointer-events-none absolute inset-s-0 top-0" />
+        <div className="relative flex h-12 shrink-0 items-center justify-between px-4">
           <SkeletonRectangle className="my-0 h-3 w-24 rounded-md opacity-20" />
           <div className="flex gap-2">
             <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
             <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
           </div>
         </div>
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col px-4 pb-4">
+        <div className="relative flex min-h-0 flex-1 flex-col px-4 pb-4">
           <div className="flex flex-1 flex-col items-center justify-center gap-3">
             <SkeletonRectangle className="my-0 size-12 rounded-2xl opacity-20" />
             <SkeletonRectangle className="my-0 h-3 w-52 max-w-full rounded-md opacity-20" />
