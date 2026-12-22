@@ -1,14 +1,4 @@
 {
-  "packages/dify-ui-docs/content/components/alert-dialog/demos/pending.tsx": {
-    "react/invariant": {
-      "count": 1
-    }
-  },
-  "packages/dify-ui-docs/content/components/dialog/demos/async-close.tsx": {
-    "react/invariant": {
-      "count": 1
-    }
-  },
   "packages/dify-ui-docs/src/ui/api-reference.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -1353,11 +1343,6 @@
   },
   "web/app/components/base/markdown-blocks/mermaid-diagram/diagram-preview.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/markdown-blocks/mermaid-diagram/use-diagram.ts": {
-    "react/invariant": {
       "count": 1
     }
   },
@@ -5345,11 +5330,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/external-agent/overview/test-run/use-test-files.ts": {
-    "react/invariant": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/external-agent/workflow-preview/__tests__/preview-browser-canvas.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5708,11 +5688,6 @@
   },
   "web/features/new-rag/sources/setup/fields.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/sources/setup/initial-github-tree-preview.tsx": {
-    "react/invariant": {
       "count": 1
     }
   },

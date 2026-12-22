@@ -222,9 +222,9 @@ catalog:
   vfile: 6.0.3
   # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plugin-inspect: 12.1.0
-  vite-plus: 1.10.0
+  vite-plus: 1.11.1
   vitest: 5.1.2
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0
