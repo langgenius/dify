@@ -1600,6 +1600,19 @@ export const zMessageFile = z.object({
 })
 
 /**
+ * AgentAppReferenceResponse
+ */
+export const zAgentAppReferenceResponse = z.object({
+  agent_id: z.string(),
+  app_icon: z.string().nullish(),
+  app_icon_background: z.string().nullish(),
+  app_icon_type: z.string().nullish(),
+  app_id: z.string(),
+  app_name: z.string(),
+  app_updated_at: z.int().nullish(),
+})
+
+/**
  * AgentReferencingWorkflowResponse
  */
 export const zAgentReferencingWorkflowResponse = z.object({
@@ -1619,6 +1632,7 @@ export const zAgentReferencingWorkflowResponse = z.object({
  * AgentReferencingWorkflowsResponse
  */
 export const zAgentReferencingWorkflowsResponse = z.object({
+  agent_app_references: z.array(zAgentAppReferenceResponse).optional(),
   data: z.array(zAgentReferencingWorkflowResponse).optional(),
 })
 
@@ -2933,6 +2947,7 @@ export const zModelConfigPartial = z.object({
 export const zAgentAppPartial = z.object({
   access_mode: zWebAppAccessMode.nullish(),
   active_config_is_published: z.boolean().optional().default(false),
+  agent_app_references: z.array(zAgentAppReferenceResponse).optional(),
   app_id: z.string().nullish(),
   author_name: z.string().nullish(),
   backing_app_id: z.string().nullish(),
@@ -4721,6 +4736,7 @@ export const zMessageInfiniteScrollPaginationResponse = z.object({
 export const zAgentAppPartialWritable = z.object({
   access_mode: zWebAppAccessMode.nullish(),
   active_config_is_published: z.boolean().optional().default(false),
+  agent_app_references: z.array(zAgentAppReferenceResponse).optional(),
   app_id: z.string().nullish(),
   author_name: z.string().nullish(),
   backing_app_id: z.string().nullish(),
