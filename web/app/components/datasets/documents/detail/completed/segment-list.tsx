@@ -2,10 +2,10 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
+import type { Ref } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChunkingMode } from '@/models/datasets'
@@ -46,7 +46,7 @@ const SegmentList = ({
   embeddingAvailable,
   onClearFilter,
 }: ISegmentListProps & {
-  ref: React.Ref<HTMLDivElement>
+  ref: Ref<HTMLDivElement>
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
   const docForm = useDocumentContext((s) => s.docForm)
@@ -81,12 +81,11 @@ const SegmentList = ({
     >
       {items.map((segItem) => {
         const isLast = items[items.length - 1]!.id === segItem.id
-        const segmentIndexFocused =
-          currSegment?.segInfo?.id === segItem.id ||
-          (!currSegment && currChildChunk?.childChunkInfo?.segment_id === segItem.id)
-        const segmentContentFocused =
-          currSegment?.segInfo?.id === segItem.id ||
-          currChildChunk?.childChunkInfo?.segment_id === segItem.id
+        const segmentFocused = currSegment?.showModal && currSegment.segInfo?.id === segItem.id
+        const childChunkFocused =
+          currChildChunk?.showModal && currChildChunk.childChunkInfo?.segment_id === segItem.id
+        const segmentIndexFocused = segmentFocused || (!currSegment && childChunkFocused)
+        const segmentContentFocused = segmentFocused || childChunkFocused
         return (
           <div key={segItem.id} className="flex items-start gap-x-2">
             <Checkbox

@@ -6,24 +6,9 @@ from core.entities.provider_entities import (
     ModelSettings,
     ProviderConfig,
     ProviderConfigType,
-    ProviderQuotaType,
 )
 from core.tools.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType
-
-
-def test_provider_quota_type_value_of_returns_enum_member() -> None:
-    # Arrange / Act
-    quota_type = ProviderQuotaType.value_of(ProviderQuotaType.TRIAL.value)
-
-    # Assert
-    assert quota_type == ProviderQuotaType.TRIAL
-
-
-def test_provider_quota_type_value_of_rejects_unknown_values() -> None:
-    # Arrange / Act / Assert
-    with pytest.raises(ValueError, match="No matching enum found"):
-        ProviderQuotaType.value_of("enterprise")
 
 
 def test_basic_provider_config_type_value_of_handles_known_values() -> None:

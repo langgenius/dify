@@ -1,14 +1,12 @@
 'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
-import type { FC } from 'react'
 import type { WorkflowRunSnapshot } from '../workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { AppSourceType } from '@/service/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
-import { useCallback } from 'react'
-import * as React from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import TextGenerationRes from '@/app/components/app/text-generate/item'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -49,7 +47,7 @@ type IResultProps = {
   ) => void
   hideInlineStopButton?: boolean
 }
-const Result: FC<IResultProps> = ({
+const Result = ({
   runSnapshot,
   onTaskStart,
   isWorkflow,
@@ -75,7 +73,7 @@ const Result: FC<IResultProps> = ({
   onRunStart,
   onRunControlChange,
   hideInlineStopButton = false,
-}) => {
+}: IResultProps) => {
   const { t } = useTranslation(['share', 'appDebug', 'common', 'workflow'])
   const notify = useCallback(({ type, message }: { type: ToastType; message: string }) => {
     toast(message, { type })
@@ -179,4 +177,4 @@ const Result: FC<IResultProps> = ({
     </>
   )
 }
-export default React.memo(Result)
+export default memo(Result)

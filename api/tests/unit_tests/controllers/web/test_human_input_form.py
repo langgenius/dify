@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
@@ -52,15 +51,9 @@ def app() -> Flask:
 
 
 @pytest.fixture
-def database_session(
-    sqlite_session: Session,
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Session:
-    """Bind controller database access to the shared SQLite session."""
+def database_session(sqlite_session: Session) -> Session:
+    """Return the shared SQLite session bound to core.db.session_factory."""
 
-    database = SimpleNamespace(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(human_input_module, "db", database)
     return sqlite_session
 
 
@@ -104,15 +97,20 @@ def _persist_app_site(session: Session, *, include_site: bool = True) -> tuple[T
     return tenant, app_model, site
 
 
-def _public_form(recipient_type: RecipientType) -> Form:
+def _public_form(
+    recipient_type: RecipientType,
+    *,
+    tenant_id: str = "tenant-id",
+    app_id: str = "app-id",
+) -> Form:
     expiration = datetime(2099, 1, 1, tzinfo=UTC)
     return Form(
         HumanInputFormRecord(
             form_id="form-id",
             workflow_run_id=None,
             node_id="node-id",
-            tenant_id="tenant-id",
-            app_id="app-id",
+            tenant_id=tenant_id,
+            app_id=app_id,
             form_kind=HumanInputFormKind.DELIVERY_TEST,
             definition=FormDefinition(form_content="Approve", rendered_content="Approve", expiration_time=expiration),
             rendered_content="Approve",
@@ -515,7 +513,7 @@ def test_get_form_raises_forbidden_when_tenant_archived(
     ],
 )
 def test_submit_form_accepts_public_tokens(
-    monkeypatch: pytest.MonkeyPatch, app: Flask, sqlite_engine: Engine, recipient_type: RecipientType
+    monkeypatch: pytest.MonkeyPatch, app: Flask, recipient_type: RecipientType
 ) -> None:
     """Web, email, and temporary Backstage links can submit through the public API."""
 
@@ -527,7 +525,6 @@ def test_submit_form_accepts_public_tokens(
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
     monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
-    monkeypatch.setattr(human_input_module, "db", SimpleNamespace(engine=sqlite_engine))
 
     with app.test_request_context(
         "/api/form/human_input/token-1",
@@ -595,7 +592,7 @@ def test_get_form_rate_limited(monkeypatch: pytest.MonkeyPatch, app: Flask) -> N
     service_mock.get_form_by_token.assert_not_called()
 
 
-def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask, sqlite_engine: Engine) -> None:
+def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask) -> None:
     class _FakeForm:
         recipient_type = RecipientType.STANDALONE_WEB_APP
         pass
@@ -609,7 +606,6 @@ def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask, sq
     service_mock.get_form_by_token.return_value = form
     service_mock.ensure_form_active.side_effect = FormExpiredError("form-id")
     monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
-    monkeypatch.setattr(human_input_module, "db", SimpleNamespace(engine=sqlite_engine))
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         with pytest.raises(FormExpiredError):
@@ -650,3 +646,46 @@ def test_public_mutations_reject_console_tokens(
         api = HumanInputFormApi() if endpoint == "submit" else HumanInputFormUploadTokenApi()
         with pytest.raises(NotFoundError):
             api.post("token-1")
+
+
+def test_get_app_site_from_form_resolves_app_site_and_tenant_via_session_factory(
+    database_session: Session,
+) -> None:
+    """Helper resolves App, Site, and active Tenant in one short-lived session_factory session."""
+
+    tenant, app_model, site = _persist_app_site(database_session)
+    assert site is not None
+    form = _public_form(
+        RecipientType.STANDALONE_WEB_APP,
+        tenant_id=tenant.id,
+        app_id=app_model.id,
+    )
+
+    resolved_app, resolved_site, resolved_tenant = human_input_module._get_app_site_from_form(form)
+
+    assert resolved_app.id == app_model.id
+    assert resolved_site.id == site.id
+    assert resolved_tenant.id == tenant.id
+    assert resolved_tenant.plan == "basic"
+
+
+def test_get_app_site_from_form_rejects_missing_or_mismatched_app(database_session: Session) -> None:
+    """Helper raises NotFoundError when App is absent or belongs to another tenant."""
+
+    _, app_model, _ = _persist_app_site(database_session)
+    missing_app_form = _public_form(
+        RecipientType.STANDALONE_WEB_APP,
+        tenant_id=app_model.tenant_id,
+        app_id=str(uuid4()),
+    )
+    mismatched_tenant_form = _public_form(
+        RecipientType.STANDALONE_WEB_APP,
+        tenant_id=str(uuid4()),
+        app_id=app_model.id,
+    )
+
+    with pytest.raises(NotFoundError):
+        human_input_module._get_app_site_from_form(missing_app_form)
+
+    with pytest.raises(NotFoundError):
+        human_input_module._get_app_site_from_form(mismatched_tenant_form)

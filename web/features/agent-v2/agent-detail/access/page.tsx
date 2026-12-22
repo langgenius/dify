@@ -68,8 +68,11 @@ export function AgentAccessPage({ agentId }: AgentAccessPageProps) {
       </header>
 
       <ScrollArea className="min-h-0 flex-1 overflow-hidden">
-        <ScrollAreaViewport>
-          <ScrollAreaContent className="px-6 pt-2 pb-8">
+        <ScrollAreaViewport className="overscroll-contain" style={{ overflowX: 'hidden' }}>
+          <ScrollAreaContent
+            className="min-h-full w-full max-w-full px-6 pt-2 pb-8"
+            style={{ minWidth: 0 }}
+          >
             <div className="w-full min-w-0 space-y-6">
               <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
                 <WebAppAccessCard

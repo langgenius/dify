@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { toast } from '@/app/notifications'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { createRagPipelineSliceSlice } from '../../store'
+import { prepareNewPipeline } from '../../utils/imported-draft'
 import { usePipelineInit } from '../use-pipeline-init'
 
 const mockFetchWorkflowDraft = vi.fn()
@@ -69,7 +71,9 @@ const renderPipelineInit = ({ dataset }: { dataset?: DataSet } = { dataset: know
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
     injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     wrapper: ({ children }: { children: ReactNode }) => (
-      <DatasetDetailContext.Provider value={{ dataset }}>{children}</DatasetDetailContext.Provider>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+        {children}
+      </ContextSelectorProvider>
     ),
   })
 
@@ -77,6 +81,21 @@ describe('usePipelineInit', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockFetchWorkflowDraft.mockResolvedValue(createDraft())
+  })
+
+  it('reuses the imported draft only on the first opening of the new pipeline', async () => {
+    mockFetchWorkflowDraft.mockResolvedValueOnce(createDraft({ hash: 'imported' }))
+    await prepareNewPipeline('test-pipeline-id', async () => true)
+    const first = renderPipelineInit()
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+    expect(first.store.getState().syncWorkflowDraftHash).toBe('imported')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledOnce()
+    first.unmount()
+
+    const second = renderPipelineInit()
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+    expect(second.store.getState().syncWorkflowDraftHash).toBe('test-hash')
+    expect(mockFetchWorkflowDraft).toHaveBeenCalledTimes(2)
   })
 
   it('shows the dataset name and icon in the pipeline editor', () => {

@@ -1,12 +1,12 @@
 import type { MyPermissionsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
+import { consoleQueryKey } from './operation-hooks'
 
 const currentWorkspacePermissionsQueryKey = consoleQueryKey(
   'workspaces.current.rbac.myPermissions.get',
 )
 
-const createWorkspacePermissionsFixture = (
+export const createWorkspacePermissionsFixture = (
   permissionKeys: readonly string[] = [],
 ): MyPermissionsResponse => ({
   workspace: {

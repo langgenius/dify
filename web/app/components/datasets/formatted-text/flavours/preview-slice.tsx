@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SliceProps } from './type'
 // oxlint-disable-next-line no-restricted-imports -- Multi-line inline slice tooltips require Floating UI inline() middleware and move-aware hover positioning not exposed by Dify UI Tooltip.
 import {
@@ -22,7 +22,7 @@ type PreviewSliceProps = SliceProps<{
   dividerClassName?: string
 }>
 
-export const PreviewSlice: FC<PreviewSliceProps> = (props) => {
+export const PreviewSlice = (props: PreviewSliceProps) => {
   const { label, className, text, tooltip, labelInnerClassName, dividerClassName, ...rest } = props
   const [tooltipOpen, setTooltipOpen] = useState(false)
   const { refs, floatingStyles, context } = useFloating({

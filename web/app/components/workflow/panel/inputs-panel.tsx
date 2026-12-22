@@ -13,12 +13,12 @@ import FormItem from '../nodes/_base/components/before-run-form/form-item'
 import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, InputVarType, WorkflowRunningStatus } from '../types'
 
-type Props = Readonly<{
+type Props = {
   onRun: () => void
   beforeRun?: () => Promise<boolean>
   preparingRun?: boolean
   disabled?: boolean
-}>
+}
 
 const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false }: Props) => {
   const { t } = useTranslation(['workflow'])

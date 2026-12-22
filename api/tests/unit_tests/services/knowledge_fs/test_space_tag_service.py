@@ -12,7 +12,7 @@ from models.knowledge_fs import (
     KnowledgeFSSpaceTagBinding,
 )
 from models.model import Tag
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.space_tag_service import (
     KnowledgeFSSpaceTagService,
     KnowledgeFSSpaceTagValidationError,

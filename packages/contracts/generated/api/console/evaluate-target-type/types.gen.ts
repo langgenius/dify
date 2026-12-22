@@ -252,7 +252,9 @@ export type PostByEvaluateTargetTypeByEvaluateTargetIdDatasetTemplateDownloadDat
     evaluate_target_id: string
     evaluate_target_type: string
   }
-  query?: never
+  query?: {
+    locale?: string
+  }
   url: '/{evaluate_target_type}/{evaluate_target_id}/dataset-template/download'
 }
 

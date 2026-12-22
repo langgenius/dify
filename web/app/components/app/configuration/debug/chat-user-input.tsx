@@ -4,6 +4,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -11,16 +12,14 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { useEffect, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 
-type Props = Readonly<{
+type Props = {
   inputs: Inputs
-}>
+}
 
 function formatChatInputValue(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
@@ -31,7 +30,7 @@ function formatChatInputValue(value: unknown): string {
 const ChatUserInput = ({ inputs }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const baseId = useId()
-  const { modelConfig, setInputs, canTestAndRun = false } = useContext(ConfigContext)
+  const { modelConfig, setInputs, canTestAndRun = false } = useDebugConfigurationContext()
   const debugInputReadonly = !canTestAndRun
 
   const promptVariables = modelConfig.configs.prompt_variables.filter(({ key, name }) => {
@@ -137,10 +136,11 @@ const ChatUserInput = ({ inputs }: Props) => {
                       handleInputValueChange(key, nextValue)
                     }}
                   >
-                    <SelectTrigger aria-labelledby={`${baseId}-${key}-label`} className="w-full">
+                    <SelectTrigger aria-labelledby={`${baseId}-${key}-label`}>
                       <SelectValue
                         placeholder={t(($) => $['placeholder.select'], { ns: 'common' })}
                       />
+                      <SelectIcon />
                     </SelectTrigger>
                     <SelectContent>
                       {(options || []).map((option) => (

@@ -2,10 +2,10 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ViewWorkflowHistory from '@/app/components/workflow/header/view-workflow-history'
 import { useWorkflowHistoryStore } from '@/app/components/workflow/workflow-history-store'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import TipPopup from '../operator/tip-popup'
+import ViewWorkflowHistory from './view-workflow-history'
 
 type UndoRedoProps = { handleUndo: () => void; handleRedo: () => void }
 function UndoRedo({ handleUndo, handleRedo }: UndoRedoProps) {

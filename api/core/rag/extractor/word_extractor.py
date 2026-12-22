@@ -9,7 +9,7 @@ import os
 import re
 import tempfile
 from contextlib import closing
-from typing import override
+from typing import Protocol, override
 from urllib.parse import urlparse
 
 from docx import Document as DocxDocument
@@ -18,6 +18,7 @@ from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
+from httpx import Response
 
 from core.file import remote_fetcher
 from core.rag.extractor.extractor_base import BaseExtractor
@@ -28,12 +29,17 @@ from services.extraction.contracts import ExtractedImage, ImageWriter
 logger = logging.getLogger(__name__)
 
 
+class _DocumentFetcher(Protocol):
+    def make_request(self, method: str, url: str, /) -> Response: ...
+
+
 class WordExtractor(BaseExtractor):
     """Load docx files.
 
     Args:
         file_path: Path to the file to load.
         image_writer: Optional caller-owned image persistence operation.
+        document_fetcher: Fetches the input document when file_path is a URL.
     """
 
     _closed: bool
@@ -44,6 +50,7 @@ class WordExtractor(BaseExtractor):
         file_path: str,
         *,
         image_writer: ImageWriter | None = None,
+        document_fetcher: _DocumentFetcher = remote_fetcher,
     ):
         """Initialize with a local file or URL; close downloads before reopening them.
 
@@ -58,7 +65,7 @@ class WordExtractor(BaseExtractor):
 
         # If the file is a web path, download it to a temporary file, and use that
         if not os.path.isfile(self.file_path) and self._is_valid_url(self.file_path):
-            response = remote_fetcher.make_request("GET", self.file_path)
+            response = document_fetcher.make_request("GET", self.file_path)
 
             if response.status_code != 200:
                 response.close()

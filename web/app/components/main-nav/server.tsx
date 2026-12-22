@@ -4,7 +4,7 @@ import {
   parseDetailSidebarMode,
 } from '@/app/components/detail-sidebar/cookie'
 import { cookies } from '@/next/headers'
-import MainNavLayoutClient from './layout'
+import MainNavLayoutClient from './main-nav-layout'
 
 export default async function MainNavLayout({
   children,

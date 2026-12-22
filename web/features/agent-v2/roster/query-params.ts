@@ -10,12 +10,17 @@ export const rosterQueryParamNames = {
   tagIds: 'tag_ids',
   createdByMe: 'created_by_me',
   sortBy: 'sort_by',
+  guide: 'guide',
 } as const
 
 export const rosterTagIdsQueryParser = parseAsArrayOf(
   { parse: (id) => (isUuid(id) ? id.toLowerCase() : null) },
   ';',
 ).withDefault([])
+
+export const rosterGuideQueryParsers = {
+  [rosterQueryParamNames.guide]: parseAsBoolean,
+}
 
 export const externalRosterQueryParsers = {
   external_keyword: parseAsString.withDefault(''),

@@ -1,22 +1,19 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDropDownLine } from '@remixicon/react'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type } from '../../../../../llm/types'
 import TreeIndentLine from '../tree-indent-line'
 
-type Props = Readonly<{
+type Props = {
   name: string
   payload: unknown
   required: boolean
   depth?: number
   rootClassName?: string
-}>
+}
 
-const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName }) => {
+const Field = ({ name, payload, depth = 1, required, rootClassName }: Props) => {
   const { t } = useTranslation(['app'])
   const isRoot = depth === 1
   const schema = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
@@ -78,7 +75,10 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
                 )}
                 onClick={() => setFold((isFolded) => !isFolded)}
               >
-                <RiArrowDropDownLine className={cn('size-4', fold && 'rotate-270')} aria-hidden />
+                <span
+                  aria-hidden="true"
+                  className={cn('i-ri-arrow-drop-down-line size-4', fold && 'rotate-270')}
+                />
               </button>
             )}
             <div
@@ -137,4 +137,4 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

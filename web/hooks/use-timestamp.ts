@@ -4,8 +4,8 @@ import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import { useCallback } from 'react'
 import { useLocale } from '#i18n'
-import { getFallbackTimezone, useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { formatToLocalTime } from '@/utils/format'
+import { getFallbackTimezone, useDisplayTimezone } from './use-display-timezone'
 
 dayjs.extend(utc)
 dayjs.extend(timezone)

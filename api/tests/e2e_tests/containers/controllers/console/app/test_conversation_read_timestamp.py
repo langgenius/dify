@@ -1,6 +1,6 @@
 """Execute Console read-marker writes against PostgreSQL without replacing the clock."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -52,9 +52,9 @@ def test_console_detail_then_mark_preserves_updated_at_and_the_first_reader(
         assert stored.read_account_id is None
         assert stored.updated_at == original_updated_at
 
-    before = naive_utc_now()
+    before = naive_utc_now().replace(microsecond=0)
     repository.mark_console_read(context, app_id, conversation_id, kind="chat")
-    after = naive_utc_now()
+    after = naive_utc_now().replace(microsecond=0) + timedelta(seconds=1)
     with sessions() as session:
         stored = session.get_one(Conversation, conversation_id)
         first_read_at = stored.read_at

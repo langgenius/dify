@@ -21,16 +21,17 @@ from repositories.resource_access_token_repository import (
     ResourceAccessTokenRepository,
 )
 from services.auth.resource_access_token_contracts import ResourceAccessTokenResource
+from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 
 
 @pytest.fixture(params=("postgresql", "mysql"), scope="module")
 def lifecycle_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
     if request.param == "postgresql":
         testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer("postgres:15-alpine")
+        container = testcontainers_postgres.PostgresContainer(get_test_postgres_image())
     else:
         testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer("mysql:8.0")
+        container = testcontainers_mysql.MySqlContainer(get_test_mysql_image())
 
     container.start()
     engine = sa.create_engine(container.get_connection_url().replace("mysql://", "mysql+pymysql://", 1))

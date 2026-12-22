@@ -1,13 +1,14 @@
-import type { FC } from 'react'
 import type { ModerationConfig } from '@/models/debug'
 import type { CodeBasedExtensionForm } from '@/service/console/code-based-extension-query'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useLocale } from '#i18n'
@@ -17,7 +18,7 @@ type FormGenerationProps = {
   value: ModerationConfig['config']
   onChange: (v: Record<string, string>) => void
 }
-const FormGeneration: FC<FormGenerationProps> = ({ forms, value, onChange }) => {
+const FormGeneration = ({ forms, value, onChange }: FormGenerationProps) => {
   const locale = useLocale()
 
   const handleFormChange = (type: string, v: string) => {
@@ -72,8 +73,9 @@ const FormGeneration: FC<FormGenerationProps> = ({ forms, value, onChange }) => 
                   nextValue && handleFormChange(form.variable, nextValue)
                 }
               >
-                <SelectTrigger className="w-full">
-                  {selectedOption?.name ?? form.placeholder}
+                <SelectTrigger>
+                  <SelectValue>{selectedOption?.name ?? form.placeholder ?? ''}</SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {selectOptions.map((option) => (

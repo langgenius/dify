@@ -2,7 +2,7 @@ import type {
   AppPublisherProps,
   AppPublisherPublishOptions,
   AppPublisherPublishParams,
-} from '@/app/components/app/app-publisher/types'
+} from './types'
 import type { ConfigurationPublishConfig } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { Features } from '@/app/components/base/features/types'
 import {

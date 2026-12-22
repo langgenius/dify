@@ -27,14 +27,12 @@ const response: ExternalKnowledgeApiListResponse = {
 function KnowledgeConnectionForm() {
   const [value, setValue] = useState({ external_knowledge_api_id: '', external_knowledge_id: '' })
   return (
-    <>
-      <ExternalApiSelection
-        {...value}
-        onChange={(next) => {
-          setValue((current) => ({ ...current, ...next }))
-        }}
-      />
-    </>
+    <ExternalApiSelection
+      {...value}
+      onChange={(next) => {
+        setValue((current) => ({ ...current, ...next }))
+      }}
+    />
   )
 }
 

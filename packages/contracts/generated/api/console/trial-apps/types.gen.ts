@@ -143,11 +143,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -171,11 +166,6 @@ export type TrialAppLimitExceededError = ErrorResponse & {
 export type TrialAppNotAllowedError = ErrorResponse & {
   code: 'trial_app_not_allowed'
   status: 403
-}
-
-export type AgentVersionNotFoundError = ErrorResponse & {
-  code: 'agent_version_not_found_error'
-  status: 404
 }
 
 export type AudioTooLargeError = ErrorResponse & {
@@ -310,6 +300,11 @@ export type SuggestedQuestionsResponse = {
 export type AppSuggestedQuestionsAfterAnswerDisabledError = ErrorResponse & {
   code: 'app_suggested_questions_after_answer_disabled'
   status: 403
+}
+
+export type AgentVersionNotFoundError = ErrorResponse & {
+  code: 'agent_version_not_found_error'
+  status: 404
 }
 
 export type Parameters = {
@@ -712,11 +707,6 @@ export type TextToSpeechRequest = {
   streaming?: boolean | null
   text?: string | null
   voice?: string | null
-}
-
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
 }
 
 export type TrialWorkflowResponse = {
@@ -1817,7 +1807,6 @@ export type PostTrialAppsByAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -1826,7 +1815,6 @@ export type PostTrialAppsByAppIdAudioToTextErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
-  404: AgentVersionNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   default: ErrorResponse
@@ -2006,7 +1994,7 @@ export type GetTrialAppsByAppIdExportResponse =
 export type PostTrialAppsByAppIdFilesUploadData = {
   body: {
     file: Blob | File
-    source?: 'datasets'
+    source?: 'datasets' | 'knowledge_pipeline'
   }
   path: {
     app_id: string
@@ -2184,7 +2172,6 @@ export type PostTrialAppsByAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403:
@@ -2192,7 +2179,6 @@ export type PostTrialAppsByAppIdTextToAudioErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
-  404: AgentVersionNotFoundError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2200,7 +2186,7 @@ export type PostTrialAppsByAppIdTextToAudioError =
   PostTrialAppsByAppIdTextToAudioErrors[keyof PostTrialAppsByAppIdTextToAudioErrors]
 
 export type PostTrialAppsByAppIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostTrialAppsByAppIdTextToAudioResponse =
@@ -2282,11 +2268,7 @@ export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopData = {
 
 export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopErrors = {
   400: NotWorkflowAppError | ErrorResponse
-  403:
-    | TrialAppFeatureDisabledError
-    | TrialAppLimitExceededError
-    | TrialAppNotAllowedError
-    | ErrorResponse
+  403: TrialAppFeatureDisabledError | TrialAppNotAllowedError | ErrorResponse
   default: ErrorResponse
 }
 

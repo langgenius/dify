@@ -3,7 +3,7 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import type { Mock } from 'vite-plus/test'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { vi } from 'vite-plus/test'
-import { render, renderHook } from '@/test/console/render'
+import { render, renderHook } from './console/render'
 
 type NuqsSearchParams = ComponentProps<typeof NuqsTestingAdapter>['searchParams']
 type NuqsOnUrlUpdate = (event: UrlUpdateEvent) => void

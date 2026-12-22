@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ToolDatePicker } from './tool-date-picker'
 import { parseToolDateRangeValue, stringifyToolDateRangeValue } from './tool-date-range-value'
@@ -12,7 +11,7 @@ type Props = {
   readOnly?: boolean
 }
 
-export const ToolDateRangePicker: FC<Props> = ({ label, value, onChange, readOnly = false }) => {
+export const ToolDateRangePicker = ({ label, value, onChange, readOnly = false }: Props) => {
   const { t } = useTranslation(['workflow', 'common'])
   const startLabel = t(($) => $['nodes.tool.dateRange.startPlaceholder'], { ns: 'workflow' })
   const endLabel = t(($) => $['nodes.tool.dateRange.endPlaceholder'], { ns: 'workflow' })

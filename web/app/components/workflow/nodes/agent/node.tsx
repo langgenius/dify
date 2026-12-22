@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { NodeProps } from '../../types'
 import type { ToolIconProps } from './components/tool-icon'
 import type { AgentNodeType } from './types'
@@ -12,7 +11,7 @@ import { ModelBar } from './components/model-bar'
 import { ToolIcon } from './components/tool-icon'
 import useConfig from './use-config'
 
-const AgentNode: FC<NodeProps<AgentNodeType>> = (props) => {
+const AgentNode = (props: NodeProps<AgentNodeType>) => {
   const { inputs, currentStrategy, currentStrategyStatus, pluginDetail } = useConfig(
     props.id,
     props.data,

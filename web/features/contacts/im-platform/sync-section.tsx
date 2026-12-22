@@ -103,7 +103,7 @@ export function ContactImDirectorySyncSection({
                 <Button
                   className="h-auto shrink-0 rounded-none px-0 font-normal hover:bg-transparent hover:underline"
                   onClick={() => onViewDetails(run.id)}
-                  size="small"
+                  size="sm"
                   variant="ghost-accent"
                 >
                   {t(($) => $['imPlatform.action.viewDetails'])}
@@ -125,7 +125,7 @@ export function ContactImDirectorySyncSection({
           focusableWhenDisabled
           loading={startSync.isPending || active}
           onClick={() => startSync.mutate(undefined)}
-          size="small"
+          size="sm"
         >
           <span id={labelId}>
             {startSync.isPending || active
@@ -146,7 +146,13 @@ export function ContactImDirectorySyncSection({
             t(($) => $['imPlatform.sync.startFailed']),
           )}
           {requestError && (
-            <Button className="ms-3" onClick={() => runQuery.refetch()} size="small">
+            <Button
+              className="ms-3"
+              onClick={() => {
+                void runQuery.refetch()
+              }}
+              size="sm"
+            >
               {t(($) => $['imPlatform.action.retry'])}
             </Button>
           )}

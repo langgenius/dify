@@ -116,6 +116,7 @@ export function DocumentChunkTreePanel() {
       ? selectedNodeId
       : visibleNodes.find((item) => item.node.targetChunkId === selectedChunkId)?.node.id
   const focusedIndex = visibleNodes.findIndex((item) => item.node.id === currentFocusedNodeId)
+  // oxlint-disable-next-line react/incompatible-library -- @tanstack/react-virtual useVirtualizer returns non-memoizable functions; React Compiler safely opts out here.
   const rowVirtualizer = useVirtualizer({
     count: shouldVirtualize ? visibleNodes.length : 0,
     estimateSize: () => TREE_ROW_SIZE,

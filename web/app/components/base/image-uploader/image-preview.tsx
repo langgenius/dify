@@ -1,10 +1,10 @@
 import type { HotkeyRegistrationHandle } from '@tanstack/react-hotkeys'
+import type { MouseEvent, WheelEvent } from 'react'
 import { Dialog, DialogBackdrop, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { getHotkeyManager } from '@tanstack/react-hotkeys'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
@@ -147,13 +147,13 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
     shareImage()
   }, [t, url])
 
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+  const handleWheel = (e: WheelEvent<HTMLDivElement>) => {
     if (e.deltaY < 0) zoomIn()
     else zoomOut()
-  }, [])
+  }
 
   const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent<HTMLDivElement>) => {
       if (scale > 1) {
         setIsDragging(true)
         dragStartRef.current = { x: e.clientX - position.x, y: e.clientY - position.y }
@@ -163,7 +163,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
   )
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: MouseEvent<HTMLDivElement>) => {
       if (isDragging && scale > 1) {
         const deltaX = e.clientX - dragStartRef.current.x
         const deltaY = e.clientY - dragStartRef.current.y
@@ -283,11 +283,11 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
 
   return (
     <>
-      <DialogBackdrop className="bg-transparent!" />
+      <DialogBackdrop forceRender className="bg-black/80" />
       <DialogPopup
         ref={previewRef}
         aria-label={title.trim() || t(($) => $['common.preview'], { ns: 'workflow' })}
-        className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8"
+        className="image-preview-container fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8"
       >
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Pointer drag-pan canvas intentionally stays out of Tab order while toolbar IconButtons expose keyboard zoom and view controls. */}
         <div
