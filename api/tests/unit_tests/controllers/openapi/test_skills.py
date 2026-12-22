@@ -16,7 +16,7 @@ from werkzeug.exceptions import UnprocessableEntity
 
 from configs import dify_config
 from constants import BYTES_PER_MIB
-from controllers.openapi._contract import accepts
+from controllers.openapi._contract import CapRequestBody, accepts
 from controllers.openapi._errors import (
     DraftChanged,
     InvalidFilePart,
@@ -48,7 +48,6 @@ from controllers.openapi._upload import UploadParts
 from controllers.openapi.auth.pipelines import Pipeline
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.skills import (
-    _FOLDER,
     ServiceRejection,
     SkillDescribeApi,
     SkillExportApi,
@@ -431,9 +430,14 @@ def test_import_folder_over_a_limit_is_413_naming_the_limit(
 def test_import_part_cap_counts_files_and_fields(
     app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _FOLDER.parts() == dify_config.SKILL_PACKAGE_MAX_ENTRIES + 2
+    [cap] = [
+        item
+        for item in cast(Endpoint[object], SkillImportApi.post).__spec__.requirements
+        if isinstance(item, CapRequestBody)
+    ]
+    assert cap.max_parts() == dify_config.SKILL_PACKAGE_MAX_ENTRIES + 2
     monkeypatch.setattr(dify_config, "SKILL_PACKAGE_MAX_ENTRIES", 2)
-    assert _FOLDER.parts() == 4
+    assert cap.max_parts() == 4
 
     @accepts(body=SkillImportPayload)
     def handler(*, body: SkillImportPayload | None = None) -> int:
@@ -449,10 +453,10 @@ def test_import_part_cap_counts_files_and_fields(
         return app.test_request_context("/x", method="POST", data=data, content_type="multipart/form-data")
 
     with post("SKILL.md", "a.txt"):
-        _FOLDER.cap().run(account_subject(), make_ctx(sqlite_session), sqlite_session)
+        cap.run(account_subject(), make_ctx(sqlite_session), sqlite_session)
         assert handler() == 2
     with post("SKILL.md", "a.txt", "b.txt"):
-        _FOLDER.cap().run(account_subject(), make_ctx(sqlite_session), sqlite_session)
+        cap.run(account_subject(), make_ctx(sqlite_session), sqlite_session)
         with pytest.raises(RequestOverRouteLimits, match="at most 4 parts"):
             handler()
 

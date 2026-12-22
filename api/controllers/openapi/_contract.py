@@ -38,7 +38,7 @@ from controllers.openapi._hints import next_page_hint, page_after
 from controllers.openapi._models import PaginationEnvelope
 from controllers.openapi._multipart import body_from_request
 from controllers.openapi._stream_result import answers_stream_or_job, check_stream_op
-from controllers.openapi._upload import file_fields
+from controllers.openapi._upload import UploadLimits, file_fields, upload_limits
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import Requirement
 from controllers.openapi.auth.router import subject_router
@@ -104,18 +104,9 @@ def paginated(op: str) -> _ViewDecorator:
 
 
 class CapRequestBody(Requirement):
-    """``folder`` is what the route's folder field may unpack to, when it has one."""
-
-    def __init__(
-        self,
-        *,
-        max_bytes: Callable[[], int],
-        max_parts: Callable[[], int],
-        folder: Callable[[], ArchiveLimits] | None = None,
-    ) -> None:
+    def __init__(self, *, max_bytes: Callable[[], int], max_parts: Callable[[], int]) -> None:
         self.max_bytes = max_bytes
         self.max_parts = max_parts
-        self.folder = folder
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
@@ -129,19 +120,33 @@ def multipart_header_allowance(parts: int) -> int:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FileLimits:
-    """The files one call of an operation may carry together. ``folder`` is None when it takes no folder."""
+    """The files one call of an operation may carry together. ``max_files`` is None when the operation sets no number,
+    ``folder`` when it takes no folder."""
 
     max_bytes: int
+    max_files: int | None
     folder: ArchiveLimits | None
 
 
 def file_limits_of(spec: EndpointSpec) -> FileLimits:
-    """Postcondition: the limits the operation declares for its folder field, else the largest file an app takes."""
-    for requirement in spec.requirements:
-        if isinstance(requirement, CapRequestBody) and requirement.folder is not None:
-            folder = requirement.folder()
-            return FileLimits(max_bytes=folder.max_bytes, folder=folder)
-    return FileLimits(max_bytes=configured_file_upload_policy().largest_file_bytes, folder=None)
+    """Postcondition: the limits the operation's file field declares, else the largest file an app takes."""
+    declared = upload_limits(spec.catalog.body)
+    if declared is None:
+        largest = configured_file_upload_policy().largest_file_bytes
+        return FileLimits(max_bytes=largest, max_files=None, folder=None)
+    max_files, max_bytes = declared.max_files(), declared.max_bytes()
+    folder = ArchiveLimits(max_entries=max_files, max_bytes=max_bytes) if declared.folder else None
+    return FileLimits(max_bytes=max_bytes, max_files=max_files, folder=folder)
+
+
+def _cap_for(body: type[BaseModel], limits: UploadLimits) -> CapRequestBody:
+    """Postcondition: the cap that lets through ``limits`` and one part for each other field of ``body``."""
+    other_fields = len(body.model_fields) - 1
+
+    def parts() -> int:
+        return limits.max_files() + other_fields
+
+    return CapRequestBody(max_bytes=lambda: limits.max_bytes() + multipart_header_allowance(parts()), max_parts=parts)
 
 
 def _read_body(body_file_fields: frozenset[str]) -> dict[str, Any]:
@@ -310,8 +315,14 @@ def endpoint(
     ``examples`` are complete inputs the catalog shows
     next to the schema. ``mcp=False`` keeps the op out of the MCP tools; the catalog still lists it.
     ``grant_scope`` adds a grant scope an MCP sign-in needs on top of what ``effect`` implies.
+
+    Files need nothing here: the body's ``UploadPart`` fields and ``kind`` say it, for difyctl and MCP alike. A field's
+    ``UploadLimits`` cap the request after ``requirements``.
     """
     requirements = tuple(requirements)
+    limits = upload_limits(body)
+    if body is not None and limits is not None:
+        requirements = (*requirements, _cap_for(body, limits))
     for requirement in requirements:
         if not isinstance(requirement, Requirement):
             raise TypeError(f"requirements must be instances of Requirement, not {requirement!r}")

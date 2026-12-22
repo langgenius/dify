@@ -14,7 +14,6 @@ from typing import Final
 from flask import send_file
 from flask_restx import Resource
 
-from configs import dify_config
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
@@ -41,6 +40,7 @@ from controllers.openapi._errors import (
     require_uuid,
 )
 from controllers.openapi._models import (
+    SKILL_FOLDER_LIMITS,
     Hint,
     SkillDescribeResponse,
     SkillExportQuery,
@@ -70,7 +70,6 @@ from services.skill_management_service import (
     SkillManagementServiceError,
     SkillOverwritePayload,
     SkillServiceErrorCode,
-    max_skill_archive_bytes,
 )
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
@@ -174,10 +173,8 @@ def _name_conflict_hints(error: SkillManagementServiceError, *, workspace_id: st
 
 
 _FOLDER: Final = FolderUpload(
-    payload=SkillImportPayload,
+    limits=SKILL_FOLDER_LIMITS,
     noun="skill folder",
-    max_entries=lambda: dify_config.SKILL_PACKAGE_MAX_ENTRIES,
-    max_bytes=max_skill_archive_bytes,
     invalid=SkillPackageInvalid,
     too_large=SkillPackageTooLarge,
 )
@@ -357,7 +354,7 @@ class SkillImportApi(Resource):
                 },
             ),
         ),
-        requirements=(*_edit_guards(RBACPermission.SKILL_EDIT), _FOLDER.cap()),
+        requirements=_edit_guards(RBACPermission.SKILL_EDIT),
         body=SkillImportPayload,
         returns=(
             (HTTPStatus.CREATED, SkillImportResponse, "Created"),
