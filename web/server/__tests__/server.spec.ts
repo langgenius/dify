@@ -384,13 +384,22 @@ describe('SPA document', () => {
   it('preloads the files of the requested route ahead of the import map', async () => {
     const { injectRoutePreloads } = await import('../route-preloads')
     const preloads = {
-      files: ['/assets/entry.js', '/assets/page.js', '/assets/page.css', '/assets/de.js'],
+      files: [
+        '/assets/entry.js',
+        '/assets/page.js',
+        '/assets/page.css',
+        '/assets/de.js',
+        '/assets/de-bundle.js',
+      ],
       routes: [
         ['/signin', [0, 1, 2]],
         ['/app/:appId/logs', [0]],
+        ['/install', [0]],
       ],
-      namespaceRoutes: ['/signin'],
-      namespaceFiles: { 'de-DE': 3 },
+      translations: [
+        { routes: ['/signin'], files: { 'de-DE': 3 } },
+        { routes: ['/app/:appId/logs'], files: { 'de-DE': 4 } },
+      ],
     }
     const map = '<script type="importmap">{}</script>'
     const source = `<head>${map}<script type="dify/route-preloads">${JSON.stringify(preloads)}</script></head>`
@@ -404,7 +413,8 @@ describe('SPA document', () => {
 
     expect(hrefs('/signin')).toEqual(['/assets/entry.js', '/assets/page.js', '/assets/page.css'])
     expect(hrefs('/signin', 'de-DE')).toContain('/assets/de.js')
-    expect(hrefs('/app/123/logs', 'de-DE')).toEqual(['/assets/entry.js'])
+    expect(hrefs('/app/123/logs', 'de-DE')).toEqual(['/assets/entry.js', '/assets/de-bundle.js'])
+    expect(hrefs('/install', 'de-DE')).toEqual(['/assets/entry.js'])
     expect(hrefs('/unknown')).toEqual([])
     expect(injectRoutePreloads(source, undefined)).toBe(`<head>${map}</head>`)
   })

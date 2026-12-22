@@ -15,13 +15,14 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import {
-  useInfiniteQuery,
   useIsMutating,
   useMutation,
+  usePrefetchQuery,
   useQuery,
+  useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { Suspense, useCallback, useMemo, useState } from 'react'
+import { Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
@@ -29,6 +30,7 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
 import { AppCardSkeleton } from './app-card-skeleton'
@@ -75,7 +77,7 @@ type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> & {
   isError: boolean
   isFetching: boolean
   isFetchingNextPage: boolean
-  isPlaceholderData: boolean
+  isStale: boolean
   onFetchNextPage: () => Promise<unknown>
   starredApps: AppPartial[]
   systemFeatures: GetSystemFeaturesResponse
@@ -103,7 +105,7 @@ function AppListCatalogContent({
   isError,
   isFetching,
   isFetchingNextPage,
-  isPlaceholderData,
+  isStale,
   isCollaborationEnabled,
   isBuilderEnabled,
   isBuilderFeaturePending = false,
@@ -161,11 +163,11 @@ function AppListCatalogContent({
   const hasAnyApp = (appListPages[0]?.total ?? 0) > 0
   const emptyMessage = t(($) => $['filterEmpty.noApps'], { ns: 'app' })
   const resultStatusMessage =
-    !isError && !isPlaceholderData && hasResolvedFirstPage && !hasAnyApp ? emptyMessage : ''
+    !isError && !isStale && hasResolvedFirstPage && !hasAnyApp ? emptyMessage : ''
   const showFirstEmptyState =
-    !isPlaceholderData && !hasAnyApp && canCreateApp && hasResolvedFirstPage && !hasActiveFilters
+    !isStale && !hasAnyApp && canCreateApp && hasResolvedFirstPage && !hasActiveFilters
   const showNoCreateEmptyState =
-    !isPlaceholderData && !hasAnyApp && !canCreateApp && hasResolvedFirstPage && !hasActiveFilters
+    !isStale && !hasAnyApp && !canCreateApp && hasResolvedFirstPage && !hasActiveFilters
   const { shouldHighlightAllAppsRow, shouldHighlightStarredAppRow, shouldOpenFirstAppActionMenu } =
     useAppListTour({
       canCreateApp,
@@ -377,21 +379,11 @@ function AppListCatalogContent({
   )
 }
 
-export function AppListCatalog(props: AppListCatalogProps) {
-  const {
-    appListQuery,
-    canCreateApp,
-    hasActiveFilters,
-    isBuilderEnabled,
-    isBuilderFeaturePending,
-    onCreateBlank,
-    onCreateLearnDify,
-    onCreateTemplate,
-    onImportDSL,
-    onOpenTagManagement,
-    onTryLearnDify,
-    scrollViewportRef,
-  } = props
+function AppListCatalogResults({
+  appListQuery,
+  isStale,
+  ...props
+}: AppListCatalogProps & { isStale: boolean }) {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const { data: isCollaborationEnabled = false } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -402,9 +394,17 @@ export function AppListCatalog(props: AppListCatalogProps) {
   const refetchInterval = isCollaborationEnabled ? 10_000 : false
   const canRefetchFavorites =
     useIsMutating({ mutationKey: consoleQuery.apps.byAppId.star.key({ type: 'mutation' }) }) === 0
-  const appList = useInfiniteQuery({ ...appsListInfiniteOptions(appListQuery), refetchInterval })
+  const starredOptions = appsStarredQueryOptions(appListQuery)
+  // The list suspends before `useQuery` could send this request. `useQuery` then joins it, and a
+  // prefetch does not retry by default.
+  usePrefetchQuery({ ...starredOptions, retry: retryUnlessRefused })
+  const appList = useSuspenseInfiniteQuery({
+    ...appsListInfiniteOptions(appListQuery),
+    refetchInterval,
+  })
+  // Not useSuspenseQuery: the catalog stays usable when only the starred apps fail.
   const starredAppList = useQuery({
-    ...appsStarredQueryOptions(appListQuery),
+    ...starredOptions,
     refetchInterval:
       canRefetchFavorites && supportsPublishStatusFilter(appListQuery.mode ?? 'all')
         ? refetchInterval
@@ -414,36 +414,36 @@ export function AppListCatalog(props: AppListCatalogProps) {
     refetchOnWindowFocus: canRefetchFavorites,
   })
 
-  if (appList.data === undefined && appList.error) throw appList.error
+  if (starredAppList.data === undefined && !starredAppList.error) return <CatalogSkeleton />
 
-  if (appList.data === undefined || (starredAppList.data === undefined && !starredAppList.error))
-    return <CatalogSkeleton />
+  return (
+    <AppListCatalogContent
+      {...props}
+      appListPages={appList.data.pages}
+      hasNextPage={appList.hasNextPage}
+      isFetchNextPageError={appList.isFetchNextPageError}
+      isError={appList.isError}
+      isFetching={appList.isFetching || isStale}
+      isFetchingNextPage={appList.isFetchingNextPage}
+      isStale={isStale}
+      isCollaborationEnabled={isCollaborationEnabled}
+      onFetchNextPage={() => appList.fetchNextPage({ cancelRefetch: false })}
+      starredApps={starredAppList.data?.data ?? emptyStarredApps}
+      systemFeatures={systemFeatures}
+    />
+  )
+}
+
+export function AppListCatalog({ appListQuery, ...props }: AppListCatalogProps) {
+  // Keeps the current apps on screen while a changed filter loads, instead of the skeleton.
+  const deferredQuery = useDeferredValue(appListQuery)
 
   return (
     <Suspense fallback={<CatalogSkeleton />}>
-      <AppListCatalogContent
-        appListPages={appList.data.pages}
-        canCreateApp={canCreateApp}
-        hasActiveFilters={hasActiveFilters}
-        hasNextPage={appList.hasNextPage}
-        isFetchNextPageError={appList.isFetchNextPageError}
-        isError={appList.isError}
-        isFetching={appList.isFetching}
-        isFetchingNextPage={appList.isFetchingNextPage}
-        isPlaceholderData={appList.isPlaceholderData}
-        isCollaborationEnabled={isCollaborationEnabled}
-        isBuilderEnabled={isBuilderEnabled}
-        isBuilderFeaturePending={isBuilderFeaturePending}
-        onCreateBlank={onCreateBlank}
-        onCreateLearnDify={onCreateLearnDify}
-        onCreateTemplate={onCreateTemplate}
-        onFetchNextPage={() => appList.fetchNextPage({ cancelRefetch: false })}
-        onImportDSL={onImportDSL}
-        onOpenTagManagement={onOpenTagManagement}
-        onTryLearnDify={onTryLearnDify}
-        scrollViewportRef={scrollViewportRef}
-        starredApps={starredAppList.data?.data ?? emptyStarredApps}
-        systemFeatures={systemFeatures}
+      <AppListCatalogResults
+        {...props}
+        appListQuery={deferredQuery}
+        isStale={deferredQuery !== appListQuery}
       />
     </Suspense>
   )

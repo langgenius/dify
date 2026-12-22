@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from 'react'
 import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation, useRouteError } from 'react-router'
 import { useParams } from '@/next/navigation'
-import { LoadingPlaceholder } from './components/base/loading-placeholder'
+import { LoadingPlaceholder, StartupPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
 import { TanStackQueryProvider } from './query-provider'
@@ -29,9 +29,8 @@ export function RouteLayout({
   )
 }
 
-/** `index.html` shows its startup screen while this is on screen. */
 export function RootHydrateFallback() {
-  return <div data-app-loading className="min-h-dvh flex-1 bg-background-body" />
+  return <StartupPlaceholder />
 }
 
 export function ExploreAppsRedirect() {

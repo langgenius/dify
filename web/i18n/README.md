@@ -117,7 +117,8 @@ Console, account and published app routes load every namespace of the current lo
 parallel with the page code, through `loadLocaleBundle`. A component that suspends for a late
 namespace hides everything inside the nearest Suspense boundary, including content that is already
 visible, so these routes must not load namespaces one by one. After the bundle has loaded,
-`changeLanguage` loads the bundle of the new locale before switching.
+`changeLanguage` loads the bundle of the new locale before switching. For console and account routes,
+the web server also preloads the bundle of the requested locale, so it does not wait for the entry.
 
 `plugins/vite/i18n-locale-bundles.ts` generates one module per locale and fills messages the locale
 has not translated yet with English, including its plural forms. A user therefore downloads a single

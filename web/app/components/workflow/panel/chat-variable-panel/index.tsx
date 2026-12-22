@@ -270,7 +270,7 @@ const ChatVariablePanel = () => {
               </div>
             </div>
           </div>
-          <div className="absolute inset-e-9.5 -top-1 z-10 h-3 w-3 rotate-45 bg-background-section-burn" />
+          <div className="absolute inset-e-9.5 -top-1 h-3 w-3 rotate-45 bg-background-section-burn" />
         </div>
       </CollapsiblePanel>
       <div className="shrink-0 px-4 pt-2 pb-3">

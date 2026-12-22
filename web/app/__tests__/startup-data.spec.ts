@@ -1,10 +1,15 @@
 import type { LoaderFunctionArgs, ShouldRevalidateFunctionArgs } from 'react-router'
+import { createMemoryRouter, matchRoutes } from 'react-router'
+import { getStudioRouteQueries } from '@/app/components/apps/queries'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { getRosterRouteQueries } from '@/features/agent-v2/roster/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getQueryClient } from '../get-query-client'
+import { appRoutes } from '../router'
 import {
   accountLoader,
   consoleLoader,
@@ -235,6 +240,116 @@ describe('startup data loaders', () => {
 
     expect(revalidate({ appId: 'a1' }, { appId: 'a2' })).toBe(true)
     expect(revalidate({ appId: 'a1' }, { appId: 'a1' })).toBe(false)
+  })
+
+  describe('pages that wait for their main content', () => {
+    const loader = pageDataLoader('/apps', { wait: true })
+    const [list, starred] = getStudioRouteQueries(new URLSearchParams())
+    const listPage = { data: [], page: 1, limit: 30, total: 0, has_more: false }
+    const isStarred = (input: Parameters<typeof fetch>[0]) =>
+      (input as Request).url.includes('/starred')
+    const getStatus = (query = list) => getQueryClient().getQueryState(query!.queryKey)?.status
+
+    it.each([
+      { path: '/apps', getQueries: getStudioRouteQueries },
+      { path: '/agents', getQueries: getRosterRouteQueries },
+    ])('has the content of $path ready before it renders', async ({ path, getQueries }) => {
+      fetchMock.mockImplementation(async () => json(listPage))
+      const route = matchRoutes(appRoutes, path)!.at(-1)!.route
+
+      await runLoader(route as typeof accountLoader, path)
+
+      const queries = getQueries(new URLSearchParams())
+      expect(queries).not.toHaveLength(0)
+      for (const query of queries) expect(getStatus(query)).toBe('success')
+    })
+
+    it.each([
+      { name: 'one second inside the app', markup: '', waits: 900, opens: 1100 },
+      {
+        name: 'three seconds before the app renders',
+        markup: '<div id="root"></div>',
+        waits: 2900,
+        opens: 3100,
+      },
+      {
+        name: 'three seconds while the app starts',
+        markup: '<div id="root"><div data-app-loading></div></div>',
+        waits: 2900,
+        opens: 3100,
+      },
+    ])('waits at most $name', async ({ markup, waits, opens }) => {
+      await import('@/app/components/main-nav/route-prefetch')
+      vi.useFakeTimers()
+      document.body.innerHTML = markup
+      onTestFinished(() => document.body.replaceChildren())
+      fetchMock.mockImplementation(() => new Promise(() => {}))
+      let finished = false
+      const loading = runLoader(loader).then(() => {
+        finished = true
+      })
+
+      await vi.advanceTimersByTimeAsync(waits)
+      expect(finished).toBe(false)
+      await vi.advanceTimersByTimeAsync(opens - waits)
+      await loading
+      expect(getStatus()).toBe('pending')
+    })
+
+    it('opens at once with content that is already loaded, however old', async () => {
+      for (const { queryKey } of [list!, starred!])
+        getQueryClient().setQueryData(queryKey, listPage, { updatedAt: 1 })
+
+      await runLoader(loader)
+
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('keeps waiting for the other content when one request fails', async () => {
+      fetchMock.mockImplementation(async (input) => {
+        if (isStarred(input)) return json({ message: 'Forbidden' }, 403)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        return json(listPage)
+      })
+
+      await expect(runLoader(loader)).resolves.toBeNull()
+
+      expect(getStatus(starred)).toBe('error')
+      expect(getStatus()).toBe('success')
+    })
+
+    it('requests failed content again when a link leads to the open page', async () => {
+      fetchMock.mockImplementation(async () => json({ message: 'Forbidden' }, 403))
+      const router = createMemoryRouter([{ path: '/apps', ...loader }], {
+        initialEntries: ['/apps'],
+      })
+      onTestFinished(() => router.dispose())
+      await vi.waitFor(() => expect(router.state.initialized).toBe(true))
+      expect(getStatus()).toBe('error')
+      fetchMock.mockImplementation(async () => json(listPage))
+
+      await router.navigate('/apps')
+      expect(getStatus()).toBe('success')
+
+      // Filters change the address without the router, so the link's address can differ from its own.
+      const [filtered] = getStudioRouteQueries(new URLSearchParams('category=chat'))
+      await router.navigate('/apps?category=chat')
+      expect(getStatus(filtered)).toBe('success')
+    })
+
+    it('retries content that a link already started to request', async () => {
+      await import('@/app/components/main-nav/route-prefetch')
+      vi.useFakeTimers()
+      fetchMock.mockImplementation(async () => json(listPage))
+      fetchMock.mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))
+
+      void prefetchQuery(getQueryClient(), list!)
+      const loading = runLoader(loader)
+      await vi.advanceTimersByTimeAsync(1100)
+      await loading
+
+      expect(getStatus()).toBe('success')
+    })
   })
 
   it('loads the namespaces a route asks for', async () => {

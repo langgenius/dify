@@ -16,6 +16,8 @@ import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
+// For builds whose revision another build already checks. Only the exact value `true` opts out.
+const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
 const localeBundles = () =>
   i18nLocaleBundlesPlugin({
     localesDir: fileURLToPath(new URL('./i18n/locales', import.meta.url)),
@@ -126,18 +128,19 @@ export default defineConfig(({ mode }) => {
         openapi(),
         nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         localeBundles(),
-        i18nAnalysisPlugin({
-          adapters: [
-            { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-            { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 0 },
-            {
-              module: 'app/route-metadata.ts',
-              exportName: 'getRouteMetadata',
-              namespaceArgument: 0,
-              selectorArgument: 1,
-            },
-          ],
-        }),
+        !skipI18nAnalysis &&
+          i18nAnalysisPlugin({
+            adapters: [
+              { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
+              { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 0 },
+              {
+                module: 'app/route-metadata.ts',
+                exportName: 'getRouteMetadata',
+                namespaceArgument: 0,
+                selectorArgument: 1,
+              },
+            ],
+          }),
         Inspect(),
         tailwindcss(),
         react(),

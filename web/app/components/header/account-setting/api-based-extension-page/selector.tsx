@@ -90,7 +90,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
         <PopoverPortal>
           <PopoverPositioner align="start" sideOffset={4} className="w-[calc(100%-32px)] max-w-xl">
             <PopoverPopup className="rounded-xl border-0 bg-transparent p-0 shadow-none backdrop-blur-none">
-              <div className="z-10 w-full rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
+              <div className="w-full rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg">
                 <div className="p-1">
                   <div className="flex items-center justify-between px-3 pt-2 pb-1">
                     <div className="text-xs font-medium text-text-tertiary">

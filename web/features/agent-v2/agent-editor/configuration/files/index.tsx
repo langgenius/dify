@@ -345,7 +345,7 @@ function AgentFileItem({
       )}
       <div
         className={cn(
-          'pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center justify-end gap-1 opacity-0 group-focus-within/file-row:pointer-events-auto group-focus-within/file-row:opacity-100 group-hover/file-row:pointer-events-auto group-hover/file-row:opacity-100',
+          'pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center justify-end gap-1 opacity-0 group-focus-within/file-row:pointer-events-auto group-focus-within/file-row:opacity-100 group-hover/file-row:pointer-events-auto group-hover/file-row:opacity-100',
           file.isMissing ? 'inset-e-7' : 'inset-e-1',
         )}
       >

@@ -129,7 +129,7 @@ const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProp
       <div className="relative shrink-0">
         <AppIcon size="large" icon={iconInfo} />
         {(isShowChunkingModeIcon || isExternalProvider) && (
-          <div className="absolute -inset-e-1 -bottom-1 z-5">
+          <div className="absolute -inset-e-1 -bottom-1">
             <span aria-hidden className={cn(iconClassName, 'size-4')} />
           </div>
         )}

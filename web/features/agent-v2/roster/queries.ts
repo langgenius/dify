@@ -1,6 +1,7 @@
 import type { RosterFilterValue } from './components/roster-filter'
-import { keepPreviousData } from '@tanstack/react-query'
+import type { PrefetchQuery } from '@/service/prefetch-query'
 import { consoleQuery } from '@/service/console'
+import { isAgentV2Enabled } from '../feature-flag'
 import {
   rosterCreatedByMeQueryParser,
   rosterFilterQueryParser,
@@ -36,14 +37,6 @@ function parseSearchParam<T>(
   if (raw === null) return parser.defaultValue
   return parser.parse(raw) ?? parser.defaultValue
 }
-
-/** The external tab has a list of its own. */
-export const isExternalRosterUrl = (searchParams: URLSearchParams) =>
-  parseSearchParam(
-    searchParams,
-    rosterQueryParamNames.type,
-    rosterTabQueryParsers[rosterQueryParamNames.type],
-  ) === 'external'
 
 export function parseDifyRosterUrlQuery(
   searchParams?: URLSearchParams | string,
@@ -85,6 +78,16 @@ export function difyRosterInfiniteOptions(params: DifyRosterQueryParams) {
     input: (pageParam) => buildDifyRosterQueryInput(Number(pageParam), params),
     getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
     initialPageParam: 1,
-    placeholderData: keepPreviousData,
   })
+}
+
+/** What the page shows first, for its route loader and for links to it. */
+export function getRosterRouteQueries(searchParams: URLSearchParams): PrefetchQuery[] {
+  const tab = parseSearchParam(
+    searchParams,
+    rosterQueryParamNames.type,
+    rosterTabQueryParsers.agent_type,
+  )
+  if (!isAgentV2Enabled() || tab !== 'dify') return []
+  return [difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams))]
 }
