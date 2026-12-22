@@ -17,13 +17,11 @@ function Boundary() {
 }
 
 const documentOf = (build: string) =>
-  `<!doctype html><html><head><script type="module" src="/assets/${build}.js"></script></head></html>`
+  `<!doctype html><html><head><meta name="dify-build" content="${build}"></head></html>`
 
 function openBuild(build: string) {
-  const entry = new DOMParser()
-    .parseFromString(documentOf(build), 'text/html')
-    .querySelector('script')
-  vi.spyOn(document, 'querySelector').mockReturnValue(entry)
+  document.head.querySelector('meta[name="dify-build"]')?.remove()
+  document.head.insertAdjacentHTML('beforeend', `<meta name="dify-build" content="${build}">`)
 }
 
 function openMissingRoute(isChunkError = true) {
@@ -62,8 +60,8 @@ describe('route error recovery', () => {
   })
 
   it('reloads when a chunk is missing because another build is served', async () => {
-    openBuild('index-a')
-    fetchMock.mockResolvedValue(new Response(documentOf('index-b')))
+    openBuild('build-a')
+    fetchMock.mockResolvedValue(new Response(documentOf('build-b')))
     openMissingRoute()
 
     await waitFor(() => expect(reload).toHaveBeenCalledOnce())
@@ -71,7 +69,7 @@ describe('route error recovery', () => {
   })
 
   it.each([
-    { name: 'the same build is served', respond: async () => new Response(documentOf('index-a')) },
+    { name: 'the same build is served', respond: async () => new Response(documentOf('build-a')) },
     { name: 'a gateway error is served', respond: async () => new Response('Bad Gateway') },
     {
       name: 'the server is unreachable',
@@ -80,7 +78,7 @@ describe('route error recovery', () => {
       },
     },
   ])('keeps the page and offers a retry when $name', async ({ respond }) => {
-    openBuild('index-a')
+    openBuild('build-a')
     fetchMock.mockImplementation(respond)
     openMissingRoute()
 
@@ -92,27 +90,27 @@ describe('route error recovery', () => {
   })
 
   it('leaves each build only once while replicas serve different builds', async () => {
-    openBuild('index-a')
-    fetchMock.mockResolvedValueOnce(new Response(documentOf('index-b')))
+    openBuild('build-a')
+    fetchMock.mockResolvedValueOnce(new Response(documentOf('build-b')))
     const first = openMissingRoute()
     await waitFor(() => expect(reload).toHaveBeenCalledOnce())
     first.unmount()
 
-    openBuild('index-b')
-    fetchMock.mockResolvedValueOnce(new Response(documentOf('index-a')))
+    openBuild('build-b')
+    fetchMock.mockResolvedValueOnce(new Response(documentOf('build-a')))
     const second = openMissingRoute()
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
     second.unmount()
 
-    openBuild('index-a')
-    fetchMock.mockResolvedValueOnce(new Response(documentOf('index-b')))
+    openBuild('build-a')
+    fetchMock.mockResolvedValueOnce(new Response(documentOf('build-b')))
     openMissingRoute()
     await screen.findByRole('button', { name: 'Retry' })
     expect(reload).toHaveBeenCalledTimes(2)
   })
 
   it('leaves other errors to the error page', async () => {
-    openBuild('index-a')
+    openBuild('build-a')
     openMissingRoute(false)
 
     await screen.findByRole('button', { name: 'Retry' })
