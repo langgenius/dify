@@ -22,11 +22,18 @@ test('five generated oRPC contracts match, except intentional stream and multipa
           skipLibCheck: true,
           target: 'ES2022',
           module: 'NodeNext',
+          moduleDetection: 'auto',
           allowImportingTsExtensions: true,
           types: ['node'],
           lib: ['ES2022', 'DOM'],
         },
-        contentMappers: [{ package: root, extensions: ['.openapi'] }],
+        contentMappers: [
+          {
+            package: root,
+            extensions: ['.openapi', '.openapi-types'],
+            options: { sources: [join(contracts, 'surfaces/*.openapi-types')] },
+          },
+        ],
         include: ['*.ts'],
       }),
     )
@@ -59,10 +66,10 @@ test('five generated oRPC contracts match, except intentional stream and multipa
 import { api as consoleApi } from './console.openapi';
 import { api as serviceApi } from './service.openapi';
 import { api as openapiApi } from './openapi.openapi';
-import type { datasets } from '../../../contracts/generated/api/console/datasets/orpc.gen.ts';
-import type { files } from '../../../contracts/generated/api/console/files/orpc.gen.ts';
-import type { chatMessages } from '../../../contracts/generated/api/service/orpc.gen.ts';
-import type { run2 } from '../../../contracts/generated/api/openapi/orpc.gen.ts';
+import type { datasets } from '@dify/contracts/api/console/datasets/orpc.gen';
+import type { files } from '@dify/contracts/api/console/files/orpc.gen';
+import type { chatMessages } from '@dify/contracts/api/service/orpc.gen';
+import type { run2 } from '@dify/contracts/api/openapi/orpc.gen';
 // Read the actual procedure's Standard Schema input/output types, including Zod defaults.
 // This uses the generated contract schemas, not the parallel types.gen.ts declarations.
 type Schema = { '~standard': { types?: { input: unknown; output: unknown } } };

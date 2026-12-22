@@ -1,17 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  globSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
-import { join, relative, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { loadConsoleDocument } from '../../contracts/scripts/compose-console-openapi.mjs'
 import { describeOperations } from '../dist/operation.js'
 import { createRouter } from '../dist/tooling/router.js'
@@ -31,7 +22,7 @@ const documents = consoleOnly
   : ['console', 'fastopenapi-console', 'service', 'openapi', 'web', 'inner', 'knowledge-fs']
 const report = {
   scope:
-    'All repository OpenAPI operations versus existing generated/api oRPC procedures; static schema input/output types, not validation, errors or transport execution.',
+    'All repository OpenAPI operations versus the @dify/contracts oRPC procedures; static schema input/output types, not validation, errors or transport execution.',
   documents: [],
   matched: [],
   unmatchedOpenApi: [],
@@ -48,42 +39,45 @@ report.compilerVersion = spawnSync(
   [join(root, '../../node_modules/tsrs/bin/tsrs'), '--version'],
   { encoding: 'utf8' },
 ).stdout.trim()
-report.generatedFiles = [...globSync(join(repo, 'packages/contracts/generated/api/**/*.ts'))]
-  .sort()
-  .map((file) => ({
-    file: relative(repo, file),
-    sha256: createHash('sha256').update(readFileSync(file)).digest('hex'),
-  }))
 report.sdkTypeSourceSha256 = createHash('sha256')
   .update(readFileSync(join(root, 'src/types.ts')))
   .digest('hex')
 const contracts = new Map()
-const contractFiles = consoleOnly
-  ? [
-      ...globSync(join(repo, 'packages/contracts/generated/api/console/**/orpc.gen.ts')),
-      join(repo, 'packages/contracts/generated/enterprise/orpc.gen.ts'),
-      join(repo, 'packages/contracts/generated/enterprise-app-deploy/orpc.gen.ts'),
-    ]
-  : [...globSync(join(repo, 'packages/contracts/generated/api/**/orpc.gen.ts'))]
-for (const file of contractFiles.sort()) {
-  // oxlint-disable-next-line node/no-top-level-await -- This CLI must load contract metadata before generating the audit.
-  const exports = await import(pathToFileURL(file))
-  const surface = consoleOnly
-    ? 'console'
-    : relative(join(repo, 'packages/contracts/generated/api'), file).split('/')[0]
-  for (const [name, value] of Object.entries(exports)) {
-    const def = value?.['~orpc']
-    if (!def) continue
-    const id = key(surface, def.route.method, def.route.path)
-    assert(!contracts.has(id), `Duplicate generated procedure: ${id}`)
-    contracts.set(id, {
-      id,
-      file: relative(repo, file),
-      name,
-      hasInputSchema: !!def.inputSchema,
-      hasOutputSchema: !!def.outputSchema,
-    })
+function collectContracts(surface, module, name, node, members = []) {
+  const definition = node?.['~orpc']
+  if (!definition) {
+    for (const [member, child] of Object.entries(node))
+      collectContracts(surface, module, name, child, [...members, member])
+    return
   }
+  const id = key(surface, definition.route.method, definition.route.path)
+  assert(!contracts.has(id), `Duplicate procedure: ${id}`)
+  contracts.set(id, {
+    id,
+    type: `typeof import(${JSON.stringify(module)}).${name}${members.map((member) => `[${JSON.stringify(member)}]`).join('')}`,
+    hasInputSchema: !!definition.inputSchema,
+    hasOutputSchema: !!definition.outputSchema,
+  })
+}
+const routers = consoleOnly
+  ? [
+      ['console', '@dify/contracts/api/console/router.gen', 'consoleRouterContract'],
+      ['console', '@dify/contracts/enterprise-app-deploy/orpc.gen', 'contract'],
+    ]
+  : [
+      ['console', '@dify/contracts/api/console/router.gen', 'consoleRouterContract'],
+      ...['web', 'service', 'openapi'].map((surface) => [
+        surface,
+        `@dify/contracts/api/${surface}/orpc.gen`,
+        'contract',
+      ]),
+    ]
+for (const [surface, module, name] of routers) {
+  // oxlint-disable-next-line node/no-top-level-await -- This CLI must load contract metadata before generating the audit.
+  let router = (await import(module))[name]
+  // Only the Console audit loads the Enterprise specifications.
+  if (!consoleOnly && router.enterprise) router = { ...router, enterprise: {} }
+  collectContracts(surface, module, name, router)
 }
 function* routes(node, members = []) {
   for (const [method, operation] of node.methods) yield { operation, members: [...members, method] }
@@ -165,7 +159,7 @@ try {
           method: operation.method,
           path: operation.path,
           reason: ['inner', 'knowledge-fs'].includes(name)
-            ? 'No generated/api oRPC surface exists'
+            ? 'No oRPC contract surface exists'
             : 'No generated procedure for method and path',
           responseStatuses: Object.keys(
             spec.paths[operation.path][operation.method].responses ?? {},
@@ -203,9 +197,7 @@ try {
         },
         checks: {},
       })
-      add(
-        `import type { ${contract.name} as proc${row} } from ${JSON.stringify(resolve(repo, contract.file))};`,
-      )
+      add(`declare const proc${row}: ${contract.type};`)
       add(
         `type S${row} = typeof api${docIndex}${members.map((k) => `[${JSON.stringify(k)}]`).join('')};`,
       )
@@ -314,6 +306,7 @@ try {
         skipLibCheck: true,
         target: 'ES2022',
         module: 'NodeNext',
+        moduleDetection: 'auto',
         allowImportingTsExtensions: true,
         types: ['node'],
         lib: ['ES2022', 'DOM'],
@@ -321,16 +314,19 @@ try {
       contentMappers: [
         {
           package: root,
-          extensions: ['.openapi', '.openapi-source'],
+          extensions: ['.openapi', '.openapi-source', '.openapi-types'],
           options: {
-            sources: consoleOnly
-              ? [
-                  join(
-                    repo,
-                    'packages/openapi-content-mapper/examples/repository/console.openapi-source',
-                  ),
-                ]
-              : [],
+            sources: [
+              join(repo, 'packages/contracts/surfaces/*.openapi-types'),
+              ...(consoleOnly
+                ? [
+                    join(
+                      repo,
+                      'packages/openapi-content-mapper/examples/repository/console.openapi-source',
+                    ),
+                  ]
+                : []),
+            ],
           },
         },
       ],

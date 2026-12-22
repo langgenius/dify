@@ -14,6 +14,14 @@
 !sdks/
 !sdks/nodejs-client/
 !sdks/nodejs-client/package.json
+# The API contracts are rendered from the backend's schemas.
+!api/
+!api/**
+!dify-agent/
+!dify-agent/pyproject.toml
+!dify-agent/README.md
+!dify-agent/src/
+!dify-agent/src/**
 
 .git
 node_modules
@@ -35,3 +43,16 @@ web/*.iws
 web/*.ipr
 e2e/node_modules
 sdks/nodejs-client/node_modules
+**/.env
+**/__pycache__
+**/*.pyc
+**/.venv/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.pytest_cache/
+api/storage/**
+api/logs/
+api/*.log*
+api/tests/
+**/node_modules/
+**/.vitest-browser/

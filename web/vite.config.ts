@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { contracts } from '@dify/contracts/vite'
 import { openapi } from '@dify/openapi-content-mapper/vite'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
@@ -113,7 +114,8 @@ export default defineConfig(({ mode }) => {
 
       if (isTest)
         return [
-          openapi(),
+          contracts(),
+          openapi({ singleModuleInDev: true }),
           nextStaticImageTestPlugin({ projectRoot, isTest: true }),
           localeBundles(),
           react(),
@@ -125,7 +127,8 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        openapi(),
+        contracts(),
+        openapi({ singleModuleInDev: true }),
         nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         localeBundles(),
         !skipI18nAnalysis &&

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
-import { consoleRouterContract } from '../../contracts/console.ts'
 import {
   zDifyBuilderCommandFinishedEventData,
   zDifyBuilderSessionViewResponse,
-} from '../../contracts/generated/api/console/dify-builder/zod.gen.ts'
+} from '@dify/contracts/api/console/dify-builder/zod.gen'
+import { consoleRouterContract } from '@dify/contracts/console'
 import {
   composeConsoleDocuments,
   loadConsoleDocument,

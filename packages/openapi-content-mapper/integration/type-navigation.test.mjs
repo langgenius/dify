@@ -17,7 +17,7 @@ test(
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     writeFileSync(
       join(dir, 'types.ts'),
-      "export type { DatasetCreatePayload as Payload, PostDatasetsData as Request, PostDatasetsResponse as Response } from '@dify/openapi-content-mapper/console/datasets';",
+      "export type { DatasetCreatePayload as Payload, PostDatasetsData as Request, PostDatasetsResponse as Response } from '@dify/contracts/api/console/datasets/types.gen';",
     )
     const source = [
       "import type { Payload, Request, Response } from './types.js';",
@@ -29,8 +29,20 @@ test(
     writeFileSync(
       join(dir, 'tsconfig.json'),
       JSON.stringify({
-        compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'NodeNext' },
-        contentMappers: [{ package: root, extensions: ['.openapi-types'] }],
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          target: 'ES2022',
+          module: 'NodeNext',
+          moduleDetection: 'auto',
+        },
+        contentMappers: [
+          {
+            package: root,
+            extensions: ['.openapi-types'],
+            options: { sources: [resolve(root, '../contracts/surfaces/*.openapi-types')] },
+          },
+        ],
         include: ['*.ts'],
       }),
     )

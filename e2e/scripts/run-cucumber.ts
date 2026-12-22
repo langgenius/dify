@@ -9,7 +9,6 @@ import { startWebServer, stopWebServer } from '../support/web-server.ts'
 import { apiURL, baseURL, reuseExistingWebServer } from '../test-env.ts'
 import { e2eDir, isMainModule, runCommand } from './common.ts'
 import { parseRunOptions, shouldStartManagedAgentBackend } from './run-options.ts'
-import { runSeed } from './seed-runner.ts'
 import {
   getManagedAgentBackendEnvironment,
   getManagedSandboxEnvironment,
@@ -18,6 +17,8 @@ import {
   stopMiddleware,
 } from './setup.ts'
 import './env-register.ts'
+// Seeds import API contracts, which only resolve after these hooks are installed.
+import '@dify/contracts/register'
 
 const hasCustomTags = (forwardArgs: string[]) =>
   forwardArgs.some((arg) => arg === '--tags' || arg.startsWith('--tags='))
@@ -229,7 +230,10 @@ export const runCucumber = async (argv: string[]) => {
       timeoutMs: 300_000,
     })
 
-    if (seed) await runSeed(seed)
+    if (seed) {
+      const { runSeed } = await import('./seed-runner.ts')
+      await runSeed(seed)
+    }
 
     if (!seedOnly) {
       const cucumberEnv: NodeJS.ProcessEnv = {

@@ -9,6 +9,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
   pull-requests: write
 
@@ -18,6 +19,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
     strategy:
       fail-fast: false
@@ -47,6 +49,15 @@ jobs:
 
       - name: Setup web environment
         uses: ./.github/actions/setup-web
+
+      - name: Setup API contracts
+        if: ${{ matrix.revision == 'merge' }}
+        uses: ./.github/actions/setup-contracts
+
+      # The base has its own schemas. Revisions with committed contracts do not have this action.
+      - name: Export base OpenAPI documents
+        if: ${{ matrix.revision == 'base' && hashFiles('.github/actions/export-openapi-documents/action.yml') != '' }}
+        uses: ./.github/actions/export-openapi-documents
 
       - name: Instrument selected revision
         run: node "$RUNNER_TEMP/bundle-analysis.ts" instrument web

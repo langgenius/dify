@@ -4,6 +4,8 @@
     "allowImportingTsExtensions": true,
     "allowJs": true,
     "incremental": true,
+    // The content mapper declares the contract modules in files that must not become modules.
+    "moduleDetection": "auto",
     "paths": {
       "@/*": ["./*"],
       "~@/*": ["./*"]
@@ -16,7 +18,10 @@
   "contentMappers": [
     {
       "package": "@dify/openapi-content-mapper",
-      "extensions": [".openapi", ".openapi-source", ".openapi-types"]
+      "extensions": [".openapi", ".openapi-source", ".openapi-types"],
+      "options": {
+        "sources": ["../packages/contracts/surfaces/*.openapi-types"]
+      }
     }
   ]
 }

@@ -23,7 +23,7 @@ export default defineConfig({
         // Report formatting, lint, and type errors from one run instead of stopping at the first.
         command: ['vp check --continue-on-error', 'eslint --concurrency=auto'],
         cache: {
-          env: ['CI', 'NODE_ENV', 'TAILWIND_CANONICAL_CLASSES'],
+          env: ['CI', 'DIFY_OPENAPI_DOCUMENTS', 'NODE_ENV', 'TAILWIND_CANONICAL_CLASSES'],
           // Static checks have no artifacts to restore into the working tree.
           output: [],
         },
