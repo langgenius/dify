@@ -91,6 +91,7 @@ class RBACAccessPolicyCopyApi(Resource):
     @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
     @console_ns.response(201, "Policy copied", console_ns.models[dto.AccessPolicy.__name__])
     def post(self, context: RequestContext, policy_id):
+        """Copy a permission set. A built-in's name and description are saved in `language`, or English if omitted."""
         policy = application_services().rbac.policies.copy(context, str(policy_id), language=rbac_language())
         return (dump_response(dto.AccessPolicy, policy), 201)
 
