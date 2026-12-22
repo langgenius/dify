@@ -26,6 +26,8 @@ import { isEndUserSignIn } from '../_utils/end-user-login'
 import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 type MailAndPasswordAuthProps = {
+  email: string
+  onEmailChange: (email: string) => void
   isInvite: boolean
   isEmailSetup: boolean
 }
@@ -34,13 +36,16 @@ function hasErrorCode(error: unknown, code: string) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
-export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndPasswordAuthProps) {
+export default function MailAndPasswordAuth({
+  email,
+  onEmailChange,
+  isInvite,
+  isEmailSetup,
+}: MailAndPasswordAuthProps) {
   const { t } = useTranslation(['login'])
   const router = useRouter()
   const queryClient = useQueryClient()
   const searchParams = useSearchParams()
-  const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
-  const [email, setEmail] = useState(emailFromLink)
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const { mutateAsync: login } = useMutation(consoleQuery.login.post.mutationOptions())
@@ -101,7 +106,7 @@ export default function MailAndPasswordAuth({ isInvite, isEmailSetup }: MailAndP
         <FieldLabel>{t(($) => $.email, { ns: 'login' })}</FieldLabel>
         <Input
           value={email}
-          onValueChange={setEmail}
+          onValueChange={onEmailChange}
           disabled={isInvite}
           type="email"
           required

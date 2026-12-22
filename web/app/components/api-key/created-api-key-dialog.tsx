@@ -39,11 +39,7 @@ export function CreatedApiKeyDialog({
 
   return (
     <Dialog open={open} disablePointerDismissal onOpenChange={onOpenChange}>
-      <DialogContent
-        initialFocus={copyButtonRef}
-        finalFocus={finalFocus}
-        backdropProps={{ forceRender: true }}
-      >
+      <DialogContent initialFocus={copyButtonRef} finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{t(($) => $['apiKeyModal.createdTitle'], { ns: 'appApi' })}</DialogTitle>
           <DialogDescription>

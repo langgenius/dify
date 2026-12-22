@@ -379,7 +379,7 @@ const ModelLoadBalancingModal = ({
               <DialogBody inert={loading}>
                 <div
                   className={cn(
-                    'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
+                    'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
                     loading && 'opacity-60',
                     draftConfig.enabled
                       ? 'border-components-panel-border'

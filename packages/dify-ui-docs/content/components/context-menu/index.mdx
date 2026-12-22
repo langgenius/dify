@@ -14,7 +14,7 @@ import { ContextMenuHeroDemo } from './demos/hero'
 ## Usage guidelines
 
 - Use `ContextMenu` as a shortcut to actions that are also reachable from a visible control, such as a `Menu` behind a "More actions" button. Touch, keyboard and assistive-technology users may not find or open a context menu.
-- Wrap the area that owns the actions in `ContextMenuTrigger`, such as a card, a list row or a canvas. The trigger is a plain `<div>` and not a focus stop: let its content describe it, and do not give it an `aria-label` or a `tabIndex`.
+- Wrap the area that owns the actions in `ContextMenuTrigger`, such as a card, a list row or a canvas. The area is not a focus stop: let its content describe it, and do not give it an `aria-label` or a `tabIndex`.
 - Keep the `Menu` with the same actions outside `ContextMenu`, as a sibling. A `Menu` inside `ContextMenu` joins the context menu instead of opening on its own.
 - Use `ContextMenuContent` for the popup at the pointer. Compose `ContextMenuPortal`, `ContextMenuPositioner` and `ContextMenuPopup` when the popup anchors to an element instead of the pointer, or when it renders into a custom container, such as a canvas in fullscreen.
 - Items, groups, submenus and checkbox or radio items follow the same rules as in `Menu`. A dialog that an item opens stays a sibling of the `ContextMenu` and opens through its handle.
@@ -66,8 +66,6 @@ import {
   </ContextMenuContent>
 </ContextMenu>
 ```
-
-`ContextMenuContent` bundles the portal, positioner and styled popup. `ContextMenuPopup` is the bare popup for a surface that places and dresses itself; compose it with `ContextMenuPortal` and `ContextMenuPositioner`.
 
 ## Examples
 
