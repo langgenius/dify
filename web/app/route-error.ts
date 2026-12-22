@@ -1,10 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import {
-  isChunkLoadError,
-  reloadForChunkError,
-  shouldReloadForChunkError,
-} from './chunk-load-error'
+import { isChunkLoadError, reloadIntoNewBuild } from './chunk-load-error'
 import { getQueryClient } from './get-query-client'
 
 function normalizeRouteError(error: unknown): Error {
@@ -18,11 +14,19 @@ export function useRouteErrorRecovery(
 ) {
   const location = useLocation()
   const navigate = useNavigate()
-  const isReloading = shouldReloadForChunkError(routeError)
+  const [unrecoverableError, setUnrecoverableError] = useState<unknown>()
+  const isRecovering = isChunkLoadError(routeError) && routeError !== unrecoverableError
 
   useEffect(() => {
-    if (isReloading) reloadForChunkError()
-  }, [isReloading])
+    if (!isRecovering) return
+    let ignore = false
+    void reloadIntoNewBuild().then((isReloading) => {
+      if (!isReloading && !ignore) setUnrecoverableError(routeError)
+    })
+    return () => {
+      ignore = true
+    }
+  }, [isRecovering, routeError])
 
   const retry = () => {
     // The browser and `React.lazy` keep a failed import, so only a new document can load it again.
@@ -41,5 +45,5 @@ export function useRouteErrorRecovery(
     })
   }
 
-  return { error: normalizeRouteError(routeError), isReloading, retry }
+  return { error: normalizeRouteError(routeError), isRecovering, retry }
 }
