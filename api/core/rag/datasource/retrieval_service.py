@@ -5,11 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, NotRequired, TypedDict
 
 from flask import Flask, current_app
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session, load_only
 
 from configs import dify_config
-from core.app.file_access import grant_upload_file_access
+from core.app.file_access import get_current_file_access_scope, grant_upload_file_access
 from core.model_manager import ModelManager
 from core.rag.data_post_processor.data_post_processor import DataPostProcessor, RerankingModelDict, WeightsDict
 from core.rag.datasource.keyword.keyword_factory import Keyword
@@ -34,6 +34,7 @@ from models.dataset import (
     SegmentAttachmentBinding,
 )
 from models.dataset import Document as DatasetDocument
+from models.enums import IndexingStatus
 from models.model import UploadFile
 from services.external_knowledge_service import ExternalDatasetService
 
@@ -498,6 +499,7 @@ class RetrievalService:
             index_node_ids = []
             doc_to_document_map = {}
             summary_segment_ids = set()  # Track segments retrieved via summary
+            summary_candidate_owners: set[tuple[str, str, str, str, str]] = set()
             summary_score_map: dict[str, float] = {}  # Map original_chunk_id to summary score
 
             # First pass: collect all document IDs and identify summary documents
@@ -521,6 +523,16 @@ class RetrievalService:
                     original_chunk_id = document.metadata.get("original_chunk_id")
                     if original_chunk_id:
                         summary_segment_ids.add(original_chunk_id)
+                        if doc_id:
+                            summary_candidate_owners.add(
+                                (
+                                    dataset_document.tenant_id,
+                                    dataset_document.dataset_id,
+                                    dataset_document.id,
+                                    original_chunk_id,
+                                    doc_id,
+                                )
+                            )
                         # Save summary's score for later use
                         summary_score = document.metadata.get("score")
                         if summary_score is not None:
@@ -626,6 +638,7 @@ class RetrievalService:
                     if seg.id not in segment_ids:
                         segment_ids.append(seg.id)
 
+            summary_attachment_owners: set[tuple[str, str, str, str]] = set()
             # Batch query summaries for segments retrieved via summary (only enabled summaries)
             if summary_segment_ids:
                 summaries = session.scalars(
@@ -638,6 +651,11 @@ class RetrievalService:
                 for summary in summaries:
                     if summary.summary_content:
                         segment_summary_map[summary.chunk_id] = summary.summary_content
+                    owner = valid_dataset_documents.get(summary.document_id)
+                    if owner and summary.summary_content and summary.summary_index_node_id:
+                        summary_owner = (owner.tenant_id, summary.dataset_id, summary.document_id, summary.chunk_id)
+                        if (*summary_owner, summary.summary_index_node_id) in summary_candidate_owners:
+                            summary_attachment_owners.add(summary_owner)
 
             include_segment_ids = set()
             segment_child_map: dict[str, SegmentChildMapDetail] = {}
@@ -774,10 +792,87 @@ class RetrievalService:
                 )
                 result.append(retrieval_segment)
 
-            return sorted(result, key=lambda x: x.score if x.score is not None else 0.0, reverse=True)
+            result.sort(key=lambda x: x.score if x.score is not None else 0.0, reverse=True)
+            cls._include_summary_images(session, result, summary_attachment_owners)
+            return result
         except Exception as e:
             session.rollback()
             raise e
+
+    @staticmethod
+    def _include_summary_images(
+        session: Session,
+        results: list[RetrievalSegments],
+        summary_owners: set[tuple[str, str, str, str]],
+    ) -> None:
+        """Enrich ranked summary hits with images bound to their current segment."""
+        if not summary_owners:
+            return
+
+        scope = get_current_file_access_scope()
+        eligible: dict[tuple[str, str, str, str], RetrievalSegments] = {}
+        for result in results:
+            segment = result.segment
+            owner = (segment.tenant_id, segment.dataset_id, segment.document_id, segment.id)
+            if owner in summary_owners and (scope is None or segment.tenant_id == scope.tenant_id):
+                eligible[owner] = result
+        if not eligible:
+            return
+
+        rows = session.execute(
+            select(SegmentAttachmentBinding, UploadFile)
+            .join(
+                UploadFile,
+                (UploadFile.id == SegmentAttachmentBinding.attachment_id)
+                & (UploadFile.tenant_id == SegmentAttachmentBinding.tenant_id),
+            )
+            .join(
+                DatasetDocument,
+                (DatasetDocument.id == SegmentAttachmentBinding.document_id)
+                & (DatasetDocument.dataset_id == SegmentAttachmentBinding.dataset_id)
+                & (DatasetDocument.tenant_id == SegmentAttachmentBinding.tenant_id),
+            )
+            .join(
+                Dataset,
+                (Dataset.id == SegmentAttachmentBinding.dataset_id)
+                & (Dataset.tenant_id == SegmentAttachmentBinding.tenant_id),
+            )
+            .where(
+                tuple_(
+                    SegmentAttachmentBinding.tenant_id,
+                    SegmentAttachmentBinding.dataset_id,
+                    SegmentAttachmentBinding.document_id,
+                    SegmentAttachmentBinding.segment_id,
+                ).in_(list(eligible)),
+                DatasetDocument.indexing_status == IndexingStatus.COMPLETED,
+                DatasetDocument.enabled.is_(True),
+                DatasetDocument.archived.is_(False),
+                UploadFile.mime_type.startswith("image/"),
+            )
+            .order_by(SegmentAttachmentBinding.segment_id, SegmentAttachmentBinding.attachment_id)
+        )
+        added_file_ids: set[str] = set()
+        for binding, upload_file in rows:
+            result = eligible[(binding.tenant_id, binding.dataset_id, binding.document_id, binding.segment_id)]
+            files = result.files or []
+            # Apply the chunk's image budget without truncating existing direct matches.
+            if len(files) >= dify_config.SINGLE_CHUNK_ATTACHMENT_LIMIT or any(
+                file["id"] == upload_file.id for file in files
+            ):
+                continue
+            files.append(
+                {
+                    "id": upload_file.id,
+                    "name": upload_file.name,
+                    "extension": "." + upload_file.extension.lstrip("."),
+                    "mime_type": upload_file.mime_type,
+                    "source_url": sign_upload_file_preview_url(upload_file.id, upload_file.extension.lstrip(".")),
+                    "size": upload_file.size,
+                }
+            )
+            result.files = files
+            added_file_ids.add(upload_file.id)
+        grant_upload_file_access(added_file_ids)
 
     @trace_span()
     def _retrieve(
