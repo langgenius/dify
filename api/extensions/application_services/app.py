@@ -45,6 +45,7 @@ from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBas
 from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.query_service import AppDiscoveryService
 from services.app.step_tool_gateway import StepToolGateway
+from services.app.workflow_folder import WorkflowFolder
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
@@ -141,15 +142,17 @@ def build_app_services(
         ),
         dsl_imports=dsl_imports,
         package_folders=AppPackageFolderService(
-            packages=transfers,
-            validator=AppPackageService(),
-            saves=transfers,
-            graph=dsl_imports,
-            tools=StepToolGateway(),
-            sign_ins=StepSignInRepository(session_factory=database_client),
-            knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
-            plugins=InstalledPluginGateway(),
-            open_editors=open_editors,
+            kind=WorkflowFolder(
+                packages=transfers,
+                validator=AppPackageService(),
+                saves=transfers,
+                graph=dsl_imports,
+                tools=StepToolGateway(),
+                sign_ins=StepSignInRepository(session_factory=database_client),
+                knowledge_bases=KnowledgeBaseGateway(datasets=datasets),
+                plugins=InstalledPluginGateway(),
+                open_editors=open_editors,
+            ),
             limits=FolderLimits(
                 max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
             ),

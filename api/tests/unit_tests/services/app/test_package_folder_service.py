@@ -30,9 +30,8 @@ from services.app.package_folder_service import (
     FolderLimits,
     FolderNotExportableError,
     PackageSave,
-    StepToolDefaults,
-    StepTools,
 )
+from services.app.workflow_folder import StepToolDefaults, StepTools, WorkflowFolder
 from services.app_in_place import SavedApp
 from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
@@ -241,7 +240,7 @@ def _service(
 ) -> AppPackageFolderService:
     saves = saves or _Saves()
     saves.app = exports
-    return AppPackageFolderService(
+    kind = WorkflowFolder(
         packages=exports,
         validator=AppPackageService(),
         saves=saves,
@@ -251,8 +250,8 @@ def _service(
         knowledge_bases=_KnowledgeBases(),
         plugins=plugins or _Plugins(),
         open_editors=open_editors or _OpenEditors(),
-        limits=limits,
     )
+    return AppPackageFolderService(kind=kind, limits=limits)
 
 
 def _check(sent: dict[str, bytes], *, graph: _GraphCheck | None = None) -> FolderCheck:
