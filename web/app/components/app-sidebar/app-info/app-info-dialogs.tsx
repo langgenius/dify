@@ -61,7 +61,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
   const exportSession =
     (dialog: AlertDialogHandle<ExportPayload>) =>
     ({ payload }: { payload: ExportPayload | undefined }) => (
-      <AlertDialogContent backdropProps={{ forceRender: true }}>
+      <AlertDialogContent>
         {payload ? (
           <ExportSecretsSession
             envList={payload}

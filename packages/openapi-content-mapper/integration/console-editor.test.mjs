@@ -12,7 +12,7 @@ const web = join(repo, 'web')
 test('workspace TS 7.1 resolves composed Console completions and request types from backend sources', async () => {
   const settings = JSON.parse(readFileSync(join(repo, '.vscode/settings.example.json'), 'utf8'))
   assert.equal(settings['js/ts.contentMappers.enabled'], true)
-  const compiler = join(repo, settings['js/ts.tsdk.path'], 'bin/tsc')
+  const compiler = join(repo, settings['js/ts.tsdk.path'], 'tsgo')
   const directory = mkdtempSync(join(web, '.console-editor-'))
   const document = join(
     repo,
@@ -35,7 +35,7 @@ test('workspace TS 7.1 resolves composed Console completions and request types f
           options: { sources: [document] },
         },
       ],
-      include: ['index.ts', '../next-env.d.ts', '../global.d.ts', '../types/**/*.d.ts'],
+      include: ['index.ts', '../global.d.ts', '../types/**/*.d.ts'],
     }),
   )
   const rpc = rpcProcess(process.execPath, [compiler, '--lsp', '--stdio'], repo, 60000)

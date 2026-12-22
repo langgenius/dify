@@ -148,12 +148,12 @@ export function WebAppAccessPointCard({
   const supportsEmbedded = appInfo.mode !== 'completion' && appInfo.mode !== 'workflow'
   const hiddenLaunchVariables = getHiddenStartInputs(workflow)
   const { data: hasAccessSubjects } = useQuery(
-    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+    consoleQuery.apps.byAppId.webappAccess.subjects.get.queryOptions({
       input:
         showAccessControl &&
         canManageAccessPoint &&
         appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS
-          ? { query: { appId: appInfo.id } }
+          ? { params: { app_id: appInfo.id } }
           : skipToken,
       select: hasWhitelistSubjects,
     }),

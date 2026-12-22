@@ -239,3 +239,29 @@ class SystemFeatureModel(FeatureResponseModel):
     enable_learn_app: bool = True
     enable_step_by_step_tour: bool = False
     rbac_enabled: bool = False
+
+
+class ConsoleFeatures(FeatureModel):
+    """Workspace features with the authenticated Console gates and execution limit."""
+
+    end_user_auth_enabled: bool = Field(
+        description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
+        "Does not control WebApp login, Guest personal Connections, or runtime authorization."
+    )
+    webapp_account_login_enabled: bool = Field(
+        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
+    workflow_agent_text_variable_character_limit: int = Field(
+        description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
+    )
+
+
+class ConsoleSystemFeatures(SystemFeatureModel):
+    """Public deployment features with the Console-only WebApp base address."""
+
+    webapp_url: str = Field(
+        description=(
+            "WebApp frontend base URL, preserving its deployment base path. "
+            "Falls back to the Console frontend URL; an empty string means the same-origin root."
+        ),
+    )

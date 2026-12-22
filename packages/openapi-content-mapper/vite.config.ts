@@ -4,11 +4,11 @@ export default defineConfig({
   pack: {
     clean: true,
     deps: { neverBundle: true },
-    // Vite+ 1.4's declaration generator does not detect TypeScript 7.1 beta.
+    // `onSuccess` emits declarations with the same tsrs CLI as `type-check`.
     dts: false,
     entry: ['src/**/*.ts'],
     format: ['esm'],
-    onSuccess: 'tsc -p tsconfig.json --emitDeclarationOnly',
+    onSuccess: 'tsrs -p tsconfig.json --emitDeclarationOnly',
     outDir: 'dist',
     fixedExtension: false,
     platform: 'node',

@@ -49,7 +49,6 @@
     "@hey-api/openapi-ts": "catalog:",
     "@types/node": "catalog:",
     "js-yaml": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"

@@ -46,7 +46,7 @@ const StatusAction = ({ type = 'info', description, actionText, onAction, disabl
   return (
     <div className="relative flex h-8.5 items-center rounded-lg border border-components-panel-border bg-components-panel-bg-blur ps-2 pe-3 shadow-xs">
       <div className={`absolute inset-0 rounded-lg opacity-40 ${gradientClass}`} />
-      <div className="relative z-10 flex h-full items-center space-x-2">
+      <div className="relative flex h-full items-center space-x-2">
         {icon}
         <div className="text-[13px] font-normal text-text-secondary">{description}</div>
         {onAction && actionText && (

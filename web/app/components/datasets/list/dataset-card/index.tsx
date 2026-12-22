@@ -87,39 +87,6 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
-  const intentHandlers = usePrefetchOnIntent({
-    enabled: !isPreviewOnly && Boolean(dataset.id),
-    onPrefetch: (prefetch) => {
-      prefetch(
-        consoleQuery.datasets.byDatasetId.get.queryOptions({
-          input: { params: { dataset_id: dataset.id } },
-        }),
-      )
-      if (isExternalProvider) {
-        if (datasetACLCapabilities.canRetrievalRecall) {
-          prefetch(
-            consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
-              input: { params: { dataset_id: dataset.id }, query: { limit: 10, page: 1 } },
-            }),
-          )
-        }
-        return
-      }
-      if (!isPipelineUnpublished) {
-        prefetch(
-          consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
-            input: {
-              params: { dataset_id: dataset.id },
-              query: getDefaultDocumentListQuery(),
-            },
-          }),
-        )
-      }
-    },
-  })
-
-  const describedBy = dataset.embedding_available ? undefined : statusId
-
   const href = isExternalProvider
     ? datasetACLCapabilities.canRetrievalRecall
       ? `/datasets/${dataset.id}/hitTesting`
@@ -127,6 +94,35 @@ const DatasetCard = ({
     : isPipelineUnpublished
       ? `/datasets/${dataset.id}/pipeline`
       : `/datasets/${dataset.id}/documents`
+
+  const intentHandlers = usePrefetchOnIntent({
+    href,
+    enabled: !isPreviewOnly && Boolean(dataset.id),
+    getQueries: () => [
+      consoleQuery.datasets.byDatasetId.get.queryOptions({
+        input: { params: { dataset_id: dataset.id } },
+      }),
+      ...(isExternalProvider && datasetACLCapabilities.canRetrievalRecall
+        ? [
+            consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
+              input: { params: { dataset_id: dataset.id }, query: { limit: 10, page: 1 } },
+            }),
+          ]
+        : []),
+      ...(!isExternalProvider && !isPipelineUnpublished
+        ? [
+            consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
+              input: {
+                params: { dataset_id: dataset.id },
+                query: getDefaultDocumentListQuery(),
+              },
+            }),
+          ]
+        : []),
+    ],
+  })
+
+  const describedBy = dataset.embedding_available ? undefined : statusId
 
   const content = (
     <>

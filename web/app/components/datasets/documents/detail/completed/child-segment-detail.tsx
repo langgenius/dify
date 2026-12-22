@@ -2,8 +2,9 @@ import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/ty
 import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { DrawerTitle } from '@langgenius/dify-ui/drawer'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
+import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -80,22 +81,22 @@ const ChildSegmentDetail = ({
   }, [childChunkInfo?.updated_at, t])
 
   return (
-    <div ref={editorRef} className="flex h-full flex-col">
+    <div ref={editorRef} className="flex min-h-0 flex-1 flex-col">
       {eventEmitter && (
         <ChildSegmentLoadingUpdates eventEmitter={eventEmitter} onLoadingChange={setLoading} />
       )}
       <div
         className={cn(
-          'flex items-center justify-between',
-          fullScreen ? 'border border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
+          'flex shrink-0 items-center justify-between',
+          fullScreen ? 'border-b border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
         )}
       >
         <div className="flex flex-col">
-          <DrawerTitle className="system-xl-semibold text-text-primary">
+          <SheetTitle>
             {t(($) => $[canEdit ? 'segment.editChildChunk' : 'segment.chunkDetail'], {
               ns: 'datasetDocuments',
             })}
-          </DrawerTitle>
+          </SheetTitle>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
               positionId={childChunkInfo?.position || ''}
@@ -120,46 +121,41 @@ const ChildSegmentDetail = ({
               <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
-          <button
-            type="button"
+          <IconButton
             aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
               ns: 'common',
             })}
-            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
+            size="lg"
+            className="me-1"
             onClick={toggleFullScreen}
           >
-            {fullScreen ? (
-              <span
-                aria-hidden="true"
-                className="i-ri-collapse-diagonal-line size-4 text-text-tertiary"
-              />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
-              />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
-            onClick={onCancel}
-          >
-            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
-          </button>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-4',
+                fullScreen ? 'i-ri-collapse-diagonal-line' : 'i-ri-expand-diagonal-line',
+              )}
+            />
+          </IconButton>
+          <SheetClose
+            render={
+              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="lg">
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
+              </IconButton>
+            }
+          />
         </div>
       </div>
       <div
         className={cn(
-          'flex h-0 w-full grow',
+          'flex min-h-0 w-full flex-1',
           fullScreen ? 'flex-row justify-center px-6 pt-6' : 'px-4 py-3',
         )}
       >
         <div
           className={cn(
-            'h-full break-all whitespace-pre-line',
-            canEdit ? 'overflow-hidden' : 'overflow-y-auto',
+            'h-full min-h-0 break-all whitespace-pre-line',
+            canEdit ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain',
             fullScreen ? 'w-1/2' : 'w-full',
           )}
         >
@@ -172,7 +168,7 @@ const ChildSegmentDetail = ({
         </div>
       </div>
       {canEdit && !fullScreen && (
-        <div className="flex items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
+        <div className="flex shrink-0 items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
           <ActionButtons
             target={editorRef}
             handleCancel={handleCancel}

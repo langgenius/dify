@@ -18,6 +18,8 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zAppDeployUnavailableError,
+  zAppInUseError,
   zAppNotFoundError,
   zAppSuggestedQuestionsAfterAnswerDisabledError,
   zAppUnavailableError,
@@ -2246,7 +2248,11 @@ export const delete7 = oc
   })
   .input(z.object({ params: zDeleteAgentByAgentIdPath }))
   .output(zDeleteAgentByAgentIdResponse)
-  .errors({ agent_not_found_error: { status: 404, data: zAgentNotFoundError } })
+  .errors({
+    agent_not_found_error: { status: 404, data: zAgentNotFoundError },
+    app_deploy_unavailable: { status: 503, data: zAppDeployUnavailableError },
+    app_in_use: { status: 409, data: zAppInUseError },
+  })
 
 /**
  * Return the admitted Agent's detail and its Build conversation

@@ -30,7 +30,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.workflows.publish.get': fetchPublishedWorkflow,
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': () => ({ groups: [], members: [] }),
+      'apps.byAppId.webappAccess.subjects.get': () => ({ groups: [], members: [] }),
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': () => ({ result: true }),
     }),
   }

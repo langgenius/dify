@@ -223,7 +223,7 @@ export function AgentWorkingDirectoryDialogContent({
   source?: AgentWorkingDirectorySource
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {source && <AgentWorkingDirectoryContent source={source} />}
     </DialogContent>
   )

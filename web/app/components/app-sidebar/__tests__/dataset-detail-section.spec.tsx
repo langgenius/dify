@@ -219,4 +219,13 @@ describe('DatasetDetailSection', () => {
 
     expect(screen.queryByText('evaluation.title')).not.toBeInTheDocument()
   })
+
+  it('fills the sidebar with placeholders until the dataset is loaded', () => {
+    mockDataset = undefined
+
+    const { container } = render(<DatasetDetailSection expand />)
+
+    expect(container.querySelectorAll('[data-nav-skeleton]')).toHaveLength(5)
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
 })

@@ -48,6 +48,7 @@ from repositories.agent.agent_runtime_app import create_backing_agent_for_app, s
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.app.initial_access import start_private
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.enterprise.enterprise_service import EnterpriseService
@@ -423,9 +424,7 @@ class AppService:
             )
         )
 
-        if SystemFeatureService.is_webapp_auth_enabled():
-            # update web app setting as private
-            EnterpriseService.WebAppAuth.update_app_access_mode(app.id, "private")
+        start_private(app.id)
 
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(app.tenant_id)
@@ -721,8 +720,7 @@ class AppService:
         app_was_created.send(event, created_records_initialized=True)
         initialize_access = _CREATED_APP_ACCESS_INITIALIZERS.get(AppMode(event.mode), _initialize_created_app_access)
         initialize_access(_CreatedApp(event.tenant_id, account_id, event.id, backing_agent_id))
-        if SystemFeatureService.is_webapp_auth_enabled():
-            EnterpriseService.WebAppAuth.update_app_access_mode(event.id, "private")
+        start_private(event.id)
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(event.tenant_id)
 

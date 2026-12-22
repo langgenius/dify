@@ -45,7 +45,7 @@ report.sourceRevision = spawnSync('git', ['rev-parse', 'HEAD'], {
 }).stdout.trim()
 report.compilerVersion = spawnSync(
   process.execPath,
-  [join(root, 'node_modules/typescript/bin/tsc'), '--version'],
+  [join(root, '../../node_modules/tsrs/bin/tsrs'), '--version'],
   { encoding: 'utf8' },
 ).stdout.trim()
 report.generatedFiles = [...globSync(join(repo, 'packages/contracts/generated/api/**/*.ts'))]
@@ -341,7 +341,7 @@ try {
   const result = spawnSync(
     process.execPath,
     [
-      join(root, 'node_modules/typescript/bin/tsc'),
+      join(root, '../../node_modules/tsrs/bin/tsrs'),
       '--runExternalCode',
       '--pretty',
       'false',
@@ -436,7 +436,7 @@ try {
     const diagnostics = spawnSync(
       process.execPath,
       [
-        join(root, 'node_modules/typescript/bin/tsc'),
+        join(root, '../../node_modules/tsrs/bin/tsrs'),
         '--runExternalCode',
         '--pretty',
         'false',

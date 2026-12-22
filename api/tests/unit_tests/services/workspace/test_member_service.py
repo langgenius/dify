@@ -10,6 +10,7 @@ from redis import RedisError
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.human_input_v2.shared import AccountId, TenantId
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole as _workspace_member_query_service_TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
@@ -17,9 +18,11 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.account import TenantAccountRole as _member_service_TenantAccountRole
 from models.dataset import Dataset
-from models.human_input_v2 import HumanInputContactIdentity
+from models.human_input_v2 import HumanInputContactIdentity, HumanInputPlatformContactWorkspaceEntry
 from models.model import App, AppMode
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
+from repositories.human_input_v2.contact import ContactError, ContactErrorCode, ContactType
+from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from services.account.adapters import (
     BillingAccountActivationEligibility,
     BillingWorkspaceMembershipCache,
@@ -192,6 +195,183 @@ class TestMemberServiceCases:
         account_domain.access.member_removed.assert_called_once()
 
     @staticmethod
+    @pytest.mark.parametrize("keep", [False, True])
+    def test_member_removal_applies_platform_contact_preference(
+        account_domain: AccountDomain,
+        sqlite_session: Session,
+        members: tuple[str, str, str],
+        keep: bool,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        workspace_id, owner_id, member_id = members
+        other_workspace = Tenant(name="Other workspace")
+        sqlite_session.add(other_workspace)
+        contacts = SQLAlchemyContactRepository(sqlite_session)
+        current = contacts.get_contact_by_account_id(TenantId(workspace_id), AccountId(member_id))
+        assert current is not None
+        contact_id = current.id
+        sqlite_session.commit()
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        account_domain.access.rbac_enabled = True
+        account_domain.access.permission_keys.return_value = {"workspace.member.manage", "contact.manage"}
+        account_domain.access.owner_id.return_value = owner_id
+
+        account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=keep)
+
+        assert account_domain.members.get_role(workspace_id, member_id) is None
+        assert contacts.get_contacts_by_id(TenantId(other_workspace.id), contact_id) is None
+        contact = contacts.get_contacts_by_id(TenantId(workspace_id), contact_id)
+        if keep:
+            assert contact is not None
+            assert contact.id == contact_id
+            assert contact.type is ContactType.PLATFORM
+        else:
+            assert contact is None
+
+    @staticmethod
+    def test_removing_rejoined_member_clears_only_this_workspaces_platform_entry(
+        account_domain: AccountDomain,
+        sqlite_session: Session,
+        members: tuple[str, str, str],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        workspace_id, owner_id, member_id = members
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=True)
+
+        contacts = SQLAlchemyContactRepository(sqlite_session)
+        retained = contacts.get_contact_by_account_id(TenantId(workspace_id), AccountId(member_id))
+        assert retained is not None
+        assert retained.type is ContactType.PLATFORM
+        other_workspace = Tenant(name="Other workspace")
+        sqlite_session.add(other_workspace)
+        contacts.create_platform_entry(TenantId(other_workspace.id), retained.id, AccountId(owner_id))
+        sqlite_session.commit()
+
+        account_domain.members.join_member(
+            workspace_id=workspace_id,
+            account_id=member_id,
+            email="member@example.com",
+            role=TenantAccountRole.NORMAL,
+            operator_account_id=owner_id,
+        )
+        account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=False)
+
+        assert account_domain.members.get_role(workspace_id, member_id) is None
+        assert contacts.get_contacts_by_id(TenantId(workspace_id), retained.id) is None
+        other_contact = contacts.get_contacts_by_id(TenantId(other_workspace.id), retained.id)
+        assert other_contact is not None
+        assert other_contact.type is ContactType.PLATFORM
+
+    @staticmethod
+    @pytest.mark.parametrize("keep", [False, True])
+    def test_failed_membership_deletion_rolls_back_platform_entry_change(
+        account_domain: AccountDomain,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        members: tuple[str, str, str],
+        keep: bool,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        workspace_id, owner_id, member_id = members
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        contacts = SQLAlchemyContactRepository(sqlite_session)
+        contact = contacts.get_contact_by_account_id(TenantId(workspace_id), AccountId(member_id))
+        assert contact is not None
+        if not keep:
+            contacts.create_platform_entry(TenantId(workspace_id), contact.id, AccountId(owner_id))
+            sqlite_session.commit()
+
+        def fail_membership_delete(session: Session, *_: object) -> None:
+            if any(isinstance(obj, TenantAccountJoin) for obj in session.deleted):
+                raise RuntimeError("Membership deletion failed")
+
+        event.listen(sqlite_session_factory, "before_flush", fail_membership_delete)
+        try:
+            with pytest.raises(RuntimeError, match="Membership deletion failed"):
+                account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=keep)
+        finally:
+            event.remove(sqlite_session_factory, "before_flush", fail_membership_delete)
+
+        assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.NORMAL
+        entry = sqlite_session.scalar(
+            select(HumanInputPlatformContactWorkspaceEntry.id).where(
+                HumanInputPlatformContactWorkspaceEntry.tenant_id == workspace_id,
+                HumanInputPlatformContactWorkspaceEntry.contact_id == contact.id,
+            )
+        )
+        assert (entry is not None) == (not keep)
+        account_domain.access.member_removed.assert_not_called()
+
+    @staticmethod
+    def test_retaining_a_missing_contact_fails_without_removing_member(
+        account_domain: AccountDomain,
+        sqlite_session: Session,
+        members_without_contact: tuple[str, str, str],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        workspace_id, owner_id, member_id = members_without_contact
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+
+        with pytest.raises(ContactError) as exc:
+            account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=True)
+
+        assert exc.value.code is ContactErrorCode.NOT_FOUND
+        assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.NORMAL
+        assert (
+            sqlite_session.scalar(
+                select(HumanInputContactIdentity.id).where(HumanInputContactIdentity.account_id == member_id)
+            )
+            is None
+        )
+
+    @staticmethod
+    @pytest.mark.parametrize(("keep", "existing_entry"), [(True, False), (False, True)])
+    def test_removal_without_central_im_management_skips_platform_contacts(
+        account_domain: AccountDomain,
+        sqlite_session: Session,
+        members: tuple[str, str, str],
+        keep: bool,
+        existing_entry: bool,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        workspace_id, owner_id, member_id = members
+        contacts = SQLAlchemyContactRepository(sqlite_session)
+        contact = contacts.get_contact_by_account_id(TenantId(workspace_id), AccountId(member_id))
+        assert contact is not None
+        if existing_entry:
+            contacts.create_platform_entry(TenantId(workspace_id), contact.id, AccountId(owner_id))
+            sqlite_session.commit()
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        account_domain.access.rbac_enabled = True
+        account_domain.access.owner_id.return_value = owner_id
+        account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+
+        account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=keep)
+
+        assert account_domain.members.get_role(workspace_id, member_id) is None
+        remaining = contacts.get_contacts_by_id(TenantId(workspace_id), contact.id)
+        assert (remaining is not None) == existing_entry
+
+    @staticmethod
+    def test_contact_retention_requires_contact_permission(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        workspace_id, owner_id, member_id = members
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+        account_domain.access.rbac_enabled = True
+        account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+
+        with pytest.raises(NoPermissionError):
+            account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=True)
+
+        assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.NORMAL
+        account_domain.access.revoke_pending_invitations.assert_not_called()
+        account_domain.delivery.revoke_pending.assert_not_called()
+
+    @staticmethod
     def test_removing_a_pending_member_retires_only_this_workspaces_links(
         account_domain: AccountDomain,
         sqlite_session: Session,
@@ -216,6 +396,7 @@ class TestMemberServiceCases:
         other_link = tokens.create(InvitationToken(member_id, email, other_id, "editor", True))
         links = _StoreInvitationLinks(tokens)
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=account_domain.access,
@@ -459,6 +640,7 @@ class TestMemberServiceCases:
         account_domain.delivery.discard.side_effect = gateway.discard
         owner = RequestContext("request", None, owner_id, workspace_id)
         earlier = account_domain.invitations.invite(owner, "new@example.com", None, "normal").token
+        assert earlier is not None
         if failing_step == "create":
             redis.failing.add("ZADD")
         else:
@@ -576,6 +758,27 @@ class TestMemberServiceCases:
         sqlite_session.commit()
         account_domain.invitations.invite(RequestContext("request", None, owner_id, workspace_id), account.email, None)
         assert account_domain.delivery.create.call_args.args[0].requires_setup is True
+
+    @staticmethod
+    def test_rbac_invite_adds_an_account_from_another_workspace_without_a_link(
+        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        account = Account(name="Elsewhere", email="elsewhere@example.com", status=AccountStatus.ACTIVE)
+        sqlite_session.add(account)
+        sqlite_session.commit()
+        account_domain.access.rbac_enabled = True
+        account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+        account_domain.access.builtin_role_id.return_value = "editor-role-id"
+
+        invitation = account_domain.invitations.invite(
+            RequestContext("request", None, owner_id, workspace_id), account.email, None, "editor"
+        )
+
+        assert (invitation.account_id, invitation.role, invitation.token) == (account.id, "editor", None)
+        assert account_domain.members.get_role(workspace_id, account.id) is not None
+        account_domain.delivery.create.assert_not_called()
+        account_domain.delivery.send.assert_not_called()
 
     @staticmethod
     def test_active_member_is_reported_without_sending_invitation(
@@ -1020,6 +1223,70 @@ class TestMemberServiceCases:
         return gateway, replace
 
     @staticmethod
+    @pytest.fixture
+    def rbac_invitations(
+        account_domain: AccountDomain,
+        rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> WorkspaceInvitationService:
+        access, _ = rbac_access
+        monkeypatch.setattr(access, "permission_keys", lambda _workspace, _actor: {"workspace.member.manage"})
+        account_domain.delivery.acquire.return_value = nullcontext()
+        return WorkspaceInvitationService(
+            accounts=account_domain.accounts,
+            workspaces=account_domain.workspaces,
+            members=WorkspaceMemberService(
+                begin_member_removal=account_domain.begin_member_removal,
+                workspaces=account_domain.workspaces,
+                accounts=account_domain.repository,
+                access=access,
+                invitation_links=account_domain.delivery,
+            ),
+            invitations=account_domain.delivery,
+        )
+
+    @staticmethod
+    @pytest.mark.parametrize("role", ["normal", "admin"])
+    def test_a_single_rbac_invitation_assigns_the_role_that_stands_for_the_named_one(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        rbac_access: tuple[DeploymentWorkspaceMemberAccessGateway, RecordedRoleAssignments],
+        rbac_invitations: WorkspaceInvitationService,
+        role: str,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        _, assigned = rbac_access
+
+        invitation = rbac_invitations.invite(
+            RequestContext("request", None, owner_id, workspace_id), "invited@example.com", None, role
+        )
+
+        assert invitation.role == role
+        assert [(item.member_account_id, item.role_ids) for item in assigned.calls] == [
+            (invitation.account_id, [f"role-{role}"])
+        ]
+        # Accepting the link assigns the role again, from the same id.
+        assert account_domain.delivery.create.call_args.args[0].role == f"role-{role}"
+
+    @staticmethod
+    def test_an_rbac_role_that_cannot_be_found_leaves_no_member_behind(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        rbac_invitations: WorkspaceInvitationService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        monkeypatch.setattr(RBACService.Roles, "list", lambda *_args, **_kwargs: Paginated[RBACRole](data=[]))
+
+        with pytest.raises(ValueError, match="Builtin RBAC role not found"):
+            rbac_invitations.invite(
+                RequestContext("request", None, owner_id, workspace_id), "invited@example.com", None, "normal"
+            )
+
+        assert account_domain.repository.find_by_email("invited@example.com") is None
+        account_domain.delivery.create.assert_not_called()
+
+    @staticmethod
     @pytest.mark.parametrize(
         ("status", "already_joined"),
         [
@@ -1063,6 +1330,7 @@ class TestMemberServiceCases:
 
         monkeypatch.setattr(sync_joined_workspace_member_rbac_access_task, "delay", sync)
         member_service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=access,
@@ -1151,6 +1419,7 @@ class TestMemberServiceCases:
         sqlite_session.commit()
         gateway, replace = rbac_access
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=gateway,
@@ -1225,6 +1494,7 @@ class TestMemberServiceCases:
         sqlite_session.commit()
         gateway, replace = rbac_access
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=gateway,
@@ -1270,6 +1540,7 @@ class TestMemberServiceCases:
         sqlite_session.commit()
         gateway, replace = rbac_access
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=gateway,
@@ -1319,6 +1590,7 @@ class TestMemberServiceCases:
 
         monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=gateway,
@@ -1388,6 +1660,7 @@ class TestMemberServiceCases:
         )
         replace.on_apply = replace_roles
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=gateway,
@@ -1439,6 +1712,7 @@ class TestMemberServiceCases:
 
         monkeypatch.setattr(RBACService.MemberRoles, "get", get_roles)
         service = WorkspaceMemberService(
+            begin_member_removal=account_domain.begin_member_removal,
             workspaces=account_domain.workspaces,
             accounts=account_domain.repository,
             access=gateway,
@@ -1628,13 +1902,13 @@ class TestWorkspaceMemberQueryServiceCases:
 
 
 @pytest.mark.parametrize("existing_member", [True, False])
-def test_membership_write_repairs_missing_contact_identity_without_replacing_it(
+def test_membership_write_does_not_provision_missing_contact_identity(
     account_domain: AccountDomain,
-    members: tuple[str, str, str],
+    members_without_contact: tuple[str, str, str],
     sqlite_session: Session,
     existing_member: bool,
 ) -> None:
-    workspace_id, _, member_id = members
+    workspace_id, _, member_id = members_without_contact
     if not existing_member:
         membership = sqlite_session.scalars(
             select(TenantAccountJoin).where(
@@ -1645,33 +1919,25 @@ def test_membership_write_repairs_missing_contact_identity_without_replacing_it(
         sqlite_session.delete(membership)
         sqlite_session.commit()
 
-    assert sqlite_session.scalar(select(HumanInputContactIdentity.id)) is None
-    account_domain.workspaces.upsert_member(
-        workspace_id=workspace_id, account_id=member_id, role=TenantAccountRole.NORMAL
-    )
-    contact_id = sqlite_session.scalars(
-        select(HumanInputContactIdentity.id).where(HumanInputContactIdentity.account_id == member_id)
-    ).one()
     account_domain.workspaces.upsert_member(
         workspace_id=workspace_id, account_id=member_id, role=TenantAccountRole.EDITOR
     )
+    assert account_domain.members.get_role(workspace_id, member_id) == TenantAccountRole.EDITOR
     assert (
-        sqlite_session.scalars(
+        sqlite_session.scalar(
             select(HumanInputContactIdentity.id).where(HumanInputContactIdentity.account_id == member_id)
-        ).one()
-        == contact_id
+        )
+        is None
     )
 
 
 @pytest.fixture
-def members(sqlite_session: Session) -> tuple[str, str, str]:
-    owner = Account(name="Owner", email="owner@example.com")
-    member = Account(name="Member", email="member@example.com")
+def members(account_domain: AccountDomain, sqlite_session: Session) -> tuple[str, str, str]:
+    owner = account_domain.accounts.create_account("owner@example.com", "Owner", "en-US")
+    member = account_domain.accounts.create_account("member@example.com", "Member", "en-US")
     tenant = Tenant(name="Workspace")
     sqlite_session.add_all(
         [
-            owner,
-            member,
             tenant,
             TenantAccountJoin(
                 account_id=owner.id, tenant_id=tenant.id, role=_member_service_TenantAccountRole.OWNER, current=True
@@ -1681,6 +1947,17 @@ def members(sqlite_session: Session) -> tuple[str, str, str]:
     )
     sqlite_session.commit()
     return tenant.id, owner.id, member.id
+
+
+@pytest.fixture
+def members_without_contact(sqlite_session: Session, members: tuple[str, str, str]) -> tuple[str, str, str]:
+    _, _, member_id = members
+    identity = sqlite_session.scalars(
+        select(HumanInputContactIdentity).where(HumanInputContactIdentity.account_id == member_id)
+    ).one()
+    sqlite_session.delete(identity)
+    sqlite_session.commit()
+    return members
 
 
 @pytest.mark.parametrize(
@@ -1715,9 +1992,13 @@ def test_removal_retains_invitee_accounts(
 
 
 def test_removal_retry_replays_external_cleanup_without_revoking_again(
-    account_domain: AccountDomain, members: tuple[str, str, str]
+    account_domain: AccountDomain,
+    members: tuple[str, str, str],
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
 ) -> None:
     workspace_id, owner_id, member_id = members
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     revoked = False
     admission_held = False
     finalization_attempts = 0
@@ -1750,12 +2031,17 @@ def test_removal_retry_replays_external_cleanup_without_revoking_again(
     account_domain.access.member_removed.side_effect = member_removed
 
     with pytest.raises(RuntimeError, match="billing unavailable"):
-        account_domain.members.remove(workspace_id, member_id, owner_id)
+        account_domain.members.remove(workspace_id, member_id, owner_id, keep_as_platform_contact=True)
     account_domain.members.remove(workspace_id, member_id, owner_id)
 
     account_domain.access.revoke_pending_invitations.assert_called_once_with(workspace_id, member_id)
     assert account_domain.access.member_removed.call_count == 2
     assert account_domain.members.get_role(workspace_id, member_id) is None
+    contact = SQLAlchemyContactRepository(sqlite_session).get_contact_by_account_id(
+        TenantId(workspace_id), AccountId(member_id)
+    )
+    assert contact is not None
+    assert contact.type is ContactType.PLATFORM
 
 
 def test_removal_retry_does_not_revoke_or_clean_up_after_a_new_invitation(
@@ -2008,6 +2294,7 @@ def test_enterprise_false_result_is_replayed_after_committed_member_removal(
     monkeypatch.setattr(account_deletion_sync, "sync_workspace_member_removal", sync_enterprise)
     monkeypatch.setattr(RBACService.MemberRoles, "delete_rbac_bindings", delete_rbac_bindings)
     service = WorkspaceMemberService(
+        begin_member_removal=account_domain.begin_member_removal,
         workspaces=account_domain.workspaces,
         accounts=account_domain.repository,
         access=access,

@@ -7,18 +7,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerClose,
-  DrawerContent,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerTitle,
-  DrawerTrigger,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import {
   Select,
   SelectContent,
   SelectIcon,
@@ -28,6 +16,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { useAtomValue, useAtomValueRawSync, useSetAtom } from 'jotai'
@@ -273,7 +269,7 @@ function RecentActivity() {
         <h2 className="text-[15px] leading-6 font-medium text-text-secondary">
           {t(($) => $['overview.recentActivity'], { ns: 'knowledgeOverview' })}
         </h2>
-        <DrawerTrigger
+        <SheetTrigger
           render={
             <Button size="sm" variant="ghost-accent">
               {t(($) => $['overview.allActivity'], { ns: 'knowledgeOverview' })}
@@ -349,21 +345,14 @@ function RecentActivity() {
 
 export function OverviewActivity() {
   return (
-    <Drawer swipeDirection="right">
+    <Sheet>
       <div className="mt-3">
         <RecentActivity />
       </div>
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup className="data-[swipe-direction=right]:w-120 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)]">
-            <DrawerContent className="bg-components-panel-bg">
-              <ActivityDrawerBody />
-            </DrawerContent>
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>
+      <SheetContent>
+        <ActivityDrawerBody />
+      </SheetContent>
+    </Sheet>
   )
 }
 
@@ -579,21 +568,11 @@ function ActivityDrawerBody() {
 
   return (
     <>
-      <header className="flex h-16 shrink-0 items-center px-5">
-        <div className="flex w-full items-center justify-between gap-3">
-          <DrawerTitle className="system-lg-semibold text-text-primary">
-            {t(($) => $['overview.allActivity'], { ns: 'knowledgeOverview' })}
-          </DrawerTitle>
-          <DrawerClose
-            render={
-              <IconButton aria-label={tCommon(($) => $['operation.close'])} size="lg">
-                <span aria-hidden className="i-ri-close-line size-5" />
-              </IconButton>
-            }
-          />
-        </div>
-      </header>
-      <div className="flex h-9 shrink-0 items-start gap-1 border-b border-divider-subtle px-5">
+      <SheetHeader>
+        <SheetTitle>{t(($) => $['overview.allActivity'], { ns: 'knowledgeOverview' })}</SheetTitle>
+        <SheetHeaderCloseButton aria-label={tCommon(($) => $['operation.close'])} />
+      </SheetHeader>
+      <div className="flex shrink-0 items-center gap-1 border-b border-divider-subtle px-4 pt-2 pb-3">
         <Select value={range} onValueChange={(value) => handleRangeChange(value as ActivityRange)}>
           <SelectTrigger
             ref={rangeTriggerRef}
@@ -647,13 +626,13 @@ function ActivityDrawerBody() {
           </SelectContent>
         </Select>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {loading ? (
-          <div className="px-5 pt-3">
-            <Skeleton className="ms-5 h-3 w-14" />
+          <div className="px-4 pt-3">
+            <Skeleton className="ms-4 h-3 w-14" />
             <div className="mt-2 space-y-0">
               {[248, 300, 210, 280, 236, 264].map((width) => (
-                <div key={width} className="flex h-13.5 items-center px-5">
+                <div key={width} className="flex h-13.5 items-center px-4">
                   <Skeleton className="size-6 shrink-0 rounded-full" />
                   <div className="ms-3 min-w-0 flex-1">
                     <Skeleton className="h-3" style={{ width }} />
@@ -669,7 +648,7 @@ function ActivityDrawerBody() {
             {activityQuery.isError && (
               <div
                 role="alert"
-                className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-lg bg-background-section px-3 py-2"
+                className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-lg bg-background-section px-3 py-2"
               >
                 <p className="min-w-0 system-xs-regular text-text-tertiary">
                   {t(($) => $.tasksErrorDescription)}
@@ -683,14 +662,14 @@ function ActivityDrawerBody() {
             >
               {Object.entries(groups).map(([key, group]) => (
                 <section key={key}>
-                  <h3 className="sticky top-0 z-10 flex h-11 items-end bg-components-panel-bg px-5 pb-2 system-xs-regular text-text-tertiary">
+                  <h3 className="sticky top-0 z-10 flex h-11 items-end bg-components-panel-bg px-4 pb-2 system-xs-regular text-text-tertiary">
                     {groupLabel(key)}
                   </h3>
                   <ul>
                     {group.map((activity) => (
                       <li
                         key={activity.id}
-                        className="flex min-h-13.5 items-start gap-3 px-5 py-2.5"
+                        className="flex min-h-13.5 items-start gap-3 px-4 py-2.5"
                       >
                         <span className="flex size-6 shrink-0 items-center">
                           <ActivityActor

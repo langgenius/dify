@@ -54,21 +54,21 @@ export function KnowledgeSpaceCard({
     ? knowledgeSpace.updated_at
     : formatTimeFromNow(updatedAt)
 
+  const href = newKnowledgeOverviewPath(knowledgeSpace.control_space_id)
   const intentHandlers = usePrefetchOnIntent({
+    href,
     enabled: Boolean(knowledgeSpace.control_space_id) && knowledgeSpace.state === 'active',
-    onPrefetch: (prefetch) => {
-      prefetch(
-        consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
-          input: { params: { control_space_id: knowledgeSpace.control_space_id } },
-        }),
-      )
-    },
+    getQueries: () => [
+      consoleQuery.knowledgeFs.spaces.byControlSpaceId.get.queryOptions({
+        input: { params: { control_space_id: knowledgeSpace.control_space_id } },
+      }),
+    ],
   })
 
   return (
     <KnowledgeCard ref={itemRef} highlighted={highlighted}>
       <KnowledgeCardLink
-        render={<Link href={newKnowledgeOverviewPath(knowledgeSpace.control_space_id)} />}
+        render={<Link href={href} />}
         aria-labelledby={nameId}
         aria-describedby={`${descriptionId} ${linkedAppsDescriptionId}`}
         className="touch-manipulation"
