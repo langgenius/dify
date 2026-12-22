@@ -16,16 +16,16 @@ import { isEndUserSignIn } from '../_utils/end-user-login'
 import Turnstile from './turnstile'
 
 type MailAndCodeAuthProps = {
+  email: string
+  onEmailChange: (email: string) => void
   isInvite: boolean
 }
 
-export default function MailAndCodeAuth({ isInvite }: MailAndCodeAuthProps) {
+export default function MailAndCodeAuth({ email, onEmailChange, isInvite }: MailAndCodeAuthProps) {
   const { t } = useTranslation(['login'])
   const router = useRouter()
   const searchParams = useSearchParams()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
-  const [email, setEmail] = useState(emailFromLink)
   const { isPending: loading, mutateAsync: sendLoginCode } = useMutation(
     consoleQuery.emailCodeLogin.post.mutationOptions(),
   )
@@ -94,7 +94,7 @@ export default function MailAndCodeAuth({ isInvite }: MailAndCodeAuthProps) {
           required
           value={email}
           placeholder={t(($) => $.emailPlaceholder, { ns: 'login' }) as string}
-          onValueChange={setEmail}
+          onValueChange={onEmailChange}
         />
         <FieldError>
           {t(($) => $[email ? 'error.emailInValid' : 'error.emailEmpty'], { ns: 'login' })}
