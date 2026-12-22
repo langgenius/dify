@@ -36,6 +36,12 @@ class AppQuotaDisabledDetails(QuotaDisabledResourceDetails):
     can_export: bool | None = None
 
 
+class AgentQuotaDisabledDetails(QuotaDisabledResourceDetails):
+    """Minimal display identity and export permission returned on Console quota-disabled Agent errors."""
+
+    can_export: bool | None = None
+
+
 class WorkspaceMemberDisabledError(BaseHTTPException):
     """The account's seat in the target workspace is disabled by plan quota."""
 

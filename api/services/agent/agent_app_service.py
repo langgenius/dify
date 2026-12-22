@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, Protocol
 
-from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance, ResourceKind
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import (
     AgentApiAccess,
@@ -17,6 +17,7 @@ from services.agent.agent_app_contracts import (
     AgentReferencingWorkflow,
 )
 from services.agent.agent_config_contracts import AgentConfigSelection
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
@@ -149,6 +150,10 @@ class AgentAppDetailPresentation(Protocol):
         """Resolve external metadata without holding a database transaction."""
         ...
 
+    def can_export_disabled_agent(self, context: RequestContext, agent_id: str) -> bool:
+        """Check whether the admitted caller may export a quota-disabled Roster Agent."""
+        ...
+
 
 class AgentAppDetailService:
     """Coordinate Agent App updates, external metadata and editor Build conversations."""
@@ -166,7 +171,19 @@ class AgentAppDetailService:
 
     def get(self, context: RequestContext, agent_id: str) -> AgentAppDetail:
         """Return a detached detail for an admitted Agent and ensure its Build conversation exists."""
-        detail = self._store.get_agent_detail(context, agent_id)
+        try:
+            detail = self._store.get_agent_detail(context, agent_id)
+        except ConsoleResourceQuotaDisabledError as error:
+            if error.resource_type == ResourceKind.ROSTER_AGENT and error.resource is not None:
+                can_export = self._presentation.can_export_disabled_agent(context, agent_id)
+                raise ConsoleResourceQuotaDisabledError(
+                    error.resource_type,
+                    resource=replace(error.resource, can_export=can_export),
+                    maintainer=error.maintainer,
+                    bound_agent_id=error.bound_agent_id,
+                    bound_agent_creator=error.bound_agent_creator,
+                ) from error
+            raise
         detail = self._presentation.present(context, detail)
         conversation_id, count = self._store.get_agent_build_conversation(context, agent_id, app_id=detail.app.id)
         return replace(detail, debug_conversation_id=conversation_id, debug_conversation_message_count=count)

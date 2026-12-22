@@ -561,7 +561,7 @@ class AgentAppRepository:
                         account_id=account_id,
                         draft_type=AgentConfigDraftType.DEBUG_BUILD,
                     )
-                    if agent and backing_app_id
+                    if agent and backing_app_id and agent.status == AgentStatus.ACTIVE
                     else None
                 )
                 items.append(
