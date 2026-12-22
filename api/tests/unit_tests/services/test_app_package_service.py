@@ -67,7 +67,7 @@ from services.agent.errors import (
 from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
 from services.agent.package_store import PackageUploadFile
 from services.agent.workspace_skills import WorkspaceSkillReader
-from services.app.package_folder import APP_FILE, folder_of_package, package_of_folder
+from services.app.package_folder import APP_FILE, folder_of_package, package_of_folder, with_complete_jobs
 from services.app_dsl_service import AppDslService, Import
 from services.app_in_place import kept_values_token
 from services.app_package_service import AppPackageManifest, AppPackageService
@@ -1726,7 +1726,7 @@ def _save_in_place(
 ) -> Import:
     """Save ``folder`` over the draft ``kept_token`` names, or over the one saved now."""
     prepared = AppPackageService().read_package(
-        io.BytesIO(package_of_folder(folder).package), accept_roster_references=True
+        io.BytesIO(package_of_folder(with_complete_jobs(folder)).package), accept_roster_references=True
     )
     assert prepared is not None
     with prepared:
@@ -1959,6 +1959,7 @@ class TestInPlaceUpdateCases:
                 {"declared_outputs": [{"name": "score", "type": "number"}, {"name": "score", "type": "number"}]},
                 "duplicate output name score",
             ),
+            ({"human_contacts": [{}]}, "invalid human contact ref"),
             ({"previous_node_output_refs": [{"selector": ["search"]}]}, "incomplete previous node output ref"),
         ],
     )

@@ -298,6 +298,8 @@ class WorkflowAgentNodeValidator:
                 raise WorkflowAgentNodeValidationError(
                     f"Workflow Agent node {node_id} has incomplete previous node output ref."
                 )
+        for human_ref in node_job.human_contacts:
+            cls._validate_human_ref_fields(node_id=node_id, human_ref=human_ref)
 
     @classmethod
     def validate_node_job(
@@ -343,7 +345,7 @@ class WorkflowAgentNodeValidator:
                 )
 
         for human_ref in node_job.human_contacts:
-            cls._validate_human_ref(binding=binding, human_ref=human_ref)
+            cls._validate_human_ref_scope(binding=binding, human_ref=human_ref)
 
         file_refs = node_job.metadata.file_refs
         if isinstance(file_refs, list):
@@ -423,29 +425,31 @@ class WorkflowAgentNodeValidator:
             forbidden.update(cls._find_locked_agent_soul_paths(item, path=f"{path}.{key_text}"))
         return forbidden
 
-    @classmethod
-    def _validate_human_ref(
-        cls,
-        *,
-        binding: WorkflowAgentNodeBinding,
-        human_ref: AgentHumanContactConfig,
-    ) -> None:
-        contact_id = human_ref.get("contact_id") or human_ref.get("human_id") or human_ref.get("id")
-        if not isinstance(contact_id, str) or not contact_id:
-            raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} has invalid human contact ref."
-            )
+    @staticmethod
+    def _human_contact_id(human_ref: AgentHumanContactConfig) -> object:
+        return human_ref.get("contact_id") or human_ref.get("human_id") or human_ref.get("id")
 
-        tenant_id = human_ref.get("tenant_id")
-        if tenant_id is not None and tenant_id != binding.tenant_id:
-            raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} references out-of-scope human contact {contact_id}."
-            )
+    @classmethod
+    def _validate_human_ref_fields(cls, *, node_id: str, human_ref: AgentHumanContactConfig) -> None:
+        contact_id = cls._human_contact_id(human_ref)
+        if not isinstance(contact_id, str) or not contact_id:
+            raise WorkflowAgentNodeValidationError(f"Workflow Agent node {node_id} has invalid human contact ref.")
 
         channel = human_ref.get("channel") or human_ref.get("method") or human_ref.get("contact_method")
         if channel is not None and channel not in cls._SUPPORTED_HUMAN_CONTACT_CHANNELS:
             raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} references unsupported human contact channel {channel}."
+                f"Workflow Agent node {node_id} references unsupported human contact channel {channel}."
+            )
+
+    @classmethod
+    def _validate_human_ref_scope(
+        cls, *, binding: WorkflowAgentNodeBinding, human_ref: AgentHumanContactConfig
+    ) -> None:
+        tenant_id = human_ref.get("tenant_id")
+        if tenant_id is not None and tenant_id != binding.tenant_id:
+            raise WorkflowAgentNodeValidationError(
+                f"Workflow Agent node {binding.node_id} references out-of-scope human contact "
+                f"{cls._human_contact_id(human_ref)}."
             )
 
     @classmethod

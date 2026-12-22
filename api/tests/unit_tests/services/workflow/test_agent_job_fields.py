@@ -2,82 +2,91 @@ from collections.abc import Mapping
 
 import pytest
 
-from services.workflow.agent_job_fields import with_equal_job_fields
+from services.workflow.agent_job_fields import with_settings_in_job, with_settings_once
 
 _ROUTES: Mapping[str, object] = {"enabled": True, "routes": [{"id": "yes", "name": "Yes"}, {"id": "no", "name": "No"}]}
-_OFF: Mapping[str, object] = {"enabled": False, "routes": []}
 _SCORE: Mapping[str, object] = {"name": "score", "type": "number"}
+_SEARCH: Mapping[str, object] = {"selector": ["search", "text"], "node_id": "search", "output": "text"}
+_READS = "Sum up {{#search.text#}}"
+_AGENT: Mapping[str, object] = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent"}
+_SETTINGS: Mapping[str, object] = {
+    "agent_task": "Classify",
+    "agent_declared_outputs": [_SCORE],
+    "agent_output_routes": _ROUTES,
+    "continue_agent_session": False,
+}
+_COPIES: Mapping[str, object] = {
+    "workflow_prompt": "Classify",
+    "declared_outputs": [_SCORE],
+    "output_routes": _ROUTES,
+    "continue_agent_session": False,
+}
+_OWN: Mapping[str, object] = {"human_contacts": [{"id": "ann"}]}
+# A step as a package has it, and as a folder shows it.
+_PACKAGED: Mapping[str, object] = {
+    **_AGENT,
+    **_SETTINGS,
+    "agent_job": {**_OWN, **_COPIES, "previous_node_output_refs": list[object]()},
+}
+_SHOWN: Mapping[str, object] = {**_AGENT, **_SETTINGS, "agent_job": _OWN}
 
 
-def _step(
-    task: str = "Sum up",
-    *,
-    outputs: tuple[Mapping[str, object], ...] = (),
-    routes: Mapping[str, object] = _OFF,
-    session: bool = True,
-    refs: tuple[Mapping[str, object], ...] = (),
-) -> dict[str, object]:
-    """A step as an export writes it, with each setting twice."""
-    return {
-        "type": "agent",
-        "agent_task": task,
-        "agent_declared_outputs": list(outputs),
-        "agent_output_routes": routes,
-        "continue_agent_session": session,
-        "agent_job": {
-            "workflow_prompt": task,
-            "declared_outputs": list(outputs),
-            "output_routes": routes,
-            "continue_agent_session": session,
-            "previous_node_output_refs": list(refs),
-        },
+def test_a_folder_shows_each_setting_once_and_a_package_gets_it_twice_again() -> None:
+    assert with_settings_once(_PACKAGED) == _SHOWN
+    assert with_settings_in_job(_SHOWN) == _PACKAGED
+
+
+@pytest.mark.parametrize("saved_task", ["Classify", "Translate"])
+def test_the_step_wins_over_an_old_copy_in_the_job_however_often_it_is_saved(saved_task: str) -> None:
+    sent = {**_PACKAGED, "agent_task": "Translate"}
+
+    assert with_settings_once(sent, {**_SHOWN, "agent_task": saved_task}) == {**_SHOWN, "agent_task": "Translate"}
+
+
+def test_settings_written_only_in_the_job_move_to_the_step() -> None:
+    assert with_settings_once({**_AGENT, "agent_job": {**_OWN, **_COPIES}}) == _SHOWN
+
+
+def test_a_job_that_is_sent_in_part_keeps_the_rest() -> None:
+    sent = {**_AGENT, "agent_job": {"workflow_prompt": "Translate"}}
+
+    assert with_settings_once(sent, _SHOWN) == {**_AGENT, "agent_task": "Translate", "agent_job": _OWN}
+
+
+def test_an_empty_job_hides_no_setting_of_the_step() -> None:
+    copies = {**_COPIES, "previous_node_output_refs": list[object]()}
+
+    for job in ({"agent_job": dict[str, object]()}, dict[str, object]()):
+        step = with_settings_once({**_AGENT, **_SETTINGS, **job})
+        assert with_settings_in_job(step)["agent_job"] == copies
+
+
+def test_a_task_names_the_outputs_it_reads_and_a_cleared_one_reads_none() -> None:
+    packaged = {
+        **_AGENT,
+        "agent_task": _READS,
+        "agent_job": {"workflow_prompt": _READS, "previous_node_output_refs": [_SEARCH]},
+    }
+    shown = with_settings_once(packaged)
+
+    assert shown == {**_AGENT, "agent_task": _READS}
+    assert with_settings_in_job(shown) == packaged
+    cleared = with_settings_in_job(with_settings_once({**shown, "agent_task": ""}, shown))
+    assert cleared["agent_job"] == {"workflow_prompt": ""}
+
+
+def test_without_a_task_the_outputs_listed_in_the_job_stay() -> None:
+    packaged = {
+        **_AGENT,
+        "agent_task": "",
+        "agent_job": {"workflow_prompt": "", "previous_node_output_refs": [_SEARCH]},
     }
 
-
-@pytest.mark.parametrize(
-    ("edit", "result"),
-    [
-        ({"agent_task": "Translate"}, _step("Translate")),
-        ({"agent_declared_outputs": [_SCORE]}, _step(outputs=(_SCORE,))),
-        ({"agent_output_routes": _ROUTES}, _step(routes=_ROUTES)),
-        ({"continue_agent_session": False}, _step(session=False)),
-    ],
-)
-def test_a_setting_edited_on_the_step_reaches_its_job(edit: dict[str, object], result: dict[str, object]) -> None:
-    shown = _step()
-    without_job = {key: value for key, value in shown.items() if key != "agent_job"}
-
-    assert with_equal_job_fields({**shown, **edit}, shown) == result
-    assert with_equal_job_fields({**without_job, **edit}, shown) == result
+    assert with_settings_in_job(with_settings_once(packaged)) == packaged
 
 
-@pytest.mark.parametrize(
-    "result", [_step("Translate"), _step(outputs=(_SCORE,)), _step(routes=_ROUTES), _step(session=False)]
-)
-def test_a_setting_edited_only_in_the_job_reaches_the_step(result: dict[str, object]) -> None:
-    shown = _step()
+def test_other_steps_come_back_as_sent() -> None:
+    tool = {"type": "tool", "agent_task": "x"}
 
-    assert with_equal_job_fields({**shown, "agent_job": result["agent_job"]}, shown) == result
-
-
-def test_a_new_step_that_writes_only_its_job_gets_the_same_settings_on_the_step() -> None:
-    result = _step("Classify", outputs=(_SCORE,), routes=_ROUTES, session=False)
-
-    assert with_equal_job_fields({"type": "agent", "agent_job": result["agent_job"]}, {}) == result
-
-
-def test_the_outputs_a_step_reads_follow_its_task_and_stay_when_it_has_none() -> None:
-    search = {"selector": ["search", "text"], "node_id": "search", "output": "text"}
-    without_task = _step("", refs=(search,))
-
-    assert with_equal_job_fields(without_task, without_task) == without_task
-    edited = {**without_task, "agent_task": "Sum up {{#search.text#}}"}
-    assert with_equal_job_fields(edited, without_task) == _step("Sum up {{#search.text#}}", refs=(search,))
-
-
-def test_other_steps_and_steps_without_a_job_come_back_as_sent() -> None:
-    tool = {"type": "tool", "agent_job": {"workflow_prompt": "x"}}
-    agent = {"type": "agent", "agent_task": "Sum up"}
-
-    assert with_equal_job_fields(tool, {}) == tool
-    assert with_equal_job_fields(agent, {}) == agent
+    assert with_settings_once(tool) == tool
+    assert with_settings_in_job(tool) == tool

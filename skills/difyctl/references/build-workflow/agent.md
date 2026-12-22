@@ -26,7 +26,7 @@ agent_packages:
 ```
 
 - `package_ref` is the name under `agent_packages`, and the folder name under `agents/`. Never rename it. A later export may write it in another form (`travel_desk` as `travel-desk`); your own folder stays right.
-- `agent_task` says what to do in this run. An export repeats it in `agent_job.workflow_prompt`: edit `agent_task`, which wins. `soul.prompt.system_prompt` says who the Agent is.
+- `agent_task` says what to do in this run. Its outputs (`agent_declared_outputs`), routes and `continue_agent_session` are on the step too, not in `agent_job`. `soul.prompt.system_prompt` says who the Agent is.
 - In a run the Agent sees `{{#…#}}` as written, with the values listed beside the task. That is not a broken reference.
 - Later steps read its reply as `{{#writer.text#}}`.
 - A step can use a standalone Agent instead, which other apps can share. It then needs no entry in `agent_packages`:

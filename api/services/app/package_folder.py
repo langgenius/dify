@@ -29,7 +29,7 @@ import posixpath
 import re
 import unicodedata
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Final, override
@@ -61,7 +61,7 @@ from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
-from services.workflow.agent_job_fields import with_equal_job_fields
+from services.workflow.agent_job_fields import with_settings_in_job, with_settings_once
 from services.workflow.graph_check import well_formed_parts
 from services.workflow.graph_completion import CANVAS_VIEW_KEY, ToolDefaultsOf, complete_graph, no_tool_defaults
 from services.workflow.http_keys import TypedKey, without_saved_key
@@ -501,7 +501,11 @@ def folder_of_package(package: bytes, *, like: Mapping[str, Any] | None = None) 
 
 
 def shown_folder(folder: Folder) -> dict[str, bytes]:
-    """``folder`` without the Agent settings the folder does not show. Its ``app.yaml`` is one the server made."""
+    """``folder`` without the Agent settings the folder does not show, and with each setting of an Agent step once.
+
+    Its ``app.yaml`` is one the server made.
+    """
+    folder = _with_step_data(folder, with_settings_once)
     app = load_app_document(folder)
     packages = _mapping(app.get(_AGENT_PACKAGES_KEY))
     if not packages:
@@ -1041,6 +1045,25 @@ def with_graph(folder: Folder, graph: Mapping[str, Any]) -> dict[str, bytes]:
     return {**folder, APP_FILE: dump_yaml({**app, _WORKFLOW_KEY: {**app[_WORKFLOW_KEY], _GRAPH_KEY: graph}})}
 
 
+def _with_step_data(folder: Folder, change: Callable[[Mapping[str, Any]], dict[str, Any]]) -> dict[str, bytes]:
+    graph = folder_graph(folder)
+    if not well_formed_parts(graph)[0]:
+        return dict(folder)
+    nodes = [
+        {**node, "data": change(node["data"])} if well_formed_parts({"nodes": [node]})[0] else node
+        for node in graph["nodes"]
+    ]
+    return dict(folder) if nodes == graph["nodes"] else with_graph(folder, {**graph, "nodes": nodes})
+
+
+def with_complete_jobs(folder: Folder) -> dict[str, bytes]:
+    """``folder`` with each Agent step's settings in its job too, as a package has them.
+
+    Precondition: ``complete_folder`` made it, so every Agent step is known as one and has each setting once.
+    """
+    return _with_step_data(folder, with_settings_in_job)
+
+
 def complete_folder(
     sent: Folder,
     current: Folder,
@@ -1062,7 +1085,7 @@ def complete_folder(
     shown = folder_graph(current)
     shown_data = {node["id"]: node["data"] for node in well_formed_parts(shown)[0]}
     nodes = [
-        {**node, "data": with_equal_job_fields(without_saved_key(node["data"], keys.get(node["id"]), shown=was), was)}
+        {**node, "data": with_settings_once(without_saved_key(node["data"], keys.get(node["id"]), shown=was), was)}
         for node in graph["nodes"]
         for was in (shown_data.get(node["id"], {}),)
     ]

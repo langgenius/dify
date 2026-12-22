@@ -1,7 +1,7 @@
-"""The settings an Agent step writes twice in an app folder: on the step, as the canvas has them, and in its job.
+"""The settings an Agent step has twice in a package: on the step, as the canvas has them, and in its job.
 
-The app stores both and runs the job. An editor may change either copy, so the two are made equal before anything
-reads them.
+An app folder shows each of them once, on the step, so an editor can't change one copy and leave the other. A package
+needs both again, since the job is what runs.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from core.agent.workflow_references import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
 )
-from graphon.enums import BuiltinNodeTypes
+from domain.workflow.agent_node import is_dify_agent_node_data
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY
 
 _PROMPT_KEY: Final = "workflow_prompt"
@@ -27,31 +27,46 @@ _TWINS: Final[Mapping[str, str]] = {
 }
 
 
-def with_equal_job_fields(data: Mapping[str, Any], shown: Mapping[str, Any]) -> dict[str, Any]:
-    """An Agent step's ``data`` with each setting it writes twice given one value; other steps come back as sent.
+def with_settings_once(data: Mapping[str, Any], shown: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """An Agent step's ``data`` without its job's copies; a setting written only in the job moves to the step.
 
-    ``shown`` is the step as its editor got it, empty for a new step. The step's own setting wins, unless only the job
-    was edited. A job left out is the shown one. Values are not checked here.
+    ``shown`` is the step the editor started from, already in this form: a job that is sent keeps the settings it
+    leaves out from there. A job with nothing left is gone. A step without a job comes back as sent.
     """
-    shown_job = _job(shown)
-    job = _job(data) if AGENT_NODE_JOB_DSL_KEY in data else shown_job
-    if data.get("type", shown.get("type")) != BuiltinNodeTypes.AGENT or not job:
-        return dict(data)
-    step, merged = dict(data), dict(job)
-    for step_key, job_key in _TWINS.items():
-        only_job_edited = data.get(step_key) == shown.get(step_key) and job.get(job_key) != shown_job.get(job_key)
-        if step_key in data and not (only_job_edited and job_key in job):
-            merged[job_key] = data[step_key]
-        elif job_key in job:
-            step[step_key] = job[job_key]
-    prompt = merged.get(_PROMPT_KEY)
-    if isinstance(prompt, str) and prompt and prompt != shown_job.get(_PROMPT_KEY):
-        # As on the canvas, a task names the outputs it reads; without a task the job's own list counts.
-        refs = workflow_previous_node_output_refs_from_selectors(extract_workflow_node_output_selectors(prompt))
-        merged[_REFS_KEY] = [ref.model_dump(mode="json", exclude_none=True) for ref in refs]
-    return {**step, AGENT_NODE_JOB_DSL_KEY: merged}
-
-
-def _job(data: Mapping[str, Any]) -> Mapping[str, Any]:
     job = data.get(AGENT_NODE_JOB_DSL_KEY)
-    return job if isinstance(job, Mapping) else {}
+    if not isinstance(job, Mapping):
+        return dict(data)
+    moved = {step_key: job[job_key] for step_key, job_key in _TWINS.items() if job_key in job}
+    step = {**moved, **data}
+    # A task names the outputs it reads; without one the job's own list counts.
+    hidden = {*_TWINS.values(), *((_REFS_KEY,) if step.get("agent_task") else ())}
+    own = {key: value for key, value in job.items() if key not in hidden}
+    shown_job = (shown or {}).get(AGENT_NODE_JOB_DSL_KEY)
+    kept = shown_job if isinstance(shown_job, Mapping) else {}
+    rest = {**kept, **own}
+    if rest:
+        return {**step, AGENT_NODE_JOB_DSL_KEY: rest}
+    return {key: value for key, value in step.items() if key != AGENT_NODE_JOB_DSL_KEY}
+
+
+def with_settings_in_job(data: Mapping[str, Any]) -> dict[str, Any]:
+    """An Agent step's ``data``, in the form of ``with_settings_once``, with its job complete; others as they are."""
+    job = data.get(AGENT_NODE_JOB_DSL_KEY, {})
+    if not is_dify_agent_node_data(data) or not isinstance(job, Mapping):
+        return dict(data)
+    settings = {job_key: data[step_key] for step_key, job_key in _TWINS.items() if step_key in data}
+    prompt = settings.get(_PROMPT_KEY)
+    refs = (
+        {
+            _REFS_KEY: [
+                ref.model_dump(mode="json", exclude_none=True)
+                for ref in workflow_previous_node_output_refs_from_selectors(
+                    extract_workflow_node_output_selectors(prompt)
+                )
+            ]
+        }
+        if isinstance(prompt, str) and prompt
+        else {}
+    )
+    complete = {**job, **settings, **refs}
+    return {**data, AGENT_NODE_JOB_DSL_KEY: complete} if complete else dict(data)

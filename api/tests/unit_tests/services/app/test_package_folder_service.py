@@ -24,6 +24,7 @@ from services.app.package_folder import (
     package_of_folder,
     unconnected_agent_settings,
     unpacked_folder,
+    with_complete_jobs,
     with_hidden_agent_settings,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
@@ -560,7 +561,7 @@ def test_import_saves_a_valid_changed_folder_as_its_package() -> None:
     assert result == FolderImport(
         check=FolderCheck(changes=[FolderChange(ChangeKind.CHANGED, "step Refund helper")], issues=[]), saved=True
     )
-    assert saves.saved == [package_of_folder(complete_folder(sent, _folder())).package]
+    assert saves.saved == [package_of_folder(with_complete_jobs(complete_folder(sent, _folder()))).package]
 
 
 def _linked_app(*, filled: bool, title: str = "Order in") -> dict[str, bytes]:
@@ -1236,7 +1237,7 @@ def test_a_step_that_leaves_out_its_version_gets_no_other_agents_approval() -> N
     assert saves.saved == []
 
 
-def test_an_edited_task_is_saved_in_the_job_the_step_runs() -> None:
+def test_an_edited_task_is_saved_in_the_job_and_importing_the_folder_again_keeps_it() -> None:
     document = yaml.safe_load(_app_yaml())
     data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_task": "Sum up"}
     link = {"binding_type": "roster_agent", "agent_id": "agent-1"}
@@ -1246,12 +1247,14 @@ def test_an_edited_task_is_saved_in_the_job_the_step_runs() -> None:
     )
     app, saves = _Exports(folder={**_folder(), APP_FILE: dump_yaml(document)}), _Saves()
     document["workflow"]["graph"]["nodes"][-1]["data"]["agent_task"] = "Translate"
+    sent = {**_folder(), APP_FILE: dump_yaml(document)}
 
-    result = _service(app, saves=saves).import_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(document)})
-
-    assert result.saved, result.check.issues
-    stored = yaml.safe_load(folder_of_package(saves.saved[0])[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]
+    assert _service(app, saves=saves).import_folder(_CONTEXT, _APP_ID, sent).saved
+    saved = unpacked_folder(saves.saved[0])
+    stored = yaml.safe_load(saved[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]
     assert (stored["agent_task"], stored["agent_job"]["workflow_prompt"]) == ("Translate", "Translate")
+
+    assert _service(_Exports(folder=saved)).check_folder(_CONTEXT, _APP_ID, sent).changes == []
 
 
 def test_a_step_is_linked_to_another_standalone_agent_by_its_app_id() -> None:

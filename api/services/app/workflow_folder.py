@@ -31,6 +31,7 @@ from services.app.package_folder import (
     shown_folder,
     unconnected_agent_settings,
     unpacked_folder,
+    with_complete_jobs,
     with_hidden_agent_settings,
     with_kept_settings,
 )
@@ -195,9 +196,10 @@ class WorkflowFolder(FolderKind):
             issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
             issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))
             issues.extend(step_issues)
+        with_jobs = folder if unreadable else with_complete_jobs(folder)
         packed: PackedFolder | None
         try:
-            packed = package_of_folder(folder)
+            packed = package_of_folder(with_jobs)
         except FolderRefusedError as error:
             issues.extend(FolderIssue.of_problem(problem) for problem in error.problems)
             packed = None
@@ -212,7 +214,7 @@ class WorkflowFolder(FolderKind):
             missing_plugins = report.missing
         issues.extend(
             [FolderIssue.of_graph(issue) for issue in unreadable]
-            or self._graph_issues(context, app_id, sent=folder, current=current, sign_ins=sign_ins)
+            or self._graph_issues(context, app_id, sent=with_jobs, current=current, sign_ins=sign_ins)
         )
         check = FolderCheck(folder_changes(current, compared), issues, missing_plugins)
         return CheckedFolder(check, None if packed is None else packed.package, saved_token)

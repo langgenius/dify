@@ -653,7 +653,7 @@ def test_session_generations_are_left_out_of_roster_steps_and_refused_when_sent(
 
     exported = _at(exported_roster, "data")
     assert "agent_session_generation" not in exported
-    assert exported["agent_job"] == {}
+    assert "agent_job" not in exported
     exported |= {"agent_session_generation": "g-1", "agent_job": {"session_generation": "g-1"}}
     assert _problems({**folder, APP_FILE: dump_yaml(folder_app)}) == [
         FolderProblem(APP_FILE, "step 'roster-1' sets agent_session_generation, which the server makes"),
