@@ -43,6 +43,7 @@ _AGENT = RosterAgentSummary(
     description="Follows prices",
     role="Analyst",
     published=True,
+    draft_is_live=True,
     updated_at=datetime(2026, 12, 21),
     service_api_enabled=True,
 )

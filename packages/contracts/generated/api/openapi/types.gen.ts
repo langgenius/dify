@@ -1897,6 +1897,7 @@ export type RosterAgentListResponse = {
 export type RosterAgentRow = {
   app_id: string
   description: string
+  draft_is_live: boolean
   name: string
   published: boolean
   role: string

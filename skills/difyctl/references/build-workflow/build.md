@@ -34,7 +34,7 @@ Build this one app; never make copies.
 
 For a standalone Agent, test as [agent.md](agent.md) says, then go to step 6.
 
-4. Test each new node alone. It reuses the last full run's values; override them with `--inputs`. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, a selector or a tool input, the input's own name (such as `text`) in a Code or Template node. A wrong key is refused with the list of right ones; a server before 1.22 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
+4. Test each new node alone. It reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, a selector or a tool input, the input's own name (such as `text`) in a Code or Template node, `query` in a question classifier. For an Agent step in a Chatflow, always pass the user's message with `--query "<message>"`: without it the test succeeds, but the Agent got no message. A wrong key is refused with the list of right ones; a server before 1.22 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json

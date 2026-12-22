@@ -3650,7 +3650,7 @@ gone.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
-| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local variable name such as arg1 for a template transform. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
+| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local name such as arg1 for a template transform or query for a question classifier. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
 | query | string | The user message the node sees as sys.query. | No |
 
 #### AdvancedChatRunPayload
@@ -5507,7 +5507,7 @@ Enum class for model type.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | files | object | Files keyed by the file variable name (a start variable or #node.var#) | No |
-| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local variable name such as arg1 for a template transform. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
+| inputs | object | Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local name such as arg1 for a template transform or query for a question classifier. An input the node does not read, or an environment variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not checked. | No |
 
 #### NodeTypeDetailResponse
 
@@ -5871,6 +5871,7 @@ configured value equals the given string literal.
 | ---- | ---- | ----------- | -------- |
 | app_id | string | Every roster_agent operation takes this id | Yes |
 | description | string |  | Yes |
+| draft_is_live | boolean | Whether the published version has every change made in the draft | Yes |
 | name | string |  | Yes |
 | published | boolean | Whether a published version exists. It stays true when the draft was edited since | Yes |
 | role | string |  | Yes |

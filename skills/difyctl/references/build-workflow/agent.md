@@ -59,8 +59,8 @@ config_files: [{ name: prices.csv }]
 - **Model:** from a row of `difyctl get model --model-type llm`. `model_provider` is its `provider`, and `plugin_id` is the first two parts of that.
 - **Tool:** `provider_id` and `tool_name` are the `provider` and `name` from `difyctl get tool`. Use `provider_type: plugin` for a plugin's tool (its provider has two `/`), and the row's own `provider_type` otherwise.
 - **Knowledge base:** ids come from `difyctl get knowledge_base`.
-- **Skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both.
-- **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both.
+- **Skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both; to remove it, take it out of both and out of the prompt.
+- **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both; remove it the same way.
 - Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. The check warns when the name does not exist.
 - **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills. On an Agent step, keep its `workspace_skills` list: leaving the list out takes those skills away from the Agent.
 - A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.

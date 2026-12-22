@@ -174,6 +174,7 @@ class RosterAgentRow(BaseModel):
     published: bool = Field(
         description="Whether a published version exists. It stays true when the draft was edited since"
     )
+    draft_is_live: bool = Field(description="Whether the published version has every change made in the draft")
     service_api_enabled: bool = Field(description="run.roster_agent needs it on; editing and testing do not")
     updated_at: datetime
 
@@ -1117,9 +1118,9 @@ class NodeRunPayload(BaseModel):
         default_factory=dict,
         description="Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its "
         "type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local "
-        "variable name such as arg1 for a template transform. An input the node does not read, or an environment "
-        "variable, is rejected with the list of inputs it reads. A start node takes its own variables and is not "
-        "checked.",
+        "name such as arg1 for a template transform or query for a question classifier. "
+        "An input the node does not read, or an environment variable, is rejected with the list of "
+        "inputs it reads. A start node takes its own variables and is not checked.",
     )
     files: UploadParts | None = Field(
         default=None,

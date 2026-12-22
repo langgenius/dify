@@ -65,6 +65,19 @@ def test_defaults_filled_by_import_are_not_changes() -> None:
     assert diff_workflows(draft, published) == diff_workflows(draft, draft)
 
 
+def test_an_agent_step_saved_without_its_output_settings_has_the_empty_ones() -> None:
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Orders", "agent_task": "Go"}
+    routes: dict[str, object] = {"enabled": False, "routes": []}
+    outputs = [{"name": "total", "type": "number"}]
+    old = _snap([{"id": "a", "data": data}])
+    saved_again = _snap([{"id": "a", "data": {**data, "agent_declared_outputs": [], "agent_output_routes": routes}}])
+    with_output = _snap([{"id": "a", "data": {**data, "agent_declared_outputs": outputs}}])
+
+    assert diff_workflows(old, saved_again).nodes_changed == []
+    assert same_graph(old.graph, saved_again.graph)
+    assert [change.fields for change in diff_workflows(old, with_output).nodes_changed] == [["agent_declared_outputs"]]
+
+
 def _workflow(version: str) -> Workflow:
     return Workflow(
         tenant_id="tenant-1",

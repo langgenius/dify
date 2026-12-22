@@ -11,7 +11,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
 
    Fix every item in `issues`. If `tested` fails, run the draft again. Go on only when `ready` is true. It means the last test ended without an error; it does not read the outputs. A tool that returned an error as text is a fault: tell the human before you ask to publish.
 
-3. Stop at the human gate. Show in plain words: the `changes` against the published version, the `checks`, the acceptance results, the "Changes during build" list, and anything still open.
+3. Stop at the human gate. Show in plain words: the `changes` against the published version (`agent_binding` in `fields` means the Agent's own settings changed; say which), the `checks`, the acceptance results, the "Changes during build" list, and anything still open.
 4. On a yes, publish. Show any `warning` in the result. Then confirm the row whose `id` is the result's `version_id` shows `current: true`:
 
    ```bash
@@ -38,7 +38,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
      difyctl set webapp_access --app-id <app_id> --access-mode <access_mode> --json
      ```
 
-6. Smoke test the live app with one acceptance case. Chatflow also takes `--query "<message>"`.
+6. Smoke test the live app with one acceptance case per branch. Chatflow also takes `--query "<message>"`.
 
    ```bash
    difyctl run console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json
@@ -50,6 +50,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
 
 ## Standalone Agent
 
+- Step 1: where drafts can't be tested (`agent_preview_unavailable`), run the cases on the live Agent after step 4.
 - Step 2: there is no release check. Check the folder once more: `valid` must be true, `changes` empty, and no `not_publishable` issue.
 - Step 4: publish with a note. The first time, this also turns on its web page and its Service API: tell the human before the yes.
 
@@ -57,6 +58,6 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
   difyctl publish roster_agent --app-id <app_id> --version-note "<what changed>" --json
   ```
 
-- Step 4: there is no version list. The publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `published: true`. An Agent's first publish is version 2.
+- Step 4: there is no version list. The publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2.
 - Step 5: use `difyctl describe webapp agent`, `difyctl set webapp agent`, `difyctl set service_api agent` and `difyctl set webapp_access agent` with the same flags.
 - Step 6: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`. To continue the conversation, pass its `conversation_id`.

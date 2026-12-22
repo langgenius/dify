@@ -22,6 +22,7 @@ from core.workflow.nodes.human_input_v2.entities import (
     RecipientConfig,
 )
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HumanInputV2NodeData
+from domain.workflow.agent_node import AGENT_NODE_VERSION
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
 from services.workflow.tool_credentials import ToolNodeSpec
@@ -38,6 +39,14 @@ EDITOR_EMPTY: Final[Mapping[str, Mapping[str, object]]] = {
     BuiltinNodeTypes.LOOP: {"break_conditions": []},
     BuiltinNodeTypes.HUMAN_INPUT: {"delivery_methods": [], "user_actions": [], "inputs": []},
     BuiltinNodeTypes.DATASOURCE: {"datasource_parameters": {}},
+}
+# The same for a step type whose later version reads other settings.
+_EDITOR_EMPTY_OF_VERSION: Final[Mapping[tuple[str, str], Mapping[str, object]]] = {
+    (BuiltinNodeTypes.HUMAN_INPUT, HUMAN_INPUT_V2_VERSION): {"user_actions": [], "inputs": []},
+    (BuiltinNodeTypes.AGENT, AGENT_NODE_VERSION): {
+        "agent_declared_outputs": [],
+        "agent_output_routes": {"enabled": False, "routes": []},
+    },
 }
 
 
@@ -200,9 +209,8 @@ def editor_defaults(data: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(node_type, str):
         return dict(data)
     data = current_shape(data)
-    empty = EDITOR_EMPTY.get(node_type, {})
-    if node_type == BuiltinNodeTypes.HUMAN_INPUT and data.get("version") == HUMAN_INPUT_V2_VERSION:
-        empty = {"user_actions": [], "inputs": []}
+    versioned = (node_type, str(data.get("version")))
+    empty = _EDITOR_EMPTY_OF_VERSION.get(versioned) or EDITOR_EMPTY.get(node_type, {})
     return {**copy.deepcopy(dict(empty)), **data}
 
 

@@ -2542,6 +2542,7 @@ export const zRosterAgentListQuery = z.object({
 export const zRosterAgentRow = z.object({
   app_id: z.string(),
   description: z.string(),
+  draft_is_live: z.boolean(),
   name: z.string(),
   published: z.boolean(),
   role: z.string(),

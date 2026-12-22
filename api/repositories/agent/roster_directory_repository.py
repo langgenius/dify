@@ -30,6 +30,7 @@ def _summary(row: Row[tuple[Agent, App, bool]]) -> RosterAgentSummary:
         description=app.description,
         role=agent.role,
         published=bool(published),
+        draft_is_live=bool(published) and agent.active_config_is_published,
         updated_at=app.updated_at,
         service_api_enabled=app.enable_api,
     )

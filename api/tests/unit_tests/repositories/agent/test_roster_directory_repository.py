@@ -119,6 +119,20 @@ def test_an_agent_stays_published_when_its_draft_is_edited(roster: _Roster) -> N
     )
 
 
+@pytest.mark.parametrize(
+    ("published", "draft_changed", "live"), [(True, False, True), (True, True, False), (False, False, False)]
+)
+def test_the_draft_is_live_until_it_is_edited(
+    roster: _Roster, published: bool, draft_changed: bool, live: bool
+) -> None:
+    agent = roster.add("Desk", published=published, draft_changed=draft_changed)
+
+    assert agent.app_id is not None
+    found = roster.repository.find_roster_agent(tenant_id=_TENANT, app_id=agent.app_id)
+    assert found is not None
+    assert found.draft_is_live is live
+
+
 def test_a_name_is_matched_as_plain_text(roster: _Roster) -> None:
     roster.add("Market watch")
     roster.add("100% sure")

@@ -74,7 +74,8 @@ A new Workflow is empty. A new Chatflow is `start` → `llm` (no model yet) → 
 - An LLM step's `model` is the `node_model` of a row from `difyctl get model --model-type llm`, as the plan names it.
 - To get structured output from an LLM step, write `structured_output_enabled: true` next to `structured_output`. The schema calls it `structured_output_switch_on`; the server accepts both, but the console reads only `structured_output_enabled`.
 - A knowledge-retrieval step starts from a row's `node_data` in `difyctl get knowledge_base`.
-- `contains` in an if-else is case sensitive. An if-else can't test the length of a text: use a small `code` step for that.
+- `contains` in an if-else is case sensitive. An if-else can't test the length of a text: use a small `code` step that returns it, then compare with `comparison_operator: '>'` and `value: '200'` (a text, also for a number).
+- If-else cases are tried in order, and the first that matches wins.
 - End output names must be unique across all End steps.
 - Don't use `datasource` or `knowledge-index` steps. They belong to knowledge pipelines.
 
@@ -103,7 +104,9 @@ An edge from a step with branches needs `sourceHandle`:
 
 Give every branch an edge, including `'false'` and `__timeout`.
 
-A question classifier also reports `succeeded` when the model's answer was useless; it can then fall on the first class. In a test, read which class it chose.
+A question classifier takes `query_variable_selector: [start, ticket]` and `classes: [{ id: billing, name: Questions about a bill }]`. The `id` can be a word: it is the `sourceHandle`, and `class_id` in the outputs.
+
+The classifier also reports `succeeded` when the model's answer was useless; it can then fall on the first class. In a test, read which class it chose.
 
 ## Tool step
 
@@ -111,6 +114,6 @@ A question classifier also reports `succeeded` when the model's answer was usele
 difyctl describe tool --provider <provider> --name <tool> --json
 ```
 
-- Copy the answer's `step` into the step's `data`. Fill every `null`. Keep the inputs you need and leave out the rest.
+- Copy the answer's `step` into the step's `data`. Fill every `null`; where your value reads a variable, change its `type` too. Keep the inputs you need and leave out the rest.
 - Every value is `{type, value}`: `{type: constant, value: 5}`, `{type: mixed, value: "{{#node_id.var#}}"}`, or `{type: variable, value: [node_id, var]}`.
 - **Read the tool's output in a test, not only the status.** Some tools return their own error, such as a refused API key, as normal text. The step then says `succeeded`, its `fail-branch` never runs, and the release check says ready.

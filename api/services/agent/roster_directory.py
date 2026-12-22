@@ -12,7 +12,10 @@ from services.agent.invite_options import AgentListVisibility
 
 @dataclass(frozen=True, slots=True)
 class RosterAgentSummary:
-    """``published`` says that a version exists which a run can use, also when the draft was edited since."""
+    """``published`` says that a version exists which a run can use, also when the draft was edited since.
+
+    ``draft_is_live`` says that this version has everything the draft has.
+    """
 
     agent_id: str
     app_id: str
@@ -20,6 +23,7 @@ class RosterAgentSummary:
     description: str
     role: str
     published: bool
+    draft_is_live: bool
     updated_at: datetime
     service_api_enabled: bool
 
