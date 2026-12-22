@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.pipeline.pipeline_config_manager import PipelineConfig
-from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner, WorkflowRunDriver
+from core.app.apps.workflow_app_runner import (
+    PreparedWorkflowRun,
+    WorkflowBasedAppRunner,
+    WorkflowEventEntry,
+    WorkflowRunDriver,
+)
 from core.app.entities.app_invoke_entities import (
     InvokeFrom,
     RagPipelineGenerateEntity,
@@ -267,7 +272,7 @@ class PipelineRunner(WorkflowBasedAppRunner):
         )
 
     @override
-    def handle_event(self, workflow_entry: WorkflowEntry, event: EngineEvent, **kwargs) -> None:
+    def handle_event(self, workflow_entry: WorkflowEventEntry, event: EngineEvent, **kwargs) -> None:
         self._update_document_status(
             event,
             workspace_id=self._dataset_workspace_id,
