@@ -1,4 +1,6 @@
+import time
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
 import httpx
@@ -78,8 +80,9 @@ def cloud_client(monkeypatch: pytest.MonkeyPatch) -> FakeTidbCloudClient:
 
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Record TiDB retry delays without patching the process-wide sleep function."""
     recorded: list[float] = []
-    monkeypatch.setattr(tidb_service_module.time, "sleep", recorded.append)
+    monkeypatch.setattr(tidb_service_module, "time", SimpleNamespace(sleep=recorded.append))
     return recorded
 
 
@@ -216,6 +219,11 @@ class TestBatchCreateTidbServerlessClusterQdrantEndpoint:
 
 class TestCreateTidbServerlessClusterRetry:
     """Cover retry/logging paths in create_tidb_serverless_cluster."""
+
+    def test_sleep_recording_ignores_unrelated_calls(self, sleeps: list[float]) -> None:
+        """Calls to the standard library sleep must stay outside the retry recorder."""
+        time.sleep(0)
+        assert len(sleeps) == 0
 
     def test_polls_until_active(self, cloud_client: FakeTidbCloudClient, sleeps: list[float]) -> None:
         cloud_client.queue(
