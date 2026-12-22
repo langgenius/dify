@@ -2,13 +2,11 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -26,7 +24,6 @@ from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.account import Account
-from models.base import TypeBase
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
@@ -34,14 +31,8 @@ from tests.helpers.unit.model_factories import make_account, make_app, make_work
 
 
 @pytest.fixture
-def database_session(sqlite_engine: Engine) -> Iterator[Session]:
-    models = (Account, App, Workflow, WorkflowToolProvider)
-    tables = [model.metadata.tables[model.__tablename__] for model in models]
-    TypeBase.metadata.create_all(sqlite_engine, tables=tables)
-    session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-
-    with session_maker() as session:
-        yield session
+def database_session(sqlite_session: Session) -> Session:
+    return sqlite_session
 
 
 def _controller(
