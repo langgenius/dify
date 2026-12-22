@@ -46,6 +46,7 @@ jobs:
       cli-changed: ${{ steps.changes.outputs.cli }}
       e2e-changed: ${{ steps.changes.outputs.e2e }}
       web-changed: ${{ steps.changes.outputs.web }}
+      openapi-mapper-changed: ${{ steps.changes.outputs.openapi-mapper }}
       vdb-changed: ${{ steps.changes.outputs.vdb }}
       migration-changed: ${{ steps.changes.outputs.migration }}
       mysql-transaction-changed: ${{ steps.changes.outputs.mysql-transaction }}
@@ -127,6 +128,15 @@ jobs:
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/web-tests.yml'
               - '.github/actions/setup-web/**'
+            # Dependency updates count too: the mapper relies on TypeScript and Vite internals.
+            openapi-mapper:
+              - 'packages/openapi-content-mapper/**'
+              - 'packages/contracts/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/workflows/web-tests.yml'
             e2e:
               - 'api/**'
               - 'e2e/**'
@@ -335,6 +345,133 @@ jobs:
               - '.editorconfig'
               - '.vite-hooks/**'
 
+  # Web, E2E and TypeScript jobs render the API contracts from these documents. Exporting them here
+  # once keeps Python out of those jobs, which set up their dependencies while this runs.
+  openapi-documents:
+    name: Export OpenAPI Documents
+    needs:
+      - pre_job
+      - check-changes
+    # Also runs when classification failed, because style checks then run in full.
+    if: >-
+      ${{ !cancelled() && needs.pre_job.outputs.should_skip != 'true'
+      && (needs.check-changes.result != 'success'
+      || needs.check-changes.outputs.web-changed == 'true'
+      || needs.check-changes.outputs.e2e-changed == 'true'
+      || needs.check-changes.outputs.web-style-changed == 'true'
+      || needs.check-changes.outputs.ts-common-style-changed == 'true') }}
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Export OpenAPI documents
+        id: export
+        uses: ./.github/actions/export-openapi-documents
+
+      - name: Upload OpenAPI documents
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openapi-documents
+          path: ${{ steps.export.outputs.path }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # Generated contracts are not committed, so this shows reviewers what a backend change does to them.
+  api-contract-changes:
+    name: Report API Contract Changes
+    needs:
+      - check-changes
+      - openapi-documents
+    if: github.event_name == 'pull_request' && needs.check-changes.outputs.api-changed == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base of the PR merge commit is its first parent.
+          fetch-depth: 2
+
+      - name: Download the pull request's documents
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openapi-documents
+          path: ${{ runner.temp }}/pull-request-documents
+
+      - name: Restore the base backend
+        run: git restore --source=HEAD^1 --staged --worktree -- api dify-agent
+
+      # Revisions older than the exporter cannot be compared.
+      - name: Export the base documents
+        id: base
+        if: ${{ hashFiles('api/dev/export_contract_documents.py') != '' }}
+        uses: ./.github/actions/export-openapi-documents
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Compare documents
+        id: compare
+        if: ${{ steps.base.outputs.path != '' }}
+        env:
+          BASE_DOCUMENTS: ${{ steps.base.outputs.path }}
+        run: |
+          node packages/contracts/scripts/compare-openapi-documents.ts \
+            "$BASE_DOCUMENTS" \
+            "$RUNNER_TEMP/pull-request-documents/openapi-documents.json" \
+            "$RUNNER_TEMP/contract-report.md"
+
+      # Forks still receive the job summary.
+      - name: Update PR comment
+        if: ${{ steps.compare.outcome == 'success' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          CHANGED: ${{ steps.compare.outputs.changed }}
+          REPORT: ${{ runner.temp }}/contract-report.md
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (pr.state !== 'open' || pr.head.sha !== context.payload.pull_request.head.sha) {
+              core.info('Skipping a superseded contract report.');
+              return;
+            }
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(comment =>
+              comment.user?.login === 'github-actions[bot]' &&
+              comment.body?.startsWith('<!-- dify-api-contract-changes -->'));
+            if (process.env.CHANGED !== 'true') {
+              if (existing) {
+                await github.rest.issues.deleteComment({ owner, repo, comment_id: existing.id });
+              }
+              return;
+            }
+            const body = fs.readFileSync(process.env.REPORT, 'utf8');
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
   # Finalizers report unchanged paths directly, avoiding separate skip-only jobs.
   # Keep each required check name stable and fail closed if classification fails.
   api-tests-run:
@@ -452,6 +589,8 @@ jobs:
       - check-changes
     if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.web-changed == 'true'
     uses: ./.github/workflows/web-tests.yml
+    with:
+      run-openapi-mapper-tests: ${{ needs.check-changes.outputs.openapi-mapper-changed == 'true' }}
     secrets: inherit
 
   web-tests:
