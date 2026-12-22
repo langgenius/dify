@@ -749,21 +749,32 @@ const rootChildren: RouteObject[] = [
   },
 ]
 
-function withCaseSensitiveRoutes(routes: RouteObject[]): RouteObject[] {
+function hasIndexRoute(routes: RouteObject[]): boolean {
+  return routes.some(
+    (route) =>
+      route.index ||
+      (route.path === undefined && route.children !== undefined && hasIndexRoute(route.children)),
+  )
+}
+
+/** Matches paths case-sensitively, and shows the not-found page for a path that only has a layout. */
+function withRouteDefaults(routes: RouteObject[]): RouteObject[] {
   return routes.map((route) => {
     const next: RouteObject =
       route.path !== undefined && route.path !== '*' ? { ...route, caseSensitive: true } : route
-    if (next.children) {
-      return {
-        ...next,
-        children: withCaseSensitiveRoutes(next.children),
-      }
+    if (!next.children) return next
+    const children = withRouteDefaults(next.children)
+    return {
+      ...next,
+      children:
+        next.path === undefined || hasIndexRoute(children)
+          ? children
+          : [{ index: true, Component: ConsoleNotFound }, ...children],
     }
-    return next
   })
 }
 
-export const appRoutes: RouteObject[] = withCaseSensitiveRoutes([
+export const appRoutes: RouteObject[] = withRouteDefaults([
   {
     path: '/',
     Component: RootLayout,

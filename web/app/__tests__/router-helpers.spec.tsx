@@ -5,6 +5,7 @@ import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import Link from '@/next/link'
 import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import ConsoleNotFound from '../(console)/not-found'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
@@ -171,6 +172,22 @@ describe('RoutePage & Console detailSidebar routing', () => {
     expect(layout).toHaveProperty('Component')
     expect(layout).not.toHaveProperty('ErrorBoundary')
     expect(boundary).toMatchObject({ ErrorBoundary: ConsoleErrorBoundary })
+  })
+
+  it.each([
+    { pathname: '/app/app-1', found: false },
+    { pathname: '/datasets/dataset-1', found: false },
+    { pathname: '/datasets/new', found: false },
+    { pathname: '/external-agent', found: false },
+    { pathname: '/education', found: false },
+    { pathname: '/agents/agent-1', found: true },
+    { pathname: '/integrations', found: true },
+    { pathname: '/apps', found: true },
+  ])('resolves $pathname to a page: $found', ({ pathname, found }) => {
+    const leaf = matchRoutes(appRoutes, pathname)?.at(-1)?.route
+    expect(leaf).toBeDefined()
+    expect(leaf?.Component !== ConsoleNotFound).toBe(found)
+    expect(leaf?.children).toBeUndefined()
   })
 
   it('matches consent and application routes case-sensitively', () => {
