@@ -23,7 +23,7 @@ import { WebAppAccessPointCard } from '../built-in-access-points/web-app-card'
 const mocks = vi.hoisted(() => ({
   appInfo: null as AppDetailWithSite | null,
   getAppDetail: vi.fn<() => Promise<AppDetailWithSite | null>>(),
-  getUserCanAccess: vi.fn<() => Promise<{ result: boolean }>>(),
+  isUserAllowedToAccessWebApp: vi.fn<() => Promise<{ result: boolean }>>(),
   siteEnable: vi.fn(),
   accessSubjects: vi.fn(),
   updateAccess: vi.fn(),
@@ -46,15 +46,12 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.get': mocks.getAppDetail,
       'apps.byAppId.siteEnable.post': mocks.siteEnable,
       'apps.byAppId.site.accessTokenReset.post': mocks.resetSiteAccessToken,
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': mocks.accessSubjects,
-      'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccess,
+      'apps.byAppId.webappAccess.subjects.get': mocks.accessSubjects,
+      'apps.byAppId.webappAccess.put': mocks.updateAccess,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
     }),
   }
 })
-
-vi.mock('@/service/share', () => ({
-  getUserCanAccess: mocks.getUserCanAccess,
-}))
 
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test/en${path}`,
@@ -203,7 +200,7 @@ describe('WebAppAccessPointCard', () => {
     mocks.getAppDetail.mockReset().mockImplementation(async () => mocks.appInfo)
     mocks.accessSubjects.mockResolvedValue({ groups: [], members: [] })
     mocks.updateAccess.mockResolvedValue({ result: 'success' })
-    mocks.getUserCanAccess.mockResolvedValue({ result: true })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: true })
     mocks.siteEnable.mockImplementation(async ({ body }) => {
       mocks.appInfo = { ...mocks.appInfo!, ...body }
       return mocks.appInfo
@@ -260,7 +257,7 @@ describe('WebAppAccessPointCard', () => {
 
   it('disables Open and explains when the user cannot access the Web App', async () => {
     const user = userEvent.setup()
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('workflow', 'available', undefined, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })
@@ -279,9 +276,31 @@ describe('WebAppAccessPointCard', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('marks specific access as not set when nobody is listed', async () => {
+    renderCard('chat', 'available', undefined, {
+      accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+    })
+
+    expect(await screen.findByText('app.publishApp.notSet')).toBeInTheDocument()
+  })
+
+  it('does not mark specific access as not set once a member is listed', async () => {
+    mocks.accessSubjects.mockResolvedValue({
+      groups: [],
+      members: [{ id: 'm', name: 'Mia', email: 'mia@example.com', avatar: '' }],
+    })
+    renderCard('chat', 'available', undefined, {
+      accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+    })
+
+    await waitFor(() => expect(mocks.accessSubjects).toHaveBeenCalled())
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(screen.queryByText('app.publishApp.notSet')).not.toBeInTheDocument()
+  })
+
   it('keeps Open disabled until access is granted', async () => {
     const permission = createDeferredPromise<{ result: boolean }>()
-    mocks.getUserCanAccess.mockReturnValueOnce(permission.promise)
+    mocks.isUserAllowedToAccessWebApp.mockReturnValueOnce(permission.promise)
     renderCard('workflow')
 
     expect(screen.getByRole('button', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
@@ -298,7 +317,7 @@ describe('WebAppAccessPointCard', () => {
   })
 
   it('allows opening external-member Web Apps independently of platform access', () => {
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('workflow', 'available', undefined, {
       accessMode: AccessMode.EXTERNAL_MEMBERS,
     })
@@ -316,12 +335,12 @@ describe('WebAppAccessPointCard', () => {
       'href',
       `https://site.example.test${basePath}/chat/site-code`,
     )
-    expect(mocks.getUserCanAccess).not.toHaveBeenCalled()
+    expect(mocks.isUserAllowedToAccessWebApp).not.toHaveBeenCalled()
   })
 
   it('updates Open after saving Web App access permissions', async () => {
     const user = userEvent.setup()
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('chat', 'available', undefined, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })
@@ -339,12 +358,13 @@ describe('WebAppAccessPointCard', () => {
       }),
     )
 
-    mocks.getUserCanAccess.mockResolvedValue({ result: true })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: true })
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
     await waitFor(() =>
       expect(mocks.updateAccess).toHaveBeenCalledExactlyOnceWith({
-        body: { appId: 'app-1', accessMode: AccessMode.ORGANIZATION },
+        params: { app_id: 'app-1' },
+        body: { access_mode: AccessMode.ORGANIZATION },
       }),
     )
     expect(await screen.findByRole('link', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
@@ -593,7 +613,7 @@ describe('WebAppAccessPointCard', () => {
   it('allows configuring workflow inputs but prevents launching without Web App access', async () => {
     const user = userEvent.setup()
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('workflow', 'available', workflowWithHiddenInput, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })

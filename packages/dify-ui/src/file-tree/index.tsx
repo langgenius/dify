@@ -2,6 +2,7 @@
 
 import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible'
 import * as React from 'react'
+import { Badge } from '../badge'
 import { cn } from '../cn'
 import { insetFocusRingClassName } from '../internal/focus'
 import { resolveClassName } from '../internal/resolve-class-name'
@@ -11,7 +12,7 @@ import { useRender } from '../use-render'
 const FileTreeLevelContext = React.createContext(1)
 
 function useFileTreeLevel() {
-  return React.useContext(FileTreeLevelContext)
+  return React.use(FileTreeLevelContext)
 }
 
 function renderGuides(level: number) {
@@ -49,7 +50,7 @@ type FileTreeProps = useRender.ComponentProps<'section'>
 function FileTree({ render, className, children, ...props }: FileTreeProps) {
   const defaultProps: useRender.ElementProps<'section'> = {
     className: cn('flex min-w-0 flex-col gap-px p-1', className),
-    children: <FileTreeLevelContext.Provider value={1}>{children}</FileTreeLevelContext.Provider>,
+    children: <FileTreeLevelContext value={1}>{children}</FileTreeLevelContext>,
   }
 
   return useRender({
@@ -137,7 +138,7 @@ function FileTreeFolderPanel({
       }
       {...props}
     >
-      <FileTreeLevelContext.Provider value={level + 1}>{children}</FileTreeLevelContext.Provider>
+      <FileTreeLevelContext value={level + 1}>{children}</FileTreeLevelContext>
     </BaseCollapsible.Panel>
   )
 }
@@ -343,19 +344,8 @@ type FileTreeBadgeProps = useRender.ComponentProps<'span'>
  * A small uppercase tag after the label of a row, such as a count or status.
  * Renders a `<span>` element.
  */
-function FileTreeBadge({ render, className, ...props }: FileTreeBadgeProps) {
-  const defaultProps: useRender.ElementProps<'span'> = {
-    className: cn(
-      'ms-1 inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary',
-      className,
-    ),
-  }
-
-  return useRender({
-    defaultTagName: 'span',
-    render,
-    props: mergeProps<'span'>(defaultProps, props),
-  })
+function FileTreeBadge({ className, ...props }: FileTreeBadgeProps) {
+  return <Badge {...props} size="xs" className={cn('ms-1 uppercase', className)} />
 }
 
 export {

@@ -11,6 +11,7 @@ import { createSearchAPI } from 'fumadocs-core/search/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { npmPackage, packageVersion } from '../../site/links'
 import { DocsShell } from '../layout'
 
 const searchApi = createSearchAPI('advanced', {
@@ -204,6 +205,20 @@ describe('MobileNav bottom sheet', () => {
     await expect.element(navigation()).toBeVisible()
   })
 
+  it('leaves the search input unfocused when the field is pressed beside it, so the sheet can be dragged', async () => {
+    await renderMobileShell()
+    await openSheet()
+    const visibleHeight = () =>
+      document.documentElement.clientHeight - sheet().element().getBoundingClientRect().top
+    await expect.poll(visibleHeight).toBeCloseTo(480, 0)
+    await expect.element(searchInput()).not.toHaveFocus()
+
+    const field = sheet().getByRole('group').filter({ has: searchInput() })
+    await userEvent.click(field, { position: { x: 16, y: 22 } })
+    await expect.element(searchInput()).not.toHaveFocus()
+    expect(visibleHeight()).toBeCloseTo(480, 0)
+  })
+
   it('opens a heading result in a new tab with the modifier key and navigates on Enter', async () => {
     const { router } = await renderMobileShell()
     await openSheet()
@@ -251,11 +266,15 @@ describe('MobileNav bottom sheet', () => {
     await expect.element(page.getByRole('heading', { level: 1, name: 'dialog' })).toHaveFocus()
   })
 
-  it('toggles the site theme from the footer and links to the GitHub repository', async () => {
+  it('toggles the site theme from the footer and links to the GitHub repository and npm package', async () => {
     await renderMobileShell()
     await openSheet()
 
     await expect.element(sheet().getByRole('link', { name: 'GitHub repository' })).toBeVisible()
+    const npmLink = sheet().getByRole('link', { name: `npm ${packageVersion} package` })
+    await expect.element(npmLink).toBeVisible()
+    await expect.element(npmLink).toHaveAttribute('href', npmPackage)
+    expect(npmLink.element().textContent).toContain(packageVersion)
     expect(document.documentElement.dataset.theme).toBe('light')
 
     await userEvent.click(sheet().getByRole('button', { name: 'Switch to Dark theme' }))

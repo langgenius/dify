@@ -1,4 +1,5 @@
 import type { AgentConfigSnapshotSummaryResponse } from '@dify/contracts/api/console/agent/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
@@ -82,9 +83,9 @@ export function VersionItem({
               {label}
             </p>
             {isLatest && (
-              <span className="shrink-0 rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-accent-secondary">
+              <Badge tone="accent">
                 {tWorkflow(($) => $['versionHistory.latest'], { ns: 'workflowHistory' })}
-              </span>
+              </Badge>
             )}
           </div>
           {isActive && version.summary && (

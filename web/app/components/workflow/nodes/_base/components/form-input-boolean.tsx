@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
-type Props = Readonly<{
+type Props = {
   readOnly?: boolean
   value: boolean
   onChange: (value: boolean) => void
-}>
+}
 
-const FormInputBoolean: FC<Props> = ({ value, onChange, readOnly = false }) => {
+const FormInputBoolean = ({ value, onChange, readOnly = false }: Props) => {
   return (
     <div className="flex w-full space-x-1">
       <button

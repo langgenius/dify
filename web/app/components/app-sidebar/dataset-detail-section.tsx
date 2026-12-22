@@ -10,6 +10,7 @@ import ExtraInfo from '@/app/components/datasets/extra-info'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname } from '@/next/navigation'
@@ -152,7 +153,8 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
   if (!datasetRes) return null
 
   return (
-    <DatasetDetailContext.Provider
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{
         indexingTechnique: datasetRes.indexing_technique ?? undefined,
         dataset: datasetRes,
@@ -200,7 +202,7 @@ const DatasetDetailSection = ({ expand = true }: DatasetDetailSectionProps) => {
           </div>
         )}
       </div>
-    </DatasetDetailContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

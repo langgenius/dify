@@ -50,7 +50,7 @@ export function renderMarkdownLiveEditorContent(root: HTMLDivElement, body: stri
 
     const chipElement = root.ownerDocument.createElement('span')
     chipElement.className =
-      'inline-flex min-w-[18px] items-center overflow-hidden rounded-[5px] border border-state-accent-hover-alt bg-state-accent-hover py-px pr-1 pl-px text-text-accent shadow-xs'
+      'inline-flex min-w-[18px] items-center overflow-hidden rounded-[5px] border border-state-accent-hover-alt bg-state-accent-hover py-px ps-px pe-1 text-text-accent shadow-xs'
 
     const labelElement = root.ownerDocument.createElement('span')
     labelElement.className = 'inline-flex min-w-0 items-center gap-0.5'

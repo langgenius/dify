@@ -10,8 +10,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
@@ -31,7 +30,7 @@ type Step = (typeof STEP)[keyof typeof STEP]
 export const TransferOwnershipContent = () => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const locale = useLocale()
-  const verificationCodeInputId = React.useId()
+  const verificationCodeInputId = useId()
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -42,12 +41,13 @@ export const TransferOwnershipContent = () => {
   const [time, setTime] = useState<number>(0)
   const [stepToken, setStepToken] = useState<string>('')
   const [newOwner, setNewOwner] = useState<string>('')
-  const timerIdRef = React.useRef<number | undefined>(undefined)
+  const excludedMemberIds = useMemo(() => [userProfile.id], [userProfile.id])
+  const timerIdRef = useRef<number | undefined>(undefined)
   const retimeCountdown = useCallback((timerId?: number) => {
     if (timerIdRef.current !== undefined) window.clearInterval(timerIdRef.current)
     timerIdRef.current = timerId
   }, [])
-  React.useEffect(() => {
+  useEffect(() => {
     return retimeCountdown
   }, [retimeCountdown])
   const startCount = () => {
@@ -272,10 +272,7 @@ export const TransferOwnershipContent = () => {
               </div>
             </div>
             <div className="pt-3">
-              <div className="mb-1 flex h-6 items-center system-sm-medium text-text-secondary">
-                {t(($) => $['members.transferModal.transferLabel'], { ns: 'workspaceMembers' })}
-              </div>
-              <MemberSelector exclude={[userProfile.id]} value={newOwner} onSelect={setNewOwner} />
+              <MemberSelector exclude={excludedMemberIds} value={newOwner} onSelect={setNewOwner} />
             </div>
           </DialogBody>
           <DialogFooter className="flex-col items-stretch">

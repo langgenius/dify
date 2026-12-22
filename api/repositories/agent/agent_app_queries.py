@@ -1,8 +1,10 @@
 """Session-scoped queries shared by Agent App persistence and legacy callers."""
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
+from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -20,80 +22,70 @@ from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
 
 
-def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
-    """Load the tenant's active app-backed roster Agent and matching normal App for export.
-
-    A distinct backing App identifies an incompatible package source. Return
-    None for an unavailable source. The caller owns the loaded rows and session.
-    """
-    row = session.execute(
-        select(Agent, App)
-        .join(App, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
-        .where(
-            Agent.id == agent_id,
-            Agent.tenant_id == tenant_id,
-            Agent.scope == AgentScope.ROSTER,
-            Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
-            or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None)),
-            App.mode == AppMode.AGENT,
-            App.status == AppStatus.NORMAL,
-        )
-        .limit(1)
-    ).one_or_none()
-    return (row[0], row[1]) if row is not None else None
-
-
-def get_app_backing_agent(
-    session: Session, *, tenant_id: str, app_id: str, prefer_latest: bool = False
-) -> Agent | None:
-    """Read the tenant's active roster Agent backing an App, or return None.
-
-    The legacy App Composer selects the newest created row when several
-    eligible Agents share the App ID. Its callers request that ordering.
-    """
-    stmt = select(Agent).where(
+def active_app_backed_agent_filter(tenant_id: str) -> ColumnElement[bool]:
+    """Restrict a query to active roster Agents from app-backed sources in this workspace."""
+    return and_(
         Agent.tenant_id == tenant_id,
-        Agent.app_id == app_id,
         Agent.scope == AgentScope.ROSTER,
         Agent.source.in_(APP_BACKED_AGENT_SOURCES),
         Agent.status == AgentStatus.ACTIVE,
     )
-    if prefer_latest:
-        stmt = stmt.order_by(Agent.created_at.desc()).limit(1)
-    return session.scalar(stmt)
 
 
-def get_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:
-    """Return the normal Agent App for an active app-backed roster Agent, or None.
+def roster_agent_app_statement(*, tenant_id: str, agent_id: str) -> Select[tuple[Agent, App]]:
+    """Select the requested roster Agent and its normal public App in the same tenant.
 
-    Both records must belong to the given tenant. The caller owns the Session
-    and its transaction; this query never creates or changes either record.
+    Use the public App id here even when the Agent has a separate runtime App.
+    Callers that only need an id can narrow the projection before execution.
     """
-    agent = session.scalar(
-        select(Agent)
+    return (
+        select(Agent, App)
+        .join_from(App, Agent, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
         .where(
-            Agent.tenant_id == tenant_id,
+            active_app_backed_agent_filter(tenant_id),
             Agent.id == agent_id,
-            Agent.scope == AgentScope.ROSTER,
-            Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.app_id.is_not(None),
-            Agent.status == AgentStatus.ACTIVE,
-        )
-        .limit(1)
-    )
-    if agent is None or agent.app_id is None:
-        return None
-    return session.scalar(
-        select(App)
-        .where(
-            App.tenant_id == tenant_id,
-            App.id == agent.app_id,
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
         )
-        .limit(1)
     )
+
+
+def find_roster_agent_app_id(session: Session, *, tenant_id: str, agent_id: str) -> str | None:
+    """Return only the public App id for an eligible Agent, or None without provisioning an App."""
+    return session.scalar(roster_agent_app_statement(tenant_id=tenant_id, agent_id=agent_id).with_only_columns(App.id))
+
+
+def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
+    """Export only an eligible roster Agent whose runtime App matches its public App."""
+    stmt = roster_agent_app_statement(tenant_id=tenant_id, agent_id=agent_id).where(
+        or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None))
+    )
+    row = session.execute(stmt).one_or_none()
+    return (row[0], row[1]) if row is not None else None
+
+
+def get_app_backing_agent(session: Session, *, tenant_id: str, app_id: str) -> Agent | None:
+    """Read the tenant's active roster Agent backing an App, or return None.
+
+    The caller owns the session and supplies the App id.
+    """
+    stmt = select(Agent).where(active_app_backed_agent_filter(tenant_id), Agent.app_id == app_id)
+    return session.scalar(stmt.limit(1))
+
+
+def find_app_roster_agent(session: Session, app: App) -> Agent | None:
+    """Read the active roster identity of an admitted Agent App, skipping other App modes."""
+    if app.mode != AppMode.AGENT:
+        return None
+    return get_app_backing_agent(session, tenant_id=app.tenant_id, app_id=app.id)
+
+
+def is_agent_app_access_ready(session: Session, app: App) -> bool:
+    """Require a publish-visible active snapshot only for Agent Apps."""
+    if app.mode != AppMode.AGENT:
+        return True
+    agent = get_app_backing_agent(session, tenant_id=app.tenant_id, app_id=app.id)
+    return agent is not None and agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
 
 
 class AgentRuntimeSnapshotUnavailableError(Exception):

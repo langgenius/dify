@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
-type Props = Readonly<{
+type Props = {
   depth?: number
   className?: string
-}>
+}
 
-const TreeIndentLine: FC<Props> = ({ depth = 1, className }) => {
+const TreeIndentLine = ({ depth = 1, className }: Props) => {
   const depthArray = Array.from({ length: depth }, (_, index) => index)
   return (
     <div className={cn('flex', className)}>
@@ -18,4 +17,4 @@ const TreeIndentLine: FC<Props> = ({ depth = 1, className }) => {
     </div>
   )
 }
-export default React.memo(TreeIndentLine)
+export default memo(TreeIndentLine)

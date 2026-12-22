@@ -13,6 +13,7 @@ import type {
   AgentTool,
 } from '@/features/agent-v2/agent-composer/form-state'
 import type { AgentProviderToolDefaultValue } from '@/features/agent-v2/agent-composer/store-modules/tools'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
 import { useQuery } from '@tanstack/react-query'
@@ -674,9 +675,9 @@ function AgentPromptProviderToolRow({
             {providerLabel}
           </span>
           {selectedToolsCount > 0 && selectedToolsCount < provider.tools.length && (
-            <span className="ms-1.5 shrink-0 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
+            <Badge size="xs" className="ms-1.5">
               {selectedToolsCount}
-            </span>
+            </Badge>
           )}
         </span>
         <span className="shrink-0 system-xs-regular text-text-quaternary">{typeLabel}</span>
@@ -867,8 +868,6 @@ function AgentPromptSubmenuRow({
   hasChildren?: boolean
   onClick: () => void
 }) {
-  const indent = depth === 0 ? 'pl-3' : depth === 1 ? 'pl-8' : 'pl-12'
-
   return (
     <button
       type="button"
@@ -876,7 +875,12 @@ function AgentPromptSubmenuRow({
       className="flex h-6 w-full items-center gap-1 rounded-md text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-hidden data-agent-prompt-menu-active:bg-state-base-hover"
       onClick={onClick}
     >
-      <span className={`flex min-w-0 flex-1 items-center gap-1 ${indent} pe-2`}>
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 items-center gap-1 pe-2',
+          depth === 0 ? 'ps-3' : depth === 1 ? 'ps-8' : 'ps-12',
+        )}
+      >
         {typeof icon === 'string' && (
           <span aria-hidden className={`${icon} size-4 shrink-0 text-text-secondary`} />
         )}

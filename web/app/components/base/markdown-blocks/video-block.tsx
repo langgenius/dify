@@ -3,7 +3,6 @@
  * Extracted from the main markdown renderer for modularity.
  * Uses the VideoGallery component to display videos.
  */
-import * as React from 'react'
 import { memo } from 'react'
 import VideoGallery from '@/app/components/base/video-gallery'
 

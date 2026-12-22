@@ -1,6 +1,5 @@
 'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAddLine, RiArrowRightUpLine } from '@remixicon/react'
 
 type CreateEntryCardProps = {
   className?: string
@@ -35,7 +34,10 @@ const CreateEntryCard = ({
       >
         <div className="flex size-10 shrink-0 items-center justify-center">
           <div className="flex size-10 items-center justify-center rounded-lg border-[0.5px] border-dashed border-divider-regular bg-background-body">
-            <RiAddLine className="size-4 text-text-quaternary group-hover:text-text-accent" />
+            <span
+              aria-hidden="true"
+              className="i-ri-add-line size-4 text-text-quaternary group-hover:text-text-accent"
+            />
           </div>
         </div>
         <div className="min-w-0 flex-1 py-px">
@@ -59,7 +61,10 @@ const CreateEntryCard = ({
             {linkText}
           </div>
         </div>
-        <RiArrowRightUpLine className="size-4 shrink-0 rtl:-scale-x-100" />
+        <span
+          aria-hidden="true"
+          className="i-ri-arrow-right-up-line size-4 shrink-0 rtl:-scale-x-100"
+        />
       </a>
     </div>
   )

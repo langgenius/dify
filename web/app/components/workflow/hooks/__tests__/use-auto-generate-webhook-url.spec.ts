@@ -92,10 +92,7 @@ describe('useAutoGenerateWebhookUrl', () => {
       )
     }
     const view = (identity: EditorResource) =>
-      createElement(EditorResourceScope, {
-        resource: identity,
-        children: createElement(GenerateButton),
-      })
+      createElement(EditorResourceScope, { resource: identity }, createElement(GenerateButton))
     const { rerender } = renderWorkflowFlowComponent(
       view({ kind: 'snippet', snippetId: 'snippet-1' }),
       {

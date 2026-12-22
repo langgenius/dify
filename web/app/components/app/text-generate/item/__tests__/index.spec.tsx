@@ -43,9 +43,16 @@ vi.mock('@/service/workflow', () => ({
   submitHumanInputForm: (...args: unknown[]) => mockSubmitHumanInputFormWorkflow(...args),
 }))
 
-vi.mock('@/service/debug', () => ({
-  fetchTextGenerationMessage: (...args: unknown[]) => mockFetchTextGenerationMessage(...args),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.messages.byMessageId.get': (input) => mockFetchTextGenerationMessage(input),
+    }),
+  }
+})
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -146,8 +153,7 @@ describe('GenerationItem', () => {
     await user.click(screen.getByRole('button', { name: /(?:^|\.)operation\.log(?=$|:)/ }))
 
     expect(mockFetchTextGenerationMessage).toHaveBeenCalledWith({
-      appId: 'app-1',
-      messageId: 'msg-1',
+      params: { app_id: 'app-1', message_id: 'msg-1' },
     })
     expect(mockOnOpenLog).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -216,8 +222,7 @@ describe('GenerationItem', () => {
       ),
     )
     expect(mockFetchTextGenerationMessage).toHaveBeenCalledExactlyOnceWith({
-      appId: 'app-1',
-      messageId: 'child-message',
+      params: { app_id: 'app-1', message_id: 'child-message' },
     })
   })
 

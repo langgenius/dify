@@ -1143,6 +1143,44 @@ describe('useChat – handleSend SSE callbacks', () => {
   })
 
   describe('onWorkflowPaused', () => {
+    it('keeps the external wait through snapshot reads until a human input pause', () => {
+      const { result } = setupAndSend()
+      startWorkflow()
+      const reasons = [
+        { TYPE: 'external_wait', node_id: 'external', execution_id: 'external-execution' },
+      ]
+      const pausedRun = { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} }
+      const externalExecution = {
+        id: 'external-execution',
+        node_id: 'external',
+        node_type: 'agent',
+        status: 'paused',
+        process_data: null,
+      }
+      const workflowProcess = () =>
+        result.current.chatList.find((item) => item.isAnswer)?.workflowProcess
+
+      act(() => {
+        capturedCallbacks.onWorkflowPaused({ data: { reasons } })
+        capturedCallbacks.onExternalWorkflowSnapshot(pausedRun, [externalExecution])
+      })
+      expect(workflowProcess()).toMatchObject({ status: 'paused', pauseReasons: reasons })
+
+      act(() => {
+        capturedCallbacks.onExternalWorkflowSnapshot(pausedRun, [
+          { ...externalExecution, process_data: { external_invocation_id: 'invocation-1' } },
+          {
+            id: 'human-execution',
+            node_id: 'approval',
+            node_type: 'human-input',
+            status: 'paused',
+          },
+        ])
+      })
+      expect(workflowProcess()?.status).toBe('paused')
+      expect(workflowProcess()?.pauseReasons).toBeUndefined()
+    })
+
     it('should set status to Paused', () => {
       const { result } = setupAndSend()
       startWorkflow()

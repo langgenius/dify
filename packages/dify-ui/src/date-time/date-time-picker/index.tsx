@@ -85,8 +85,8 @@ type ContextValue = Omit<
   commit: (value: Date | null, details: DateTimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDateTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DateTimePicker parts require DateTimePicker.')
   return context
 }
@@ -149,7 +149,7 @@ function DateTimePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -176,7 +176,7 @@ function DateTimePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DateTimePickerTriggerProps = PickerTriggerProps
@@ -199,7 +199,7 @@ function DateTimePickerIcon(props: DateTimePickerIconProps) {
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
 function DateTimePickerContent(props: DateTimePickerContentProps) {
-  const { value, timeZone, labels } = useContext()
+  const { value, timeZone, labels } = useDateTimePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value?.getTime() ?? ''}-${timeZone}`} />
@@ -218,7 +218,7 @@ function Session() {
     isTimeUnavailable,
     labels,
     hourCycle,
-  } = useContext()
+  } = useDateTimePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => getZonedWallTime(value ?? new Date(), timeZone))
   const [displayMonth, setDisplayMonth] = React.useState(() =>
@@ -273,7 +273,7 @@ function Session() {
     <Button
       variant="primary"
       className="min-w-16"
-      size="small"
+      size="sm"
       disabled={unavailable}
       aria-describedby={unavailable ? errorId : undefined}
       onClick={(event) => {
@@ -312,7 +312,7 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 aria-label={`${labels.pickTime}: ${timeText}`}
@@ -326,7 +326,7 @@ function Session() {
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}
@@ -341,7 +341,7 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 onClick={() => changeView('date')}
@@ -354,7 +354,7 @@ function Session() {
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}

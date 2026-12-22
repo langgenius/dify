@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
 import { DocumentContext } from '../../../context'
 import { ActionButtons } from '../action-buttons'
@@ -120,7 +121,8 @@ describe('ActionButtons', () => {
   }) {
     const handleRegeneration = vi.fn()
     render(
-      <DocumentContext.Provider
+      <ContextSelectorProvider
+        context={DocumentContext}
         value={{ docForm: ChunkingMode.parentChild, parentMode: 'paragraph' }}
       >
         <Editor
@@ -130,7 +132,7 @@ describe('ActionButtons', () => {
           handleRegeneration={handleRegeneration}
           loading={false}
         />
-      </DocumentContext.Provider>,
+      </ContextSelectorProvider>,
     )
     return handleRegeneration
   }

@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 import services
-from configs import dify_config
 from controllers.common.fields import ChatBlockingResponse, CompletionBlockingResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.app.wraps import with_session
@@ -43,7 +42,6 @@ from core.errors.error import (
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
-from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
@@ -53,9 +51,13 @@ from models.model import App, AppMode, EndUser
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.conversation_service import ConversationService
-from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
+from services.errors.app import (
+    IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
+    WorkflowIdFormatError,
+    WorkflowNotFoundError,
+)
 from services.errors.llm import InvokeRateLimitError
-from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +181,7 @@ class CompletionApi(Resource):
     @error_responses(
         AppUnavailableError,
         CompletionRequestError,
+        InvokeRateLimitHttpError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
@@ -204,7 +207,10 @@ class CompletionApi(Resource):
                 "- `model_currently_not_support` : Current model unavailable.\n"
                 "- `completion_request_error` : Text generation failed."
             ),
-            429: "`too_many_requests` : Too many concurrent requests for this app.",
+            429: (
+                "- `too_many_requests` : Too many concurrent requests for this app.\n"
+                "- `rate_limit_error` : The Dify Cloud workflow execution quota for this workspace has been reached."
+            ),
             500: "`internal_server_error` : Internal server error.",
         },
     )
@@ -217,6 +223,7 @@ class CompletionApi(Resource):
             200: "Completion created successfully",
             400: "Bad request - invalid parameters",
             401: "Unauthorized - invalid API token",
+            429: "Rate limit exceeded",
             500: "Internal server error",
         }
     )
@@ -230,8 +237,9 @@ class CompletionApi(Resource):
     def post(self, session: Session, app_model: App, end_user: EndUser):
         """Create a completion for the given prompt.
 
-        This endpoint generates a completion based on the provided inputs and query.
-        Supports both blocking and streaming response modes.
+        For a completion app, return a blocking response or an event stream.
+        Before either response starts, workspace quota exhaustion returns 429
+        and model provider invocation failures return 400.
         """
         if app_model.mode != AppMode.COMPLETION:
             raise AppUnavailableError()
@@ -278,6 +286,8 @@ class CompletionApi(Resource):
             raise ProviderQuotaExceededError() from caught_error
         except ModelCurrentlyNotSupportError as caught_error:
             raise ProviderModelCurrentlyNotSupportError() from caught_error
+        except InvokeRateLimitError as ex:
+            raise InvokeRateLimitHttpError(ex.description or None) from ex
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
         except ValueError as e:
@@ -415,14 +425,6 @@ class ChatApi(Resource):
 
         payload = ChatRequestPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
 
-        if (
-            app_mode == AppMode.ADVANCED_CHAT
-            and payload.workflow_id
-            and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
-        ):
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                raise WorkflowVersionExecutionNotAllowedError()
-
         external_trace_id = get_external_trace_id(request)
         args = payload.model_dump(exclude_none=True)
         trace_session_id = get_trace_session_id(request)
@@ -456,6 +458,8 @@ class ChatApi(Resource):
             return helper.compact_generate_response(response)
         except ServiceApiEndUserAuthError as error:
             raise Forbidden(str(error)) from error
+        except PinnedWorkflowVersionNotAllowedError as error:
+            raise WorkflowVersionExecutionNotAllowedError() from error
         except WorkflowNotFoundError as ex:
             raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:

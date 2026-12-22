@@ -1,6 +1,5 @@
 import { waitFor } from '@testing-library/react'
 import { PUBLIC_API_PREFIX } from '@/config'
-import { createDeferred } from '@/test/deferred'
 import {
   getAnonymousWebAppPassport,
   getAuthenticatedWebAppPassport,
@@ -9,7 +8,8 @@ import {
   getWebAppPassport,
   setWebAppPassport,
   startWebAppAccountSession,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
+import { createDeferred } from '@/test/deferred'
 import { restoreWebAppAccountSession } from './account-session'
 
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))

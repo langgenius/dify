@@ -9,16 +9,16 @@ import {
   TaskStatus,
 } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { createHttpError } from '@/service/http-error'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import ErrorPluginItem from '../error-plugin-item'
 
 const { install, refresh } = vi.hoisted(() => ({ install: vi.fn(), refresh: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchPluginInfoFromMarketPlace: vi.fn(),
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginDetail: vi.fn(),
 }))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: refresh }),
@@ -56,7 +56,7 @@ vi.mock(
   }),
 )
 
-const mockFetch = vi.mocked(fetchPluginInfoFromMarketPlace)
+const mockFetch = vi.mocked(fetchMarketplacePluginDetail)
 const mockGetIconUrl = vi.fn((icon: string) => `https://icons/${icon}`)
 
 function createMarketplaceResponse(identifier: string, version: string) {

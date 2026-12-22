@@ -32,8 +32,10 @@ function ConnectionRow({ connection, onRequestRemoval }: ConnectionRowProps) {
       <th scope="row" className="px-2 py-4 ps-4 align-middle">
         <div className="flex min-w-0 items-center gap-2">
           <Avatar size="sm" aria-hidden>
-            <AvatarFallback className="bg-components-icon-bg-blue-soft system-sm-semibold text-text-accent">
-              {getAvatarInitial(connection.account_label ?? connection.name)}
+            <AvatarFallback className="bg-components-icon-bg-blue-soft text-text-accent">
+              <span className="system-sm-semibold">
+                {getAvatarInitial(connection.account_label ?? connection.name)}
+              </span>
             </AvatarFallback>
           </Avatar>
           <span

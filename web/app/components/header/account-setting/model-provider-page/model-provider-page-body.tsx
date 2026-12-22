@@ -1,5 +1,4 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { ModelProviderPluginSummary } from './index'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -24,7 +23,6 @@ type ModelProviderPageBodyProps = {
   marketplace: MarketplaceLinks | null
   searchText: string
   pluginSummaryMap: Map<string, ModelProviderPluginSummary>
-  onOpenMarketplace?: () => void
 }
 
 function ModelProviderCardSkeleton() {
@@ -166,7 +164,7 @@ function ProviderCardList({
   )
 }
 
-const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
+const ModelProviderPageBody = ({
   providers,
   filteredConfiguredProviders,
   filteredNotConfiguredProviders,
@@ -177,8 +175,7 @@ const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
   marketplace,
   searchText,
   pluginSummaryMap,
-  onOpenMarketplace,
-}) => {
+}: ModelProviderPageBodyProps) => {
   const { t } = useTranslation(['modelProvider'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -245,7 +242,6 @@ const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
             <InstallFromMarketplace
               marketplace={marketplace}
               searchText={searchText}
-              onOpenMarketplace={onOpenMarketplace}
               stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderInstall}
             />
           </div>

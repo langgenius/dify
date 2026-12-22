@@ -1,4 +1,3 @@
-import type { RemixiconComponentType } from '@remixicon/react'
 import * as z from 'zod'
 
 export const InputTypeEnum = z.enum([
@@ -16,6 +15,5 @@ export type InputType = z.infer<typeof InputTypeEnum>
 export type FileTypeSelectOption = {
   value: InputType
   label: string
-  Icon: RemixiconComponentType
   type: string
 }

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import sqlalchemy as sa
 
+from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
 from models.knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSApiCredential,
@@ -18,7 +19,6 @@ from models.knowledge_fs import (
     KnowledgeFSLifecycleOperation,
     KnowledgeFSLifecycleOutbox,
     KnowledgeFSStagedUpload,
-    KnowledgeFSStagedUploadStatus,
 )
 from tests.helpers.unit.services.knowledge_fs_fakes import reservation_summary
 

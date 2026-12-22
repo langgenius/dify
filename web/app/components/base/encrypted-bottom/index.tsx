@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 
-type EncryptedBottomProps = Readonly<{
+type EncryptedBottomProps = {
   front?: string
   back?: string
-}>
+}
 
 export const EncryptedBottom = ({ front, back }: EncryptedBottomProps) => {
   const { t } = useTranslation(['common'])

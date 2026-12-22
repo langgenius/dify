@@ -71,6 +71,13 @@ class CancelState(StrEnum):
 class CancelTrigger(StrEnum):
     TIMEOUT = "timeout"
     USER = "user"
+    WORKFLOW_STOP = "workflow_stop"
+
+
+class WorkflowExecutionFence(StrEnum):
+    ACTIVE = "active"
+    USER_STOPPED = "user_stopped"
+    INACTIVE = "inactive"
 
 
 class TimeoutPolicy(StrEnum):
@@ -145,6 +152,7 @@ class RuntimeSettings:
     background_max_queries: int = 300
     workspace_query_concurrency: int = 20
     endpoint_query_concurrency: int = 5
+    query_defer_seconds: int = 2
     command_lease_seconds: int = 120
     admission_enabled: bool = True
 
@@ -238,6 +246,9 @@ class Invocation:
     wait_deadline: datetime | None = None
     cancellation_deadline: datetime | None = None
     cancel_trigger: CancelTrigger | None = None
+    # Admission fences command redelivery. A received HTTP response proves the request was sent.
+    cancel_request_started: bool = False
+    cancel_request_sent: bool = False
     tracking_deadline: datetime | None = None
     outputs: JsonObject | None = None
     terminal_receipt: GatewayReceipt | None = None
@@ -308,8 +319,14 @@ class InvocationStore(Protocol):
         """Return highest sequence for this exact execution/frame, not only graph node_id."""
         ...
 
-    def execution_stopped(self, scope: RuntimeScope, identity: ExecutionIdentity) -> bool:
-        """Rebuild the owning run's stop/terminal fence before asynchronous work."""
+    def list_workflow_run_invocations(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str
+    ) -> tuple[Invocation, ...]:
+        """Return non-deleted invocations belonging to one workflow run for eager stop fencing."""
+        ...
+
+    def execution_fence(self, scope: RuntimeScope, identity: ExecutionIdentity) -> WorkflowExecutionFence:
+        """Distinguish a user Stop from other terminal or missing owners before asynchronous work."""
         ...
 
     def acquire_dispatch(self, scope: RuntimeScope, invocation_id: str, *, now: datetime) -> Invocation | None:
@@ -372,8 +389,8 @@ class InvocationStore(Protocol):
         """Complete only matching fence; stale workers cannot complete a newer lease."""
         ...
 
-    def reconcile(self, scope: RuntimeScope, *, now: datetime) -> int:
-        """Reject pre-POST preparation or mark post-boundary acceptance unknown; never resend."""
+    def reconcile(self, scope: RuntimeScope, *, now: datetime, limit: int = 100) -> int:
+        """Recover at most limit orphaned preparations or mark post-boundary acceptance unknown; never resend."""
         ...
 
 

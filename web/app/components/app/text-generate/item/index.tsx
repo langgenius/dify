@@ -1,14 +1,10 @@
 'use client'
-import type { FC } from 'react'
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import type { FeedbackType, IChatItem } from '@/app/components/base/chat/chat/type'
 import type { WorkflowProcess } from '@/app/components/base/chat/types'
 import type { SiteInfo } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiPlayList2Line, RiSparklingFill } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContext } from '@/app/components/base/chat/chat/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -17,7 +13,7 @@ import { useOptionalWebAppConnections } from '@/app/components/share/connections
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
-import { fetchTextGenerationMessage } from '@/service/debug'
+import { consoleClient } from '@/service/console'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
 import {
   AppSourceType,
@@ -67,7 +63,7 @@ type IGenerationItemProps = {
   inSidePanel?: boolean
 }
 
-const GenerationItem: FC<IGenerationItemProps> = ({
+const GenerationItem = ({
   isWorkflow,
   workflowProcessData,
   className,
@@ -95,7 +91,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
   hideProcessDetail,
   siteInfo,
   inSidePanel,
-}) => {
+}: IGenerationItemProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'share'])
   const params = useParams()
   const connections = useOptionalWebAppConnections()
@@ -123,7 +119,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     setChildFeedback(childFeedback)
   }
 
-  const [isQuerying, { setTrue: startQuerying, setFalse: stopQuerying }] = useBoolean(false)
+  const [isQuerying, setIsQuerying] = useState(false)
 
   const childProps = {
     isInWebApp,
@@ -151,7 +147,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
       toast.warning(t(($) => $['errorMessage.waitForResponse'], { ns: 'appDebug' }))
       return
     }
-    startQuerying()
+    setIsQuerying(true)
     try {
       const res: any = await fetchMoreLikeThis(messageId, appSourceType, installedAppId)
       setCompletionRes(res.answer)
@@ -162,7 +158,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      stopQuerying()
+      setIsQuerying(false)
     }
   }
 
@@ -184,11 +180,10 @@ const GenerationItem: FC<IGenerationItemProps> = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    let data: Awaited<ReturnType<typeof consoleClient.apps.byAppId.messages.byMessageId.get>>
     try {
-      data = await fetchTextGenerationMessage({
-        appId: params.appId as string,
-        messageId: messageId!,
+      data = await consoleClient.apps.byAppId.messages.byMessageId.get({
+        params: { app_id: params.appId as string, message_id: messageId! },
       })
     } catch (error) {
       reportRequestError(error)
@@ -283,7 +278,7 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isError && 'text-text-destructive',
                   )}
                 >
-                  <RiPlayList2Line className="me-1 size-3" />
+                  <span aria-hidden="true" className="me-1 i-ri-play-list-2-line size-3" />
                   <span>{t(($) => $['generation.execution'], { ns: 'share' })}</span>
                   <span className="px-1">·</span>
                   <span>{getGenerationTaskLabel(taskId, depth)}</span>
@@ -356,7 +351,10 @@ const GenerationItem: FC<IGenerationItemProps> = ({
                     isBelowMd ? 'top-[3.5px]' : 'top-2',
                   )}
                 >
-                  <RiSparklingFill className="size-3 text-text-primary-on-surface" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-sparkling-fill size-3 text-text-primary-on-surface"
+                  />
                 </div>
               </div>
             )}
@@ -369,4 +367,4 @@ const GenerationItem: FC<IGenerationItemProps> = ({
     </>
   )
 }
-export default React.memo(GenerationItem)
+export default memo(GenerationItem)

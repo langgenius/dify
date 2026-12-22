@@ -7,8 +7,7 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isDocumentDisplayStatus } from '@/models/datasets'
@@ -51,7 +50,7 @@ const StatusItem = ({
   onUpdate,
   canEdit = false,
 }: StatusItemProps) => {
-  const statusLabelId = React.useId()
+  const statusLabelId = useId()
 
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const DOC_INDEX_STATUS_MAP = useIndexStatus()
@@ -158,4 +157,4 @@ const StatusItem = ({
     </div>
   )
 }
-export default React.memo(StatusItem)
+export default memo(StatusItem)

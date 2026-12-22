@@ -150,8 +150,8 @@ it('shows provider information and opens the selected package in the real instal
   expect(card.getByText('langgenius')).toBeVisible()
   expect(card.getByText('Calendar events')).toBeVisible()
   expect(card.getByText('42')).toBeVisible()
-  expect(card.getByText('search')).toBeVisible()
-  expect(card.getByText('agent')).toBeVisible()
+  expect(card.getByText('SEARCH')).toBeVisible()
+  expect(card.getByText('AGENT')).toBeVisible()
   await user.click(
     card.getByRole('button', { name: 'plugin.detailPanel.operation.install Calendar' }),
   )

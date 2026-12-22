@@ -1,6 +1,7 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { MockedFunction } from 'vite-plus/test'
 import type { RetrievalConfig } from '@/types/app'
+import { Sheet } from '@langgenius/dify-ui/sheet'
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -9,7 +10,6 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ChunkingMode, DataSourceType, IndexingType, RerankingModeEnum } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createCatalogModelFixture,
@@ -59,16 +59,23 @@ const mockOnSave = vi.fn()
 
 const mockModelListQuery = vi.fn()
 
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: vi.fn(),
-}))
+const mockUpdateDatasetSetting = vi.fn()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
+    }),
+  }
+})
 
 vi.mock('@/context/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/context/i18n')>()),
   useDocLink: () => (path: string) => `https://docs${path}`,
 }))
 
-const mockUpdateDatasetSetting = updateDatasetSetting as MockedFunction<typeof updateDatasetSetting>
 const mockUseMembers = mockMembersQuery as MockedFunction<typeof mockMembersQuery>
 
 const createRetrievalConfig = (overrides: Partial<RetrievalConfig> = {}): RetrievalConfig => ({
@@ -169,7 +176,9 @@ const renderWithProviders = (dataset: DatasetDetailWithPartialMembersResponse) =
     ),
   )
   return render(
-    <SettingsModal currentDataset={dataset} onCancel={mockOnCancel} onSave={mockOnSave} />,
+    <Sheet>
+      <SettingsModal currentDataset={dataset} onCancel={mockOnCancel} onSave={mockOnSave} />
+    </Sheet>,
     { queryClient },
   )
 }

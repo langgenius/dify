@@ -1,11 +1,11 @@
-import * as React from 'react'
+import { memo } from 'react'
 import VideoPlayer from './VideoPlayer'
 
-type Props = Readonly<{
+type Props = {
   srcs: string[]
-}>
+}
 
-const VideoGallery: React.FC<Props> = ({ srcs }) => {
+const VideoGallery = ({ srcs }: Props) => {
   const validSrcs = srcs.filter((src) => src)
   if (validSrcs.length === 0) return null
 
@@ -16,4 +16,4 @@ const VideoGallery: React.FC<Props> = ({ srcs }) => {
   )
 }
 
-export default React.memo(VideoGallery)
+export default memo(VideoGallery)

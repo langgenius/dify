@@ -9,6 +9,7 @@ import RequiredServices from './required-services'
 export default function RequiredConnectionSetup({
   services,
   onConnect,
+  onConnectClick,
   onConnectionChange,
   onReconnect,
   onReplace,
@@ -37,6 +38,7 @@ export default function RequiredConnectionSetup({
       <RequiredServices
         services={services}
         onConnect={onConnect}
+        onConnectClick={onConnectClick}
         onConnectionChange={onConnectionChange}
         onReconnect={onReconnect}
         onReplace={onReplace}

@@ -7,12 +7,12 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Any, Final
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from werkzeug.exceptions import BadRequest, UnprocessableEntity
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import RBACPermission
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import CredentialInvalid, CredentialNotFound, ModelNotFound, ProviderNotFound
@@ -45,13 +45,18 @@ from controllers.openapi._models import (
 )
 from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
+from controllers.openapi.auth.requirements import (
+    ADMIN_ROLES,
+    WORKSPACE_READ_GUARDS,
+    CheckRBACPermission,
+    CheckWorkspaceRole,
+    workspace_write_guards,
+)
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomModelConfiguration
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
@@ -64,6 +69,12 @@ _CREATE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_CREATE, roles=
 _MANAGE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_MANAGE, roles=ADMIN_ROLES)
 _USE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_USE, roles=ADMIN_ROLES)
 _MODEL_CONFIG: Final = workspace_write_guards(RBACPermission.PLUGIN_MODEL_CONFIG, roles=ADMIN_ROLES)
+
+_MODEL_CONFIG_READ: Final = (
+    *WORKSPACE_READ_GUARDS,
+    CheckRBACPermission(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace())),
+    CheckWorkspaceRole(ADMIN_ROLES),
+)
 
 _PROVIDER_EXAMPLE: Final = "langgenius/openai/openai"
 _OLLAMA_EXAMPLE: Final = "langgenius/ollama/ollama"
@@ -612,7 +623,7 @@ class ProviderModelsApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Delete a custom model and its credentials",
+        summary="Delete a custom model, keeping its saved credentials",
         examples=(
             Example(
                 title="Remove a custom model",
@@ -624,11 +635,12 @@ class ProviderModelsApi(Resource):
         returns=(HTTPStatus.OK, SimpleResultResponse, "Model deleted"),
     )
     def delete(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelRefQuery):
-        """Delete a custom model and its credentials.
+        """Delete a custom model, keeping its saved credentials.
 
         `model` and `model_type` are required query parameters. Answers 404
         when the provider's `custom_models` list has no entry with that model
-        and type.
+        and type. To remove the credentials too, delete them with
+        `delete.model.credential`: deleting the last one also removes the model.
         """
         ref = ModelRef(model=query.model, model_type=query.model_type)
         if _custom_model(_provider(ctx.workspace.id, provider), ref) is None:
@@ -709,14 +721,16 @@ def _provider_configuration(workspace_id: str, provider: str) -> ProviderConfigu
     return configuration
 
 
-def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> ModelSettingsResponse:
+def _model_settings(
+    ctx: Context, provider: str, ref: ModelSettingsQuery, balancing: ModelLoadBalancingService
+) -> ModelSettingsResponse:
     configuration = _provider_configuration(ctx.workspace.id, provider)
-    lb_enabled, configs = ModelLoadBalancingService().get_load_balancing_configs(
+    lb_enabled, configs = balancing.get_load_balancing_configs(
         tenant_id=ctx.workspace.id,
         provider=provider,
         model=ref.model,
         model_type=ref.model_type.value,
-        session=db.session(),
+        session=ctx.session,
         config_from=ref.config_from,
     )
     setting = configuration.get_provider_model_setting(model_type=ref.model_type, model=ref.model)
@@ -775,6 +789,17 @@ def _lb_config_dicts(
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/settings")
 class ModelSettingsApi(Resource):
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        model_provider_service: ModelProviderService | None = None,
+        model_load_balancing_service: ModelLoadBalancingService | None = None,
+    ) -> None:
+        super().__init__(api=api)
+        self._model_provider_service = model_provider_service
+        self._model_load_balancing_service = model_load_balancing_service
+
     @endpoint(
         op="describe.model.settings",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
@@ -791,7 +816,7 @@ class ModelSettingsApi(Resource):
                 },
             ),
         ),
-        requirements=WORKSPACE_READ_GUARDS,
+        requirements=_MODEL_CONFIG_READ,
         query=ModelSettingsQuery,
         returns=(HTTPStatus.OK, ModelSettingsResponse, "Model settings"),
     )
@@ -802,7 +827,8 @@ class ModelSettingsApi(Resource):
         Load-balancing entries carry credential ids, never credential values;
         the entry with `inherit` true reuses the active credential.
         """
-        return _model_settings(ctx, provider, query)
+        balancing = self._model_load_balancing_service or ModelLoadBalancingService()
+        return _model_settings(ctx, provider, query, balancing)
 
     @endpoint(
         op="set.model.settings",
@@ -842,16 +868,16 @@ class ModelSettingsApi(Resource):
         reference saved credentials — inline credential values are not
         accepted.
         """
-        _, current = ModelLoadBalancingService().get_load_balancing_configs(
+        balancing = self._model_load_balancing_service or ModelLoadBalancingService()
+        _, current = balancing.get_load_balancing_configs(
             tenant_id=ctx.workspace.id,
             provider=provider,
             model=body.model,
             model_type=body.model_type.value,
-            session=db.session(),
+            session=ctx.session,
             config_from=body.config_from,
         )
         with _model_provider_errors():
-            balancing = ModelLoadBalancingService()
             balancing.update_load_balancing_configs(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
@@ -859,7 +885,7 @@ class ModelSettingsApi(Resource):
                 model_type=body.model_type.value,
                 configs=_lb_config_dicts(current, body.load_balancing.entries),
                 config_from=body.config_from,
-                session=db.session(),
+                session=ctx.session,
             )
             if body.load_balancing.enabled:
                 balancing.enable_model_load_balancing(
@@ -875,7 +901,7 @@ class ModelSettingsApi(Resource):
                     model=body.model,
                     model_type=body.model_type.value,
                 )
-            provider_service = ModelProviderService()
+            provider_service = self._model_provider_service or ModelProviderService()
             if body.enabled:
                 provider_service.enable_model(
                     tenant_id=ctx.workspace.id,
@@ -890,4 +916,4 @@ class ModelSettingsApi(Resource):
                     model=body.model,
                     model_type=body.model_type.value,
                 )
-        return _model_settings(ctx, provider, body)
+        return _model_settings(ctx, provider, body, balancing)

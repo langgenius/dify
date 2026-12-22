@@ -67,12 +67,14 @@ from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from extensions.ext_redis import RedisClientWrapper
 from extensions.storage.storage_type import StorageType
+from fields.conversation_fields import AgentThought
 from graphon.file import FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.llm_entities import LLMResult as RuntimeLLMResult
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, TextPromptMessageContent
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from repositories.message_projection import snapshot_agent_thought
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -1253,6 +1255,46 @@ class TestEasyUiBasedGenerateTaskPipelineCoreCases:
             assert [event.payload for event in recorder.events] == [
                 MessageCompleted(message_id="msg", conversation_id="conv")
             ]
+
+        @pytest.mark.parametrize("repeated", [False, True])
+        def test_classic_thought_keeps_public_json_projections(self, sqlite_session: Session, repeated: bool) -> None:
+            pipeline, _ = _make_pipeline()
+            thought = _agent_thought()
+            thought.tool = "search;search" if repeated else "search"
+            thought.tool_input = '{"search": {"query": ["JS"]}}'
+            thought.observation = '{"search": "result"}'
+            thought.tool_labels_str = '{"search": {"en_US": "Search"}}'
+            thought.tool_meta_str = '{"search": {"time_cost": 1}}'
+            if repeated:
+                thought.tool_process_data = json.dumps(
+                    {
+                        "fc_tool_calls_v1": [
+                            {
+                                "tool_name": "search",
+                                "tool_call_id": call_id,
+                                "input": {"query": [query]},
+                                "output": output,
+                                "meta": {"time_cost": 1},
+                            }
+                            for call_id, query, output in [("one", "Python", "first"), ("two", "JS", "result")]
+                        ]
+                    }
+                )
+            sqlite_session.add(thought)
+            sqlite_session.commit()
+            response = pipeline._agent_thought_to_stream_response(QueueAgentThoughtEvent(agent_thought_id=thought.id))
+            assert response is not None
+            for payload in (
+                response.model_dump(mode="json"),
+                AgentThought.model_validate(thought).model_dump(mode="json"),
+                AgentThought.model_validate(snapshot_agent_thought(thought)).model_dump(mode="json"),
+            ):
+                assert payload["tool"] == thought.tool
+                assert payload["tool_input"] == '{"search": {"query": ["JS"]}}'
+                assert payload["observation"] == '{"search": "result"}'
+                assert payload["tool_labels"] == {"search": {"en_US": "Search"}}
+                assert {"tool_process_data", "tool_meta", "ordered_tool_calls", "tool_activity"}.isdisjoint(payload)
+                assert "fc_tool_calls_v1" not in json.dumps(payload)
 
         @pytest.mark.parametrize("metadata_kind", ["legacy", "quota", "invalid"])
         def test_agent_thought_to_stream_response_returns_payload(
