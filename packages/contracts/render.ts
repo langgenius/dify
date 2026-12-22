@@ -74,7 +74,8 @@ const declaredName = (statement: ts.Statement): string | undefined => {
   return undefined
 }
 
-const routeOperationId = (expression: ts.Expression): string | undefined => {
+/** The operation that a generated contract calls. */
+const readRoute = (expression: ts.Expression) => {
   let current: ts.Node = expression
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
     const options = current.arguments[0]
@@ -82,14 +83,14 @@ const routeOperationId = (expression: ts.Expression): string | undefined => {
       current.expression.name.text === 'route' &&
       options &&
       ts.isObjectLiteralExpression(options)
-    )
+    ) {
+      const values = new Map<string, string>()
       for (const property of options.properties)
-        if (
-          ts.isPropertyAssignment(property) &&
-          property.name.getText() === 'operationId' &&
-          ts.isStringLiteral(property.initializer)
-        )
-          return property.initializer.text
+        if (ts.isPropertyAssignment(property) && ts.isStringLiteral(property.initializer))
+          values.set(property.name.getText(), property.initializer.text)
+      const id = values.get('operationId')
+      return id ? { id, name: `${values.get('method')} ${values.get('path')}` } : undefined
+    }
     current = current.expression.expression
   }
   return undefined
@@ -152,17 +153,12 @@ function completeContract(
 ): Pick<Generated, 'orpc' | 'errors'> {
   const errorMaps = orpcErrorMaps(document)
   const zodName = zodNames(source.zod)
-  const routes = new Map<string, string>()
-  for (const [route, item] of Object.entries(document.paths ?? {}))
-    for (const [method, operation] of Object.entries(item)) {
-      const id = (operation as { operationId?: unknown } | null)?.operationId
-      if (typeof id === 'string') routes.set(id, `${method.toUpperCase()} ${route}`)
-    }
   const streamIds = new Set(typedEventStreamOperationIds(document))
   const patchedStreams = new Set<string>()
   const imports = new Set<string>()
   const edits: { at: number; end: number; text: string }[] = []
   const errors: string[] = []
+  const errorNames = new Set<string>()
   const renderErrors = (entries: OrpcErrorEntry[]) =>
     `{ ${entries
       .map(({ code, schemaName, status }) => {
@@ -174,8 +170,9 @@ function completeContract(
   for (const statement of parse(source.orpc).statements) {
     if (!ts.isVariableStatement(statement)) continue
     for (const { initializer } of statement.declarationList.declarations) {
-      const id = initializer && routeOperationId(initializer)
-      if (!id) continue
+      const route = initializer && readRoute(initializer)
+      if (!route) continue
+      const { id } = route
       if (streamIds.has(id)) {
         const schema = `z${id.charAt(0).toUpperCase()}${id.slice(1)}Response`
         const at = source.orpc.indexOf(`.output(${schema})`, initializer.pos)
@@ -187,12 +184,15 @@ function completeContract(
           text: `.output(eventIterator(${schema}))`,
         })
       }
-      const entries = errorMaps.get(id)
+      const entries = errorMaps.get(route.name)
       if (!entries) continue
       const map = renderErrors(entries)
       edits.push({ at: initializer.end, end: initializer.end, text: `.errors(${map})` })
-      errors.push(`const ${id}Errors = ${map}`)
-      errors.push(`export { ${id}Errors as ${JSON.stringify(routes.get(id))} }`)
+      // Routes that differ only in punctuation, such as a deprecated spelling, share an id.
+      const name = `${id}Errors${errorNames.has(id) ? errors.length : ''}`
+      errorNames.add(id)
+      errors.push(`const ${name} = ${map}`)
+      errors.push(`export { ${name} as ${JSON.stringify(route.name)} }`)
     }
   }
   const missing = [...streamIds].filter((id) => !patchedStreams.has(id))

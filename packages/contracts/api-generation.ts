@@ -57,7 +57,8 @@ const errorComponentIdentity = (
 }
 
 /**
- * The oRPC `errorMap` each operation declares, keyed by generated operationId: one
+ * The oRPC `errorMap` each operation declares, keyed by route such as `POST /pets`,
+ * because routes that differ only in punctuation share a generated operationId. It has one
  * `{ status, data }` entry per error component its 4xx/5xx responses reference. The
  * backend documents each code as one component with one status per surface, so a code
  * that still reaches an operation under two statuses fails generation.
@@ -68,8 +69,7 @@ export const orpcErrorMaps = (document: SwaggerDocument): Map<string, OrpcErrorE
   for (const [pathKey, pathItem] of Object.entries(document.paths ?? {})) {
     for (const [method, operation] of Object.entries(pathItem)) {
       if (!operationMethods.has(method) || !isObject(operation)) continue
-      const { operationId, responses } = operation as SwaggerOperation
-      if (!operationId) continue
+      const { responses } = operation as SwaggerOperation
 
       const entries = new Map<string, OrpcErrorEntry>()
       for (const [status, response] of Object.entries(responses ?? {})) {
@@ -96,7 +96,7 @@ export const orpcErrorMaps = (document: SwaggerDocument): Map<string, OrpcErrorE
       }
       if (entries.size > 0)
         errorMaps.set(
-          operationId,
+          `${method.toUpperCase()} ${pathKey}`,
           [...entries.values()].sort((left, right) => left.code.localeCompare(right.code)),
         )
     }

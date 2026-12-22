@@ -117,3 +117,30 @@ describe('contract modules', () => {
 it('invalidates types and modules for the same backend settings', () => {
   expect(communitySource.env).toEqual(expect.arrayContaining(schemaVariables))
 })
+
+it('names error maps by route when a deprecated spelling shares the operation', async () => {
+  const pets = { post: document.paths!['/pets']!.post }
+  const { modules } = await renderApi({
+    ...document,
+    paths: { '/my-pets': pets, '/my_pets': pets },
+  })
+  const errors = modules['errors.gen']!
+  expect(errors).toContain('as "POST /my-pets" }')
+  expect(errors).toContain('as "POST /my_pets" }')
+  const names = [...errors.matchAll(/^const (\w+Errors\d*) =/gm)].map(([, name]) => name)
+  expect(new Set(names).size).toBe(2)
+})
+
+it('keeps the errors of a deprecated spelling separate', async () => {
+  const pets = document.paths!['/pets']!.post as object
+  const { modules } = await renderApi({
+    ...document,
+    paths: {
+      '/my-pets': { post: pets },
+      '/my_pets': { post: { ...pets, responses: { 200: response('Pet') } } },
+    },
+  })
+  expect(modules['errors.gen']).toContain('as "POST /my-pets" }')
+  expect(modules['errors.gen']).not.toContain('as "POST /my_pets" }')
+  expect(modules['orpc.gen']!.match(/\.errors\(/g)).toHaveLength(1)
+})
