@@ -46,11 +46,20 @@ type DocumentGate = {
   clientIp?: string
 }
 
-const applyFrameProtection = (headers: Headers, pathname: string) => {
+/** The client router decodes paths and ignores the case of the base path, so this does too. */
+const isConsentPagePath = (requestPathname: string) =>
+  matchesPathSegment(
+    stripBasePath(
+      decodePathname(requestPathname).toLowerCase(),
+      env.NEXT_PUBLIC_BASE_PATH.toLowerCase(),
+    ),
+    CONSENT_PAGE_PATHS,
+  )
+
+const applyFrameProtection = (headers: Headers, pathname: string, isConsentPage: boolean) => {
   // Published app routes are intentionally embeddable; all other routes default to clickjacking protection.
   const preventEmbedding =
-    matchesPathSegment(decodePathname(pathname).toLowerCase(), CONSENT_PAGE_PATHS) ||
-    (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
+    isConsentPage || (env.NEXT_PUBLIC_ALLOW_EMBED !== true && !canEmbedPath(pathname))
   if (!preventEmbedding) return
 
   const csp = headers.get('Content-Security-Policy')
@@ -77,7 +86,7 @@ export async function proxy(request: Request): Promise<DocumentGate> {
   const headers = new Headers(rejection ? { 'Cache-Control': 'no-store' } : undefined)
   const csp = createContentSecurityPolicy()
   if (csp) headers.set('Content-Security-Policy', csp.value)
-  applyFrameProtection(headers, pathname)
+  applyFrameProtection(headers, pathname, isConsentPagePath(url.pathname))
 
   return { status: 200, ...rejection, headers, nonce: csp?.nonce }
 }

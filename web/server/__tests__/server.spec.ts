@@ -183,8 +183,12 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     { pathname: '/%64evice', framing: 'DENY' },
     { pathname: '/account/knowledge-agent/authorize', framing: 'DENY' },
     { pathname: '/apps', framing: null },
+    { pathname: '/dify/device', basePath: '/dify', framing: 'DENY' },
+    { pathname: '/DIFY/device', basePath: '/dify', framing: 'DENY' },
+    { pathname: '/dify/apps', basePath: '/dify', framing: null },
   ])('answers $pathname with framing $framing while embedding is allowed', async (row) => {
     configuration.NEXT_PUBLIC_ALLOW_EMBED = true
+    configuration.NEXT_PUBLIC_BASE_PATH = row.basePath ?? ''
     try {
       const { createWebServerApp } = await import('../app')
       const app = createWebServerApp({ getIndexHtml: () => '<!doctype html><html></html>' })

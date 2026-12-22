@@ -99,7 +99,11 @@ describe('i18n build check', () => {
         i18nAnalysisPlugin(),
       ],
       environments: { client: {}, ssr: {} },
-      build: { write: true, lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] } },
+      build: {
+        write: true,
+        outDir: 'dist/client',
+        lib: { entry: path.join(root, 'entry.ts'), formats: ['es'] },
+      },
     })
     await builder.buildApp()
     const reports = info.mock.calls
