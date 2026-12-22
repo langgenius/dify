@@ -102,6 +102,30 @@ it('keeps timestamps readable and reveals truncated agent log text without openi
 
 // spec: agent-v2-conversation-runtime/distinguish-direct-runs-from-incoming-delegations
 // spec: agent-v2-conversation-runtime/show-the-immediate-caller-in-a-nested-delegation
+async function renderLogRows(data: AgentLogConversationItemResponse[]) {
+  const onOpenChange = vi.fn()
+  const logSheet = createSheetHandle<AgentLogConversationItemResponse>()
+  const { wrapper: Providers } = createConsoleQueryWrapper()
+  await render(
+    <Providers>
+      <I18nextProvider i18n={await createLogsI18n()}>
+        <Sheet handle={logSheet} onOpenChange={onOpenChange}>
+          <AgentLogsTable
+            agentId={TEST_AGENT_ID}
+            logs={{ ...emptyLogs, total: data.length, data }}
+            isPending={false}
+            isPlaceholderData={false}
+            sort={{ field: 'created_at', order: 'desc' }}
+            logSheet={logSheet}
+            onRefresh={vi.fn()}
+          />
+        </Sheet>
+      </I18nextProvider>
+    </Providers>,
+  )
+  return onOpenChange
+}
+
 // spec: agent-v2-conversation-runtime/hide-an-unavailable-caller-name
 it('marks delegated titles and shows the immediate caller only when available', async () => {
   const direct: AgentLogConversationItemResponse = {
@@ -128,26 +152,7 @@ it('marks delegated titles and shows the immediate caller only when available', 
     title: 'Check inventory',
     caller_agent_name: null,
   }
-  const onOpenChange = vi.fn()
-  const logSheet = createSheetHandle<AgentLogConversationItemResponse>()
-  const { wrapper: Providers } = createConsoleQueryWrapper()
-  await render(
-    <Providers>
-      <I18nextProvider i18n={await createLogsI18n()}>
-        <Sheet handle={logSheet} onOpenChange={onOpenChange}>
-          <AgentLogsTable
-            agentId={TEST_AGENT_ID}
-            logs={{ ...emptyLogs, total: 3, data: [direct, delegated, hidden] }}
-            isPending={false}
-            isPlaceholderData={false}
-            sort={{ field: 'created_at', order: 'desc' }}
-            logSheet={logSheet}
-            onRefresh={vi.fn()}
-          />
-        </Sheet>
-      </I18nextProvider>
-    </Providers>,
-  )
+  const onOpenChange = await renderLogRows([direct, delegated, hidden])
   const directTitle = page.getByRole('button', { name: 'Agent Call context', exact: true })
   await expect.element(directTitle).toBeVisible()
   await expect.element(directTitle.getByRole('img')).not.toBeInTheDocument()
@@ -161,6 +166,32 @@ it('marks delegated titles and shows the immediate caller only when available', 
   await userEvent.tab()
   await expect.element(page.getByText('Subagent conversation', { exact: true })).toBeVisible()
   await expect.element(page.getByRole('img', { name: 'Subagent conversation' })).toBeVisible()
+})
+
+// spec: agent-v2-conversation-runtime/display-a-localized-fallback-for-an-empty-task
+it('labels blank delegated rows using only the visible caller and keeps direct rows unchanged', async () => {
+  const empty: AgentLogConversationItemResponse = {
+    id: 'empty',
+    conversation_id: 'empty',
+    title: '   ',
+    is_sub_agent: true,
+    message_count: 1,
+    unread: false,
+    status: 'success',
+  }
+  const data = [
+    { ...empty, caller_agent_name: 'Reviewer' },
+    { ...empty, title: '', caller_agent_name: null, id: 'hidden', conversation_id: 'hidden' },
+    { ...empty, title: '', is_sub_agent: false, id: 'direct', conversation_id: 'direct' },
+  ]
+  await renderLogRows(data)
+  await expect
+    .element(page.getByRole('button', { name: 'Called by Reviewer', exact: true }))
+    .toBeVisible()
+  await expect
+    .element(page.getByRole('button', { name: 'Subagent conversation', exact: true }))
+    .toBeVisible()
+  await expect.element(page.getByRole('button', { name: /N\/A direct/ })).toBeVisible()
 })
 
 function mockPaginatedLogs(titles: string[]) {

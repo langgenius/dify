@@ -19,6 +19,7 @@ import {
 import { LogTableBody } from '@/features/logs/log-table-body'
 import useTimestamp from '@/hooks/use-timestamp'
 import { getAgentLogEndUser } from '../log-filters'
+import { getAgentLogTitle } from '../log-title'
 import { AgentLogsEmpty } from './logs-empty'
 import { LogSourceCell } from './source-cell'
 
@@ -90,7 +91,8 @@ function AgentLogsTableBody({
   const { formatTime } = useTimestamp()
   const unreadLabel = t(($) => $['table.unread'], { ns: 'appLog' })
   const getDelegation = (log: AgentLogConversationItemResponse) => {
-    if (!log.is_sub_agent) return undefined
+    // For an empty task the title itself already identifies the delegation.
+    if (!log.is_sub_agent || !log.title?.trim()) return undefined
     const label = log.caller_agent_name
       ? t(($) => $['agentDetail.logs.table.calledBy'], { name: log.caller_agent_name })
       : t(($) => $['agentDetail.logs.table.subagent'])
@@ -124,7 +126,7 @@ function AgentLogsTableBody({
           <LogUnreadCell label={log.unread ? unreadLabel : undefined} />
           <td>
             <LogTitleButton
-              value={log.title}
+              value={getAgentLogTitle(log, t)}
               indicator={getDelegation(log)}
               fallbackId={log.conversation_id}
               render={<SheetTrigger handle={logSheet} payload={log} />}
