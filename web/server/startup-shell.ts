@@ -7,25 +7,42 @@ import {
   shouldHideMainNavigation,
   shouldUseDetailSidebar,
 } from '@/app/components/main-nav/routes'
+import { env } from '@/env'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { parseCookieHeader } from './html'
 
 /** Console pages that no entry of the main navigation covers. */
 const OTHER_CONSOLE_PATH_RE = /^\/(?:explore\/installed|installed|published-apps)(?:\/|$)/
+/** Pages inside `AuthShell` or its look-alike. */
+const AUTH_PATH_RE =
+  /^\/(?:account\/[^/]+\/authorize|activate|create-workspace|device|forgot-password|init|install|reset-password|signin|signup|webapp-reset-password|webapp-signin)(?:\/|$)/
 const SESSION_COOKIE_NAMES = ['refresh_token', '__Host-refresh_token']
 
+/** An API on another host keeps its cookies from this server, unless they share a cookie domain. */
+function canSeeSessionCookie(headers: Pick<Headers, 'get'>) {
+  const host = headers.get('host')
+  if (env.NEXT_PUBLIC_COOKIE_DOMAIN || !host) return !!env.NEXT_PUBLIC_COOKIE_DOMAIN
+  const page = `http://${host}`
+  return new URL(env.NEXT_PUBLIC_API_PREFIX ?? '', page).hostname === new URL(page).hostname
+}
+
 /**
- * Which navigation `index.html` outlines while the console starts: the main one, or the sidebar of a
- * detail page. Signed-out visitors get none, because they go on to the sign-in page. Neither do
- * those whose session cookie belongs to an API on another host, which this server cannot see.
+ * Which layout `index.html` outlines while the app starts: the console with its main navigation or
+ * the sidebar of a detail page, or the card of the sign-in pages, where signed-out visitors of the
+ * console end up. Pages without an outline show a loading indicator.
  */
 export function resolveStartupShell(pathname: string, headers: Pick<Headers, 'get'>) {
-  const cookies = parseCookieHeader(headers.get('cookie'))
-  if (!SESSION_COOKIE_NAMES.some((name) => cookies[name])) return undefined
+  if (AUTH_PATH_RE.test(pathname)) return 'auth'
 
   const isConsolePath =
     MAIN_NAV_ROUTES.some((route) => route.active(pathname)) || OTHER_CONSOLE_PATH_RE.test(pathname)
-  if (!isConsolePath || shouldHideMainNavigation(pathname)) return undefined
+  if (!isConsolePath) return undefined
+
+  const cookies = parseCookieHeader(headers.get('cookie'))
+  if (!SESSION_COOKIE_NAMES.some((name) => cookies[name]))
+    return canSeeSessionCookie(headers) ? 'auth' : undefined
+
+  if (shouldHideMainNavigation(pathname)) return undefined
 
   const hasDetailSidebar = shouldUseDetailSidebar(pathname, {
     agentV2Enabled: isAgentV2Enabled(),
