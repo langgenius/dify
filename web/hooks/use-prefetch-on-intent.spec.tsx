@@ -29,14 +29,14 @@ function PrefetchTarget({
   hoverDelayMs,
   focusDelayMs,
   prefetchOnPointerDown,
-  onPrefetch,
+  getQueries,
 }: {
   href?: string
   enabled?: boolean
   hoverDelayMs?: number
   focusDelayMs?: number
   prefetchOnPointerDown?: boolean
-  onPrefetch: Parameters<typeof usePrefetchOnIntent>[0]['onPrefetch']
+  getQueries: Parameters<typeof usePrefetchOnIntent>[0]['getQueries']
 }) {
   const handlers = usePrefetchOnIntent({
     href,
@@ -44,7 +44,7 @@ function PrefetchTarget({
     hoverDelayMs,
     focusDelayMs,
     prefetchOnPointerDown,
-    onPrefetch,
+    getQueries,
   })
 
   return (
@@ -84,7 +84,7 @@ describe('usePrefetchOnIntent', () => {
     const options = queryOptions({ queryKey: ['item', '1'], queryFn })
 
     renderTarget(queryClient, {
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -107,7 +107,7 @@ describe('usePrefetchOnIntent', () => {
     const options = queryOptions({ queryKey: ['item', '1'], queryFn })
 
     renderTarget(queryClient, {
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -132,7 +132,7 @@ describe('usePrefetchOnIntent', () => {
     const lazy = vi.fn(async () => ({}))
     setPreloadableRoutes([{ path: 'target', lazy }])
     onTestFinished(() => setPreloadableRoutes([]))
-    renderTarget(createFreshQueryClient(), { href: '/target', onPrefetch: () => {} })
+    renderTarget(createFreshQueryClient(), { href: '/target', getQueries: () => [] })
 
     fireEvent.pointerEnter(screen.getByRole('link', { name: 'Target link' }))
     expect(lazy).not.toHaveBeenCalled()
@@ -149,7 +149,7 @@ describe('usePrefetchOnIntent', () => {
     const options = queryOptions({ queryKey: ['item', '1'], queryFn })
 
     renderTarget(queryClient, {
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -178,7 +178,7 @@ describe('usePrefetchOnIntent', () => {
     const RowContainer = ({ enabled = true }: { enabled?: boolean }) => {
       const handlers = usePrefetchOnIntent({
         enabled,
-        onPrefetch: (prefetch) => prefetch(options),
+        getQueries: () => [options],
       })
       return (
         <div {...handlers} data-testid="row">
@@ -216,7 +216,7 @@ describe('usePrefetchOnIntent', () => {
     })
 
     renderTarget(queryClient, {
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -256,7 +256,7 @@ describe('usePrefetchOnIntent', () => {
     const options = queryOptions({ queryKey: ['item', 'unmount'], queryFn })
 
     const view = renderTarget(queryClient, {
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -282,7 +282,7 @@ describe('usePrefetchOnIntent', () => {
 
     const view = renderTarget(queryClient, {
       enabled: false,
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -296,13 +296,13 @@ describe('usePrefetchOnIntent', () => {
     // Re-enable, start hover, then disable mid-delay.
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <PrefetchTarget enabled onPrefetch={(prefetch) => prefetch(options)} />
+        <PrefetchTarget enabled getQueries={() => [options]} />
       </QueryClientProvider>,
     )
     fireEvent.pointerEnter(link)
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <PrefetchTarget enabled={false} onPrefetch={(prefetch) => prefetch(options)} />
+        <PrefetchTarget enabled={false} getQueries={() => [options]} />
       </QueryClientProvider>,
     )
     act(() => {
@@ -316,7 +316,7 @@ describe('usePrefetchOnIntent', () => {
     const queryClient = createFreshQueryClient(true)
     const failingOptions = queryOptions({
       queryKey: ['item', 'failing'],
-      queryFn: async () => {
+      queryFn: async (): Promise<unknown> => {
         throw new ORPCError('FORBIDDEN', { status: 403, message: 'Forbidden' })
       },
     })
@@ -328,22 +328,21 @@ describe('usePrefetchOnIntent', () => {
 
     renderTarget(queryClient, {
       focusDelayMs: 0,
-      onPrefetch: (prefetch) => {
-        prefetch(failingOptions)
-        prefetch(skippedOptions)
-      },
+      getQueries: () => [failingOptions, skippedOptions],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
     await act(async () => {
       fireEvent.focus(link)
+      await vi.runAllTimersAsync()
     })
 
+    expect(queryClient.getQueryState(failingOptions.queryKey)?.status).toBe('error')
     expect(toastErrorSpy).not.toHaveBeenCalled()
     expect(queryClient.getQueryData(skippedOptions.queryKey)).toBeUndefined()
   })
 
-  it('supports prefetchInfinite with silent rejection handling and skipToken guard', async () => {
+  it('requests infinite queries with silent rejection handling and skipToken guard', async () => {
     const toastErrorSpy = vi.spyOn(toast, 'error')
     const queryClient = createFreshQueryClient(true)
     const infiniteFn = vi.fn(async ({ pageParam }: { pageParam: number }) => ({
@@ -358,7 +357,7 @@ describe('usePrefetchOnIntent', () => {
     })
     const failingInfiniteOptions = infiniteQueryOptions({
       queryKey: ['items', 'infinite-failing'],
-      queryFn: async () => {
+      queryFn: async (): Promise<unknown> => {
         throw new ORPCError('FORBIDDEN', { status: 403, message: 'Forbidden' })
       },
       initialPageParam: 1,
@@ -374,18 +373,16 @@ describe('usePrefetchOnIntent', () => {
 
     renderTarget(queryClient, {
       focusDelayMs: 0,
-      onPrefetch: (_prefetch, { prefetchInfinite }) => {
-        prefetchInfinite(listOptions)
-        prefetchInfinite(failingInfiniteOptions)
-        prefetchInfinite(skippedInfiniteOptions)
-      },
+      getQueries: () => [listOptions, failingInfiniteOptions, skippedInfiniteOptions],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
     await act(async () => {
       fireEvent.focus(link)
+      await vi.runAllTimersAsync()
     })
 
+    expect(queryClient.getQueryState(failingInfiniteOptions.queryKey)?.status).toBe('error')
     expect(infiniteFn).toHaveBeenCalledTimes(1)
     expect(queryClient.getQueryData(listOptions.queryKey)).toEqual({
       pageParams: [1],
@@ -406,7 +403,7 @@ describe('usePrefetchOnIntent', () => {
 
     // Disabled by default so card/row callers with inner buttons are unaffected.
     const defaultView = renderTarget(queryClient, {
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
     fireEvent.pointerDown(screen.getByRole('link', { name: 'Target link' }), { button: 0 })
     expect(queryFn).not.toHaveBeenCalled()
@@ -414,7 +411,7 @@ describe('usePrefetchOnIntent', () => {
 
     renderTarget(queryClient, {
       prefetchOnPointerDown: true,
-      onPrefetch: (prefetch) => prefetch(options),
+      getQueries: () => [options],
     })
 
     const link = screen.getByRole('link', { name: 'Target link' })
@@ -437,4 +434,27 @@ describe('usePrefetchOnIntent', () => {
     })
     expect(queryFn).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    { status: 403, requests: 1 },
+    { status: 404, requests: 1 },
+    { status: 503, requests: 2 },
+  ])(
+    'sends $requests request(s) when the first answer is $status',
+    async ({ status, requests }) => {
+      const queryFn = vi
+        .fn<() => Promise<unknown>>()
+        .mockRejectedValueOnce(new ORPCError('FAILED', { status }))
+        .mockResolvedValue({})
+      const options = queryOptions({ queryKey: ['item', 'retry'], queryFn })
+      renderTarget(createFreshQueryClient(), { focusDelayMs: 0, getQueries: () => [options] })
+
+      await act(async () => {
+        fireEvent.focus(screen.getByRole('link', { name: 'Target link' }))
+        await vi.runAllTimersAsync()
+      })
+
+      expect(queryFn).toHaveBeenCalledTimes(requests)
+    },
+  )
 })

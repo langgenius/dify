@@ -1,16 +1,11 @@
 import type { ConsoleSystemFeatureResponse } from '@dify/contracts/api/console/system-features/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Params } from 'react-router'
-import type { IntentInfinitePrefetcher, IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import type { Locale } from '@/i18n/locale'
+import type { PrefetchPolicy, PrefetchQuery } from '@/service/prefetch-query'
 import { noop } from '@tanstack/react-query'
-import { generatePath } from 'react-router'
-import {
-  appsListInfiniteOptions,
-  appsStarredQueryOptions,
-  buildAppListQueryInput,
-  parseAppsListUrlQuery,
-} from '@/app/components/apps/queries'
+import { matchRoutes } from 'react-router'
+import { getStudioRouteQueries } from '@/app/components/apps/queries'
 import { parseDocumentListRouteQuery } from '@/app/components/datasets/documents/route-query'
 import {
   datasetListInfiniteOptions,
@@ -22,11 +17,7 @@ import {
   publishedAppsInfiniteOptions,
 } from '@/app/components/explore/published-apps/queries'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
-import {
-  difyRosterInfiniteOptions,
-  isExternalRosterUrl,
-  parseDifyRosterUrlQuery,
-} from '@/features/agent-v2/roster/queries'
+import { getRosterRouteQueries } from '@/features/agent-v2/roster/queries'
 import {
   homeExploreAppsQueryOptions,
   homeExploreBannersQueryOptions,
@@ -35,208 +26,131 @@ import {
 import { parseSkillsRouteQuery, skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery, retryUnlessRefused } from '@/service/prefetch-query'
 
-function parseInternalHref(
-  href: string,
-): { pathname: string; searchParams: URLSearchParams } | null {
-  if (!href.startsWith('/') || href.startsWith('//')) return null
+type PageContext = { params: Params; searchParams: URLSearchParams; locale: Locale }
 
-  try {
-    const url = new URL(href, 'http://localhost')
-    return { pathname: url.pathname, searchParams: url.searchParams }
-  } catch {
-    return null
-  }
+const isModelProvider = ({ params }: PageContext) => params['*'] === 'model-provider'
+
+/** What each page shows first. A layout and the page inside it have an entry each. */
+const PAGE_QUERIES = {
+  '/': ({ locale }) => [homeExploreAppsQueryOptions(locale), homeRecentAppsQueryOptions()],
+  '/apps': ({ searchParams }) => getStudioRouteQueries(searchParams),
+  // The workflow draft is left to the editor: the previous page may still be saving it.
+  '/app/:appId': ({ params: { appId = '' } }) => [
+    consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
+  ],
+  '/app/:appId/configuration': () => [consoleQuery.files.upload.get.queryOptions()],
+  '/agents': ({ searchParams }) => getRosterRouteQueries(searchParams),
+  '/agents/:agentId': ({ params: { agentId = '' } }) =>
+    isAgentV2Enabled()
+      ? [
+          consoleQuery.agent.byAgentId.get.queryOptions({
+            input: { params: { agent_id: agentId } },
+          }),
+        ]
+      : [],
+  '/datasets': ({ searchParams }) =>
+    // The other view has a list of its own.
+    knowledgeViewParser.parse(searchParams.get('view') ?? '') === 'agent'
+      ? []
+      : [datasetListInfiniteOptions(parseDatasetsRouteQuery(searchParams))],
+  '/datasets/:datasetId': ({ params: { datasetId = '' } }) => [
+    consoleQuery.datasets.byDatasetId.get.queryOptions({
+      input: { params: { dataset_id: datasetId } },
+    }),
+  ],
+  '/datasets/:datasetId/documents': ({ params: { datasetId = '' }, searchParams }) => [
+    consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
+      input: {
+        params: { dataset_id: datasetId },
+        query: parseDocumentListRouteQuery(searchParams),
+      },
+    }),
+  ],
+  '/integrations/*': (context) =>
+    isModelProvider(context)
+      ? [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()]
+      : [],
+  '/published-apps': ({ searchParams }) => {
+    const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(searchParams)
+    return [publishedAppsInfiniteOptions({ category, sortBy })]
+  },
+  '/skills': ({ searchParams }) => [skillsListInfiniteOptions(parseSkillsRouteQuery(searchParams))],
+} satisfies Record<string, (context: PageContext) => PrefetchQuery[]>
+
+export type PageDataRoute = keyof typeof PAGE_QUERIES
+
+/** What a page also shows first when a system feature is on. */
+const FEATURE_QUERIES: Partial<
+  Record<
+    PageDataRoute,
+    (systemFeatures: ConsoleSystemFeatureResponse, context: PageContext) => PrefetchQuery[]
+  >
+> = {
+  '/': ({ enable_explore_banner }, { locale }) =>
+    enable_explore_banner ? [homeExploreBannersQueryOptions(locale)] : [],
+  '/integrations/*': ({ deployment_edition }, context) =>
+    deployment_edition === 'CLOUD' && isModelProvider(context)
+      ? [
+          consoleQuery.trialModels.get.queryOptions(),
+          consoleQuery.workspaces.current.modelProviders.credits.get.queryOptions(),
+        ]
+      : [],
 }
 
-export function prefetchStaticRouteQueries({
-  queryClient,
-  href,
-  currentPathname,
-  locale,
-  prefetch,
-  prefetchInfinite,
-}: {
-  queryClient: QueryClient
-  href: string
-  currentPathname?: string
-  locale: Locale
-  prefetch: IntentPrefetcher
-  prefetchInfinite: IntentInfinitePrefetcher
-}): void {
-  const parsed = parseInternalHref(href)
-  if (!parsed) return
-  if (currentPathname && parsed.pathname === currentPathname) return
-
-  switch (parsed.pathname) {
-    case '/': {
-      prefetch(homeExploreAppsQueryOptions(locale))
-      prefetch(homeRecentAppsQueryOptions())
-      break
-    }
-    case '/apps': {
-      const appListQuery = buildAppListQueryInput(parseAppsListUrlQuery(parsed.searchParams))
-      prefetchInfinite(appsListInfiniteOptions(appListQuery))
-      prefetch(appsStarredQueryOptions(appListQuery))
-      break
-    }
-    case '/datasets': {
-      // The other view has a list of its own.
-      if (knowledgeViewParser.parse(parsed.searchParams.get('view') ?? '') === 'agent') return
-      prefetchInfinite(datasetListInfiniteOptions(parseDatasetsRouteQuery(parsed.searchParams)))
-      return
-    }
-    case '/agents': {
-      if (isExternalRosterUrl(parsed.searchParams)) return
-      prefetchInfinite(difyRosterInfiniteOptions(parseDifyRosterUrlQuery(parsed.searchParams)))
-      return
-    }
-    case '/skills': {
-      prefetchInfinite(skillsListInfiniteOptions(parseSkillsRouteQuery(parsed.searchParams)))
-      return
-    }
-    case '/published-apps': {
-      const { category, sort_by: sortBy } = parsePublishedAppsUrlQuery(parsed.searchParams)
-      prefetchInfinite(publishedAppsInfiniteOptions({ category, sortBy }))
-      break
-    }
-    case '/integrations/model-provider': {
-      prefetch(consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions())
-      break
-    }
-    default:
-      break
-  }
-
-  const systemFeatures = queryClient.getQueryData(systemFeaturesQueryOptions().queryKey)
-  if (systemFeatures)
-    prefetchFeatureQueries({ pathname: parsed.pathname, systemFeatures, locale, prefetch })
-}
-
-/** Queries that a page sends only when a system feature is on. */
-function prefetchFeatureQueries({
-  pathname,
-  systemFeatures,
-  locale,
-  prefetch,
-}: {
-  pathname: string
-  systemFeatures: ConsoleSystemFeatureResponse
-  locale: Locale
-  prefetch: IntentPrefetcher
-}) {
-  if (pathname === '/' && systemFeatures.enable_explore_banner)
-    prefetch(homeExploreBannersQueryOptions(locale))
-  if (
-    pathname === '/integrations/model-provider' &&
-    systemFeatures.deployment_edition === 'CLOUD'
-  ) {
-    prefetch(consoleQuery.trialModels.get.queryOptions())
-    prefetch(consoleQuery.workspaces.current.modelProviders.credits.get.queryOptions())
-  }
-}
-
-/** Routes whose loader starts the page's queries. Each one starts only the queries it renders. */
-export type PageDataRoute =
-  | '/'
-  | '/apps'
-  | '/app/:appId'
-  | '/app/:appId/configuration'
-  | '/agents'
-  | '/agents/:agentId'
-  | '/datasets'
-  | '/datasets/:datasetId'
-  | '/datasets/:datasetId/documents'
-  | '/integrations/*'
-  | '/published-apps'
-  | '/skills'
+const pageRoutes = Object.keys(PAGE_QUERIES).map((path) => ({ path: path as PageDataRoute }))
 
 /**
- * Starts the queries of a page that is being opened, without waiting for them. The page's own
- * observers join these requests, so they retry like observers do, and failures stay silent here.
- * `retry` is for queries without a policy of their own.
+ * The queries of the page behind a main navigation link. Empty for a link to anything else. A page
+ * inside a layout with its own entry would need the queries of both.
  */
-export async function startPageQueries({
-  queryClient,
-  route,
-  params,
-  searchParams,
-  locale,
-  retry,
-}: {
-  queryClient: QueryClient
-  route: PageDataRoute
-  params: Params
-  searchParams: URLSearchParams
-  locale: Locale
-  retry: (failureCount: number, error: unknown) => boolean
-}) {
-  const prefetch: IntentPrefetcher = (options) =>
-    void queryClient
-      .query({
-        ...options,
-        retry: options.retry ?? retry,
-        meta: { ...options.meta, errorToast: false },
-      })
-      .catch(noop)
-  const prefetchInfinite: IntentInfinitePrefetcher = (options) =>
-    void queryClient
-      .infiniteQuery({
-        ...options,
-        retry: options.retry ?? retry,
-        meta: { ...options.meta, errorToast: false },
-      })
-      .catch(noop)
-  const { appId = '', agentId = '', datasetId = '' } = params
+export function getLinkQueries(
+  href: string,
+  { queryClient, locale }: { queryClient: QueryClient; locale: Locale },
+): PrefetchQuery[] {
+  if (!href.startsWith('/') || href.startsWith('//')) return []
+  const { pathname, searchParams } = new URL(href, 'http://localhost')
+  const match = matchRoutes(pageRoutes, pathname)?.[0]
+  if (!match) return []
 
-  switch (route) {
-    // The workflow draft is left to the editor: the previous page may still be saving it.
-    case '/app/:appId':
-      prefetch(consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }))
-      return
-    case '/app/:appId/configuration':
-      prefetch(consoleQuery.files.upload.get.queryOptions())
-      return
-    case '/agents/:agentId':
-      if (!isAgentV2Enabled()) return
-      prefetch(
-        consoleQuery.agent.byAgentId.get.queryOptions({
-          input: { params: { agent_id: agentId } },
+  const { path } = match.route
+  const context = { params: match.params, searchParams, locale }
+  const systemFeatures = queryClient.getQueryData(systemFeaturesQueryOptions().queryKey)
+  return [
+    ...PAGE_QUERIES[path](context),
+    ...((systemFeatures && FEATURE_QUERIES[path]?.(systemFeatures, context)) ?? []),
+  ]
+}
+
+/**
+ * Requests the queries of a page that is being opened, and settles when they do. The page's
+ * components join these requests and show the errors, so failures stay silent here.
+ */
+export async function requestPageQueries(
+  queryClient: QueryClient,
+  route: PageDataRoute,
+  context: PageContext,
+  policy?: PrefetchPolicy,
+) {
+  const request = (queries: PrefetchQuery[]) =>
+    Promise.all(
+      queries.map((query) =>
+        prefetchQuery(queryClient, query, {
+          ...policy,
+          meta: { ...query.meta, errorToast: false },
         }),
-      )
-      return
-    case '/datasets/:datasetId':
-      prefetch(
-        consoleQuery.datasets.byDatasetId.get.queryOptions({
-          input: { params: { dataset_id: datasetId } },
-        }),
-      )
-      return
-    case '/datasets/:datasetId/documents':
-      prefetch(
-        consoleQuery.datasets.byDatasetId.documents.get.queryOptions({
-          input: {
-            params: { dataset_id: datasetId },
-            query: parseDocumentListRouteQuery(searchParams),
-          },
-        }),
-      )
-      return
-    case '/agents':
-      if (!isAgentV2Enabled()) return
-      break
-    default:
-      break
+      ),
+    )
+  const requestFeatureQueries = async () => {
+    const getFeatureQueries = FEATURE_QUERIES[route]
+    if (!getFeatureQueries) return
+    // On a first visit the system features are still loading at this point.
+    const systemFeatures = await queryClient
+      .query({ ...systemFeaturesQueryOptions(), staleTime: 'static', retry: retryUnlessRefused })
+      .catch(noop)
+    if (systemFeatures) await request(getFeatureQueries(systemFeatures, context))
   }
 
-  const pathname = generatePath(route, { '*': params['*'] ?? '' })
-  const href = `${pathname}?${searchParams}`
-  prefetchStaticRouteQueries({ queryClient, href, locale, prefetch, prefetchInfinite })
-
-  // On a first visit the system features are still loading at this point.
-  if (pathname !== '/' && pathname !== '/integrations/model-provider') return
-  const systemFeatures = await queryClient
-    .query({ ...systemFeaturesQueryOptions(), staleTime: 'static', retry })
-    .catch(noop)
-  if (systemFeatures) prefetchFeatureQueries({ pathname, systemFeatures, locale, prefetch })
+  await Promise.all([request(PAGE_QUERIES[route](context)), requestFeatureQueries()])
 }

@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router'
+import type { LoaderFunctionArgs, RouteObject } from 'react-router'
 import type { PageDataRoute } from './components/main-nav/route-prefetch'
 import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
@@ -12,12 +12,17 @@ import { normalizeLocale } from '@/i18n/locale'
 import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
-import { isUnauthorizedError } from '@/service/http-error'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { getQueryClient } from './get-query-client'
 
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
 
 const MAX_WAIT_MS = 1000
+/** The startup screen stays for a request that is a little late, instead of giving way to a skeleton. */
+const MAX_STARTUP_WAIT_MS = 3000
+
+/** The condition `index.html` shows its startup screen on. */
+const isStartingUp = () => document.querySelector('#root:empty, [data-app-loading]') !== null
 
 /** Runs next to the page code when the route is entered, and not again while it stays matched. */
 const loadOnce = (loader: (request: Request) => Promise<unknown>): RouteLoader => ({
@@ -34,7 +39,10 @@ const loadOnce = (loader: (request: Request) => Promise<unknown>): RouteLoader =
  * request is slow or fails, components show their own loading, error and retry states.
  */
 const settleSoon = (request: Promise<unknown>) =>
-  Promise.race([Promise.allSettled([request]), delay(MAX_WAIT_MS)])
+  Promise.race([
+    Promise.allSettled([request]),
+    delay(isStartingUp() ? MAX_STARTUP_WAIT_MS : MAX_WAIT_MS),
+  ])
 
 /** Loads every translation, so a page never hides itself for a late one. */
 async function loadTranslations() {
@@ -73,9 +81,6 @@ export const translationsLoader = loadOnce(loadTranslations)
 /** For routes that need a signed-in account and every translation. */
 export const accountLoader = loadOnce(loadAccount)
 
-const retryUnlessSignedOut = (failureCount: number, error: unknown) =>
-  !isUnauthorizedError(error) && failureCount < 3
-
 /**
  * For the console, whose navigation and pages lay out differently depending on what the account may
  * do, its role in the workspace and the features that are on. Loading these here keeps links and
@@ -83,7 +88,7 @@ const retryUnlessSignedOut = (failureCount: number, error: unknown) =>
  */
 export const consoleLoader = loadOnce(() => {
   const queryClient = getQueryClient()
-  const options = { staleTime: 'static', retry: retryUnlessSignedOut } as const
+  const options = { staleTime: 'static', retry: retryUnlessRefused } as const
   const { current } = consoleQuery.workspaces
   return Promise.all([
     loadAccount(),
@@ -94,29 +99,42 @@ export const consoleLoader = loadOnce(() => {
 })
 
 /**
- * Starts the requests for a page's own data next to those of `consoleLoader`, instead of after the
- * first render. The route does not wait for them: the page shows its own loading and error states.
+ * Requests a page's own data next to that of `consoleLoader`, instead of after the first render. The
+ * page reads the same queries, and shows its own loading and error states.
+ *
+ * With `wait`, for a page that reads its main content with Suspense, the page usually opens
+ * complete. It then accepts cached content at any age, because the page refreshes it after it
+ * opens, and following the link to the open page again retries content that failed to load.
  */
-export const pageDataLoader = (route: PageDataRoute): RouteLoader => ({
-  loader: ({ request, params }) => {
+export const pageDataLoader = (route: PageDataRoute, { wait = false } = {}): RouteLoader => {
+  const requestData = async ({ request, params }: LoaderFunctionArgs) => {
     // Part of the navigation's chunk. A static import would add every list's code to the entry.
-    void import('./components/main-nav/route-prefetch')
-      .then(({ startPageQueries }) =>
-        startPageQueries({
-          queryClient: getQueryClient(),
-          route,
-          params,
-          searchParams: new URL(request.url).searchParams,
-          locale: getRootI18n().language as Locale,
-          retry: retryUnlessSignedOut,
-        }),
-      )
-      .catch(reportClientError)
-    return null
-  },
-  // Another app, agent or dataset is another page. New filters are up to the page.
-  shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
-})
+    const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
+    const requests = requestPageQueries(
+      getQueryClient(),
+      route,
+      {
+        params,
+        searchParams: new URL(request.url).searchParams,
+        locale: getRootI18n().language as Locale,
+      },
+      wait ? { staleTime: 'static' } : undefined,
+    )
+    await (wait ? settleSoon(requests) : requests)
+  }
+
+  return {
+    loader: async (args) => {
+      const loading = requestData(args).catch(reportClientError)
+      if (wait) await loading
+      return null
+    },
+    // Another app, agent or dataset is another page. New filters are up to the page.
+    ...(!wait && {
+      shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
+    }),
+  }
+}
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>

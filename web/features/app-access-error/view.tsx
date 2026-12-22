@@ -10,7 +10,7 @@ import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { Suspense, useEffect, useState } from 'react'
 import { I18nextProvider, Trans, useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { LoadingPlaceholder, StartupPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import { I18nDirectionProvider } from '@/app/components/provider/i18n-direction'
 import { ThemeSelector } from '@/features/theme/theme-selector'
@@ -187,7 +187,9 @@ export default function AppNotAccessible(props: AppNotAccessibleProps) {
     return instance
   })
   return (
-    <Suspense fallback={<LoadingPlaceholder className="min-h-dvh" />}>
+    <Suspense
+      fallback={props.embedded ? <LoadingPlaceholder className="h-full" /> : <StartupPlaceholder />}
+    >
       <I18nextProvider i18n={i18n}>
         <I18nDirectionProvider syncDocument={props.syncDocument ?? false}>
           <PageContent {...props} />
