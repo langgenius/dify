@@ -3,7 +3,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import create_autospec
 
 import pytest
 from sqlalchemy.orm import Session
@@ -53,6 +53,7 @@ from repositories.workflow.runtime_context_repository import WorkflowRuntimeCont
 from services.workflow.execution.adapters import response_converter as workflow_response_converter
 from services.workflow.execution.adapters.events import WorkflowEventPublisher
 from services.workflow.execution.adapters.response_converter import WorkflowResponseConverter
+from services.workflow.execution.contracts import WorkflowRunEntry
 
 
 class TestWorkflowResponseConverterCases:
@@ -1646,11 +1647,11 @@ def _persist_human_input_form(
     return expiration_time
 
 
-def _build_event_publisher() -> tuple[WorkflowEventPublisher, _RecordingQueueManager, MagicMock]:
+def _build_event_publisher() -> tuple[WorkflowEventPublisher, _RecordingQueueManager, list[Sequence[object]]]:
     queue_manager = _RecordingQueueManager()
-    notify_pause = MagicMock()
-    publisher = WorkflowEventPublisher(queue_manager, notify_pause=notify_pause)  # type: ignore[arg-type]
-    return publisher, queue_manager, notify_pause
+    pauses: list[Sequence[object]] = []
+    publisher = WorkflowEventPublisher(queue_manager, notify_pause=pauses.append)  # type: ignore[arg-type]
+    return publisher, queue_manager, pauses
 
 
 def _workflow_pause_events_build_converter(
@@ -1821,7 +1822,7 @@ class TestWorkflowPauseEventsCases:
     @staticmethod
     @pytest.mark.parametrize("source_node_id", ["node-human", "nested-human"])
     def test_graph_run_paused_event_uses_projected_nodes_for_highlighting(source_node_id: str) -> None:
-        publisher, queue_manager, notify_pause = _build_event_publisher()
+        publisher, queue_manager, pauses = _build_event_publisher()
         # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         graph_reason = HitlRequired(
             session_id="form-1",
@@ -1829,7 +1830,7 @@ class TestWorkflowPauseEventsCases:
             node_title="Human Step",
         )
         event = GraphRunPausedEvent(reasons=[graph_reason], outputs={"foo": "bar"})
-        workflow_entry = MagicMock()
+        workflow_entry = create_autospec(WorkflowRunEntry, instance=True, spec_set=True)
 
         enriched_reason = HumanInputRequired(
             form_id="form-1",
@@ -1841,7 +1842,7 @@ class TestWorkflowPauseEventsCases:
         )
         publisher.publish(workflow_entry, event, pause_reasons=[enriched_reason])
 
-        notify_pause.assert_called_once_with([enriched_reason])
+        assert pauses == [[enriched_reason]]
         assert len(queue_manager.published_events) == 1
         queue_event = queue_manager.published_events[0]
         assert isinstance(queue_event, QueueWorkflowPausedEvent)
