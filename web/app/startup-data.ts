@@ -10,7 +10,7 @@ import { normalizeLocale } from '@/i18n/locale'
 import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
-import { prefetchQuery, retryUnlessSignedOut } from '@/service/prefetch-query'
+import { prefetchQuery, retryUnlessRefused } from '@/service/prefetch-query'
 import { getQueryClient } from './get-query-client'
 
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
@@ -86,7 +86,7 @@ export const accountLoader = loadOnce(loadAccount)
  */
 export const consoleLoader = loadOnce(() => {
   const queryClient = getQueryClient()
-  const options = { staleTime: 'static', retry: retryUnlessSignedOut } as const
+  const options = { staleTime: 'static', retry: retryUnlessRefused } as const
   const { current } = consoleQuery.workspaces
   return Promise.all([
     loadAccount(),

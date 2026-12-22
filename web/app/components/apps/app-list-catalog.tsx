@@ -30,7 +30,7 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { retryUnlessSignedOut } from '@/service/prefetch-query'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { AppCard } from './app-card'
 import { AppCardSkeleton } from './app-card-skeleton'
@@ -397,7 +397,7 @@ function AppListCatalogResults({
   const starredOptions = appsStarredQueryOptions(appListQuery)
   // The list suspends before `useQuery` could send this request. `useQuery` then joins it, and a
   // prefetch does not retry by default.
-  usePrefetchQuery({ ...starredOptions, retry: retryUnlessSignedOut })
+  usePrefetchQuery({ ...starredOptions, retry: retryUnlessRefused })
   const appList = useSuspenseInfiniteQuery({
     ...appsListInfiniteOptions(appListQuery),
     refetchInterval,

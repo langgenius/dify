@@ -415,4 +415,27 @@ describe('usePrefetchOnIntent', () => {
     })
     expect(queryFn).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    { status: 403, requests: 1 },
+    { status: 404, requests: 1 },
+    { status: 503, requests: 2 },
+  ])(
+    'sends $requests request(s) when the first answer is $status',
+    async ({ status, requests }) => {
+      const queryFn = vi
+        .fn<() => Promise<unknown>>()
+        .mockRejectedValueOnce(new ORPCError('FAILED', { status }))
+        .mockResolvedValue({})
+      const options = queryOptions({ queryKey: ['item', 'retry'], queryFn })
+      renderTarget(createFreshQueryClient(), { focusDelayMs: 0, getQueries: () => [options] })
+
+      await act(async () => {
+        fireEvent.focus(screen.getByRole('link', { name: 'Target link' }))
+        await vi.runAllTimersAsync()
+      })
+
+      expect(queryFn).toHaveBeenCalledTimes(requests)
+    },
+  )
 })
