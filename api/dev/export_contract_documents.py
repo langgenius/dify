@@ -25,8 +25,12 @@ def export_documents(*, console: bool) -> dict[str, Any]:
     return documents
 
 
-if __name__ == "__main__":
+def main(argv: list[str]) -> None:
     # Importing controllers may log to stdout, which must contain only the documents.
     with contextlib.redirect_stdout(sys.stderr):
-        exported = export_documents(console="--console" in sys.argv[1:])
+        exported = export_documents(console="--console" in argv)
     json.dump(exported, sys.stdout, sort_keys=True)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

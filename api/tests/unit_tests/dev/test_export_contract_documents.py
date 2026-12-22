@@ -1,9 +1,12 @@
 """Tests for the document export that the frontend contracts are rendered from."""
 
+import json
+import sys
+
 import pytest
 
-from dev import cached_console_openapi
-from dev.export_contract_documents import export_documents
+from dev import cached_console_openapi, export_contract_documents
+from dev.export_contract_documents import export_documents, main
 
 
 @pytest.fixture(autouse=True)
@@ -36,3 +39,20 @@ def test_exports_every_surface_and_adds_fastopenapi_console_on_request() -> None
 
 def test_omits_fastopenapi_console_by_default() -> None:
     assert "fastopenapi-console-openapi.json" not in export_documents(console=False)
+
+
+@pytest.mark.parametrize(("argv", "console"), [([], False), (["--console"], True)])
+def test_writes_only_the_documents_to_stdout(
+    argv: list[str], console: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def export(*, console: bool) -> dict[str, bool]:
+        sys.stdout.write("backend log\n")
+        return {"console": console}
+
+    monkeypatch.setattr(export_contract_documents, "export_documents", export)
+
+    main(argv)
+
+    output = capsys.readouterr()
+    assert json.loads(output.out) == {"console": console}
+    assert "backend log" in output.err
