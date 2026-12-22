@@ -240,6 +240,7 @@ def build_workflow_suggestions(database_client: sessionmaker[Session]):
 if TYPE_CHECKING:
     from services.agent.workflow_contracts import WorkflowAgentBindingStore
     from services.workflow.console_service import ConsoleWorkflowService
+    from services.workflow.debug_reservation_service import WorkflowDebugReservationService
     from services.workflow.definition_gateway import (
         WorkflowDefinitionGateway,
         WorkflowDefinitionReader,
@@ -367,6 +368,22 @@ def build_workflow_draft_service(
         lifecycle=lifecycle,
         retirement=build_workflow_agent_retirement_service(
             store=AgentResourceCollectionRepository(session_factory=sessions)
+        ),
+    )
+
+
+def build_workflow_debug_recovery_service(database_client: sessionmaker[Session]) -> WorkflowDebugReservationService:
+    from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
+    from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+    from repositories.agent.runtime_repository import WorkflowAgentExecutionRepository
+    from repositories.workflow.debug_reservation_repository import WorkflowDebugReservationRepository
+    from services.workflow.debug_reservation_service import WorkflowDebugReservationService
+
+    return WorkflowDebugReservationService(
+        WorkflowDebugReservationRepository(database_client),
+        WorkflowAgentExecutionRepository(database_client),
+        build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=database_client)
         ),
     )
 
