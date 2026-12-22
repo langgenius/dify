@@ -1,5 +1,15 @@
 import type { SearchResult, SearchResultGroup } from '../../search/types'
-import { Autocomplete } from '@base-ui/react/autocomplete'
+import {
+  Autocomplete,
+  AutocompleteClear,
+  AutocompleteCollection,
+  AutocompleteGroup,
+  AutocompleteGroupLabel,
+  AutocompleteInput,
+  AutocompleteInputGroup,
+  AutocompleteList,
+  AutocompleteStatus,
+} from '@langgenius/dify-ui/autocomplete'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DrawerContent } from '@langgenius/dify-ui/drawer'
 import {
@@ -13,7 +23,7 @@ import { useLocation } from '@tanstack/react-router'
 import * as React from 'react'
 import { prefetchSearchIndex, useStaticDocsSearch } from '../../search/client'
 import { githubTree, npmPackage, packageVersion } from '../../site/links'
-import { focusRingClassName, insetFocusRingClassName } from '../focus'
+import { focusRingClassName } from '../focus'
 import { textLinkClassName } from '../link'
 import { isComposing } from '../search'
 import { revealCurrent } from '../side-nav'
@@ -74,7 +84,7 @@ function MobileNavPanel({
   }
 
   return (
-    <Autocomplete.Root
+    <Autocomplete
       items={groups}
       inline
       open={hasQuery}
@@ -99,22 +109,16 @@ function MobileNavPanel({
           aria-hidden="true"
           className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle [@media(max-height:27rem)]:mb-1.5"
         />
-        <div
-          className={cn(
-            'flex h-11 min-w-0 items-center gap-2.5 rounded-xl bg-components-input-bg-normal ps-3.5 pe-1.5 transition-[background-color] duration-150 ease-out [@media(max-height:27rem)]:h-10',
-            'has-[input:focus]:bg-components-input-bg-active has-[input:focus]:outline-2 has-[input:focus]:outline-offset-0 has-[input:focus]:outline-state-accent-solid',
-          )}
-        >
+        <AutocompleteInputGroup className="h-11 gap-2.5 rounded-xl border-0 ps-3.5 pe-1.5 transition-[background-color] duration-150 ease-out hover:bg-components-input-bg-normal [@media(max-height:27rem)]:h-10">
           <span
             aria-hidden="true"
             className="i-ri-search-line size-4.5 shrink-0 text-text-tertiary"
           />
-          <Autocomplete.Input
+          <AutocompleteInput
             ref={inputRef}
             aria-label="Search documentation"
             aria-expanded={hasQuery}
             placeholder="Search docs"
-            autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
@@ -124,7 +128,7 @@ function MobileNavPanel({
               prefetchSearchIndex()
               onExpand()
             }}
-            className="h-full min-w-0 flex-1 bg-transparent text-base text-components-input-text-filled caret-primary-600 outline-hidden select-text placeholder:text-components-input-text-placeholder"
+            className="h-full p-0 text-base select-text"
             onKeyDown={(event) => {
               if (event.key === 'Escape' && isComposing(event)) {
                 event.stopPropagation()
@@ -140,18 +144,17 @@ function MobileNavPanel({
             }}
           />
           {query !== '' && (
-            <Autocomplete.Clear
+            <AutocompleteClear
               aria-label="Clear search"
               className={cn(
-                'relative flex size-8 shrink-0 touch-manipulation items-center justify-center rounded-lg text-text-quaternary transition-[transform,background-color,color] duration-100 ease-out [-webkit-tap-highlight-color:transparent] after:absolute after:-inset-1.5 active:scale-95 active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100',
-                '[@media(hover:hover)_and_(pointer:fine)]:hover:bg-state-base-hover [@media(hover:hover)_and_(pointer:fine)]:hover:text-text-tertiary',
-                insetFocusRingClassName,
+                'relative size-8 rounded-lg text-text-quaternary transition-[transform,background-color,color] duration-100 ease-out [-webkit-tap-highlight-color:transparent] after:absolute after:-inset-1.5 active:scale-95 active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100',
+                'hover:text-text-tertiary focus-visible:bg-transparent focus-visible:text-text-quaternary',
               )}
             >
               <span aria-hidden="true" className="i-ri-close-circle-fill size-4.5" />
-            </Autocomplete.Clear>
+            </AutocompleteClear>
           )}
-        </div>
+        </AutocompleteInputGroup>
       </div>
 
       <DrawerContent data-mobile-nav="" className="touch-auto overflow-hidden">
@@ -164,7 +167,7 @@ function MobileNavPanel({
               style={{ minWidth: 0 }}
               className="pb-[calc(var(--drawer-keyboard-inset,0px)+env(safe-area-inset-bottom,0px)+1rem)]"
             >
-              <Autocomplete.Status className="sr-only">{status}</Autocomplete.Status>
+              <AutocompleteStatus className="sr-only">{status}</AutocompleteStatus>
               {hasQuery ? (
                 <div className="pt-1">
                   {isLoadingSlow && (
@@ -219,20 +222,20 @@ function MobileNavPanel({
                       </button>
                     </StateMessage>
                   )}
-                  <Autocomplete.List className="px-2 pb-2 outline-hidden empty:hidden">
+                  <AutocompleteList className="max-h-none scroll-py-0 overflow-visible px-2 pt-0 pb-2 empty:hidden">
                     {(group: SearchResultGroup) => (
-                      <Autocomplete.Group
+                      <AutocompleteGroup
                         key={group.id}
                         items={group.items}
                         className="pt-2 first:pt-1"
                       >
-                        <Autocomplete.GroupLabel className="flex min-w-0 items-baseline gap-1.5 px-3 pt-1 pb-1.5 system-xs-medium text-text-tertiary">
+                        <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5 px-3 pb-1.5 normal-case">
                           <span className="truncate">{group.label}</span>
                           {group.meta !== '' && (
                             <span className="shrink-0 text-text-quaternary">{group.meta}</span>
                           )}
-                        </Autocomplete.GroupLabel>
-                        <Autocomplete.Collection>
+                        </AutocompleteGroupLabel>
+                        <AutocompleteCollection>
                           {(item: SearchResult) => (
                             <SearchResultItem
                               key={item.id}
@@ -242,10 +245,10 @@ function MobileNavPanel({
                               onNavigate={onSearchNavigate}
                             />
                           )}
-                        </Autocomplete.Collection>
-                      </Autocomplete.Group>
+                        </AutocompleteCollection>
+                      </AutocompleteGroup>
                     )}
-                  </Autocomplete.List>
+                  </AutocompleteList>
                 </div>
               ) : (
                 <nav
@@ -333,7 +336,7 @@ function MobileNavPanel({
           </button>
         </div>
       )}
-    </Autocomplete.Root>
+    </Autocomplete>
   )
 }
 
