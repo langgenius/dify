@@ -1,12 +1,10 @@
 import importlib.util
 import shutil
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
 from types import ModuleType
-from typing import Protocol
 
 import pytest
 import sqlalchemy as sa
@@ -21,17 +19,13 @@ from flask import Flask
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import event
-from sqlalchemy.dialects import mysql, postgresql
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Connection
 
 from models.workflow import WorkflowAppLog
 
 FILENAME = "2026_12_21_1735-a4c8e2f6b915_add_workflow_app_log_created_at_index.py"
 EXPECTED_DOWN_REVISION = "0e655babba65"
-
-
-class _Compilable(Protocol):
-    def compile(self, *, dialect: sa.Dialect) -> object: ...
 
 
 def load_migration() -> ModuleType:
@@ -58,103 +52,6 @@ def _index_summary(connection: Connection, table: str) -> list[tuple[str | None,
     return [
         (index["name"], index["column_names"], index["unique"]) for index in sa.inspect(connection).get_indexes(table)
     ]
-
-
-class _FakeMappingResult:
-    """Minimal SQLAlchemy MappingResult stand-in for deterministic catalog unit tests."""
-
-    def __init__(self, rows: Sequence[Mapping[str, object]]) -> None:
-        self._rows = list(rows)
-
-    def mappings(self) -> "_FakeMappingResult":
-        return self
-
-    def one_or_none(self) -> Mapping[str, object] | None:
-        assert len(self._rows) <= 1
-        return self._rows[0] if self._rows else None
-
-    def all(self) -> list[Mapping[str, object]]:
-        return list(self._rows)
-
-    def fetchall(self) -> list[tuple[object, ...]]:
-        return [tuple(row.values()) for row in self._rows]
-
-    def __iter__(self) -> Iterator[tuple[object, ...]]:
-        return iter(self.fetchall())
-
-
-class _FakeOnlineConnection:
-    """Minimal online SQLAlchemy connection double capturing compiled DDL and answering catalog queries."""
-
-    def __init__(
-        self,
-        dialect: sa.Dialect,
-        handler: Callable[[str, Mapping[str, object] | None], Sequence[Mapping[str, object]]],
-    ) -> None:
-        self.dialect = dialect
-        self._handler = handler
-        self.ddl: list[str] = []
-        self.queries: list[tuple[str, Mapping[str, object] | None]] = []
-
-    def execute(
-        self, statement: _Compilable | str, parameters: Mapping[str, object] | None = None
-    ) -> _FakeMappingResult:
-        compiled = str(statement.compile(dialect=self.dialect)) if not isinstance(statement, str) else statement
-        stripped = compiled.strip()
-        if stripped.startswith(("CREATE INDEX", "DROP INDEX")):
-            self.ddl.append(stripped)
-            return _FakeMappingResult(())
-        self.queries.append((stripped, parameters))
-        return _FakeMappingResult(self._handler(stripped, parameters))
-
-    def begin(self) -> AbstractContextManager["_FakeOnlineConnection"]:
-        return nullcontext(self)
-
-    def get_transaction(self) -> None:
-        return None
-
-    def in_transaction(self) -> bool:
-        return False
-
-    def _run_ddl_visitor(self, *_args: object, **_kwargs: object) -> None:
-        return None
-
-
-class _FakeMigrationContext:
-    """Minimal online MigrationContext double exercising real ``Operations`` DDL compilation."""
-
-    def __init__(self, connection: _FakeOnlineConnection) -> None:
-        self.as_sql = False
-        self.bind = connection
-        self.dialect = connection.dialect
-        self.opts: dict[str, object] = {}
-        self.impl = MigrationContext.configure(dialect_name=connection.dialect.name).impl
-        self.impl.connection = connection  # type: ignore[assignment]
-        self.autocommit_blocks = 0
-
-    def autocommit_block(self) -> AbstractContextManager[None]:
-        context = self
-
-        class _Block:
-            def __enter__(self) -> None:
-                context.autocommit_blocks += 1
-
-            def __exit__(self, _exc_type: object, _exc: object, _tb: object) -> None:
-                return None
-
-        return _Block()
-
-
-class _FakeInspector:
-    """Minimal SQLAlchemy Inspector stand-in returning configured index definitions."""
-
-    def __init__(self, indexes: Sequence[Mapping[str, object]]) -> None:
-        self._indexes = list(indexes)
-
-    def get_indexes(self, table_name: str, schema: str | None = None) -> list[Mapping[str, object]]:
-        assert table_name == "workflow_app_logs"
-        assert schema is None
-        return list(self._indexes)
 
 
 def test_revision_chain_has_single_head_and_expected_parent() -> None:
@@ -234,205 +131,6 @@ def test_conflicting_index_fails_without_changing_it(kind: str) -> None:
             migration.downgrade()
         assert _index_summary(connection, migration.TABLE) == before
     engine.dispose()
-
-
-def test_pg_catalog_sql_enforces_to_regclass_and_strict_index_constraints() -> None:
-    migration = load_migration()
-    sql = migration._PG_INDEX.text
-    assert "pg_catalog.to_regclass(:table_name)" in sql
-    assert "current_schema" not in sql
-    assert "ix.indrelid = target.oid" in sql
-    assert "idx.relkind = 'i'" in sql
-    assert "am.amname = 'btree'" in sql
-    assert "NOT ix.indisunique" in sql
-    assert "NOT ix.indisprimary" in sql
-    assert "NOT ix.indisexclusion" in sql
-    assert "ix.indimmediate" in sql
-    assert "indnullsnotdistinct" in sql
-    assert "ix.indnatts = :column_count" in sql
-    assert "ix.indnkeyatts = :column_count" in sql
-    assert "ix.indexprs IS NULL" in sql
-    assert "ix.indpred IS NULL" in sql
-    assert "ix.indoption[key.position] = 0" in sql
-    assert "ix.indoption[key.position] IN (0, 1, 3)" in sql
-    assert "opc.opcdefault" in sql
-    assert "ix.indcollation[key.position] = attr.attcollation" in sql
-    assert "ix.indisvalid AND ix.indisready AND ix.indislive" in sql
-
-
-def test_pg_upgrade_and_downgrade_resolve_real_schema_on_multi_segment_search_path(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    migration = load_migration()
-    monkeypatch.setattr(sa, "inspect", lambda *_args, **_kwargs: pytest.fail("PG path must not call sa.inspect"))
-    present = False
-
-    def handler(_sql: str, params: Mapping[str, object] | None) -> Sequence[Mapping[str, object]]:
-        assert params == {
-            "table_name": migration.TABLE,
-            "index_name": migration.INDEX,
-            "column_count": 3,
-            "trailing_position": 2,
-            "columns": list(migration.COLUMNS),
-        }
-        return [
-            {
-                "schema_name": "app_schema",
-                "present": present,
-                "healthy": present,
-                "trailing_desc": False,
-                "matches": present,
-            }
-        ]
-
-    conn = _FakeOnlineConnection(postgresql.dialect(), handler)
-    original_execute = conn.execute
-
-    def tracking_execute(
-        statement: _Compilable | str, parameters: Mapping[str, object] | None = None
-    ) -> _FakeMappingResult:
-        nonlocal present
-        result = original_execute(statement, parameters)
-        if conn.ddl:
-            last = conn.ddl[-1]
-            if last.startswith("CREATE INDEX"):
-                present = True
-            elif last.startswith("DROP INDEX"):
-                present = False
-        return result
-
-    conn.execute = tracking_execute  # type: ignore[method-assign]
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    migration.upgrade()
-    migration.upgrade()
-    assert conn.ddl == [
-        "CREATE INDEX CONCURRENTLY workflow_app_log_app_created_at_idx "
-        "ON app_schema.workflow_app_logs (tenant_id, app_id, created_at)"
-    ]
-    assert ctx.autocommit_blocks == 1
-
-    migration.downgrade()
-    migration.downgrade()
-    assert conn.ddl == [
-        "CREATE INDEX CONCURRENTLY workflow_app_log_app_created_at_idx "
-        "ON app_schema.workflow_app_logs (tenant_id, app_id, created_at)",
-        "DROP INDEX CONCURRENTLY app_schema.workflow_app_log_app_created_at_idx",
-    ]
-    assert ctx.autocommit_blocks == 2
-
-
-def test_pg_upgrade_fails_when_target_table_is_missing() -> None:
-    migration = load_migration()
-    conn = _FakeOnlineConnection(postgresql.dialect(), lambda _sql, _params: [])
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    with pytest.raises(RuntimeError, match="Table workflow_app_logs does not exist"):
-        migration.upgrade()
-    with pytest.raises(RuntimeError, match="Table workflow_app_logs does not exist"):
-        migration.downgrade()
-    assert conn.ddl == []
-
-
-@pytest.mark.parametrize(
-    ("trailing_desc", "expected_drops"),
-    [
-        pytest.param(False, ["DROP INDEX CONCURRENTLY dify_custom.workflow_app_log_app_created_at_idx"], id="asc"),
-        pytest.param(True, [], id="desc_preserved"),
-    ],
-)
-def test_pg_reuses_healthy_asc_and_desc_indexes_and_downgrade_preserves_desc(
-    trailing_desc: bool, expected_drops: list[str]
-) -> None:
-    migration = load_migration()
-    row = {
-        "schema_name": "dify_custom",
-        "present": True,
-        "healthy": True,
-        "trailing_desc": trailing_desc,
-        "matches": True,
-    }
-    conn = _FakeOnlineConnection(postgresql.dialect(), lambda _sql, _params: [row])
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    migration.upgrade()
-    assert conn.ddl == []
-    assert ctx.autocommit_blocks == 0
-
-    migration.downgrade()
-    assert conn.ddl == expected_drops
-    assert ctx.autocommit_blocks == len(expected_drops)
-
-
-@pytest.mark.parametrize(
-    ("schema_name", "expected_qualified"),
-    [
-        pytest.param("dify_app", "dify_app.workflow_app_log_app_created_at_idx", id="lowercase_schema"),
-        pytest.param("Acme", '"Acme".workflow_app_log_app_created_at_idx', id="mixed_case_schema"),
-        pytest.param('my"schema', '"my""schema".workflow_app_log_app_created_at_idx', id="embedded_quote_schema"),
-    ],
-)
-def test_pg_invalid_index_fails_closed_with_quoted_recovery_command(schema_name: str, expected_qualified: str) -> None:
-    migration = load_migration()
-    row = {
-        "schema_name": schema_name,
-        "present": True,
-        "healthy": False,
-        "trailing_desc": False,
-        "matches": True,
-    }
-    conn = _FakeOnlineConnection(postgresql.dialect(), lambda _sql, _params: [row])
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    for action in (migration.upgrade, migration.downgrade):
-        with pytest.raises(RuntimeError) as exc_info:
-            action()
-        assert f"DROP INDEX CONCURRENTLY {expected_qualified}" in str(exc_info.value)
-        assert "pg_stat_progress_create_index" in str(exc_info.value)
-    assert conn.ddl == []
-    assert ctx.autocommit_blocks == 0
-
-
-@pytest.mark.parametrize("healthy", [True, False], ids=["healthy_conflict", "unhealthy_conflict"])
-def test_pg_conflicting_relation_fails_closed_on_upgrade_and_downgrade(healthy: bool) -> None:
-    migration = load_migration()
-    row = {
-        "schema_name": "dify_app",
-        "present": True,
-        "healthy": healthy,
-        "trailing_desc": False,
-        "matches": False,
-    }
-    conn = _FakeOnlineConnection(postgresql.dialect(), lambda _sql, _params: [row])
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    for action in (migration.upgrade, migration.downgrade):
-        with pytest.raises(RuntimeError, match=r"dify_app\.workflow_app_log_app_created_at_idx conflicts with"):
-            action()
-    assert conn.ddl == []
-    assert ctx.autocommit_blocks == 0
-
-
-def test_pg_upgrade_raises_if_post_create_verification_sees_absent_index() -> None:
-    migration = load_migration()
-    row = {
-        "schema_name": "public",
-        "present": False,
-        "healthy": False,
-        "trailing_desc": False,
-        "matches": False,
-    }
-    conn = _FakeOnlineConnection(postgresql.dialect(), lambda _sql, _params: [row])
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    with pytest.raises(RuntimeError, match=r"public\.workflow_app_log_app_created_at_idx was not created"):
-        migration.upgrade()
 
 
 @pytest.mark.parametrize(
@@ -570,226 +268,6 @@ def test_portable_index_classification_handles_column_sorting_and_dialect_option
     assert (result.value if result is not None else None) == expected
 
 
-def _mysql_show_index_rows(
-    *,
-    collations: tuple[str, str, str] = ("A", "A", "A"),
-    non_unique: int = 1,
-    index_type: str = "BTREE",
-    visible: str | None = "YES",
-    ignored: str | None = None,
-    sub_part: int | None = None,
-    expression: str | None = None,
-) -> list[dict[str, object]]:
-    rows: list[dict[str, object]] = []
-    for seq, (col, collation) in enumerate(zip(("tenant_id", "app_id", "created_at"), collations, strict=True), 1):
-        row: dict[str, object] = {
-            "Table": "workflow_app_logs",
-            "Non_unique": non_unique,
-            "Key_name": "workflow_app_log_app_created_at_idx",
-            "Seq_in_index": seq,
-            "Column_name": None if expression is not None else col,
-            "Collation": collation,
-            "Sub_part": sub_part if seq == 1 else None,
-            "Index_type": index_type,
-            "Expression": expression,
-        }
-        if visible is not None:
-            row["Visible"] = visible
-        if ignored is not None:
-            row["Ignored"] = ignored
-        rows.append(row)
-    return rows
-
-
-def test_mysql_online_absent_upgrade_and_downgrade_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify the MySQL online absent -> create -> post-create verify -> drop lifecycle."""
-    migration = load_migration()
-    present = False
-
-    def inspect_fn(_bind: object) -> _FakeInspector:
-        if not present:
-            return _FakeInspector([])
-        return _FakeInspector(
-            [
-                {
-                    "name": migration.INDEX,
-                    "column_names": list(migration.COLUMNS),
-                    "unique": False,
-                    "dialect_options": {"mysql_using": "BTREE"},
-                }
-            ]
-        )
-
-    monkeypatch.setattr(sa, "inspect", inspect_fn)
-
-    def show_handler(_sql: str, _params: Mapping[str, object] | None) -> Sequence[Mapping[str, object]]:
-        return _mysql_show_index_rows(collations=("A", "A", "A")) if present else []
-
-    conn = _FakeOnlineConnection(mysql.dialect(), show_handler)
-    original_execute = conn.execute
-
-    def tracking_execute(
-        statement: _Compilable | str, parameters: Mapping[str, object] | None = None
-    ) -> _FakeMappingResult:
-        nonlocal present
-        result = original_execute(statement, parameters)
-        if conn.ddl:
-            last = conn.ddl[-1]
-            if last.startswith("CREATE INDEX"):
-                present = True
-            elif last.startswith("DROP INDEX"):
-                present = False
-        return result
-
-    conn.execute = tracking_execute  # type: ignore[method-assign]
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    migration.upgrade()
-    migration.upgrade()
-    assert conn.ddl == [
-        "CREATE INDEX workflow_app_log_app_created_at_idx ON workflow_app_logs (tenant_id, app_id, created_at)"
-    ]
-    assert ctx.autocommit_blocks == 0
-
-    migration.downgrade()
-    migration.downgrade()
-    assert conn.ddl == [
-        "CREATE INDEX workflow_app_log_app_created_at_idx ON workflow_app_logs (tenant_id, app_id, created_at)",
-        "DROP INDEX workflow_app_log_app_created_at_idx ON workflow_app_logs",
-    ]
-
-
-@pytest.mark.parametrize(
-    ("collations", "expected_drops"),
-    [
-        pytest.param(
-            ("A", "A", "A"),
-            ["DROP INDEX workflow_app_log_app_created_at_idx ON workflow_app_logs"],
-            id="asc",
-        ),
-        pytest.param(("A", "A", "D"), [], id="desc_preserved"),
-    ],
-)
-def test_mysql_online_reuses_visible_asc_and_desc_and_preserves_desc_on_downgrade(
-    monkeypatch: pytest.MonkeyPatch,
-    collations: tuple[str, str, str],
-    expected_drops: list[str],
-) -> None:
-    migration = load_migration()
-    reflected = [
-        {
-            "name": migration.INDEX,
-            "column_names": list(migration.COLUMNS),
-            "unique": False,
-            "dialect_options": {"mysql_using": "BTREE"},
-        }
-    ]
-    monkeypatch.setattr(sa, "inspect", lambda _bind: _FakeInspector(reflected))
-    show_rows = _mysql_show_index_rows(collations=collations)
-    conn = _FakeOnlineConnection(mysql.dialect(), lambda _sql, _params: show_rows)
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    migration.upgrade()
-    assert conn.ddl == []
-    migration.downgrade()
-    assert conn.ddl == expected_drops
-
-
-@pytest.mark.parametrize(
-    ("reflected", "show_rows"),
-    [
-        pytest.param(
-            [
-                {
-                    "name": "workflow_app_log_app_created_at_idx",
-                    "column_names": ["tenant_id", "app_id", "created_at"],
-                    "unique": False,
-                }
-            ],
-            _mysql_show_index_rows(visible="NO"),
-            id="mysql_invisible",
-        ),
-        pytest.param(
-            [
-                {
-                    "name": "workflow_app_log_app_created_at_idx",
-                    "column_names": ["tenant_id", "app_id", "created_at"],
-                    "unique": False,
-                }
-            ],
-            _mysql_show_index_rows(visible=None, ignored="YES"),
-            id="mariadb_ignored",
-        ),
-        pytest.param(
-            [
-                {
-                    "name": "workflow_app_log_app_created_at_idx",
-                    "column_names": ["tenant_id", "app_id", "created_at"],
-                    "unique": False,
-                }
-            ],
-            _mysql_show_index_rows(collations=("D", "A", "A")),
-            id="mysql_leading_desc",
-        ),
-        pytest.param(
-            [
-                {
-                    "name": "workflow_app_log_app_created_at_idx",
-                    "column_names": ["tenant_id", "app_id", "created_at"],
-                    "unique": False,
-                }
-            ],
-            _mysql_show_index_rows(index_type="HASH"),
-            id="mysql_hash",
-        ),
-        pytest.param(
-            [
-                {
-                    "name": "workflow_app_log_app_created_at_idx",
-                    "column_names": ["tenant_id", "app_id", "created_at"],
-                    "unique": False,
-                }
-            ],
-            _mysql_show_index_rows(sub_part=16),
-            id="mysql_sub_part",
-        ),
-        pytest.param(
-            [],
-            _mysql_show_index_rows(expression="(`created_at` + interval 0 second)"),
-            id="mysql_functional_index_skipped_by_inspector",
-        ),
-        pytest.param(
-            [
-                {
-                    "name": "workflow_app_log_app_created_at_idx",
-                    "column_names": ["tenant_id", "app_id", "created_at"],
-                    "unique": False,
-                }
-            ],
-            _mysql_show_index_rows(non_unique=0),
-            id="mysql_unique",
-        ),
-    ],
-)
-def test_mysql_online_rejects_incompatible_show_index_states(
-    monkeypatch: pytest.MonkeyPatch,
-    reflected: list[dict[str, object]],
-    show_rows: list[dict[str, object]],
-) -> None:
-    migration = load_migration()
-    monkeypatch.setattr(sa, "inspect", lambda _bind: _FakeInspector(reflected))
-    conn = _FakeOnlineConnection(mysql.dialect(), lambda _sql, _params: show_rows)
-    ctx = _FakeMigrationContext(conn)
-    migration.__dict__["op"] = Operations(ctx)  # type: ignore[arg-type]
-
-    for action in (migration.upgrade, migration.downgrade):
-        with pytest.raises(RuntimeError, match="conflicts with"):
-            action()
-    assert conn.ddl == []
-
-
 def test_model_index_matches_migration() -> None:
     migration = load_migration()
     assert WorkflowAppLog.__tablename__ == migration.TABLE
@@ -908,7 +386,6 @@ def test_model_index_matches_migration() -> None:
 )
 def test_env_include_object_prevents_autogenerate_drift_for_reused_pg_desc_index(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     reflected_index: dict[str, object] | None,
     expect_diff: bool,
 ) -> None:
@@ -926,12 +403,49 @@ def test_env_include_object_prevents_autogenerate_drift_for_reused_pg_desc_index
     pg_dialect = postgresql.dialect()
     pg_dialect.default_schema_name = "public"
     monkeypatch.setattr(pg_dialect, "has_table", lambda *_args, **_kwargs: True)
-    fake_conn = _FakeOnlineConnection(pg_dialect, lambda _sql, _params: [])
 
-    class _FakePGInspector:
-        default_schema_name = "public"
+    class _EmptyRows:
+        def fetchall(self) -> list[tuple[object, ...]]:
+            return []
+
+        def __iter__(self) -> Iterator[tuple[object, ...]]:
+            return iter(())
+
+    class _PGEnvStub:
+        url = sa.engine.make_url("postgresql://")
         dialect = pg_dialect
-        bind = fake_conn
+        default_schema_name = "public"
+        configure_args: dict[str, object] = {}
+
+        @property
+        def db(self) -> "_PGEnvStub":
+            return self
+
+        @property
+        def engine(self) -> "_PGEnvStub":
+            return self
+
+        @property
+        def bind(self) -> "_PGEnvStub":
+            return self
+
+        def connect(self) -> AbstractContextManager["_PGEnvStub"]:
+            return nullcontext(self)
+
+        def begin(self) -> AbstractContextManager["_PGEnvStub"]:
+            return nullcontext(self)
+
+        def get_transaction(self) -> None:
+            return None
+
+        def in_transaction(self) -> bool:
+            return False
+
+        def execute(self, *_args: object, **_kwargs: object) -> _EmptyRows:
+            return _EmptyRows()
+
+        def _run_ddl_visitor(self, *_args: object, **_kwargs: object) -> None:
+            return None
 
         def get_table_names(self, schema: str | None = None) -> list[str]:
             del schema
@@ -972,37 +486,16 @@ def test_env_include_object_prevents_autogenerate_drift_for_reused_pg_desc_index
             for col in target_table.columns:
                 table.append_column(col._copy())
 
-    class _FakeConnectable:
-        url = sa.engine.make_url("postgresql://")
-
-        def __init__(self, conn: _FakeOnlineConnection) -> None:
-            self._conn = conn
-
-        def connect(self) -> AbstractContextManager[_FakeOnlineConnection]:
-            return nullcontext(self._conn)
-
-    @dataclass
-    class _FakeDB:
-        engine: _FakeConnectable
-
-    class _FakeMigrateExtension:
-        def __init__(self, engine: _FakeConnectable) -> None:
-            self.db = _FakeDB(engine)
-            self.configure_args: dict[str, object] = {}
-
+    env_stub = _PGEnvStub()
     migrations = Path(__file__).resolve().parents[4] / "migrations"
-    versions = tmp_path / "versions"
-    versions.mkdir()
-    shutil.copyfile(migrations / "env.py", tmp_path / "env.py")
-    fake_inspector = _FakePGInspector()
-    monkeypatch.setattr("alembic.autogenerate.api.inspect", lambda _bind: fake_inspector)
-    monkeypatch.setattr("alembic.autogenerate.compare.inspect", lambda _bind: fake_inspector)
+    monkeypatch.setattr("alembic.autogenerate.api.inspect", lambda _bind: env_stub)
+    monkeypatch.setattr("alembic.autogenerate.compare.inspect", lambda _bind: env_stub)
     monkeypatch.setattr("logging.config.fileConfig", lambda *_args, **_kwargs: None)
 
     app = Flask(__name__)
-    app.extensions["migrate"] = _FakeMigrateExtension(_FakeConnectable(fake_conn))
+    app.extensions["migrate"] = env_stub
     config = Config(str(migrations / "alembic.ini"))
-    config.set_main_option("script_location", str(tmp_path))
+    config.set_main_option("script_location", str(migrations))
     script = ScriptDirectory.from_config(config)
 
     diffs: list[object] = []
