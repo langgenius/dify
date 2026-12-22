@@ -82,9 +82,9 @@ from models.provider_ids import ToolProviderID
 from services.plugin.oauth_service import OAuthProxyService
 from services.tools.api_tools_manage_service import ApiToolManageService, ApiToolPreviewResult
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.management.tools_manage_service import ToolCommonService
 from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthDataType
 from services.tools.tool_labels_service import ToolLabelsService
-from services.tools.tools_manage_service import ToolCommonService
 from services.tools.tools_transform_service import ToolTransformService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
@@ -521,7 +521,11 @@ class ToolProviderListApi(Resource):
 
         return _dump_tool_provider_payload_list(
             ToolCommonService.list_tool_providers(
-                user.id, tenant_id, cast(ToolProviderTypeApiLiteral | None, query.type)
+                user.id,
+                tenant_id,
+                cast(ToolProviderTypeApiLiteral | None, query.type),
+                workflow_queries=application_services().tools.workflow_queries,
+                tool_providers=application_services().tools.tool_providers,
             ),
         )
 

@@ -282,6 +282,7 @@ class TestToolProviderApisCases:
             assert not is_valid_url("not-a-url")
             assert not is_valid_url(None)  # type: ignore[arg-type]
 
+    @pytest.mark.usefixtures("workflow_application")
     class TestToolProviderListApi:
         def test_get_success(self, app: Flask) -> None:
             api = ToolProviderListApi()
@@ -609,7 +610,9 @@ class TestToolProviderApisCases:
                     return_value={"result": "success"},
                 ) as create_workflow_tool,
             ):
-                assert method(api, WorkflowToolCreatePayload(**payload), "t", make_account()) == {"result": "success"}
+                assert method(api, WorkflowToolCreatePayload.model_validate(payload), "t", make_account()) == {
+                    "result": "success"
+                }
 
             create_workflow_tool.assert_called_once()
             assert create_workflow_tool.call_args.kwargs["icon"] == emoji_icon()
@@ -1149,7 +1152,9 @@ class TestToolProvidersCases:
     @staticmethod
     @pytest.fixture
     def controller_module(
-        monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], sqlite_session_factory
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+        application_service_graph,
     ):
         """
         Import the controller with auth decorators neutralized only during import.
@@ -1188,13 +1193,7 @@ class TestToolProvidersCases:
 
         login_module = importlib.import_module("libs.login")
         monkeypatch.setattr(login_module, "check_csrf_token", lambda *args, **kwargs: None)
-        monkeypatch.setattr(
-            module,
-            "application_services",
-            lambda: SimpleNamespace(
-                credential_queries=CredentialQueryRepository(session_factory=sqlite_session_factory)
-            ),
-        )
+        monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
         return module
 
     @staticmethod
@@ -1212,7 +1211,14 @@ class TestToolProvidersCases:
             response = controller_module.ToolProviderListApi().get()
 
         assert response == [expected_response]
-        service_mock.assert_called_once_with(user.id, "tenant-456", "builtin")
+        tools = controller_module.application_services().tools
+        service_mock.assert_called_once_with(
+            user.id,
+            "tenant-456",
+            "builtin",
+            workflow_queries=tools.workflow_queries,
+            tool_providers=tools.tool_providers,
+        )
 
     @staticmethod
     def test_builtin_provider_add_passes_payload(

@@ -13,10 +13,10 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import Forbidden
 from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
+from controllers.common.errors import AccessDeniedError
 from controllers.console.workspace.plugin import (
     ParserAsset,
     ParserAutoUpgradeChange,
@@ -76,6 +76,7 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
@@ -501,7 +502,9 @@ class TestPluginCategoryListApi:
             language="zh_Hans",
         )
 
-    def test_builtin_tool_providers_use_the_category_list_filters(self) -> None:
+    def test_builtin_tool_providers_use_the_category_list_filters(
+        self, *, workflow_application: ApplicationServices
+    ) -> None:
         search_provider = ToolProviderApiEntity(
             id="search-provider",
             author="dify",
@@ -524,7 +527,7 @@ class TestPluginCategoryListApi:
         )
 
         with (
-            patch("controllers.console.workspace.plugin.ToolManager.list_default_builtin_providers", return_value=[]),
+            patch.object(workflow_application.tools.tool_providers, "default_builtin", return_value=[]),
             patch(
                 "controllers.console.workspace.plugin.ToolManager.list_hardcoded_providers",
                 return_value=[MagicMock(), MagicMock()],
@@ -716,7 +719,7 @@ class TestPluginChangePermissionApi:
         }
 
         with app.test_request_context("/", json=payload):
-            with pytest.raises(Forbidden):
+            with pytest.raises(AccessDeniedError):
                 method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
         saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
