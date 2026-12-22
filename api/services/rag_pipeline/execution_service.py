@@ -54,6 +54,7 @@ from models.workflow import (
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
 )
+from repositories.workflow.definition_repository import workflow_snapshot
 from services.data_source.provider_service import DatasourceProviderService
 from services.workflow.execution.adapters.workflow_entry import WorkflowEntry
 from services.workflow.execution.ports import WorkflowRuntime
@@ -179,11 +180,12 @@ class RagPipelineExecutionService:
         else:
             enclosing_node_id = None
 
+        snapshot = workflow_snapshot(draft_workflow)
         run = WorkflowEntry.single_step_run(
             agent_binding_resolver=self._runtime.agent_bindings,
             workflow_runtime=self._runtime,
             draft_variable_saver=self._variables.saver_factory,
-            workflow=draft_workflow,
+            workflow=snapshot,
             node_id=node_id,
             user_inputs=user_inputs,
             user_id=account.id,
@@ -193,7 +195,7 @@ class RagPipelineExecutionService:
                     environment_variables=draft_workflow.environment_variables,
                 )
             ),
-            variable_loader=self._variables.workflow_loader(draft_workflow, account.id),
+            variable_loader=self._variables.workflow_loader(snapshot, account.id),
         )
 
         repository = self._writer_factory(
@@ -712,11 +714,12 @@ class RagPipelineExecutionService:
             datasource_info=args.get("datasource_info", {}),
         )
 
+        snapshot = workflow_snapshot(draft_workflow)
         run = WorkflowEntry.single_step_run(
             agent_binding_resolver=self._runtime.agent_bindings,
             workflow_runtime=self._runtime,
             draft_variable_saver=self._variables.saver_factory,
-            workflow=draft_workflow,
+            workflow=snapshot,
             node_id=node_id,
             user_inputs={},
             user_id=current_user.id,
@@ -726,7 +729,7 @@ class RagPipelineExecutionService:
                     rag_pipeline_variables=(),
                 )
             ),
-            variable_loader=self._variables.workflow_loader(draft_workflow, current_user.id),
+            variable_loader=self._variables.workflow_loader(snapshot, current_user.id),
         )
 
         repository = self._writer_factory(

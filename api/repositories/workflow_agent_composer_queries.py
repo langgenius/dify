@@ -18,6 +18,7 @@ from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_g
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.agent_node import is_dify_agent_node_data
 from models.agent import (
+    WORKFLOW_EXECUTION_BINDING_VERSION,
     Agent,
     AgentConfigDraftType,
     AgentConfigRevisionOperation,
@@ -1107,7 +1108,11 @@ def read_workflow_agent_impact(
     rows = session.execute(
         select(
             WorkflowAgentNodeBinding.app_id, WorkflowAgentNodeBinding.workflow_id, WorkflowAgentNodeBinding.node_id
-        ).where(WorkflowAgentNodeBinding.tenant_id == tenant_id, or_(*predicates))
+        ).where(
+            WorkflowAgentNodeBinding.tenant_id == tenant_id,
+            WorkflowAgentNodeBinding.workflow_version != WORKFLOW_EXECUTION_BINDING_VERSION,
+            or_(*predicates),
+        )
     )
     bindings: list[WorkflowAgentReference] = [
         {"app_id": app_id, "workflow_id": workflow_id, "node_id": node_id} for app_id, workflow_id, node_id in rows

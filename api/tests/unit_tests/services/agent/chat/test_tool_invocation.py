@@ -28,11 +28,11 @@ from core.tools.entities.tool_entities import (
     ToolInvokeMeta,
     ToolProviderType,
 )
+from extensions.application_services.workflow import _SessionBoundAgentToolInvoker
 from graphon.model_runtime.entities import PromptMessage
 from models.model import AppMode, Message
 from services.agent.chat.cot_runner import CotAgentRunner
 from services.agent.chat.ports import AgentToolInvoker
-from services.app.generation.adapters.agent_chat import _SessionBoundAgentToolInvoker
 from services.app.generation.ports import AgentMessageRecords, MessageFileWriter
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_message

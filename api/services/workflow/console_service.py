@@ -7,6 +7,7 @@ from contextlib import AbstractContextManager
 from dataclasses import replace
 from typing import Any, Protocol
 
+from enums import WorkflowKind
 from machinery.context import RequestContext
 from services.errors.app import WorkflowNotFoundError
 from services.errors.base import NoPermissionError
@@ -44,12 +45,30 @@ class WorkflowDefinitions[BindingStore](Protocol):
         self, context: RequestContext, app_id: str
     ) -> AbstractContextManager[DraftWorkflowRead[BindingStore] | None]: ...
     def publication(
-        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot
+        self, context: RequestContext, app_id: str, draft: WorkflowSnapshot, expected_kind: WorkflowKind
     ) -> AbstractContextManager[WorkflowPublicationTransaction[BindingStore]]: ...
     def published(self, context: RequestContext, app_id: str) -> WorkflowRecord | None: ...
     def versions(
-        self, context: RequestContext, app_id: str, *, page: int, limit: int, user_id: str | None, named_only: bool
-    ) -> tuple[list[WorkflowRecord], bool]: ...
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        page: int,
+        limit: int,
+        user_id: str | None,
+        named_only: bool,
+        include_draft: bool = True,
+    ) -> tuple[list[WorkflowRecord], bool]:
+        """List workflow versions through the persistence boundary.
+
+        Preconditions:
+            ``page`` and ``limit`` are positive pagination values.
+        Postconditions:
+            ``include_draft=False`` excludes the draft before pagination; the default
+            retains the Console version list's draft-first behavior.
+        """
+        ...
+
     def update(
         self, context: RequestContext, app_id: str, workflow_id: str, changes: dict[str, str]
     ) -> WorkflowRecord | None: ...
@@ -94,7 +113,7 @@ class WorkflowRuntime(Protocol):
     def poll_trigger(
         self, context: RequestContext, app_id: str, node_ids: list[str], *, single_node: bool, select_all: bool
     ) -> WorkflowTriggerEvent | None: ...
-    def stop(self, task_id: str) -> None: ...
+    def stop(self, context: RequestContext, app_id: str, task_id: str) -> None: ...
     def default_blocks(self) -> Sequence[Mapping[str, object]]: ...
     def default_block(self, block_type: str, filters: dict[str, Any] | None) -> Mapping[str, object] | None: ...
     def retire_agents(self, context: RequestContext, agent_ids: list[str]) -> None: ...
@@ -115,7 +134,7 @@ class WorkflowPresence(Protocol):
 class WorkflowAccess(Protocol):
     def accessible_app_ids(self, context: RequestContext, maintainers: dict[str, str | None]) -> set[str]: ...
     def permission_keys(self, context: RequestContext, app_id: str) -> list[str]: ...
-    def avatar_url(self, avatar: str) -> str: ...
+    def avatar_urls(self, account_ids: Sequence[str]) -> dict[str, str]: ...
 
 
 class ConsoleWorkflowService[BindingStore]:
@@ -157,12 +176,34 @@ class ConsoleWorkflowService[BindingStore]:
         return self._definitions.published(context, app_id)
 
     def versions(
-        self, context: RequestContext, app_id: str, *, page: int, limit: int, user_id: str | None, named_only: bool
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        page: int,
+        limit: int,
+        user_id: str | None,
+        named_only: bool,
+        include_draft: bool = True,
     ) -> tuple[list[WorkflowRecord], bool]:
+        """List versions after applying draft visibility to the persisted page query.
+
+        Preconditions:
+            ``page`` and ``limit`` are positive pagination values.
+        Postconditions:
+            Draft visibility is forwarded to the repository before pagination, and a
+            foreign ``user_id`` fails without reading versions.
+        """
         if user_id and user_id != context.account_id:
             raise NoPermissionError()
         return self._definitions.versions(
-            context, app_id, page=page, limit=limit, user_id=user_id, named_only=named_only
+            context,
+            app_id,
+            page=page,
+            limit=limit,
+            user_id=user_id,
+            named_only=named_only,
+            include_draft=include_draft,
         )
 
     def sync(self, context: RequestContext, app_id: str, command: DraftSyncCommand) -> WorkflowChange:
@@ -175,7 +216,7 @@ class ConsoleWorkflowService[BindingStore]:
         validated = self._lifecycle.validate_publish(context, app_id)
         draft = validated.workflow
         configuration = prepare_publication(draft)
-        with self._definitions.publication(context, app_id, draft) as transaction:
+        with self._definitions.publication(context, app_id, draft, validated.kind) as transaction:
             workflow = publish_workflow(
                 transaction,
                 configuration,
@@ -253,8 +294,8 @@ class ConsoleWorkflowService[BindingStore]:
                 "An unexpected error occurred while running the node." if single_node else None
             ) from None
 
-    def stop(self, task_id: str) -> None:
-        self._runtime.stop(task_id)
+    def stop(self, context: RequestContext, app_id: str, task_id: str) -> None:
+        self._runtime.stop(context, app_id, task_id)
 
     def default_blocks(self) -> Sequence[Mapping[str, object]]:
         return self._runtime.default_blocks()
@@ -275,24 +316,30 @@ class ConsoleWorkflowService[BindingStore]:
         accessible = self._access.accessible_app_ids(context, maintainers)
         ordered = [app_id for app_id in app_ids if app_id in accessible]
         users_by_app = self._presence.online_users(ordered)
-        results = []
+        users_by_id: dict[str, list[dict[str, str]]] = {}
+        account_ids: dict[str, None] = {}
         for app_id in ordered:
             users = []
             for info in users_by_app.get(app_id, []):
                 user_id, username = info.get("user_id"), info.get("username")
-                if not isinstance(user_id, str) or not isinstance(username, str):
-                    continue
-                avatar = info.get("avatar")
-                if not isinstance(avatar, str):
-                    avatar = None
-                if avatar and not avatar.startswith(("http://", "https://")):
-                    try:
-                        avatar = self._access.avatar_url(avatar)
-                    except Exception:
-                        logger.warning("Failed to sign workflow online user avatar; app_id=%s", app_id, exc_info=True)
-                users.append({"user_id": user_id, "username": username, "avatar": avatar})
-            results.append({"app_id": app_id, "users": users})
-        return results
+                if isinstance(user_id, str) and isinstance(username, str):
+                    users.append({"user_id": user_id, "username": username})
+                    account_ids[user_id] = None
+            users_by_id[app_id] = users
+
+        avatar_urls: dict[str, str] = {}
+        if account_ids:
+            try:
+                avatar_urls = self._access.avatar_urls(tuple(account_ids))
+            except Exception:
+                logger.warning("Failed to resolve workflow online user avatars", exc_info=True)
+        return [
+            {
+                "app_id": app_id,
+                "users": [{**user, "avatar": avatar_urls.get(user["user_id"])} for user in users_by_id[app_id]],
+            }
+            for app_id in ordered
+        ]
 
 
 def advisory_variable_reference_warning(graph_text: str | None) -> str | None:

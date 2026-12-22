@@ -39,6 +39,7 @@ from controllers.console.app import workflow_node_output_inspector as ctrl
 from graphon.enums import WorkflowExecutionStatus
 from models import App, AppMode
 from models.model import IconType
+from repositories.agent.runtime_repository import WorkflowAgentBindingResolver
 from services.workflow.inspector_events import InspectorMessage
 from services.workflow.node_output_inspector_service import (
     NodeOutputInspectorError,
@@ -475,7 +476,7 @@ def test_read_node_detail_closes_its_session(
                 raise NodeOutputInspectorError("node_not_in_workflow_run", "missing")
             return _node_view(node_id=node_id)
 
-    service = ProbingService()
+    service = ProbingService(binding_resolver=WorkflowAgentBindingResolver(sqlite_session_factory))
 
     if fails:
         with pytest.raises(NodeOutputInspectorError):

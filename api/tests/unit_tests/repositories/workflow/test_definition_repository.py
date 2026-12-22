@@ -461,7 +461,7 @@ def test_publishing_and_replacing_triggers_updates_the_active_version_atomically
         _, draft = repository.validation_state(CONTEXT, "app-1")
         assert draft is not None
         config = prepare_publication(draft)
-        with repository.publication(CONTEXT, "app-1", draft) as transaction:
+        with repository.publication(CONTEXT, "app-1", draft, WorkflowKind.STANDARD) as transaction:
             version = publish_workflow(
                 transaction,
                 config,
@@ -478,7 +478,7 @@ def test_publishing_and_replacing_triggers_updates_the_active_version_atomically
         row.graph = '{"nodes": [], "edges": []}'
     _, draft = repository.validation_state(CONTEXT, "app-1")
     assert draft is not None
-    with repository.publication(CONTEXT, "app-1", draft) as transaction:
+    with repository.publication(CONTEXT, "app-1", draft, WorkflowKind.STANDARD) as transaction:
         publish_workflow(
             transaction,
             prepare_publication(draft),
