@@ -17161,10 +17161,15 @@ Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/rbac/access-policies/{policy_id}/copy
+**Copy a permission set**
+
+A built-in's name and description are saved in `language`, or English if omitted.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| language | query | Localized policy label language | No | string, <br>**Available values:** "en", "ja", "zh" |
 | policy_id | path |  | Yes | string (uuid) |
 
 #### Responses

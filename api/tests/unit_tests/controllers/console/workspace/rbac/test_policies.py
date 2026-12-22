@@ -62,6 +62,40 @@ def test_access_policy_write_contracts(
     assert response["$ref"] == "#/components/schemas/AccessPolicy"
 
 
+@pytest.mark.parametrize("language", ["en", "ja", "zh", None])
+def test_access_policy_copy_forwards_documented_language(
+    console_schema: dict[str, object],
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    language: str | None,
+) -> None:
+    operation = _object_at(console_schema, "paths", "/workspaces/current/rbac/access-policies/{policy_id}/copy", "post")
+    parameters = operation["parameters"]
+    assert isinstance(parameters, list)
+    [documented] = [parameter for parameter in parameters if parameter["in"] == "query"]
+    assert documented["name"] == "language"
+    assert not documented.get("required")
+    assert documented["schema"]["enum"] == ["en", "ja", "zh"]
+
+    domain = build_rbac_domain(sqlite_session_factory, monkeypatch)
+    domain.transport.response = {"id": "copy", "resource_type": "app", "name": "コンテンツ編集 copy"}
+    monkeypatch.setattr(policies, "application_services", lambda: domain)
+    policy_id = UUID("00000000-0000-0000-0000-000000000001")
+    with app.test_request_context(method="POST", query_string={"language": language} if language else None):
+        response, status = unwrap(policies.RBACAccessPolicyCopyApi.post)(
+            policies.RBACAccessPolicyCopyApi(), RequestContext("request", None, "actor", "workspace"), policy_id
+        )
+
+    assert status == 201
+    assert response["name"] == "コンテンツ編集 copy"
+    sent = domain.transport.only_request
+    assert sent.method == "POST"
+    assert sent.params is not None
+    assert sent.params["id"] == str(policy_id)
+    assert sent.params.get("language") == language
+
+
 @pytest.mark.parametrize("target", ["roles", "access-policies", "apps", "datasets", "agents"])
 def test_delete_response_matches_exported_schema(
     console_schema: dict[str, object],

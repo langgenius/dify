@@ -7767,7 +7767,9 @@ export type PostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyData = {
   path: {
     policy_id: string
   }
-  query?: never
+  query?: {
+    language?: 'en' | 'ja' | 'zh'
+  }
   url: '/workspaces/current/rbac/access-policies/{policy_id}/copy'
 }
 
