@@ -8,6 +8,7 @@ import ManageCustomModelCredentials from '@/app/components/header/account-settin
 import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import { modelCredentialDialog } from '../model-modal/handle'
+import { CredentialForm } from '../model-modal/lazy-form'
 
 type ProviderSummary = ModelProviderSummaryResponse | ModelProvider
 
@@ -23,6 +24,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       : !!provider.custom_configuration.custom_models?.length
 
   const handleAddClick = async () => {
+    CredentialForm.preload()
     const detail = await loadProviderDetail()
     if (!detail) return
 

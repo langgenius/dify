@@ -161,7 +161,7 @@ describe('Saving credentials from load balancing', () => {
       const dialog = await screen.findByRole('dialog', {
         name: 'modelProvider.modelProvider.auth.addModelCredential',
       })
-      await user.type(within(dialog).getByPlaceholderText('Enter API key'), 'test-api-key')
+      await user.type(await within(dialog).findByPlaceholderText('Enter API key'), 'test-api-key')
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.save' }))
 
       const create =

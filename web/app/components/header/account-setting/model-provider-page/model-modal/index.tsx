@@ -24,7 +24,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
-  DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
 import { memo, useCallback, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
@@ -46,6 +45,7 @@ import { useLanguage } from '../hooks'
 import CredentialSelector from '../model-auth/credential-selector'
 import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
 import { modelTypeFormat } from '../utils'
+import { CredentialDialogTitle } from './loading'
 
 type ModelModalProps = {
   provider: ModelProvider
@@ -210,23 +210,6 @@ const ModelModal = ({
     credential,
   ])
 
-  const modalTitle = useMemo(() => {
-    let label: string = t(($) => $['modelProvider.auth.apiKeyModal.title'], { ns: 'modelProvider' })
-
-    if (
-      mode === ModelModalModeEnum.configCustomModel ||
-      mode === ModelModalModeEnum.addCustomModelToModelList
-    )
-      label = t(($) => $['modelProvider.auth.addModel'], { ns: 'modelProvider' })
-    if (mode === ModelModalModeEnum.configModelCredential) {
-      if (credential)
-        label = t(($) => $['modelProvider.auth.editModelCredential'], { ns: 'modelProvider' })
-      else label = t(($) => $['modelProvider.auth.addModelCredential'], { ns: 'modelProvider' })
-    }
-
-    return <DialogTitle>{label}</DialogTitle>
-  }, [t, mode, credential])
-
   const modalDesc = useMemo(() => {
     if (providerFormSchemaPredefined) {
       return (
@@ -292,14 +275,33 @@ const ModelModal = ({
     mode === ModelModalModeEnum.configCustomModel
       ? [...modelNameAndTypeFormSchemas, ...formSchemas]
       : formSchemas
+  // Keep the fields in place while the saved values load. Only the choices that decide which
+  // fields show are filled in, so a schema default is never mistaken for the saved value.
+  const loadingValues = Object.fromEntries(
+    fields
+      .filter(({ type }) => type === FormTypeEnum.radio || type === FormTypeEnum.select)
+      .map(({ variable }) => [variable, formValues[variable]]),
+  )
   const notAllowCustomCredential = provider.allow_custom_token === false
   const isOfficialOpenAIProvider =
     provider.provider === ModelProviderQuotaGetPaid.OPENAI || provider.provider === 'openai'
+  const authFormSchemas = fields.map((formSchema) => ({
+    ...formSchema,
+    name: formSchema.variable,
+    showRadioUI: formSchema.type === FormTypeEnum.radio,
+    ...(isOfficialOpenAIProvider && formSchema.variable === 'api_protocol'
+      ? {
+          description: t(($) => $['modelProvider.auth.openAIResponsesAPITip'], {
+            ns: 'modelProvider',
+          }),
+        }
+      : {}),
+  })) as FormSchema[]
 
   return (
     <>
       <DialogHeader>
-        {modalTitle}
+        <CredentialDialogTitle mode={mode} credential={credential} />
         {modalDesc}
         {modalModel}
         <DialogHeaderCloseButton
@@ -323,9 +325,21 @@ const ModelModal = ({
             <div className="ms-2 h-px grow bg-linear-to-r from-divider-regular to-background-gradient-mask-transparent rtl:bg-linear-to-l" />
           </div>
         )}
-        {isLoading && (
+        {isLoading && !showCredentialForm && (
           <div className="mt-3 flex items-center justify-center">
             <LoadingPlaceholder />
+          </div>
+        )}
+        {isLoading && showCredentialForm && (
+          <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
+            <div aria-hidden inert className="animate-pulse motion-reduce:animate-none">
+              <AuthForm
+                disabled
+                formSchemas={authFormSchemas}
+                defaultValues={loadingValues}
+                inputClassName="justify-start"
+              />
+            </div>
           </div>
         )}
         {!isLoading && showCredentialForm && (
@@ -334,22 +348,7 @@ const ModelModal = ({
             id={formId}
             preventDefaultSubmit
             onSubmit={handleSave}
-            formSchemas={
-              fields.map((formSchema) => {
-                return {
-                  ...formSchema,
-                  name: formSchema.variable,
-                  showRadioUI: formSchema.type === FormTypeEnum.radio,
-                  ...(isOfficialOpenAIProvider && formSchema.variable === 'api_protocol'
-                    ? {
-                        description: t(($) => $['modelProvider.auth.openAIResponsesAPITip'], {
-                          ns: 'modelProvider',
-                        }),
-                      }
-                    : {}),
-                }
-              }) as FormSchema[]
-            }
+            formSchemas={authFormSchemas}
             defaultValues={formValues}
             inputClassName="justify-start"
             ref={credentialFormRef}

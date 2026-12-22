@@ -12,13 +12,12 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
-import { lazy, Suspense, useRef } from 'react'
+import { Suspense, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-
-const OpeningSettingModal = lazy(() => import('./modal'))
+import OpeningSettingModal from './modal'
 
 type Props = {
   disabled?: boolean

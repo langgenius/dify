@@ -1,13 +1,12 @@
 'use client'
 
-import { Dialog, DialogBody, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense } from 'react'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { Suspense, useRef } from 'react'
 import { consoleQuery } from '@/service/console'
 import { systemModelDialog } from './handle'
-
-const SystemModelSession = lazy(() => import('./session'))
+import { SystemModelSession } from './lazy-session'
+import { SystemModelLoading } from './loading'
 
 const saveFilter = {
   mutationKey: consoleQuery.workspaces.current.defaultModel.post.mutationKey(),
@@ -16,6 +15,7 @@ const saveFilter = {
 
 export function SystemModelDialog() {
   const queryClient = useQueryClient()
+  const popupRef = useRef<HTMLDivElement>(null)
 
   return (
     <Dialog
@@ -26,14 +26,11 @@ export function SystemModelDialog() {
           details.cancel()
       }}
     >
-      <DialogContent>
-        <Suspense
-          fallback={
-            <DialogBody>
-              <LoadingPlaceholder className="min-h-48" />
-            </DialogBody>
-          }
-        >
+      <DialogContent
+        ref={popupRef}
+        initialFocus={() => SystemModelSession.isLoaded() || popupRef.current}
+      >
+        <Suspense fallback={<SystemModelLoading />}>
           <SystemModelSession />
         </Suspense>
       </DialogContent>

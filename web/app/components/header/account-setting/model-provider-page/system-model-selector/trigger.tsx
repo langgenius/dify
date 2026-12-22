@@ -3,8 +3,10 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemModelDialog } from './handle'
+import { SystemModelSession } from './lazy-session'
 
 type SystemModelTriggerProps = {
   className?: string
@@ -18,6 +20,7 @@ export function SystemModelTrigger({
   isLoading,
 }: SystemModelTriggerProps) {
   const { t } = useTranslation(['modelProvider'])
+  useEffect(() => SystemModelSession.preload(), [])
 
   return (
     <DialogTrigger

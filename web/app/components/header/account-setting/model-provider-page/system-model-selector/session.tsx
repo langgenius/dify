@@ -10,15 +10,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import {
-  DialogBody,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
@@ -29,6 +21,7 @@ import { canConfigureModelsAtom } from '../atoms'
 import { ModelTypeEnum } from '../declarations'
 import { ModelSelector } from '../model-selector'
 import { systemModelDialog } from './handle'
+import { SystemModelFieldsSkeleton, SystemModelHeader } from './loading'
 
 type SystemModelLabelKey =
   | 'modelProvider.systemReasoningModel.key'
@@ -232,18 +225,7 @@ export default function SystemModelSession() {
         })
       }}
     >
-      <DialogHeader>
-        <DialogTitle>
-          {t(($) => $['modelProvider.systemModelSettingsTitle'], { ns: 'modelProvider' })}
-        </DialogTitle>
-        <DialogDescription>
-          {t(($) => $['modelProvider.systemModelSettingsDesc'], { ns: 'modelProvider' })}
-        </DialogDescription>
-        <DialogHeaderCloseButton
-          disabled={isSaving}
-          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        />
-      </DialogHeader>
+      <SystemModelHeader closeDisabled={isSaving} />
       <DialogBody>
         {failedDefaultModelQuery ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-3">
@@ -263,16 +245,7 @@ export default function SystemModelSession() {
             </Button>
           </div>
         ) : isSystemModelLoading ? (
-          <div
-            role="status"
-            aria-label={t(($) => $.loading, { ns: 'common' })}
-            className="flex h-full min-h-48 items-center justify-center"
-          >
-            <span
-              aria-hidden
-              className="i-ri-loader-2-line size-5 animate-spin text-text-tertiary"
-            />
-          </div>
+          <SystemModelFieldsSkeleton />
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">

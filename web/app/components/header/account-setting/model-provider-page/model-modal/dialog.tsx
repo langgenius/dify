@@ -1,15 +1,15 @@
 'use client'
 
 import type { ComponentRef } from 'react'
-import { Dialog, DialogBody, DialogContent } from '@langgenius/dify-ui/dialog'
-import { lazy, Suspense, useRef, useState } from 'react'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Suspense, useRef, useState } from 'react'
 import { modelCredentialDialog } from './handle'
-
-const CredentialForm = lazy(() => import('./index'))
+import { CredentialForm } from './lazy-form'
+import { CredentialDialogLoading } from './loading'
 
 export function ModelCredentialDialog() {
   const form = useRef<ComponentRef<typeof CredentialForm>>(null)
+  const popupRef = useRef<HTMLDivElement>(null)
   const latestSession = useRef(0)
   const [session, setSession] = useState(0)
   return (
@@ -26,15 +26,13 @@ export function ModelCredentialDialog() {
       }}
     >
       {({ payload }) => (
-        <DialogContent className="w-160">
-          <Suspense
-            fallback={
-              <DialogBody>
-                <LoadingPlaceholder className="min-h-48" />
-              </DialogBody>
-            }
-          >
-            {payload && (
+        <DialogContent
+          ref={popupRef}
+          className="w-160"
+          initialFocus={() => CredentialForm.isLoaded() || popupRef.current}
+        >
+          {payload && (
+            <Suspense fallback={<CredentialDialogLoading {...payload} />}>
               <CredentialForm
                 key={session}
                 ref={form}
@@ -45,8 +43,8 @@ export function ModelCredentialDialog() {
                   if (values) payload.onSave?.(payload.credential, values)
                 }}
               />
-            )}
-          </Suspense>
+            </Suspense>
+          )}
         </DialogContent>
       )}
     </Dialog>
