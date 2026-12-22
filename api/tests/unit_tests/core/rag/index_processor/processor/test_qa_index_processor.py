@@ -1,20 +1,25 @@
 import logging
+from collections.abc import Callable
+from itertools import pairwise
+from threading import Event
 from types import SimpleNamespace
 from typing import Any, override
 from unittest.mock import Mock, patch
 
 import pytest
-from flask import Flask
+from flask import Flask, g
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
+from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
 from core.rag.models.document import AttachmentDocument, Document
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs.helper import generate_text_hash
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType, DocumentCreatedFrom
@@ -36,6 +41,36 @@ class _StaticSplitter:
     def split_documents(self, documents: list[Document]) -> list[Document]:
         del documents
         return self._documents
+
+
+class _QAResponses:
+    """Return model responses in mapping order, waiting for formatting to finish between responses."""
+
+    def __init__(self, app: Flask, responses: dict[str, str | RuntimeError]) -> None:
+        self._responses = responses
+        self._previous_chunk = {chunk: previous for previous, chunk in pairwise(responses)}
+        self._finished = {chunk: Event() for chunk in responses}
+        self.completed_chunks: list[str] = []
+        app.teardown_appcontext(self._record_completion)
+
+    def generate(self, tenant_id: str, query: str, document_language: str) -> str:
+        assert tenant_id == "tenant-1"
+        assert document_language == "English"
+        previous = self._previous_chunk.get(query)
+        if previous is not None:
+            assert self._finished[previous].wait(timeout=5), f"Timed out waiting for {previous}"
+        g.qa_source_chunk = query
+        response = self._responses[query]
+        if isinstance(response, RuntimeError):
+            raise response
+        return response
+
+    def _record_completion(self, _error: BaseException | None) -> None:
+        # The formatter has finished writing its QA documents when its app context exits.
+        chunk = g.pop("qa_source_chunk", None)
+        if chunk is not None:
+            self.completed_chunks.append(chunk)
+            self._finished[chunk].set()
 
 
 class TestQAIndexProcessor:
@@ -74,6 +109,23 @@ class TestQAIndexProcessor:
             "mode": "custom",
             "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 10, "separator": "\n"}},
         }
+
+    @pytest.fixture
+    def transform_qa_text(
+        self, processor: QAIndexProcessor, process_rule: dict[str, object], sqlite_session: Session
+    ) -> Callable[[Flask, str], list[Document]]:
+        def transform(app: Flask, text: str) -> list[Document]:
+            source = Document(page_content=text, metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
+            with app.app_context():
+                return processor.transform(
+                    [source],
+                    process_rule=process_rule,
+                    tenant_id="tenant-1",
+                    on_upload_file_created=_ignore_created_file,
+                    session=sqlite_session,
+                )
+
+        return transform
 
     def _rules(self) -> SimpleNamespace:
         segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
@@ -200,6 +252,82 @@ class TestQAIndexProcessor:
 
         assert len(result) == 2
         assert mock_format.call_count == 2
+
+    def test_transform_preserves_source_order_when_workers_finish_in_reverse(
+        self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = Flask(__name__)
+        model = _QAResponses(
+            app,
+            {
+                "Third chunk": "Q1: Apples?\nA1: Third.",
+                "Second chunk": "Q1: Lemons?\nA1: Second.",
+                "First chunk": "Q1: Pears?\nA1: First.\nQ2: Bananas?\nA2: Also first.",
+            },
+        )
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+
+        result = transform_qa_text(app, "First chunk\nSecond chunk\nThird chunk")
+
+        assert model.completed_chunks == ["Third chunk", "Second chunk", "First chunk"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [
+            ("Pears?", "First."),
+            ("Bananas?", "Also first."),
+            ("Lemons?", "Second."),
+            ("Apples?", "Third."),
+        ]
+
+    @pytest.mark.parametrize(
+        "response",
+        [pytest.param(RuntimeError("llm failure"), id="generation-error"), pytest.param("", id="zero-pairs")],
+    )
+    def test_transform_keeps_other_chunks_when_one_yields_no_pairs(
+        self,
+        transform_qa_text: Callable[[Flask, str], list[Document]],
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        response: str | RuntimeError,
+    ) -> None:
+        app = Flask(__name__)
+        model = _QAResponses(
+            app,
+            {
+                "First chunk": "Q1: First?\nA1: Kept first.",
+                "Second chunk": response,
+                "Third chunk": "Q1: Third?\nA1: Kept third.",
+            },
+        )
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+
+        result = transform_qa_text(app, "First chunk\nSecond chunk\nThird chunk")
+
+        assert model.completed_chunks == ["First chunk", "Second chunk", "Third chunk"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [
+            ("First?", "Kept first."),
+            ("Third?", "Kept third."),
+        ]
+        expected_error_count = 1 if isinstance(response, RuntimeError) else 0
+        assert caplog.messages.count("Failed to format qa document") == expected_error_count
+
+    def test_transform_preserves_single_chunk_output(
+        self, transform_qa_text: Callable[[Flask, str], list[Document]], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app = Flask(__name__)
+        model = _QAResponses(app, {"Only chunk": "Q1: Pears?\nA1: First.\nQ2: Apples?\nA2: Second."})
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+
+        result = transform_qa_text(app, "Only chunk")
+
+        assert model.completed_chunks == ["Only chunk"]
+        assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [
+            ("Pears?", "First."),
+            ("Apples?", "Second."),
+        ]
+        assert len({doc.metadata["doc_id"] for doc in result}) == 2
+        for doc in result:
+            assert doc.metadata["dataset_id"] == "dataset-1"
+            assert doc.metadata["document_id"] == "doc-1"
+            assert doc.metadata["doc_hash"] == generate_text_hash(doc.page_content)
 
     def test_load_creates_vectors_for_high_quality_dataset(
         self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session

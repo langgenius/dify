@@ -279,7 +279,7 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
     monkeypatch.setattr(app_service, "build_resource_access_token_cleanup_service", Mock())
     monkeypatch.setattr(app_service, "remove_app_and_related_data_task", Mock())
     retirement = Mock()
-    monkeypatch.setattr(app_service, "WorkflowAgentRetirementService", retirement)
+    monkeypatch.setattr(app_service, "retire_unowned_workflow_agents", retirement)
     monkeypatch.setattr(app_service, "enqueue_agent_resource_collection", Mock())
     features = Mock()
     features.is_webapp_auth_enabled.return_value = False
@@ -290,7 +290,7 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
         _service(sqlite_session_factory).cleanup("target")
     sqlite_session.expire_all()
     assert sqlite_session.get(App, "app") is None
-    assert retirement.retire_unowned.call_args.kwargs["account_id"] is None
+    assert retirement.call_args.kwargs["account_id"] is None
     user.__bool__.assert_not_called()
 
 

@@ -376,7 +376,7 @@ def test_task_repeated_delivery_updates_one_row(
 
 @pytest.mark.usefixtures("sqlite_session_factory")
 def test_task_fences_upload_files_newly_referenced_by_insert_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
-    fenced: list[tuple[str, list[object], list[object]]] = []
+    fenced: list[tuple[str, list[object], list[object], list[object], list[object]]] = []
 
     def record_fence(
         session: Session,
@@ -384,11 +384,21 @@ def test_task_fences_upload_files_newly_referenced_by_insert_and_update(monkeypa
         tenant_id: str,
         previous_payloads: Iterable[object] = (),
         current_payloads: Iterable[object] = (),
+        previous_result_payloads: Iterable[object] = (),
+        current_result_payloads: Iterable[object] = (),
         direct_upload_file_ids: Iterable[str] = (),
     ) -> None:
         assert session.in_transaction()
         assert not list(direct_upload_file_ids)
-        fenced.append((tenant_id, list(previous_payloads), list(current_payloads)))
+        fenced.append(
+            (
+                tenant_id,
+                list(previous_payloads),
+                list(current_payloads),
+                list(previous_result_payloads),
+                list(current_result_payloads),
+            )
+        )
 
     monkeypatch.setattr(
         "tasks.workflow_node_execution_tasks.lock_new_workflow_upload_file_references",
@@ -413,13 +423,13 @@ def test_task_fences_upload_files_newly_referenced_by_insert_and_update(monkeypa
     assert save_workflow_node_execution_task.run(execution_data=first.model_dump(), **task_kwargs)
     assert save_workflow_node_execution_task.run(execution_data=second.model_dump(), **task_kwargs)
 
-    assert [(tenant_id, len(previous), len(current)) for tenant_id, previous, current in fenced] == [
-        (TENANT_ID, 0, 4),
-        (TENANT_ID, 4, 4),
+    assert [(tenant_id, *(len(payloads) for payloads in groups)) for tenant_id, *groups in fenced] == [
+        (TENANT_ID, 0, 1, 0, 3),
+        (TENANT_ID, 1, 1, 3, 3),
     ]
-    inserted_outputs = fenced[0][2][2]
-    previous_outputs = fenced[1][1][2]
-    updated_outputs = fenced[1][2][2]
+    inserted_outputs = fenced[0][4][1]
+    previous_outputs = fenced[1][3][1]
+    updated_outputs = fenced[1][4][1]
     assert isinstance(inserted_outputs, str)
     assert isinstance(previous_outputs, str)
     assert isinstance(updated_outputs, str)

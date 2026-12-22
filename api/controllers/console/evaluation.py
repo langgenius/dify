@@ -100,6 +100,10 @@ class EvaluationFrameworkQuery(BaseModel):
     evaluation_framework: SelectableEvaluationFramework = EvaluationFrameworkEnum.RAGAS
 
 
+class EvaluationTemplateDownloadQuery(BaseModel):
+    locale: str | None = Field(default=None, description="Console display locale for the template help row.")
+
+
 class EvaluationNodeInfoPayload(BaseModel):
     metrics: list[str] = Field(default_factory=list)
 
@@ -687,15 +691,23 @@ def _xlsx_response(content: bytes, filename: str) -> Response:
 
 
 def _evaluation_template_language(account: Account) -> str:
-    """Use the current UI locale when valid, then the saved account language."""
-    cookie_locale = request.cookies.get("locale")
-    return cookie_locale if cookie_locale in languages else get_valid_language(account.interface_language)
+    """Resolve a supported language for the active request and its authenticated account.
+
+    Prefer a supported locale from the page, then a supported cookie locale, and
+    finally the account language or its default.
+    """
+    query = EvaluationTemplateDownloadQuery.model_validate(request.args.to_dict(flat=True))
+    for locale in (query.locale, request.cookies.get("locale")):
+        if locale and locale in languages:
+            return locale
+    return get_valid_language(account.interface_language)
 
 
 @console_ns.route("/<string:evaluate_target_type>/<uuid:evaluate_target_id>/dataset-template/download")
 class EvaluationDatasetTemplateDownloadApi(EvaluationEditionResource):
     @console_ns.expect(console_ns.models[EvaluationConfigPayload.__name__])
     @console_ns.doc(
+        params=query_params_from_model(EvaluationTemplateDownloadQuery),
         produces=[XLSX_MIME_TYPE],
         vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: [XLSX_MIME_TYPE]},
     )
@@ -1161,6 +1173,7 @@ class EvaluationWorkflowAssociatedTargetsApi(EvaluationEditionResource):
 @console_ns.route("/datasets/<uuid:dataset_id>/evaluation/template/download")
 class DatasetEvaluationTemplateDownloadApi(EvaluationEditionResource):
     @console_ns.doc(
+        params=query_params_from_model(EvaluationTemplateDownloadQuery),
         produces=[XLSX_MIME_TYPE],
         vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: [XLSX_MIME_TYPE]},
     )

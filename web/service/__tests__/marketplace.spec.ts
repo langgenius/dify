@@ -1,7 +1,7 @@
 import { ORPCError } from '@orpc/client'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { getRequestErrorMessage } from '../http-error'
-import { marketplaceClient } from '../marketplace'
+import { getRequestErrorMessage } from '@/service/http-error'
+import { marketplaceClient } from '@/service/marketplace'
 
 vi.mock('../client-error', () => ({ reportClientError: vi.fn() }))
 

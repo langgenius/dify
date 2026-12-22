@@ -52,10 +52,10 @@ from controllers.openapi._models import (
     MemberRoleUpdatePayload,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_caller, load_workspace
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
-from libs.oauth_bearer import AuthContext
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from services.account_errors import AccountNotFoundError, AccountRegisterError
@@ -112,7 +112,9 @@ def _context(session: Session, account_id: uuid.UUID, workspace_id: str) -> Cont
     subject, the request's session and its path params, plus the workspace and
     caller these routes' requirements load off the same rows.
     """
-    ctx = Context(AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id})
+    ctx = Context(
+        AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id}, grant_scopes=frozenset()
+    )
     load_workspace(ctx)
     load_caller(ctx)
     return ctx
@@ -364,9 +366,36 @@ def test_invite_happy_path_returns_invite_url_and_member_id(
     invited = account_domain.repository.get(result.member_id)
     assert invited is not None
     assert invited.email == result.email
+    assert result.invite_url is not None
     assert "token=invitation-token" in result.invite_url
     assert "email=new%40example.com" in result.invite_url
     assert result.tenant_id == ws_id
+
+
+def test_invite_with_rbac_adds_an_existing_account_at_once_and_returns_no_link(
+    database_session: Session, account_domain: AccountDomain
+) -> None:
+    ws_id, acct_id, invited_id = str(uuid.uuid4()), uuid.uuid4(), str(uuid.uuid4())
+    _persist_workspace(
+        database_session,
+        ws_id,
+        [(str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True)],
+    )
+    database_session.add(_account(account_id=invited_id, email="existing@example.com"))
+    database_session.commit()
+    account_domain.access.rbac_enabled = True
+    account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+    account_domain.access.builtin_role_id.return_value = "normal-role-id"
+
+    result = openapi_handler(WorkspaceMembersApi.post)(
+        WorkspaceMembersApi(),
+        _context(database_session, acct_id, ws_id),
+        workspace_id=ws_id,
+        body=_invite_body("existing@example.com"),
+    )
+
+    assert isinstance(result, MemberInviteResponse)
+    assert (result.member_id, result.invite_url) == (invited_id, None)
 
 
 @pytest.mark.parametrize(

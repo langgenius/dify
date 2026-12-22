@@ -4,6 +4,7 @@ import type { Role } from '@/models/access-control'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -160,6 +161,7 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
           <SelectValue
             placeholder={t(($) => $['members.selectRole'], { ns: 'workspaceMembers' })}
           />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>

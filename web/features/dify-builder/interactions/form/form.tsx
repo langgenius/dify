@@ -11,6 +11,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -49,7 +50,6 @@ const formatInitialStringValue = (rawValue: unknown) => {
 const normalizeControlValue = (field: FormField, value: unknown): unknown => {
   if (field.type === 'bool' || field.type === 'checkbox')
     return value === true || value === 'on' || value === 'true'
-  if (field.type === 'select') return value == null ? '' : String(value)
   return value
 }
 
@@ -334,10 +334,8 @@ export const InteractionForm = memo(
                 >
                   <SelectLabel>{labelContent}</SelectLabel>
                   <SelectTrigger className="min-w-0">
-                    <SelectValue
-                      className="block truncate"
-                      placeholder={renderText(field.placeholder) || ''}
-                    />
+                    <SelectValue placeholder={renderText(field.placeholder) || ''} />
+                    <SelectIcon />
                   </SelectTrigger>
                   <SelectContent>
                     {!(field.options ?? []).includes('') && (

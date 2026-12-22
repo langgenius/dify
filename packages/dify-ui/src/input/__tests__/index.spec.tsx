@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Form } from '../../form'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Input } from '../index'
 
 describe('Input', () => {
@@ -57,6 +57,18 @@ describe('Input', () => {
       await expect.element(input).toHaveAttribute('data-invalid')
     })
     expect(onFormSubmit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { size: 'sm' as const, height: 24 },
+    { size: 'md' as const, height: 32 },
+    { size: 'lg' as const, height: 36 },
+  ])('should be $height px tall at size $size', async ({ size, height }) => {
+    const screen = await render(<Input size={size} aria-label="Name" />)
+
+    expect(
+      screen.getByRole('textbox', { name: 'Name' }).element().getBoundingClientRect().height,
+    ).toBe(height)
   })
 
   describe('accessibility', () => {

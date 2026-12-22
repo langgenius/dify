@@ -56,7 +56,7 @@ def get_model_audio_mime_type(model_instance: "ModelInstance") -> str | None:
         model_schema = model_instance.get_model_schema()
         audio_type = model_schema.model_properties.get(ModelPropertyKey.AUDIO_TYPE)
     except Exception:
-        logger.debug("Unable to resolve the declared audio type for the TTS model", exc_info=True)
+        logger.debug("TTS model schema unavailable, falling back to audio stream inspection")
         return None
 
     return normalize_audio_mime_type(audio_type)
@@ -89,7 +89,7 @@ def _normalize_reported_mime_type(mime_type: object | None, source: str) -> str 
 
     normalized_mime_type = normalize_audio_mime_type(mime_type)
     if normalized_mime_type is None:
-        raise InvokeBadRequestError(f"TTS provider returned an unsupported {source} MIME type: {mime_type!r}")
+        raise InvokeBadRequestError(f"TTS provider returned an unsupported {source} MIME type")
     return normalized_mime_type
 
 
@@ -115,6 +115,8 @@ def resolve_audio_mime_type(
     runtimes, and therefore takes precedence over schema metadata. Schema
     metadata remains a fallback for old plugins that omit the new field.
     """
+    if not audio:
+        raise InvokeBadRequestError("TTS provider returned empty audio")
     normalized_declared_mime_type = _normalize_reported_mime_type(declared_mime_type, "schema")
     normalized_reported_mime_type = _normalize_reported_mime_type(reported_mime_type, "chunk")
     detected_mime_type = sniff_audio_mime_type(audio)
@@ -194,11 +196,10 @@ def inspect_audio_stream(
             normalized_chunk_mime_type = _normalize_reported_mime_type(chunk_mime_type, "chunk")
             if normalized_chunk_mime_type:
                 if reported_mime_type and reported_mime_type != normalized_chunk_mime_type:
-                    raise InvokeBadRequestError(
-                        "TTS provider changed MIME type within one audio response: "
-                        f"{reported_mime_type} then {normalized_chunk_mime_type}"
-                    )
+                    raise InvokeBadRequestError("TTS provider changed MIME type within one audio response")
                 reported_mime_type = normalized_chunk_mime_type
+            if not chunk:
+                continue
             leading_chunks.append(chunk)
             signature.extend(chunk[: _SIGNATURE_SIZE - len(signature)])
 
@@ -214,10 +215,7 @@ def inspect_audio_stream(
             audio, chunk_mime_type = _extract_audio_chunk(chunk)
             normalized_chunk_mime_type = _normalize_reported_mime_type(chunk_mime_type, "chunk")
             if normalized_chunk_mime_type and normalized_chunk_mime_type != mime_type:
-                raise InvokeBadRequestError(
-                    "TTS provider changed MIME type within one audio response: "
-                    f"{mime_type} then {normalized_chunk_mime_type}"
-                )
+                raise InvokeBadRequestError("TTS provider changed MIME type within one audio response")
             yield audio
 
     return AudioStream(validated_stream(), source=audio_stream, iterator=iterator), mime_type

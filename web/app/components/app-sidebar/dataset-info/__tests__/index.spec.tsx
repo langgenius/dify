@@ -1,8 +1,8 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
@@ -45,9 +45,9 @@ const render = (ui: Parameters<typeof renderWithConsoleQuery>[0]) => {
   })
   queryClient.setQueryData(datasetDetailKey, mockDataset)
   return renderWithConsoleQuery(
-    <DatasetDetailContext.Provider value={{ dataset: mockDataset }}>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset: mockDataset }}>
       {ui}
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     {
       queryClient,
       systemFeatures: { rbac_enabled: mockIsRbacEnabled },
@@ -136,14 +136,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.useCheck.get': (input) => mockCheckIsUsedInApp(input),
       'datasets.byDatasetId.delete': (input) => mockDeleteDataset(input),
+      'datasets.byDatasetId.patch': (input) => mockUpdateDataset(input),
       'rag.pipelines.byPipelineId.exports.get': (input) => mockExportPipeline(input),
     }),
   }
 })
-
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: (...args: unknown[]) => mockUpdateDataset(...args),
-}))
 
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   const trigger = screen.getByRole('button', { name: 'common.operation.more' })
@@ -289,7 +286,7 @@ describe('ActionsMenu', () => {
       await user.type(input, 'Renamed Dataset{Enter}')
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(mockUpdateDataset).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           name: 'Renamed Dataset',
           description: 'Dataset description',

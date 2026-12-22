@@ -70,7 +70,7 @@ export default function SpecificGroupsOrMembers({
                 {t(($) => $['dynamicSelect.error'], { ns: 'common' })}
               </p>
               {onRetrySubjects && (
-                <Button size="small" onClick={onRetrySubjects}>
+                <Button size="sm" onClick={onRetrySubjects}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               )}

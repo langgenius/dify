@@ -18,6 +18,8 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.app.error import (
+    AppDeployUnavailableError,
+    AppInUseError,
     AppNotFoundError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
@@ -60,7 +62,8 @@ from machinery.context import RequestContext
 from models import DatasetPermissionEnum
 from models.account import TenantAccountRole
 from models.model import IconType
-from services.agent.errors import RosterAgentPackageExportFailedError
+from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError, RosterAgentPackageExportFailedError
 from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
@@ -88,7 +91,9 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.knowledge.entities.knowledge_entities import (
     DataSource,
@@ -105,7 +110,6 @@ from services.knowledge.entities.knowledge_entities import (
 
 register_enum_models(console_ns, IconType)
 
-AppListMode = Literal["completion", "chat", "advanced-chat", "workflow", "agent-chat", "agent", "channel", "all"]
 DEFAULT_APP_LIST_MODE: AppListMode = "all"
 APP_LIST_QUERY_ARRAY_FIELDS = ("tag_ids", "creator_ids")
 
@@ -166,10 +170,13 @@ class RecentAppListQuery(BaseModel):
 
 
 class AppListQuery(AppListBaseQuery):
-    pass
+    published: bool | None = Field(
+        default=None,
+        description="Filter workflow and advanced-chat apps by whether they have a published version",
+    )
 
 
-class StarredAppListQuery(AppListBaseQuery):
+class StarredAppListQuery(AppListQuery):
     pass
 
 
@@ -319,6 +326,10 @@ class AppResource(Resource):
     def dispatch_request(self, *args, **kwargs):
         try:
             return super().dispatch_request(*args, **kwargs)
+        except AgentAppNameConflictError as error:
+            raise AgentNameConflictError from error
+        except AgentAppAccessNotReadyError as error:
+            raise AgentAccessNotReadyError from error
         except AppExportAgentNotFoundError as error:
             raise NotFound(str(error)) from error
         except ConsoleAppNotFoundError as error:
@@ -461,6 +472,7 @@ class AppApi(AppResource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @error_responses(AppInUseError, AppDeployUnavailableError)
     @console_account_admission(
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
@@ -469,7 +481,12 @@ class AppApi(AppResource):
         ],
     )
     def delete(self, context: RequestContext, app_id: uuid.UUID):
-        application_services().apps.console.delete(context, str(app_id))
+        try:
+            application_services().apps.console.delete(context, str(app_id))
+        except AppStillDeployedError as error:
+            raise AppInUseError from error
+        except AppDeploymentCheckError as error:
+            raise AppDeployUnavailableError from error
         return "", HTTPStatus.NO_CONTENT
 
 

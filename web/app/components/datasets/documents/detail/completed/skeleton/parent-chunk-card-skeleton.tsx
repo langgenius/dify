@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   SkeletonContainer,
@@ -46,4 +46,4 @@ const ParentChunkCardSkelton = () => {
 
 ParentChunkCardSkelton.displayName = 'ParentChunkCardSkelton'
 
-export default React.memo(ParentChunkCardSkelton)
+export default memo(ParentChunkCardSkelton)

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Switch, SwitchSkeleton } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 const SIZES = ['xs', 'sm', 'md', 'lg'] as const
 

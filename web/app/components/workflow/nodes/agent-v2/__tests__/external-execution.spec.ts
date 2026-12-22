@@ -1,4 +1,5 @@
 import {
+  getExternalAgentCancellationDetails,
   getExternalAgentInvocationId,
   hasExternalWaitReason,
   hasHumanInputWaitReason,
@@ -24,6 +25,31 @@ it('resolves the production and node-debug invocation references without treatin
   expect(
     getExternalAgentInvocationId({ execution_metadata: { agent_log: [{ message_id: 'native' }] } }),
   ).toBeUndefined()
+})
+
+it('reads external cancellation details from execution_metadata.agent_log with legacy process_data fallback', () => {
+  expect(getExternalAgentCancellationDetails({})).toBeUndefined()
+  expect(
+    getExternalAgentCancellationDetails({
+      execution_metadata: { agent_log: { invocation_id: 'inv-1', external_task_id: 'task-1' } },
+    }),
+  ).toBeUndefined()
+  expect(
+    getExternalAgentCancellationDetails({
+      execution_metadata: {
+        agent_log: {
+          invocation_id: 'inv-1',
+          external_task_id: 'task-072',
+          cancel_request_sent: true,
+        },
+      },
+    }),
+  ).toEqual({ externalTaskId: 'task-072' })
+  expect(
+    getExternalAgentCancellationDetails({
+      process_data: { external_agent_cancellation_requested: true },
+    }),
+  ).toEqual({ externalTaskId: undefined })
 })
 
 it('requires both the agent identity and a start time after the binding second for an untracked run', () => {

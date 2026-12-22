@@ -7,12 +7,12 @@ import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadUrl } from '@/utils/download'
 
-type Props = Readonly<{
+type Props = {
   content: string
   downloadLabel?: string
   scanLabel?: string
   triggerLabel?: string
-}>
+}
 
 const prefixEmbedded = 'overview.appInfo.qrcode.title'
 

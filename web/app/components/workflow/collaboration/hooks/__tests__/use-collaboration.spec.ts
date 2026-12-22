@@ -41,15 +41,18 @@ const renderCollaboration = (hook: () => ReturnType<typeof useCollaboration>, en
       createElement(
         QueryWrapper,
         null,
-        createElement(EditorResourceScope, {
-          resource: {
-            kind: 'app',
-            appId: 'app-1',
-            mode: 'workflow',
-            collaborationEnabled: enabled,
+        createElement(
+          EditorResourceScope,
+          {
+            resource: {
+              kind: 'app',
+              appId: 'app-1',
+              mode: 'workflow',
+              collaborationEnabled: enabled,
+            },
           },
-          children: createElement(WorkflowContext, { value: store }, children),
-        }),
+          createElement(WorkflowContext, { value: store }, children),
+        ),
       ),
   })
 }

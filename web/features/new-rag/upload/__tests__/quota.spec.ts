@@ -86,6 +86,7 @@ describe('KnowledgeFS upload quota preflight', () => {
     await expect(getKnowledgeFsUploadQuotaFailure(queryClient)).resolves.toBeUndefined()
   })
 
+  // spec: knowledge-documents/quota-cannot-be-verified
   it('does not interpret unknown vector usage as available capacity', async () => {
     vectorSpace = { size: 0, limit: 10, usage_unknown: true }
 
@@ -94,6 +95,7 @@ describe('KnowledgeFS upload quota preflight', () => {
     )
   })
 
+  // spec: knowledge-documents/quota-cannot-be-verified
   it('reports document quota lookup failure without retrying or querying vector usage', async () => {
     request.mockRejectedValue(new Error('Service unavailable'))
 

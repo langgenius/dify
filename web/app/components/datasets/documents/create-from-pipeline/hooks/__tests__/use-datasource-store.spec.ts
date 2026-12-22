@@ -3,7 +3,7 @@ import type { DataSourceNotionWorkspace, NotionPage } from '@/models/common'
 import type { CrawlResultItem, FileItem } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
 import { act, renderHook } from '@testing-library/react'
-import * as React from 'react'
+import { createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { CrawlStep } from '@/models/datasets'
 import { createDataSourceStore, DataSourceContext } from '../../data-source/store'
@@ -16,7 +16,7 @@ import {
 
 const createWrapper = (store: ReturnType<typeof createDataSourceStore>) => {
   return ({ children }: { children: ReactNode }) =>
-    React.createElement(DataSourceContext.Provider, { value: store }, children)
+    createElement(DataSourceContext.Provider, { value: store }, children)
 }
 
 const fileItem = (id: string, name: string): FileItem => ({

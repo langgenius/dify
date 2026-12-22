@@ -1,21 +1,18 @@
 'use client'
 
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useEffect, useEffectEvent } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   instanceId?: string
   className?: string
   placeholder?: string
@@ -29,9 +26,9 @@ type Props = Readonly<{
   nodesOutputVars?: NodeOutPutVar[]
   availableNodes?: Node[]
   insertVarTipToLeft?: boolean
-}>
+}
 
-const Editor: FC<Props> = ({
+const Editor = ({
   instanceId,
   className,
   placeholder,
@@ -44,10 +41,12 @@ const Editor: FC<Props> = ({
   nodesOutputVars,
   availableNodes = [],
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow'] as const)
 
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
 
   const notifyFocusChange = useEffectEvent((focused: boolean) => {
     onFocusChange?.(focused)
@@ -145,4 +144,4 @@ const Editor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Editor)
+export default memo(Editor)

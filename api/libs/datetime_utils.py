@@ -8,9 +8,13 @@ from zoneinfo import ZoneInfo
 
 
 class _NowFunction(Protocol):
+    @overload
     @abc.abstractmethod
-    def __call__(self, tz: datetime.timezone | None) -> datetime.datetime:
-        pass
+    def __call__(self, tz: None = None) -> datetime.datetime: ...
+
+    @overload
+    @abc.abstractmethod
+    def __call__(self, tz: datetime.tzinfo) -> datetime.datetime: ...
 
 
 # _now_func is a callable with the _NowFunction signature.
@@ -57,6 +61,22 @@ def ensure_naive_utc(dt: datetime.datetime) -> datetime.datetime:
     if dt.tzinfo is None:
         return dt
     return dt.astimezone(datetime.UTC).replace(tzinfo=None)
+
+
+@overload
+def ensure_aware_utc(dt: datetime.datetime) -> datetime.datetime: ...
+@overload
+def ensure_aware_utc(dt: None) -> None: ...
+@overload
+def ensure_aware_utc(dt: datetime.datetime | None) -> datetime.datetime | None: ...
+def ensure_aware_utc(dt: datetime.datetime | None) -> datetime.datetime | None:
+    """A naive value marked as UTC, as databases without zone-aware columns (MySQL, SQLite) return it.
+
+    An aware value is returned as it is; None stays None.
+    """
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=datetime.UTC)
 
 
 @overload

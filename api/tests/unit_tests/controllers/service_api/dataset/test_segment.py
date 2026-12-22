@@ -168,7 +168,9 @@ def test_create_segments_delegates_batch_and_serializes(app: Flask) -> None:
 
     assert status == 200
     assert response["doc_form"] == "text_model"
-    assert response["data"][0]["content"] == "content"
+    created = response["data"]
+    assert isinstance(created, list)
+    assert created[0]["content"] == "content"
     assert segments.create_segments.call_args.kwargs["values"] == [{"content": "content"}]
 
 

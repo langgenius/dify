@@ -1,4 +1,4 @@
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { ImageFile } from '@/types/app'
 import { useState } from 'react'
 import { ALLOW_FILE_EXTENSIONS } from '@/types/app'
@@ -12,7 +12,7 @@ type UploaderProps = {
   disabled?: boolean
 }
 
-const Uploader: FC<UploaderProps> = ({ children, onUpload, closePopover, limit, disabled }) => {
+const Uploader = ({ children, onUpload, closePopover, limit, disabled }: UploaderProps) => {
   const [hovering, setHovering] = useState(false)
   const { handleLocalFileUpload } = useLocalFileUploader({
     limit,

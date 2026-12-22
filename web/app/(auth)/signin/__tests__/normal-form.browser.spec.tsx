@@ -219,3 +219,34 @@ it('does not expose SSO when enforcement has no configured protocol', async () =
     .element(screen.getByRole('button', { name: 'login.withSSO' }))
     .not.toBeInTheDocument()
 })
+
+it('keeps the email but not the password when switching sign-in methods', async () => {
+  const screen = await renderForm({
+    systemFeatures: { enable_email_code_login: true, enable_email_password_login: true },
+  })
+  const email = screen.getByLabelText('login.email')
+
+  await userEvent.fill(email, 'first@example.com')
+  await userEvent.fill(screen.getByLabelText('login.password'), 'secret-password')
+  await userEvent.click(screen.getByRole('button', { name: 'login.useVerificationCode' }))
+  await expect.element(screen.getByLabelText('login.password')).not.toBeInTheDocument()
+  await expect.element(email).toHaveValue('first@example.com')
+
+  await userEvent.fill(email, 'second@example.com')
+  await userEvent.click(screen.getByRole('button', { name: 'login.usePassword' }))
+  await expect.element(screen.getByLabelText('login.password')).toHaveValue('')
+  await expect.element(email).toHaveValue('second@example.com')
+})
+
+it('starts both sign-in methods with the email from the link', async () => {
+  search = 'email=linked%40example.com'
+
+  const screen = await renderForm({
+    systemFeatures: { enable_email_code_login: true, enable_email_password_login: true },
+  })
+
+  await expect.element(screen.getByLabelText('login.email')).toHaveValue('linked@example.com')
+  await userEvent.click(screen.getByRole('button', { name: 'login.useVerificationCode' }))
+  await expect.element(screen.getByLabelText('login.password')).not.toBeInTheDocument()
+  await expect.element(screen.getByLabelText('login.email')).toHaveValue('linked@example.com')
+})

@@ -13,7 +13,6 @@ export function CheckboxIndeterminateDemo() {
       <Field name="grantEditorRole" className="w-full">
         <FieldLabel className="flex items-start gap-2">
           <Checkbox
-            className="mt-0.5"
             checked={grant === true}
             indeterminate={grant === 'mixed'}
             onCheckedChange={setGrant}
@@ -29,7 +28,7 @@ export function CheckboxIndeterminateDemo() {
         </FieldDescription>
       </Field>
       <Button
-        size="small"
+        size="sm"
         disabled={grant === 'mixed'}
         onClick={() => setGrant('mixed')}
         className="ms-6"

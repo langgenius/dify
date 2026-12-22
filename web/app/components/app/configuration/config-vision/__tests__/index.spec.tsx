@@ -8,9 +8,9 @@ import ConfigVision from '../index'
 it('omits vision settings when the model does not support them', () => {
   const store = createFeaturesStore()
   renderWithDebugConfiguration(
-    <FeaturesContext.Provider value={store}>
+    <FeaturesContext value={store}>
       <ConfigVision />
-    </FeaturesContext.Provider>,
+    </FeaturesContext>,
     { isShowVisionConfig: false },
   )
   expect(screen.queryByRole('switch', { name: 'fileUpload.vision.name' })).not.toBeInTheDocument()
@@ -35,9 +35,9 @@ it.each([
       },
     })
     renderWithDebugConfiguration(
-      <FeaturesContext.Provider value={store}>
+      <FeaturesContext value={store}>
         <ConfigVision />
-      </FeaturesContext.Provider>,
+      </FeaturesContext>,
       { isShowVisionConfig: true, isAllowVideoUpload: video },
     )
     const toggle = screen.getByRole('switch', { name: 'fileUpload.vision.name' })

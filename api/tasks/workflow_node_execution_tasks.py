@@ -95,8 +95,8 @@ def save_workflow_node_executions_task(
                     lock_new_workflow_upload_file_references(
                         session,
                         tenant_id=tenant_id,
-                        current_payloads=(
-                            node_execution.inputs,
+                        current_payloads=(node_execution.inputs,),
+                        current_result_payloads=(
                             node_execution.process_data,
                             node_execution.outputs,
                             node_execution.execution_metadata,
@@ -116,9 +116,10 @@ def save_workflow_node_executions_task(
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=tenant_id,
-                    previous_payloads=(inputs, process_data, outputs, execution_metadata),
-                    current_payloads=(
-                        existing.inputs,
+                    previous_payloads=(inputs,),
+                    current_payloads=(existing.inputs,),
+                    previous_result_payloads=(process_data, outputs, execution_metadata),
+                    current_result_payloads=(
                         existing.process_data,
                         existing.outputs,
                         existing.execution_metadata,
@@ -241,8 +242,8 @@ def _save_node_execution(
         )
 
         if existing_execution:
-            previous_payloads = (
-                existing_execution.inputs,
+            previous_payloads = (existing_execution.inputs,)
+            previous_result_payloads = (
                 existing_execution.process_data,
                 existing_execution.outputs,
                 existing_execution.execution_metadata,
@@ -253,8 +254,9 @@ def _save_node_execution(
                 session,
                 tenant_id=tenant_id,
                 previous_payloads=previous_payloads,
-                current_payloads=(
-                    existing_execution.inputs,
+                current_payloads=(existing_execution.inputs,),
+                previous_result_payloads=previous_result_payloads,
+                current_result_payloads=(
                     existing_execution.process_data,
                     existing_execution.outputs,
                     existing_execution.execution_metadata,
@@ -274,8 +276,8 @@ def _save_node_execution(
             lock_new_workflow_upload_file_references(
                 session,
                 tenant_id=tenant_id,
-                current_payloads=(
-                    node_execution.inputs,
+                current_payloads=(node_execution.inputs,),
+                current_result_payloads=(
                     node_execution.process_data,
                     node_execution.outputs,
                     node_execution.execution_metadata,

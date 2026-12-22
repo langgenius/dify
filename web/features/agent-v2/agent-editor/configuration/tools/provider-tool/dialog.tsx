@@ -4,9 +4,10 @@ import type { ToolSettingTarget } from '../types'
 import type { Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentProviderTool } from '@/features/agent-v2/agent-composer/form-state'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
-import SettingBuiltInTool from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
+import { SettingBuiltInToolContent } from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
 import {
   agentComposerToolsAtom,
   agentComposerToolSettingsAtom,
@@ -101,17 +102,27 @@ export function ProviderToolSettingsDialog({
     setRetainedSelection({ target: currentTarget, collection: toolCollection })
   }
 
-  if (!retainedSelection) return null
-
   return (
-    <SettingBuiltInTool
+    <Sheet
       open={isOpen}
-      toolName={retainedSelection.target.action.toolName}
-      setting={toolSettings[retainedSelection.target.action.id]}
-      collection={retainedSelection.collection}
-      credentialId={retainedSelection.target.tool.credentialId}
-      onSave={handleSave}
-      onHide={onClose}
-    />
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetainedSelection(null)
+      }}
+    >
+      <SheetContent className="w-105">
+        {retainedSelection && (
+          <SettingBuiltInToolContent
+            toolName={retainedSelection.target.action.toolName}
+            setting={toolSettings[retainedSelection.target.action.id]}
+            collection={retainedSelection.collection}
+            credentialId={retainedSelection.target.tool.credentialId}
+            onSave={handleSave}
+          />
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }

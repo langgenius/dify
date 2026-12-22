@@ -243,7 +243,8 @@ it('closes input preview with its owner and reopens the editable input panel', a
   expect(
     await screen.findByText('datasetPipeline.inputFieldPanel.preview.stepOneTitle'),
   ).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+  const inputPanel = screen.getByRole('region', { name: 'datasetPipeline.inputFieldPanel.title' })
+  await user.click(within(inputPanel).getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() =>
     expect(screen.queryByText('datasetPipeline.inputFieldPanel.title')).not.toBeInTheDocument(),
   )

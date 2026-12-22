@@ -581,12 +581,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
   it.each([false, true])(
     'restores waiting Build actions after refresh with StrictMode=%s',
     async (reactStrictMode) => {
-      const notice: ConversationItem = {
+      const notice = {
         seq: 0,
         at_version: 4,
         kind: 'notice',
         payload: { text: 'The workflow is ready on the canvas.' },
-      }
+      } satisfies ConversationItem
       const waiting = createSessionView({
         actions: [
           { id: 'run_test', kind: 'primary', label: 'Run test' },
@@ -621,7 +621,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       const user = userEvent.setup()
       renderFlow(1, reactStrictMode)
 
-      expect(screen.queryByText(String(notice.payload.text))).not.toBeInTheDocument()
+      expect(screen.queryByText(notice.payload.text)).not.toBeInTheDocument()
       const runTest = await screen.findByRole('radio', { name: 'Run test' })
       await waitFor(() => expect(runTest).toBeEnabled())
       expect(screen.getByRole('radio', { name: 'Revert' })).toBeEnabled()
@@ -816,6 +816,8 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
     'keeps clear blocked across a real unmount and fresh mount after %s',
     async (outcome) => {
       const storageKey = 'dify-builder:v1:workspace-1:user-1:app-1:active-session-id'
+      const cleared = outcome === 'pending settlement'
+      const previousGoal = 'Previous private goal'
       window.sessionStorage.setItem(storageKey, 'session-1')
       const view = createSessionView({
         version: 4,
@@ -829,11 +831,11 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
         seq: 0,
         at_version: 1,
         kind: 'user',
-        payload: { text: 'Previous private goal', turn_id: 'previous-turn' },
+        payload: { text: previousGoal, turn_id: 'previous-turn' },
       }
       mocks.get.mockResolvedValue(view)
       mocks.conversation.mockResolvedValue(conversationPage([previous]))
-      if (outcome === 'lost response') mocks.clear.mockRejectedValue(new TypeError('Offline'))
+      if (!cleared) mocks.clear.mockRejectedValue(new TypeError('Offline'))
       else
         mocks.clear.mockImplementation(async ({ body }) => ({
           session_id: 'session-1',
@@ -847,7 +849,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
         }))
       const user = userEvent.setup()
       const { unmount } = renderFlow()
-      await screen.findByText('Previous private goal')
+      await screen.findByText(previousGoal)
       await user.click(screen.getByRole('button', { name: 'difyBuilder.reset' }))
       await user.click(
         within(screen.getByRole('alertdialog')).getByRole('button', {
@@ -863,8 +865,8 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
         phase: 'unknown',
         clientActionId,
       })
-      if (outcome === 'pending settlement') {
-        expect(screen.queryByText('Previous private goal')).not.toBeInTheDocument()
+      expect(screen.queryByText(previousGoal) !== null).toBe(!cleared)
+      if (cleared) {
         mocks.get.mockResolvedValue({
           ...view,
           version: 5,
@@ -881,12 +883,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
       await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3))
       expect(getComposer()).toBeDisabled()
-      if (outcome === 'pending settlement') {
-        expect(mocks.clear).toHaveBeenCalledOnce()
-      } else {
-        await waitFor(() => expect(mocks.clear).toHaveBeenCalledTimes(2))
-        expect(mocks.clear.mock.calls[1]![0].body.client_action_id).toBe(clientActionId)
-      }
+      const expectedClearActionIds = cleared ? [clientActionId] : [clientActionId, clientActionId]
+      await waitFor(() =>
+        expect(mocks.clear.mock.calls.map(([{ body }]) => body.client_action_id)).toEqual(
+          expectedClearActionIds,
+        ),
+      )
       expect(mocks.create).not.toHaveBeenCalled()
       expect(mocks.action).not.toHaveBeenCalled()
       expect(mocks.message).not.toHaveBeenCalled()
@@ -898,8 +900,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
         phase: 'unknown',
         clientActionId,
       })
-      if (outcome === 'pending settlement')
-        expect(screen.queryByText('Previous private goal')).not.toBeInTheDocument()
+      expect(screen.queryByText(previousGoal) !== null).toBe(!cleared)
     },
   )
 
@@ -1013,12 +1014,12 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
         run_status: 'waiting_confirmation',
         version: 6,
       })
-      const notice: ConversationItem = {
+      const notice = {
         seq: 0,
         at_version: 6,
         kind: 'notice',
         payload: { text: 'The generated workflow is ready.' },
-      }
+      } satisfies ConversationItem
       const reconnect = createControlledEventStream()
       mocks.get.mockImplementation(async (_input: unknown, { signal }: { signal: AbortSignal }) => {
         await Promise.resolve()
@@ -1048,7 +1049,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
 
       await act(async () => finishHistory(conversationPage([notice])))
 
-      expect(screen.queryByText(String(notice.payload.text))).not.toBeInTheDocument()
+      expect(screen.queryByText(notice.payload.text)).not.toBeInTheDocument()
       const runTest = await screen.findByRole('radio', { name: 'Run test' })
       await waitFor(() => expect(runTest).toBeEnabled())
       expect(screen.getByRole('radio', { name: 'Revert' })).toBeEnabled()
@@ -1502,15 +1503,16 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       mocks.action.mockRejectedValue(new TypeError('Response lost'))
       const user = userEvent.setup()
       const { unmount } = renderFlow()
+      await waitFor(() => {
+        const control =
+          operation === 'fix'
+            ? screen.getByRole('button', { name: 'Fix failed run' })
+            : screen.getByRole('radio', { name: 'Keep current task' })
+        expect(control).toBeEnabled()
+      })
       if (operation === 'fix') {
-        await waitFor(() =>
-          expect(screen.getByRole('button', { name: 'Fix failed run' })).toBeEnabled(),
-        )
         await user.click(screen.getByRole('button', { name: 'Fix failed run' }))
       } else {
-        await waitFor(() =>
-          expect(screen.getByRole('radio', { name: 'Keep current task' })).toBeEnabled(),
-        )
         if (operation === 'stop_and_switch_fix')
           await user.click(screen.getByRole('radio', { name: 'Stop and fix' }))
         await user.click(
@@ -1527,7 +1529,7 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       )
       const saved = JSON.parse(window.sessionStorage.getItem(`${storageKey}:control`)!)
       expect(saved.expectedTaskId).toBe('task-1')
-      if (operation !== 'fix') expect(saved.fixIntentId).toBe('intent-1')
+      expect(saved.fixIntentId).toBe(operation === 'fix' ? undefined : 'intent-1')
       unmount()
       mocks.get.mockResolvedValue(
         operation === 'fix'
@@ -1556,9 +1558,13 @@ describe('Dify Builder Build, Edit, and Fix flows', () => {
       renderFlow()
       await waitFor(() => expect(mocks.fixRead).toHaveBeenCalledOnce())
       await waitFor(() => expect(window.sessionStorage.getItem(`${storageKey}:control`)).toBeNull())
-      if (operation === 'fix')
-        expect(await screen.findByRole('radio', { name: 'Keep current task' })).toBeEnabled()
-      else await waitFor(() => expect(getComposer()).toBeEnabled())
+      await waitFor(() => {
+        const control =
+          operation === 'fix'
+            ? screen.getByRole('radio', { name: 'Keep current task' })
+            : getComposer()
+        expect(control).toBeEnabled()
+      })
       expect(mocks.fix).toHaveBeenCalledTimes(operation === 'fix' ? 1 : 0)
       expect(mocks.action).toHaveBeenCalledTimes(operation === 'fix' ? 0 : 1)
       expect(mocks.create).not.toHaveBeenCalled()

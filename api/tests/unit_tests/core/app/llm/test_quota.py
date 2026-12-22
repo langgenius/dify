@@ -27,7 +27,6 @@ from core.entities.provider_configuration import ProviderConfiguration, Provider
 from core.entities.provider_entities import (
     CustomModelConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -38,6 +37,7 @@ from core.hosting_configuration import HostingConfiguration
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.provider_manager import ProviderManager
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel

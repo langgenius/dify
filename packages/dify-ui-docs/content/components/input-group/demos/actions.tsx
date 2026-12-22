@@ -1,28 +1,28 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 const endpoint = 'https://api.dify.ai/v1'
 const defaultVariableName = 'summary'
 
 export function InputGroupActionsDemo() {
-  const [copyCount, setCopyCount] = React.useState(0)
+  const [copied, setCopied] = React.useState(false)
   const [variableName, setVariableName] = React.useState(defaultVariableName)
-  const copied = copyCount > 0
-
-  React.useEffect(() => {
-    if (copyCount === 0) return
-    const timer = window.setTimeout(() => setCopyCount(0), 2000)
-    return () => window.clearTimeout(timer)
-  }, [copyCount])
+  const resetTimeout = useTimeout()
 
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(endpoint)
-      setCopyCount((count) => count + 1)
+      setCopied(true)
+      resetTimeout.start(2000, () => setCopied(false))
     } catch {
       // Clipboard access can be denied in insecure contexts.
     }
@@ -39,7 +39,7 @@ export function InputGroupActionsDemo() {
             readOnly
           />
           <InputGroupAddon align="inline-end">
-            <Button size="small" variant="secondary" onClick={() => void handleCopy()}>
+            <Button size="sm" variant="secondary" onClick={() => void handleCopy()}>
               <span className="inline-grid place-items-center">
                 <span
                   aria-hidden={copied || undefined}
@@ -84,12 +84,12 @@ export function InputGroupActionsDemo() {
             <Menu>
               <MenuTrigger
                 render={
-                  <IconButton
+                  <InputGroupButton
                     aria-label="Output variable actions"
                     className="active:bg-state-base-active data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary"
                   >
                     <span aria-hidden="true" className="i-ri-more-fill size-4" />
-                  </IconButton>
+                  </InputGroupButton>
                 }
               />
               <MenuContent align="end">

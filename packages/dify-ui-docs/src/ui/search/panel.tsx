@@ -1,5 +1,13 @@
 import type { SearchResult, SearchResultGroup } from '../../search/types'
-import { Autocomplete } from '@base-ui/react/autocomplete'
+import {
+  Autocomplete,
+  AutocompleteCollection,
+  AutocompleteGroup,
+  AutocompleteGroupLabel,
+  AutocompleteInput,
+  AutocompleteList,
+  AutocompleteStatus,
+} from '@langgenius/dify-ui/autocomplete'
 import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import * as React from 'react'
@@ -14,7 +22,10 @@ import { SearchResultItem } from './result'
 import { StateMessage } from './state-message'
 
 const suggestions = [
-  { label: 'Get started', pages: ['get-started/overview', 'get-started/installation'] },
+  {
+    label: 'Get started',
+    pages: ['get-started/overview', 'get-started/installation', 'get-started/releases'],
+  },
   {
     label: 'Popular components',
     pages: ['components/button', 'components/dialog', 'components/select', 'components/menu'],
@@ -26,10 +37,10 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
   id: label,
   label,
   meta: '',
-  items: pages.flatMap((key) => {
+  items: pages.map((key): SearchResult => {
     const [section = '', slug = ''] = key.split('/')
     const entry = findNavigationEntry(section, slug)
-    if (!entry) return []
+    if (!entry) throw new Error(`Unknown suggested search page: ${key}`)
     const url = pagePath(entry)
     return {
       id: url,
@@ -37,7 +48,7 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
       kind: 'page',
       title: entry.title,
       excerpt: '',
-    } satisfies SearchResult
+    }
   }),
 }))
 
@@ -64,7 +75,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
   const groups = hasQuery ? (results ?? []) : suggestedGroups
 
   return (
-    <Autocomplete.Root
+    <Autocomplete
       items={groups}
       inline
       open
@@ -83,14 +94,13 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
     >
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-divider-subtle ps-4 pe-3">
         <span aria-hidden="true" className="i-ri-search-line size-5 shrink-0 text-text-tertiary" />
-        <Autocomplete.Input
+        <AutocompleteInput
           ref={inputRef}
           aria-label="Search documentation"
           placeholder="Search components, guides and props"
-          autoComplete="off"
           spellCheck={false}
           enterKeyHint="go"
-          className="h-full min-w-0 flex-1 bg-transparent text-base text-text-primary caret-primary-600 outline-hidden placeholder:text-text-placeholder"
+          className="h-full p-0 text-base"
           onKeyDown={(event) => {
             const item = highlightedRef.current
             if (event.key !== 'Enter' || isComposing(event)) return
@@ -105,14 +115,14 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           className={`flex h-6 shrink-0 items-center rounded-md px-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary active:bg-state-base-active max-sm:h-8 max-sm:px-2 max-sm:system-md-medium max-sm:text-text-accent ${insetFocusRingClassName}`}
         >
           <span className="max-sm:hidden">
-            <Kbd className="h-5 px-1.5">Esc</Kbd>
+            <Kbd>Esc</Kbd>
             <span className="sr-only"> Close search</span>
           </span>
           <span className="sm:hidden">Cancel</span>
         </DialogClose>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-        <Autocomplete.Status className="sr-only">{status}</Autocomplete.Status>
+      <div className="flex min-h-0 flex-1 scroll-pt-7.5 scroll-pb-2 flex-col overflow-y-auto overscroll-contain">
+        <AutocompleteStatus className="sr-only">{status}</AutocompleteStatus>
         {isLoadingSlow && (
           <StateMessage
             icon="i-ri-loader-4-line motion-safe:animate-spin"
@@ -136,16 +146,16 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
             </p>
           </StateMessage>
         )}
-        <Autocomplete.List className="px-2 pb-2 outline-hidden empty:hidden">
+        <AutocompleteList className="max-h-none overflow-visible px-2 pt-0 pb-2 empty:hidden">
           {(group: SearchResultGroup) => (
-            <Autocomplete.Group key={group.id} items={group.items} className="pt-2">
-              <Autocomplete.GroupLabel className="flex min-w-0 items-baseline gap-1.5 px-2 pt-1 pb-1.5 system-xs-medium text-text-tertiary">
+            <AutocompleteGroup key={group.id} items={group.items} className="pt-2">
+              <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5">
                 <span className="truncate">{group.label}</span>
                 {group.meta !== '' && (
                   <span className="shrink-0 text-text-quaternary">{group.meta}</span>
                 )}
-              </Autocomplete.GroupLabel>
-              <Autocomplete.Collection>
+              </AutocompleteGroupLabel>
+              <AutocompleteCollection>
                 {(item: SearchResult) => (
                   <SearchResultItem
                     key={item.id}
@@ -154,10 +164,10 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
                     onNavigate={onNavigate}
                   />
                 )}
-              </Autocomplete.Collection>
-            </Autocomplete.Group>
+              </AutocompleteCollection>
+            </AutocompleteGroup>
           )}
-        </Autocomplete.List>
+        </AutocompleteList>
       </div>
       <div
         aria-hidden="true"
@@ -190,7 +200,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           Open in new tab
         </span>
       </div>
-    </Autocomplete.Root>
+    </Autocomplete>
   )
 }
 

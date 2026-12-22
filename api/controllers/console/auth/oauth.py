@@ -360,7 +360,12 @@ class OAuthCallback(Resource):
         except OAuthRegistrationError as exc:
             return signin_redirect(exc.description)
 
-        target_url = end_user_target or _console_callback_target(result, requested_redirect)
+        target_url = _console_callback_target(result, requested_redirect)
+        if (resume := _end_user_signin_target(end_user_target or "")) is not None:
+            # Preserve the registration outcome while the Console resumes an End User handoff.
+            target_url = _console_callback_target(result, resume)
+        elif end_user_target is not None:
+            target_url = end_user_target
         response = _redirect_with_console_session(result.tokens, target_url)
         if end_user_target is not None and _personal_portal_redirect(end_user_target) is not None:
             session = application_services().web_login_handoff.personal_session(result.tokens.access_token)

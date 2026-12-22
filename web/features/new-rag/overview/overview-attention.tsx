@@ -206,7 +206,7 @@ export function AttentionPanel() {
                     <Button
                       render={<Link href={action.href} />}
                       nativeButton={false}
-                      size="small"
+                      size="sm"
                       tone={issue.severity === 'critical' ? 'destructive' : 'default'}
                       variant={issue.severity === 'critical' ? 'primary' : 'secondary'}
                       className={cn(
@@ -259,7 +259,7 @@ export function AttentionPanel() {
             <Button
               render={<Link href={newKnowledgeDocumentsPath(knowledgeSpaceId)} />}
               nativeButton={false}
-              size="small"
+              size="sm"
               variant="secondary"
             >
               {t(($) => $['overview.viewDocuments'], { ns: 'knowledgeOverview' })}

@@ -19,13 +19,13 @@ from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import WebFormRateLimitExceededError
 from controllers.web.site import WebAppSiteResponse
+from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
-from models.account import TenantStatus
+from models.account import Tenant, TenantStatus
 from models.human_input import RecipientType
 from models.model import App, AppMode, Site
 from services.feature_service import FeatureService
@@ -138,7 +138,7 @@ class HumanInputFormUploadTokenApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_UPLOAD_TOKEN_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        _get_public_form_by_token(HumanInputService(db.engine), form_token)
+        _get_public_form_by_token(HumanInputService(session_factory.get_session_maker()), form_token)
         try:
             token = application_services().human_input_file_uploads.issue_upload_token(form_token)
         except FormNotFoundError as caught_error:
@@ -184,14 +184,11 @@ class HumanInputFormApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_ACCESS_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        service = HumanInputService(db.engine)
+        service = HumanInputService(session_factory.get_session_maker())
         form = _get_public_form_by_token(service, form_token)
 
         service.ensure_form_active(form)
-        app_model, site = _get_app_site_from_form(form)
-        tenant = app_model.tenant(db.session)
-        if tenant is None:
-            raise Forbidden()
+        app_model, site, tenant = _get_app_site_from_form(form)
         inputs = service.resolve_form_inputs(form)
         features = FeatureService.get_features(app_model.tenant_id, exclude_vector_space=True)
 
@@ -251,7 +248,7 @@ class HumanInputFormApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_SUBMIT_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        service = HumanInputService(db.engine)
+        service = HumanInputService(session_factory.get_session_maker())
         form = _get_public_form_by_token(service, form_token)
 
         if (recipient_type := form.recipient_type) is None:
@@ -292,18 +289,19 @@ def _get_public_form_by_token(service: HumanInputService, form_token: str) -> Fo
     return form
 
 
-def _get_app_site_from_form(form: Form) -> tuple[App, Site]:
-    """Resolve App/Site for the form's app and validate tenant status."""
-    app_model = db.session.get(App, form.app_id)
-    if app_model is None or app_model.tenant_id != form.tenant_id:
-        raise NotFoundError("Form not found")
+def _get_app_site_from_form(form: Form) -> tuple[App, Site, Tenant]:
+    """Resolve App, Site, and active Tenant for the form's app."""
+    with session_factory.create_session() as session:
+        app_model = session.get(App, form.app_id)
+        if app_model is None or app_model.tenant_id != form.tenant_id:
+            raise NotFoundError("Form not found")
 
-    site = db.session.scalar(select(Site).where(Site.app_id == app_model.id).limit(1))
-    if site is None:
-        raise Forbidden()
+        site = session.scalar(select(Site).where(Site.app_id == app_model.id).limit(1))
+        if site is None:
+            raise Forbidden()
 
-    tenant = app_model.tenant(db.session)
-    if tenant is None or tenant.status == TenantStatus.ARCHIVE:
-        raise Forbidden()
+        tenant = app_model.tenant(session)
+        if tenant is None or tenant.status == TenantStatus.ARCHIVE:
+            raise Forbidden()
 
-    return app_model, site
+        return app_model, site, tenant

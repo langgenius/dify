@@ -117,7 +117,7 @@ function EmptyAction({
             label={recommendedLabel}
             className="absolute inset-e-0 top-0 z-5"
             cornerClassName="text-util-colors-indigo-indigo-100"
-            labelClassName="-ml-px rounded-tr-xl bg-util-colors-indigo-indigo-100 pr-2"
+            labelClassName="-ms-px rounded-se-xl bg-util-colors-indigo-indigo-100 pe-2"
             textClassName="text-util-colors-indigo-indigo-700"
           />
         </div>

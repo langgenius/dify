@@ -1,10 +1,10 @@
 'use client'
 
 import type { EvaluationMetric, EvaluationResourceProps } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { isCustomMetricConfigured, useEvaluationStore } from '../../store'
 import CustomMetricEditorCard from '../custom-metric-editor'
 import { getToneClasses } from '../metric-selector/utils'
@@ -36,10 +36,10 @@ const CustomMetricCard = ({ resourceType, resourceId, metric }: CustomMetricCard
 
         <div className="flex shrink-0 items-center gap-1">
           {isCustomMetricInvalid && (
-            <Badge className="badge-warning">{t(($) => $['metrics.custom.warningBadge'])}</Badge>
+            <Badge tone="warning">{t(($) => $['metrics.custom.warningBadge'])}</Badge>
           )}
           <Button
-            size="small"
+            size="sm"
             variant="ghost"
             aria-label={t(($) => $['metrics.remove'])}
             className="h-6 w-6 shrink-0 rounded-md p-0 text-text-quaternary opacity-0 transition-opacity group-hover:opacity-100 hover:text-text-secondary focus-visible:opacity-100 pointer-coarse:opacity-100"

@@ -44,7 +44,7 @@ function ModelAuthDropdown({
         render={
           <Button
             className="flex w-full min-w-0 justify-center px-2"
-            size="small"
+            size="sm"
             variant={buttonConfig.variant}
             title={buttonConfig.text}
             loading={loading}
@@ -69,7 +69,7 @@ function ModelAuthDropdown({
             <span className="system-sm-medium text-text-primary">
               {t(($) => $['api.actionFailed'], { ns: 'common' })}
             </span>
-            <Button size="small" variant="secondary" onClick={() => void detailQuery.refetch()}>
+            <Button size="sm" variant="secondary" onClick={() => void detailQuery.refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>

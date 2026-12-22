@@ -1,7 +1,6 @@
 import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { CredentialIcon } from '@/app/components/datasets/common/credential-icon'
 
 type TriggerProps = {
@@ -22,10 +21,13 @@ const Trigger = ({ currentCredential, isOpen }: TriggerProps) => {
       <CredentialIcon avatarUrl={avatar_url ?? undefined} name={name} size={20} />
       <div className="flex grow items-center gap-x-1 overflow-hidden">
         <span className="grow truncate system-md-semibold text-text-secondary">{name}</span>
-        <RiArrowDownSLine className="size-4 shrink-0 text-text-secondary" />
+        <span
+          aria-hidden="true"
+          className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-secondary"
+        />
       </div>
     </div>
   )
 }
 
-export default React.memo(Trigger)
+export default memo(Trigger)

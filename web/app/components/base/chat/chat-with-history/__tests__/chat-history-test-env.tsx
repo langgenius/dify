@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import type { ChatConfig } from '../../types'
 import type { ChatWithHistoryContextValue } from '../context'
 import type { AppData, ConversationItem } from '@/models/share'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useWebAppStore } from '@/context/web-app-context'
 import { AppSourceType } from '@/service/share'
 import { shareQueryKeys } from '@/service/share-queries'
@@ -75,9 +76,12 @@ export function createChatHistoryTestEnvironment({
   }) {
     const value = useChatWithHistory()
     return (
-      <ChatWithHistoryContext.Provider value={{ ...value, isBelowSm: false, ...displayProps }}>
+      <ContextSelectorProvider
+        context={ChatWithHistoryContext}
+        value={{ ...value, isBelowSm: false, ...displayProps }}
+      >
         {children}
-      </ChatWithHistoryContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return {

@@ -1,11 +1,10 @@
-import type { FC } from 'react'
 import type { ImageFile } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 import { TransferMethod } from '@/types/app'
+import ImagePreview from './image-preview'
 
 type ImageListProps = {
   list: ImageFile[]
@@ -16,14 +15,14 @@ type ImageListProps = {
   onImageLinkLoadError?: (imageFileId: string) => void
 }
 
-const ImageList: FC<ImageListProps> = ({
+const ImageList = ({
   list,
   readonly,
   onRemove,
   onReUpload,
   onImageLinkLoadSuccess,
   onImageLinkLoadError,
-}) => {
+}: ImageListProps) => {
   const { t } = useTranslation(['common'])
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
 

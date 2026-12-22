@@ -624,7 +624,7 @@ def test_oauth_returns_through_webapp_signin_with_pkce_handoff(
         query_string={"code": "provider-code", "state": state},
     )
     assert response.status_code == 302
-    assert response.headers["Location"] == f"https://console.example.com{resume}"
+    assert response.headers["Location"] == f"https://console.example.com{resume}&oauth_new_user=false"
     session_query = {key: value for key, value in resume_query.items() if key != "is_end_user"}
     response = client.get(
         "/console/api/login", base_url="https://console.example.com", query_string={**session_query, "mode": "end_user"}
@@ -707,7 +707,12 @@ def test_oauth_personal_portal_handoff_authenticates_profile_on_web_origin(
     resume = urlsplit(response.headers["Location"])
     assert (resume.netloc, resume.path) == ("console.example.com", "/console/signin")
     params = dict(parse_qsl(resume.query))
-    assert params == {"is_end_user": "1", "redirect_url": target or "/my-apps", "code_challenge": CHALLENGE}
+    assert params == {
+        "is_end_user": "1",
+        "redirect_url": target or "/my-apps",
+        "code_challenge": CHALLENGE,
+        "oauth_new_user": "false",
+    }
     with sqlite_session_factory() as session:
         assert session.get_one(Account, ACCOUNT_ID).be_end_user_at is None
     response = client.get(
@@ -825,7 +830,9 @@ def test_concurrent_oauth_attempts_keep_separate_state_and_share_account_session
         )
         assert response.status_code == 302
         assert response.headers["Location"] == (
-            target if modes[index] == "end_user" else "https://console.example.com/apps?oauth_new_user=false"
+            f"{target}&oauth_new_user=false"
+            if modes[index] == "end_user"
+            else "https://console.example.com/apps?oauth_new_user=false"
         )
         assert service.callback_calls[-1].mode == modes[index]
         assert client.get_cookie(cookie, domain="console.example.com") is None
