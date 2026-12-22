@@ -5,8 +5,6 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from threading import Event, Thread
 
-from azure.identity import DefaultAzureCredential
-from azure.keyvault.keys import KeyClient
 from redis.exceptions import LockError, RedisError
 from redis.lock import Lock
 from sqlalchemy.orm import Session, sessionmaker
@@ -16,7 +14,6 @@ from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from libs.credential_cipher import BoundCredentialCipher, CredentialKeyUnavailableError
-from libs.key_providers.deployment_azure import AzureDeploymentKeyBackend
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
 from services.deployment_credential_service import DeploymentCredentialService, DeploymentKeyBackend, DeploymentKeyLease
 
@@ -87,6 +84,11 @@ def build_deployment_credential_service(
     if dify_config.KEY_PROVIDER_TYPE == "local":
         backend = LocalDeploymentKeyBackend(storage)
     elif dify_config.KEY_PROVIDER_TYPE == "azure-keyvault" and dify_config.AZURE_KEYVAULT_VAULT_URL:
+        from azure.identity import DefaultAzureCredential
+        from azure.keyvault.keys import KeyClient
+
+        from libs.key_providers.deployment_azure import AzureDeploymentKeyBackend
+
         backend = AzureDeploymentKeyBackend(
             KeyClient(vault_url=dify_config.AZURE_KEYVAULT_VAULT_URL, credential=DefaultAzureCredential()),
             key_size=dify_config.AZURE_KEYVAULT_KEY_SIZE,
