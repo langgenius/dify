@@ -691,7 +691,7 @@ it('stops saving after an import until the leader holds the new graph', async ()
   const reload = vi.fn<(request: GraphReloadRequest) => void>()
   manager.onGraphReloadRequired(reload)
 
-  expect(manager.requireGraphReload()).toBe(true)
+  expect(manager.requireGraphReload(null)).toBe(true)
   expect(manager.canPersistLocalGraph()).toBe(false)
   expect(manager.canFlushGraphOnPageClose()).toBe(false)
   update('graph_resync_request', {})
@@ -709,8 +709,8 @@ it('ignores a reload that an import overtook', async () => {
   const { manager, state } = await createSession({ nodes: [createNode('old')] })
   const reload = vi.fn<(request: GraphReloadRequest) => void>()
   manager.onGraphReloadRequired(reload)
-  manager.requireGraphReload()
-  manager.requireGraphReload()
+  manager.requireGraphReload(null)
+  manager.requireGraphReload(null)
   const [first, second] = reload.mock.calls.map(([request]) => request)
 
   expect(manager.replaceGraphFromReactFlow(first!)).toBe(false)
@@ -719,16 +719,20 @@ it('ignores a reload that an import overtook', async () => {
 })
 
 it('has the followers take the graph from the leader after an import', async () => {
-  const leader = await createSession({ nodes: [createNode('imported')] })
+  const leader = await createSession({ nodes: [createNode('old')] })
   const { manager, messages, receive } = await createSession({ role: 'follower' })
   receive('graph_update', leader.snapshot())
   expect(manager.canPersistLocalGraph()).toBe(true)
   const asked = messages('graph_resync_request').length
 
-  expect(manager.requireGraphReload()).toBe(true)
+  expect(manager.requireGraphReload(null)).toBe(true)
   expect(manager.canPersistLocalGraph()).toBe(false)
   expect(messages('graph_resync_request')).toHaveLength(asked + 1)
 
+  receive('graph_update', leader.snapshot())
+  expect(manager.canPersistLocalGraph()).toBe(false)
+
+  leader.manager.replaceGraphFromCommittedDraft('app-1', [createNode('imported')], [], 'import-1')
   receive('graph_update', leader.snapshot())
   expect(manager.canPersistLocalGraph()).toBe(true)
 })
@@ -739,7 +743,7 @@ it('hands the duty to reload to a follower that becomes the leader', async () =>
   receive('graph_update', leader.snapshot())
   const reload = vi.fn<(request: GraphReloadRequest) => void>()
   manager.onGraphReloadRequired(reload)
-  manager.requireGraphReload()
+  manager.requireGraphReload(null)
 
   receive('status', { isLeader: true })
 
@@ -751,13 +755,14 @@ it('asks again when a follower lost the lead before its reload finished', async 
   const leader = await createSession({ nodes: [createNode('old')] })
   const { manager, receive, messages } = await createSession({ role: 'follower' })
   receive('graph_update', leader.snapshot())
-  manager.requireGraphReload()
+  manager.requireGraphReload(null)
   receive('status', { isLeader: true })
   const asked = messages('graph_resync_request').length
 
   receive('status', { isLeader: false })
 
   expect(messages('graph_resync_request')).toHaveLength(asked + 1)
+  leader.manager.replaceGraphFromCommittedDraft('app-1', [createNode('imported')], [], 'import-1')
   receive('graph_update', leader.snapshot())
   expect(manager.canPersistLocalGraph()).toBe(true)
 })
@@ -800,7 +805,7 @@ it('has no shared graph to reload without a connection', async () => {
   const { manager, receive } = await createSession({ nodes: [createNode('old')] })
   receive('disconnect', 'transport close')
 
-  expect(manager.requireGraphReload()).toBe(false)
+  expect(manager.requireGraphReload(null)).toBe(false)
 })
 
 it('reloads the new leader from the authoritative graph after transport reconnect', async () => {

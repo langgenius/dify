@@ -228,6 +228,8 @@ export class CollaborationManager {
   private rebuildCrdtOnNextConnect = false
   private reconnectedWithFreshDoc = false
   private awaitingSnapshotImport = false
+  // The import whose graph was replaced: a late snapshot of it is not the one being waited for.
+  private outdatedReplacementId: string | null | undefined
   private graphReloadRequired = false
   private crdtGeneration = 0
   private graphReloadToken = 0
@@ -727,7 +729,9 @@ export class CollaborationManager {
 
   private handleSnapshotImported = (): void => {
     if (!this.awaitingSnapshotImport) return
+    if (this.sharedReplacementId() === this.outdatedReplacementId) return
 
+    this.outdatedReplacementId = undefined
     const shouldBroadcastSnapshot = this.isLeader && this.pendingGraphResyncBroadcast
     this.clearInitialSyncRetry()
     this.refreshGraphSynchronously()
@@ -1031,12 +1035,13 @@ export class CollaborationManager {
 
   /**
    * The saved draft was replaced from outside. The shared graph must not be saved again until it
-   * holds the new one: the leader loads it, the others follow the leader.
+   * holds another than the outdated one: the leader loads it, the others follow the leader.
    * Returns false when there is no shared graph.
    */
-  requireGraphReload(): boolean {
+  requireGraphReload(outdatedReplacementId: string | null): boolean {
     if (!this.doc || !this.hasJoinedRoom || !this.isConnected()) return false
 
+    this.outdatedReplacementId = outdatedReplacementId
     this.crdtTrusted = false
     this.clearInitialSyncRetry()
     this.clearUndoStack()
@@ -2108,6 +2113,7 @@ export class CollaborationManager {
       this.rebuildCrdtOnNextConnect = true
       this.reconnectedWithFreshDoc = false
       this.awaitingSnapshotImport = false
+      this.outdatedReplacementId = undefined
       this.graphReloadRequired = false
       this.pendingInitialSync = false
       this.emitGraphReadyState()

@@ -294,16 +294,17 @@ it('keeps a newer import when the answer to an earlier refresh arrives late', as
   const { current, shownIds, draw } = openEditor()
   server.import(graphOf('older'))
   const late = current().refresh.handleRefreshWorkflowDraft(true)
-  act(() => {
-    current().workflowStore.setState({ draftReplacementId: 'import-newer' })
+  server.import(graphOf('newer'))
+  await act(async () => {
+    await current().refresh.handleRefreshWorkflowDraft(true)
   })
   await draw('mine')
 
   await act(async () => {
-    expect(await late).toBe(false)
+    await late
   })
 
-  expect(shownIds()).toEqual(['first', 'mine'])
+  expect(shownIds()).toEqual(['newer', 'mine'])
   expect(current().workflowStore.getState().isWorkflowDataLoaded).toBe(true)
 })
 

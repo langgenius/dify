@@ -7,7 +7,7 @@ import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { fetchAppWorkflowDraft } from '@/service/workflow'
+import { fetchSettledDraft } from '../fetch-settled-draft'
 import { useDraftReplacedNotice } from './use-draft-replaced-notice'
 import { useWorkflowDraftGraphForCanvas } from './use-workflow-draft-graph-for-canvas'
 
@@ -42,7 +42,6 @@ export const useWorkflowRefreshDraft = () => {
         setIsWorkflowDataLoaded,
         isWorkflowDataLoaded,
         debouncedSyncWorkflowDraft,
-        draftReplacementId: replacementIdBefore,
       } = workflowStore.getState()
 
       if (!notUpdateCanvas) debouncedSyncWorkflowDraft?.cancel?.()
@@ -51,25 +50,22 @@ export const useWorkflowRefreshDraft = () => {
       if (wasLoaded && !options?.shouldApply) setIsWorkflowDataLoaded(false)
       const refreshSequence = ++refreshSequenceRef.current
       setIsSyncingWorkflowDraft(true)
-      return fetchAppWorkflowDraft(appId)
-        .then((response) => {
+      return fetchSettledDraft(appId, workflowStore)
+        .then(({ response, isShown }) => {
           if (options?.shouldApply && !options.shouldApply()) return false
 
           // The canvas may keep its drawing after a refused save, but not after an import.
           const replacementId = response.graph.replacement_id ?? null
           const { draftReplacementId } = workflowStore.getState()
           const isReplaced = replacementId !== draftReplacementId
-          // The canvas took a newer import while this answer was on its way.
-          if (isReplaced && draftReplacementId !== replacementIdBefore) {
-            if (!options?.shouldApply) setIsWorkflowDataLoaded(true)
-            return false
-          }
           // Nobody asked for another drawing here, unlike after a restore in this page.
           if (isReplaced && (notUpdateCanvas || options?.tellIfReplaced))
             showDraftReplacedNotice(replacementId)
           // `shouldApply` marks the reload that the shared graph asked for.
           const isLoadedByLeader =
-            isReplaced && !options?.shouldApply && collaborationManager.requireGraphReload()
+            isReplaced &&
+            !options?.shouldApply &&
+            collaborationManager.requireGraphReload(draftReplacementId)
           if (isLoadedByLeader || (options?.onlyAfterImport && !isReplaced)) {
             setIsWorkflowDataLoaded(true)
             return false
@@ -81,7 +77,7 @@ export const useWorkflowRefreshDraft = () => {
             ) || [],
           )
           // Ensure we have a valid workflow structure with viewport
-          if (!notUpdateCanvas || isReplaced) {
+          if ((!notUpdateCanvas && !isShown) || isReplaced) {
             const graph = getWorkflowDraftGraphForCanvas(response.graph)
             handleUpdateWorkflowCanvas({
               ...graph,

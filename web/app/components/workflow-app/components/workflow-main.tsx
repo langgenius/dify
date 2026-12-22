@@ -44,10 +44,10 @@ import { DifyBuilderNodeDecoration } from '@/features/dify-builder/editor/node-d
 import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
 import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/editor/use-viewport-interaction'
 import { consoleQuery } from '@/service/console'
-import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { useWorkflowDslExport } from '../dsl/use-workflow-dsl-export'
 import { WorkflowDslDialogs } from '../dsl/workflow-dsl-dialogs'
+import { fetchSettledDraft } from '../fetch-settled-draft'
 import { useDraftReplacedNotice } from '../hooks/use-draft-replaced-notice'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
@@ -286,10 +286,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       if (snapshot.generation <= varsUpdateAppliedGenerationRef.current) return
 
       handleWorkflowDataUpdate(snapshot.response)
+      const { draftReplacementId } = workflowStore.getState()
       const replacementId = snapshot.response.graph.replacement_id ?? null
       if (
-        replacementId !== workflowStore.getState().draftReplacementId &&
-        collaborationManager.requireGraphReload()
+        replacementId !== draftReplacementId &&
+        collaborationManager.requireGraphReload(draftReplacementId)
       )
         showDraftReplacedNotice(replacementId)
       varsUpdateAppliedGenerationRef.current = snapshot.generation
@@ -318,7 +319,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         const updateGeneration = ++varsUpdateGenerationRef.current
         const syncRequest = varsUpdateSyncRequestRef.current
         try {
-          const response = await fetchAppWorkflowDraft(appId)
+          const { response } = await fetchSettledDraft(appId, workflowStore)
           const snapshot = { generation: updateGeneration, response, syncRequest }
           if (
             !varsUpdateLatestSuccessfulRef.current ||
@@ -353,7 +354,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
           }
 
           try {
-            const response = await fetchAppWorkflowDraft(appId)
+            const { response } = await fetchSettledDraft(appId, workflowStore)
             const snapshot = { generation: updateGeneration, response, syncRequest }
             if (
               !varsUpdateLatestSuccessfulRef.current ||
@@ -393,10 +394,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
     const unsubscribe = collaborationManager.onWorkflowUpdate(async () => {
       try {
-        const response = await fetchAppWorkflowDraft(appId)
+        const { response, isShown } = await fetchSettledDraft(appId, workflowStore)
         const replacementId = response.graph?.replacement_id ?? null
-        const isReplaced = replacementId !== workflowStore.getState().draftReplacementId
-        if (isReplaced && collaborationManager.requireGraphReload()) {
+        const { draftReplacementId } = workflowStore.getState()
+        const isReplaced = replacementId !== draftReplacementId
+        if (isReplaced && collaborationManager.requireGraphReload(draftReplacementId)) {
           handleWorkflowDataUpdate(response)
           return
         }
@@ -408,7 +410,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         handleWorkflowDataUpdate(response)
 
         // Update workflow canvas (nodes, edges, viewport)
-        if (response.graph)
+        if (response.graph && !isShown)
           handleUpdateWorkflowCanvas({
             ...getWorkflowDraftGraphForCanvas(response.graph),
             replacementId,
