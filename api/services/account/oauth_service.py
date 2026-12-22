@@ -33,6 +33,7 @@ from services.entities.account_oauth_entities import (
 
 _BANNED_ACCOUNT_STATUS = "banned"
 _PENDING_ACCOUNT_STATUS = "pending"
+_UNINITIALIZED_ACCOUNT_STATUS = "uninitialized"
 
 
 class OAuthProviderGateway(Protocol):
@@ -154,19 +155,29 @@ class AccountOAuthService:
         self._integrations.link(account.id, provider=command.provider, open_id=identity.id)
         identity_claim.ensure_owned()
         with self._account_claims.acquire_account(account.id) as account_claim:
+            has_active_workspace = False
             if command.mode == LoginMode.CONSOLE:
                 if self._defer_workspace_creation:
-                    if not self._memberships.has_active_membership(account.id):
+                    has_active_workspace = self._memberships.has_active_membership(account.id)
+                    if not has_active_workspace:
                         account_claim.ensure_owned()
                         self._workspaces.activate_default_workspace(account.id)
                         account_claim.ensure_owned()
                 elif oauth_new_user:
                     self._provision_new_account_workspaces(account.id, account_claim)
                 else:
-                    self._provision_owner_workspace_if_required(account.id, account_claim)
+                    has_active_workspace = self._provision_owner_workspace_if_required(account.id, account_claim)
             if account.status == _PENDING_ACCOUNT_STATUS:
                 account_claim.ensure_owned()
                 self._accounts.activate_pending(account.id, initialized_at=self._now())
+                account_claim.ensure_owned()
+            elif (
+                command.mode == LoginMode.CONSOLE
+                and account.status == _UNINITIALIZED_ACCOUNT_STATUS
+                and has_active_workspace
+            ):
+                account_claim.ensure_owned()
+                self._accounts.activate_uninitialized(account.id, initialized_at=self._now())
                 account_claim.ensure_owned()
 
         identity_claim.ensure_owned()
@@ -209,15 +220,16 @@ class AccountOAuthService:
         self,
         account_id: str,
         account_claim: OAuthAccountClaimLease,
-    ) -> None:
+    ) -> bool:
         if self._memberships.has_active_membership(account_id):
-            return
+            return True
         account_claim.ensure_owned()
         if not self._workspace_policy.is_creation_allowed():
             raise OAuthWorkspaceCreationNotAllowedError
         account_claim.ensure_owned()
         self._workspaces.create_owner_workspace(account_id)
         account_claim.ensure_owned()
+        return False
 
     def _complete_invitation(
         self,
@@ -240,11 +252,16 @@ class AccountOAuthService:
         self._integrations.link(invitation.account_id, provider=command.provider, open_id=identity.id)
         identity_claim.ensure_owned()
         with self._account_claims.acquire_account(invitation.account_id) as account_claim:
-            if not self._memberships.has_active_membership(invitation.account_id):
+            has_active_workspace = self._memberships.has_active_membership(invitation.account_id)
+            if not has_active_workspace:
                 account_claim.ensure_owned()
                 if self._workspace_policy.is_creation_allowed():
                     with suppress(OAuthWorkspaceCreationNotAllowedError):
                         self._workspaces.activate_default_workspace(invitation.account_id)
+                account_claim.ensure_owned()
+            elif invitation.account_status == _UNINITIALIZED_ACCOUNT_STATUS:
+                account_claim.ensure_owned()
+                self._accounts.activate_uninitialized(invitation.account_id, initialized_at=self._now())
                 account_claim.ensure_owned()
         identity_claim.ensure_owned()
         tokens = self._sessions.login(invitation.account_id, ip_address=command.ip_address)

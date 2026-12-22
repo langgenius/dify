@@ -1242,3 +1242,56 @@ def test_end_user_registration_still_respects_registration_policy() -> None:
     with pytest.raises(account_errors.AccountNotFoundError):
         deps.service().login_with_email_code(_email_code_command(mode=LoginMode.END_USER))
     assert deps.accounts_provisioning.account_only_calls == []
+
+
+@pytest.mark.parametrize("defer_workspace_creation", [True, False])
+def test_console_password_login_recovers_uninitialized_account_with_existing_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    deps = Dependencies()
+    deps.accounts.candidates = [_account(status="uninitialized")]
+    deps.workspaces.active = True
+
+    result = deps.service(defer_workspace_creation=defer_workspace_creation).login_with_password(_password_command())
+
+    assert result.tokens == TOKENS
+    assert result.workspace_found is True
+    assert deps.workspaces_provisioning.account_ids == []
+    assert deps.accounts.session_preparations == [
+        (
+            "account-1",
+            AccountSessionPreparation(
+                logged_in_at=LOGIN_TIME,
+                ip_address="127.0.0.1",
+                activate_pending_account=False,
+                activate_uninitialized_account=True,
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize("defer_workspace_creation", [True, False])
+def test_console_email_code_login_recovers_uninitialized_account_with_existing_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    deps = Dependencies()
+    deps.accounts.candidates = [_account(status="uninitialized")]
+    deps.workspaces.active = True
+
+    tokens = deps.service(defer_workspace_creation=defer_workspace_creation).login_with_email_code(
+        _email_code_command()
+    )
+
+    assert tokens == TOKENS
+    assert deps.workspaces_provisioning.account_ids == []
+    assert deps.accounts.session_preparations == [
+        (
+            "account-1",
+            AccountSessionPreparation(
+                logged_in_at=LOGIN_TIME,
+                ip_address="127.0.0.1",
+                activate_pending_account=False,
+                activate_uninitialized_account=True,
+            ),
+        )
+    ]

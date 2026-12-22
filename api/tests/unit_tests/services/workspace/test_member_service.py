@@ -781,6 +781,38 @@ class TestMemberServiceCases:
         account_domain.delivery.send.assert_not_called()
 
     @staticmethod
+    def test_rbac_invite_initializes_uninitialized_account_without_setting_first_workspace(
+        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        account = Account(
+            name="Uninitialized",
+            email="uninitialized@example.com",
+            status=AccountStatus.UNINITIALIZED,
+            initialized_at=None,
+            first_workspace_created_at=None,
+        )
+        sqlite_session.add(account)
+        sqlite_session.commit()
+        account_domain.access.rbac_enabled = True
+        account_domain.access.permission_keys.return_value = {"workspace.member.manage"}
+        account_domain.access.builtin_role_id.return_value = "editor-role-id"
+
+        invitation = account_domain.invitations.invite(
+            RequestContext("request", None, owner_id, workspace_id), account.email, None, "editor"
+        )
+
+        assert (invitation.account_id, invitation.role, invitation.token) == (account.id, "editor", None)
+        assert account_domain.members.get_role(workspace_id, account.id) is not None
+        sqlite_session.expire_all()
+        persisted = sqlite_session.get_one(Account, account.id)
+        assert persisted.status == AccountStatus.ACTIVE
+        assert persisted.initialized_at is not None
+        assert persisted.first_workspace_created_at is None
+        account_domain.delivery.create.assert_not_called()
+        account_domain.delivery.send.assert_not_called()
+
+    @staticmethod
     def test_active_member_is_reported_without_sending_invitation(
         account_domain: AccountDomain, members: tuple[str, str, str]
     ) -> None:
