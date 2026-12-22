@@ -566,7 +566,7 @@ def _update_upload_file_storage_types(
     """Update storage types for successfully migrated upload files."""
 
     with session_factory.begin() as session:
-        result = session.execute(
+        result = session.connection().execute(
             update(UploadFile)
             .where(
                 UploadFile.storage_type == source_storage_type,
