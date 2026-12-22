@@ -104,7 +104,8 @@ class helpers such as `cn()` and `cva()`, it checks props named `*ClassName` and
 suffix when their initializer is a string or an object of strings. A `handleClassName` prop is exempt
 because React Flow places handles by physical side. Strings returned from callbacks such as
 `useMemo`, or held under other names, are not checked; write those classes in the JSX `className`
-instead. Dify UI is migrated without a baseline;
+instead. Object values passed to a prop and the `className` option of a variant function, such as
+`buttonVariants({ className })`, are not checked either. Dify UI is migrated without a baseline;
 existing Web findings use the per-file bulk suppressions described below.
 
 Migrate with scoped `vp lint --fix <paths>` and `vp fmt <paths>`. Autofix also rewrites suppressed
