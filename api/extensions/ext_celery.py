@@ -319,7 +319,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         imports.append("tasks.workflow_draft_var_tasks")
         beat_schedule["workflow_draft_file_cleanup"] = {
             "task": "tasks.workflow_draft_var_tasks.recover_draft_variable_file_cleanup_task",
-            "schedule": timedelta(minutes=5),
+            "schedule": timedelta(minutes=dify_config.WORKFLOW_DRAFT_FILE_CLEANUP_INTERVAL),
         }
     if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
         beat_schedule["log-export-queue-recovery"] = {

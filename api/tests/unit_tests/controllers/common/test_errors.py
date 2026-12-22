@@ -8,6 +8,7 @@ from controllers.common.errors import (
     BlockedFileExtensionError,
     FilenameNotExistsError,
     FileTooLargeError,
+    InternalServerError,
     NoFileUploadedError,
     RemoteFileAccessDeniedError,
     RemoteFileInvalidResponseError,
@@ -18,6 +19,7 @@ from controllers.common.errors import (
     RemoteFileUrlBlockedError,
     TooManyFilesError,
     UnsupportedFileTypeError,
+    raise_unexpected_error,
 )
 from controllers.console import api as console_api
 from controllers.inner_api import api as inner_api
@@ -357,3 +359,22 @@ def test_resource_domain_failures_keep_http_contract(surface: str, kind: str, st
     response = app.test_client().get("/failure")
     assert response.status_code == status
     assert response.json == {"code": code, "status": status, "message": "resource unavailable"}
+
+
+@pytest.mark.parametrize("error", [Forbidden("Access denied"), NoFileUploadedError()])
+def test_unexpected_error_preserves_http_exception(error: Exception) -> None:
+    with pytest.raises(type(error)) as raised:
+        raise_unexpected_error(error, message="Request failed")
+
+    assert raised.value is error
+
+
+def test_unexpected_error_sanitizes_internal_details_and_keeps_cause() -> None:
+    error = RuntimeError("private backend detail")
+    with pytest.raises(InternalServerError) as raised:
+        raise_unexpected_error(error, message="Request failed")
+
+    assert raised.value.__cause__ is error
+    assert raised.value.code == 500
+    assert raised.value.description is not None
+    assert str(error) not in raised.value.description
