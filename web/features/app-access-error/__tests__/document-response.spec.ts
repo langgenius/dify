@@ -136,6 +136,18 @@ describe('WebApp document admission', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['', '/%63hat/code'],
+    ['/dify', '/DIFY/chat/code'],
+    ['/dify', '/%64ify/ch%61t/code'],
+  ])('checks a web app below "%s" that the client router finds at %s', async (basePath, path) => {
+    configuration.NEXT_PUBLIC_BASE_PATH = basePath
+    await gate(request(path))
+    expect(fetchMock.mock.calls[0]?.[0]).toEqual(
+      new URL('http://gateway.internal:8080/api/webapp/access-mode?appCode=code'),
+    )
+  })
+
   it.each([401, 403, 429, 500, 502, 503])(
     'does not disguise upstream %s as not-found',
     async (status) => {

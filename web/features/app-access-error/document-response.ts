@@ -4,7 +4,7 @@ import { isIP } from 'node:net'
 import { env } from '@/env'
 import { isAccessMode } from '@/models/access-control'
 import { parseWebAppAddress } from '@/service/webapp-address'
-import { stripBasePath } from '@/utils/url-path'
+import { getRouterPathname } from '@/utils/url-path'
 import { APP_UNAVAILABLE_PATH } from './document-constants'
 
 const PROXY_SECRET_HEADER = 'x-dify-webapp-proxy-secret'
@@ -62,7 +62,7 @@ const UNAVAILABLE: WebAppDocumentRejection = { status: 503 }
 export async function getWebAppDocumentRejection(
   request: Request,
 ): Promise<WebAppDocumentRejection | undefined> {
-  const pathname = stripBasePath(new URL(request.url).pathname, env.NEXT_PUBLIC_BASE_PATH)
+  const pathname = getRouterPathname(new URL(request.url).pathname, env.NEXT_PUBLIC_BASE_PATH)
   if (pathname === APP_UNAVAILABLE_PATH) return { status: 404 }
 
   const address = parseWebAppAddress(pathname)
@@ -81,7 +81,7 @@ export async function getWebAppDocumentRejection(
       url.search
     )
       return UNAVAILABLE
-    url.searchParams.set('appCode', decodeURIComponent(address.code))
+    url.searchParams.set('appCode', address.code)
     // oxlint-disable-next-line no-restricted-globals -- Pre-render proxy queries the external Gateway preflight URL with strict size, redirect, and timeout bounds.
     const response = await fetch(url, {
       method: 'GET',
