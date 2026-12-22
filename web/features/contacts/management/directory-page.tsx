@@ -304,9 +304,9 @@ export function ContactsDirectoryPage() {
   const removableContactIds = contacts
     .filter((contact) => contact.type !== 'workspace')
     .map((contact) => contact.id)
-  const activeSelectedContactIds = selectedContactIds.filter((id) =>
-    removableContactIds.includes(id),
-  )
+  const activeSelectedContactIds = context.permissions.canManageContacts
+    ? selectedContactIds.filter((id) => removableContactIds.includes(id))
+    : []
 
   useEffect(() => {
     if (platformFilterUnavailable) {
@@ -398,7 +398,7 @@ export function ContactsDirectoryPage() {
       {t(($) => $['directory.title'])}
     </h1>
   )
-  if (!context.permissions.canViewContacts) {
+  if (!context.permissionsLoading && !context.permissions.canViewContacts) {
     return (
       <div className="flex h-full flex-col">
         {stateHeader}
@@ -411,8 +411,8 @@ export function ContactsDirectoryPage() {
     )
   }
 
-  if (context.imCentrallyManaged === undefined) {
-    if (context.imCapabilityError) {
+  if (context.permissionsLoading || context.imCentrallyManaged === undefined) {
+    if (!context.permissionsLoading && context.imCapabilityError) {
       return (
         <div className="flex h-full flex-col">
           {stateHeader}
@@ -708,7 +708,6 @@ export function ContactsDirectoryPage() {
             }
             id={detailsPanelId}
             headingRef={detailsHeadingRef}
-            canManage={context.permissions.canManageContacts}
             removing={removeContacts.isPending}
             onClose={closeDetails}
             onEdit={(contact) => {
@@ -733,116 +732,127 @@ export function ContactsDirectoryPage() {
               })
             : ''}
       </p>
-      <AlertDialog
-        open={removalOpen}
-        onOpenChange={(open) => {
-          if (removeContacts.isPending) return
-          setRemovalError(false)
-          setRemovalOpen(open)
-          if (open) {
-            setRemovalTargetIds([...activeSelectedContactIds])
-            setRemovalContactName(undefined)
-          }
-        }}
-      >
-        {activeSelectedContactIds.length > 0 && (
-          <div className="pointer-events-none absolute inset-s-0 inset-e-0 bottom-6 z-20 flex justify-center px-4">
-            <div className="pointer-events-auto flex flex-col items-center gap-1">
-              <div className="flex items-center gap-1 rounded-[10px] border border-components-actionbar-border-accent bg-components-actionbar-bg-accent p-1 shadow-xl shadow-shadow-shadow-5 backdrop-blur-[5px]">
-                <div className="inline-flex items-center gap-2 py-1 ps-2 pe-3">
-                  <span className="flex size-5 items-center justify-center rounded-md bg-text-accent system-xs-medium text-text-primary-on-surface">
-                    {activeSelectedContactIds.length}
-                  </span>
-                  <span className="system-sm-semibold text-text-accent">
-                    {t(($) => $['directory.selected'])}
-                  </span>
-                </div>
-                <span aria-hidden className="mx-0.5 h-3.5 w-px bg-divider-regular" />
-                <AlertDialogTrigger
-                  render={
+      {context.permissions.canManageContacts && (
+        <>
+          <AlertDialog
+            open={removalOpen}
+            onOpenChange={(open) => {
+              if (removeContacts.isPending) return
+              setRemovalError(false)
+              setRemovalOpen(open)
+              if (open) {
+                setRemovalTargetIds([...activeSelectedContactIds])
+                setRemovalContactName(undefined)
+              }
+            }}
+          >
+            {activeSelectedContactIds.length > 0 && (
+              <div className="pointer-events-none absolute inset-s-0 inset-e-0 bottom-6 z-20 flex justify-center px-4">
+                <div className="pointer-events-auto flex flex-col items-center gap-1">
+                  <div className="flex items-center gap-1 rounded-[10px] border border-components-actionbar-border-accent bg-components-actionbar-bg-accent p-1 shadow-xl shadow-shadow-shadow-5 backdrop-blur-[5px]">
+                    <div className="inline-flex items-center gap-2 py-1 ps-2 pe-3">
+                      <span className="flex size-5 items-center justify-center rounded-md bg-text-accent system-xs-medium text-text-primary-on-surface">
+                        {activeSelectedContactIds.length}
+                      </span>
+                      <span className="system-sm-semibold text-text-accent">
+                        {t(($) => $['directory.selected'])}
+                      </span>
+                    </div>
+                    <span aria-hidden className="mx-0.5 h-3.5 w-px bg-divider-regular" />
+                    <AlertDialogTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          tone="destructive"
+                          className="gap-0.5 px-3"
+                          loading={removeContacts.isPending}
+                        />
+                      }
+                    >
+                      <span aria-hidden className="i-ri-delete-bin-line size-4" />
+                      {t(($) => $['directory.removeSelected'])}
+                    </AlertDialogTrigger>
                     <Button
                       variant="ghost"
-                      tone="destructive"
-                      className="gap-0.5 px-3"
-                      loading={removeContacts.isPending}
-                    />
-                  }
-                >
-                  <span aria-hidden className="i-ri-delete-bin-line size-4" />
-                  {t(($) => $['directory.removeSelected'])}
-                </AlertDialogTrigger>
-                <Button
-                  variant="ghost"
-                  className="px-3"
-                  disabled={removeContacts.isPending}
-                  onClick={() => {
-                    focusDirectory()?.focus()
-                    setSelectedContactIds([])
-                    setRemovalError(false)
-                  }}
-                >
-                  {t(($) => $['directory.cancelSelection'])}
-                </Button>
+                      className="px-3"
+                      disabled={removeContacts.isPending}
+                      onClick={() => {
+                        focusDirectory()?.focus()
+                        setSelectedContactIds([])
+                        setRemovalError(false)
+                      }}
+                    >
+                      {t(($) => $['directory.cancelSelection'])}
+                    </Button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
-        <AlertDialogContent
-          finalFocus={() => focusDirectory(removalTargetIds)}
-          backdropProps={{ forceRender: true }}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {removalContactName
-                ? t(($) => $['directory.removalSingleTitle'], { name: removalContactName })
-                : t(($) => $['directory.removalCountTitle'], { count: removalTargetIds.length })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {removalContactName
-                ? t(($) => $['directory.removalSingleDescription'], { name: removalContactName })
-                : t(($) => $['directory.removalDescription'])}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {removalError && (
-            <AlertDialogBody>
-              <p role="alert" className="system-sm-regular text-text-destructive">
-                {describeRequestError(
-                  removeContacts.error,
-                  t(
-                    ($) =>
-                      $[
-                        removalContactName
-                          ? 'directory.removalSingleFailed'
-                          : 'directory.removalFailed'
-                      ],
-                  ),
-                )}
-              </p>
-            </AlertDialogBody>
+            )}
+            <AlertDialogContent
+              finalFocus={() => focusDirectory(removalTargetIds)}
+              backdropProps={{ forceRender: true }}
+            >
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {removalContactName
+                    ? t(($) => $['directory.removalSingleTitle'], { name: removalContactName })
+                    : t(($) => $['directory.removalCountTitle'], {
+                        count: removalTargetIds.length,
+                      })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {removalContactName
+                    ? t(($) => $['directory.removalSingleDescription'], {
+                        name: removalContactName,
+                      })
+                    : t(($) => $['directory.removalDescription'])}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              {removalError && (
+                <AlertDialogBody>
+                  <p role="alert" className="system-sm-regular text-text-destructive">
+                    {describeRequestError(
+                      removeContacts.error,
+                      t(
+                        ($) =>
+                          $[
+                            removalContactName
+                              ? 'directory.removalSingleFailed'
+                              : 'directory.removalFailed'
+                          ],
+                      ),
+                    )}
+                  </p>
+                </AlertDialogBody>
+              )}
+              <AlertDialogFooter>
+                <AlertDialogCancelButton disabled={removeContacts.isPending}>
+                  {tCommon(($) => $['operation.cancel'])}
+                </AlertDialogCancelButton>
+                <AlertDialogConfirmButton
+                  loading={removeContacts.isPending}
+                  onClick={confirmRemoval}
+                >
+                  {t(($) => $['directory.removeSelected'])}
+                </AlertDialogConfirmButton>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          <ExternalContactDialog
+            contact={editingContact ?? undefined}
+            open={externalDialogOpen}
+            onOpenChange={(open) => {
+              setExternalDialogOpen(open)
+            }}
+            onCreated={openDetails}
+          />
+          {context.imCentrallyManaged && (
+            <PlatformContactPickerDialog
+              open={platformDialogOpen}
+              onOpenChange={setPlatformDialogOpen}
+            />
           )}
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={removeContacts.isPending}>
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={removeContacts.isPending} onClick={confirmRemoval}>
-              {t(($) => $['directory.removeSelected'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <ExternalContactDialog
-        contact={editingContact ?? undefined}
-        open={externalDialogOpen}
-        onOpenChange={(open) => {
-          setExternalDialogOpen(open)
-        }}
-        onCreated={openDetails}
-      />
-      {context.imCentrallyManaged && (
-        <PlatformContactPickerDialog
-          open={platformDialogOpen}
-          onOpenChange={setPlatformDialogOpen}
-        />
+        </>
       )}
     </div>
   )
