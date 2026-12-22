@@ -6,17 +6,22 @@ read, or a graph the console refuses to save, stops a save; publishing stays str
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
-from domain.app_folder.document import APP_FILE, FolderProblem
+from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from domain.app_folder.document import APP_FILE, AppFolder, FolderProblem
+from domain.app_folder.edit_rules import edit_problems
+from services.agent.editing_view import refused_settings
+from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import (
     DRAFT_FOLLOW_UP_FAILED,
     OLDER_DSL_VERSION_WARNING_CODE,
     DslImportWarning,
 )
+from services.entities.dsl_import_status import ImportStatus
 from services.workflow.draft_structure import DraftStructureIssue
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
 
@@ -66,6 +71,8 @@ class FolderIssueCode(StrEnum):
 
 # The console saves a draft with any other graph problem and refuses it at publish.
 _GRAPH_CODES_STOPPING_A_SAVE: Final = frozenset({IssueCode.GRAPH_INVALID, IssueCode.MODE_INCOMPATIBLE})
+
+_REFUSED_VERSIONS: Final = frozenset({ImportStatus.FAILED, ImportStatus.PENDING})
 
 # Every other import warning names something of the app a person must connect.
 _CODE_OF_WARNING: Final = {
@@ -129,3 +136,19 @@ def package_issues(
         for resource, reason in invalid_skills.items()
     ]
     return [*whole, *skills]
+
+
+def problem_issues(problems: Iterable[FolderProblem]) -> list[FolderIssue]:
+    return [FolderIssue.of_problem(problem) for problem in problems]
+
+
+def edit_issues(current: AppFolder, sent: AppFolder) -> list[FolderIssue]:
+    """What ``sent`` changes that a folder may not change; ``current`` is the app's folder with the same Agent names."""
+    return problem_issues(
+        edit_problems(current, sent, accepts_version=_accepts_version, hidden_settings=refused_settings)
+    )
+
+
+def _accepts_version(version: str) -> bool:
+    """Whether an app of this DSL version is saved without asking."""
+    return check_version_compatibility(version, CURRENT_APP_DSL_VERSION) not in _REFUSED_VERSIONS

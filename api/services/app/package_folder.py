@@ -33,7 +33,6 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from domain.app_folder.agent_job import with_settings_once
 from domain.app_folder.agents import (
     with_agent_settings,
@@ -77,8 +76,6 @@ from services.agent.roster_package_entities import (
 from services.agent.roster_package_reader import load_package_yaml
 from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-from services.dsl_version import check_version_compatibility
-from services.entities.dsl_entities import ImportStatus
 
 # A folder as it travels: every file by its path, ``app.yaml`` among them.
 type Folder = Mapping[str, bytes]
@@ -93,7 +90,6 @@ _APP_FORMAT: Final = "dify.app"
 _APP_FORMAT_VERSION: Final = 2
 _TOOLS_KEY: Final = "tools"
 _DIFY_TOOLS_KEY: Final = "dify_tools"
-_REFUSED_VERSION_STATUSES: Final = frozenset({ImportStatus.FAILED, ImportStatus.PENDING})
 # A folder never says which account a tool uses, so a packed tool says it has none.
 _CREDENTIAL_TYPE_KEY: Final = "credential_type"
 _NO_CREDENTIAL: Final = "unauthorized"
@@ -376,11 +372,6 @@ def with_hidden_agent_settings(sent: AppFolder, saved: AppFolder) -> AppFolder:
 def _restored_settings(saved: Mapping[str, Any], sent: Mapping[str, Any]) -> Mapping[str, Any]:
     restored = with_hidden_settings(saved, with_saved_cli_tool_ids(sent, saved))
     return with_new_cli_tool_ids(restored, saved, (str(uuid4()) for _ in repeat(None)))
-
-
-def accepts_version(version: str) -> bool:
-    """Whether an app of this DSL version is saved without asking."""
-    return check_version_compatibility(version, CURRENT_APP_DSL_VERSION) not in _REFUSED_VERSION_STATUSES
 
 
 def unpacked_folder(package: bytes, *, like: AppFolder | None = None) -> AppFolder:

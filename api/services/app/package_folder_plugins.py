@@ -51,6 +51,9 @@ class PluginReport:
     missing: tuple[str, ...]
 
 
+NO_PLUGINS: Final = PluginReport([], ())
+
+
 @dataclass(frozen=True)
 class _App:
     """What a step's plugin depends on beside the step itself."""

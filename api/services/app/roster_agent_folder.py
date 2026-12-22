@@ -13,12 +13,11 @@ from typing import Final, Protocol, override
 from domain.app_folder.agents import unconnected_agent_settings
 from domain.app_folder.comparison import folder_changes
 from domain.app_folder.document import APP_FILE, AppFolder
-from domain.app_folder.edit_rules import edit_problems
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.app_composer import DraftProblems
 from services.agent.dsl_entities import AgentPackage
-from services.agent.editing_view import refused_settings, unconnected_settings
+from services.agent.editing_view import unconnected_settings
 from services.agent.errors import (
     InvalidComposerConfigError,
     InvalidRosterAgentPackageError,
@@ -31,7 +30,6 @@ from services.app.package_folder import (
     ICONS_DIR,
     Folder,
     FolderRefusedError,
-    accepts_version,
     folder_files,
     folder_of_package,
     package_of_folder,
@@ -40,7 +38,7 @@ from services.app.package_folder import (
     unpacked_folder,
     with_hidden_agent_settings,
 )
-from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
+from services.app.package_folder_issues import FolderIssue, FolderIssueCode, edit_issues, package_issues, problem_issues
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
 from services.app.package_folder_rules import unconnected_issues
 from services.app.package_folder_service import CheckedFolder, CurrentFolder, FolderCheck, FolderKind, PackageSave
@@ -135,17 +133,12 @@ class RosterAgentFolder(FolderKind):
         issues: list[FolderIssue] = []
         try:
             edited = read_folder(folder).with_kept_settings(current)
-            issues.extend(
-                FolderIssue.of_problem(problem)
-                for problem in edit_problems(
-                    current, edited, accepts_version=accepts_version, hidden_settings=refused_settings
-                )
-            )
+            issues.extend(edit_issues(current, edited))
             edited = with_hidden_agent_settings(edited, saved_folder)
             packed = package_of_folder(edited)
         except FolderRefusedError as error:
-            refused = [FolderIssue.of_problem(problem) for problem in error.problems]
-            return CheckedFolder(FolderCheck(changes=[], issues=[*issues, *refused]), None, state.token)
+            issues.extend(problem_issues(error.problems))
+            return CheckedFolder(FolderCheck(changes=[], issues=issues), None, state.token)
         issues.extend(unconnected_issues(unconnected_agent_settings(edited, saved_folder, unconnected_settings)))
         validation = self._validator.validate_agent_package(packed.package)
         issues.extend(package_issues(validation.error, validation.invalid_skills, packed.sources))

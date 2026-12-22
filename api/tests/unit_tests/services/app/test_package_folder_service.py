@@ -1428,6 +1428,29 @@ def test_a_linked_step_that_sends_only_a_new_title_keeps_its_agent_and_job() -> 
     assert stored["agent_job"]["human_contacts"] == [{"id": "ann"}]
 
 
+def test_a_key_stays_when_a_linked_agent_that_gives_its_address_was_not_touched() -> None:
+    link = {"binding_type": "roster_agent", "agent_id": "agent-1"}
+    desk = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_binding": link}
+    call = {**_http("typed"), "headers": "", "params": "", "body": {"type": "none", "data": ""}}
+    call["url"] = "{{#desk.text#}}/v1"
+    key = typed_key(call)
+    assert key is not None
+    document = yaml.safe_load(_app_yaml())
+    document["workflow"]["graph"]["nodes"] += [
+        {"id": "desk", "data": desk},
+        {"id": "call", "data": without_typed_key(call)},
+    ]
+    exports = _Exports(folder={**_folder(), APP_FILE: dump_yaml(document)})
+    service = _service(exports, sign_ins=_SignIns(typed_keys={"call": key}))
+    with zipfile.ZipFile(io.BytesIO(service.export_folder(_CONTEXT, _APP_ID).content)) as archive:
+        exported = {name: archive.read(name) for name in archive.namelist()}
+
+    check = service.check_folder(_CONTEXT, _APP_ID, exported)
+
+    assert check.changes == []
+    assert FolderIssueCode.KEY_MISSING not in [issue.code for issue in check.issues]
+
+
 def test_what_is_left_out_is_kept_and_what_is_empty_is_cleared_in_every_part_at_once() -> None:
     variable = {"id": "v1", "name": "HOST", "value_type": "string", "value": "x"}
     saved = yaml.safe_load(_app_yaml())

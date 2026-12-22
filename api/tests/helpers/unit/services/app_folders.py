@@ -2,13 +2,14 @@
 
 from collections.abc import Mapping
 
-from domain.app_folder import agents, comparison, edit_rules
+from domain.app_folder import agents, comparison
 from domain.app_folder.agent_job import with_settings_in_job
-from domain.app_folder.document import JsonMapping
+from domain.app_folder.document import FolderProblem, JsonMapping
 from domain.app_folder.graph import prepare_graph
-from services.agent.editing_view import refused_settings, unconnected_settings
+from services.agent.editing_view import unconnected_settings
 from services.app import package_folder
-from services.app.package_folder import Folder, PackedFolder, accepts_version, folder_files, read_folder
+from services.app.package_folder import Folder, PackedFolder, folder_files, read_folder
+from services.app.package_folder_issues import edit_issues
 from services.workflow.step_schema import NodeStepSchema
 
 
@@ -52,10 +53,9 @@ def folder_changes(before: Folder, after: Folder) -> list[comparison.FolderChang
     return comparison.folder_changes(read_folder(before), read_folder(after))
 
 
-def edit_problems(current: Folder, sent: Folder) -> list[edit_rules.FolderProblem]:
-    return edit_rules.edit_problems(
-        read_folder(current), read_folder(sent), accepts_version=accepts_version, hidden_settings=refused_settings
-    )
+def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
+    issues = edit_issues(read_folder(current), read_folder(sent))
+    return [FolderProblem(issue.path or "", issue.message) for issue in issues]
 
 
 def with_kept_settings(sent: Folder, current: Folder) -> dict[str, bytes]:
