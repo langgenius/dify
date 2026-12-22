@@ -535,10 +535,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             return list(session.scalars(select(App.id).where(App.tenant_id == tenant_id)).all())
 
     @override
-    def find_visible_app(self, app_id: str, tenant_id: str) -> AppSummary | None:
+    def find_visible_app(self, app_id: str, tenant_id: str, *, callable_only: bool) -> AppSummary | None:
         with self._session_factory() as session:
             app = self.get_visible_app_by_id(app_id, session, tenant_id=tenant_id)
-            return app_summary(app) if app is not None else None
+            if app is None or (callable_only and not app.enable_api):
+                return None
+            return app_summary(app)
 
     @override
     def find_visible_apps(self, app_ids: Sequence[str]) -> list[AppSummary]:
@@ -889,11 +891,10 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         *,
         tenant_id: str,
     ) -> App | None:
-        """Find a visible normal app within the admitted tenant."""
-        statement = apply_openapi_gate(
+        """Find a normal app within the admitted tenant, whether its API is on or off."""
+        return session.scalar(
             select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
         )
-        return session.scalar(statement)
 
     @staticmethod
     def find_visible_apps_by_ids(

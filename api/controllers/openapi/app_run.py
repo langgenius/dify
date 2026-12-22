@@ -50,10 +50,10 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
+    APP_API_OR_TESTER,
     EDITOR_ROLES,
     CheckAppAccess,
     CheckAppApiEnabled,
-    CheckJobAppApi,
     CheckRosterAgent,
     CheckScope,
     CheckSubject,
@@ -171,7 +171,7 @@ _TEST_AGENT_GUARDS: Final = roster_agent_guards(
 )
 JOB_GUARDS: Final = (
     CheckSubject(allowed=(AccountSubject, ExternalSsoSubject, ResourceAccessSubject)),
-    CheckJobAppApi(test_agent=_TEST_AGENT_GUARDS),
+    APP_API_OR_TESTER,
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
 )

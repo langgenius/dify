@@ -27,7 +27,6 @@ from controllers.openapi._errors import (
     RunNotFound,
     SecretMaskNotSecret,
     SecretMaskUnknownId,
-    ServiceApiDisabled,
     TestCredentialsNotReady,
     VersionNotFound,
     VersionNotRestorable,
@@ -198,7 +197,7 @@ class AppRunNodeListApi(Resource):
 
 @openapi_ns.route("/apps/<string:app_id>:publish")
 class AppPublishApi(Resource):
-    @error_responses(PaidPlanRequiredError, ServiceApiDisabled)
+    @error_responses(PaidPlanRequiredError)
     @endpoint(
         op="publish.console_app",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,

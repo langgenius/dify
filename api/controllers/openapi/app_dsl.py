@@ -245,10 +245,6 @@ class AppDslExportApi(Resource):
     The auth pipeline resolves the app and its tenant from ``app_id``.  Pass
     ``include_secret=true`` to embed secret environment variable values in
     plaintext and keep tool credential ids; omit it to produce a DSL safe to share.
-
-    Note: the pipeline enforces ``app.enable_api`` for all ``/apps/<app_id>``
-    routes in the openapi group.  Apps with the service API disabled will
-    receive a 403; enable the API in the console first if needed.
     """
 
     @endpoint(

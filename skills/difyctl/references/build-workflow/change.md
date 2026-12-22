@@ -9,7 +9,7 @@ Use this path when the app already exists. It reuses the four phases.
    difyctl get roster_agent --name <name> --json
    ```
 
-   If the app is missing, its Service API may be off (see Limits in `build-workflow.md`). Ask the human for its id.
+   If the app is missing, ask the human for its id.
 
 2. For a Workflow or Chatflow, compare the draft with the live version. `changes` in the release check lists what the draft has that is not live:
 

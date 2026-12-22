@@ -44,4 +44,4 @@ An Agent can also be one step of a Workflow or Chatflow. It is then part of that
 - A draft run paused on a human-input node can't be resumed over difyctl.
 - Trigger-started workflows (webhook, schedule, plugin) can't be run once published; test the draft instead. The test `inputs` stand in for the event: for a webhook, `{"webhook_data": {"headers": {...}, "query_params": {...}, "body": {...}}}`; for a plugin trigger, the event's fields; a schedule trigger needs none.
 - Loop and iteration nodes can't be tested alone; use a full draft run.
-- With a Workflow or Chatflow app's Service API off, difyctl can't find, describe, test, run or publish it. An admin turns it on with `difyctl set service_api --app-id <app_id> --enabled`.
+- With an app's Service API off you can still find, change, test and publish it. `difyctl run` needs it on: an admin turns it on with `difyctl set service_api --app-id <app_id> --enabled`.

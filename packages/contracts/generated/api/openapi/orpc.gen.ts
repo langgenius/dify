@@ -7,7 +7,6 @@ import {
   zExpiredError,
   zInvalidInputError,
   zPaidPlanRequiredError,
-  zServiceApiDisabledError,
   zWorkflowNotActiveError,
 } from './zod.gen.ts'
 import {
@@ -2058,10 +2057,7 @@ export const post25 = oc
   })
   .input(z.object({ body: zPostAppsByAppIdPublishBody, params: zPostAppsByAppIdPublishPath }))
   .output(zPostAppsByAppIdPublishResponse)
-  .errors({
-    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-    service_api_disabled: { status: 403, data: zServiceApiDisabledError },
-  })
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const publish2 = {
   post: post25,

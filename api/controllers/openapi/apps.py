@@ -43,7 +43,6 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.loaders import route_has_workspace
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
-    CheckAppApiEnabled,
     CheckRBACPermission,
     CheckScope,
     CheckSubject,
@@ -110,7 +109,6 @@ class AppDescribeApi(Resource):
         ),
         requirements=(
             CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
-            CheckAppApiEnabled(),
             CheckWorkspaceMember(),
             CheckScope(Scope.APPS_READ),
             CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),

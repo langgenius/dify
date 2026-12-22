@@ -53,10 +53,10 @@ from controllers.openapi.auth.requirements import (
     SET_WEBAPP_ACCESS_OP,
     CheckAppAccess,
     CheckAppApiEnabled,
+    CheckAppApiOrTester,
     CheckAppMode,
     CheckAppQuota,
     CheckDocumentsUploadQuota,
-    CheckJobAppApi,
     CheckKnowledgeRateLimit,
     CheckPluginInstallSetting,
     CheckRBACPermission,
@@ -1685,6 +1685,7 @@ _JOB: dict[Case, Expect] = {
     Case.EE_EXTERNAL_PRIVATE_REFUSED_WEBAPP_AUTH_OFF: ADMIT,
     Case.EE_EXTERNAL_MODE_UNRESOLVED: ADMIT,
     Case.RBAC_ON_DENIED: ADMIT,
+    Case.APP_API_DISABLED: ADMIT,
 }
 
 
@@ -1695,7 +1696,7 @@ _ACCOUNT_READER_APP: dict[Case, Expect] = {
     Case.NON_MEMBER: DENY_NON_MEMBER,
     Case.NON_MEMBER_AND_INSUFFICIENT_SCOPE: DENY_NON_MEMBER,
     Case.LOW_ROLE: ADMIT,
-    Case.APP_API_DISABLED: DENY_API_DISABLED,
+    Case.APP_API_DISABLED: ADMIT,
     Case.UNKNOWN_APP: DENY_UNKNOWN_APP,
     Case.FOREIGN_WORKSPACE_QUERY: ADMIT,
     Case.EE_ACCOUNT_PUBLIC: ADMIT,
@@ -1715,13 +1716,10 @@ _ACCOUNT_EDITOR_APP: dict[Case, Expect] = {
     Case.RBAC_ON_LOW_ROLE: ADMIT,
 }
 
-_ACCOUNT_READER_SETTINGS: dict[Case, Expect] = {**_ACCOUNT_READER_APP, Case.APP_API_DISABLED: ADMIT}
-_ACCOUNT_EDITOR_SETTINGS: dict[Case, Expect] = {**_ACCOUNT_EDITOR_APP, Case.APP_API_DISABLED: ADMIT}
-
 DENY_NEEDS_WEBAPP_EE = Expect(403, WebAppAccessRequiresEE.description)
 
 _WEBAPP_ACCESS_EDITOR: dict[Case, Expect] = {
-    **_ACCOUNT_EDITOR_SETTINGS,
+    **_ACCOUNT_EDITOR_APP,
     Case.MEMBER: DENY_NEEDS_WEBAPP_EE,
     Case.APP_API_DISABLED: DENY_NEEDS_WEBAPP_EE,
     Case.FOREIGN_WORKSPACE_QUERY: DENY_NEEDS_WEBAPP_EE,
@@ -1802,19 +1800,19 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "app_create.workflow": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "node_types.list": dict(_ANY_BEARER),
     "app_workflow.node_run.workflow": dict(_ACCOUNT_EDITOR_APP),
-    "app_info.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
-    "app_info.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "service_api.describe": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "service_api.set": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "webapp.describe.workflow": dict(_ACCOUNT_READER_SETTINGS),
-    "webapp.set.workflow": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "webapp.reset": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "app_info.describe.workflow": dict(_ACCOUNT_READER_APP),
+    "app_info.set.workflow": dict(_ACCOUNT_EDITOR_APP),
+    "service_api.describe": dict(_ACCOUNT_EDITOR_APP),
+    "service_api.set": dict(_ACCOUNT_EDITOR_APP),
+    "webapp.describe.workflow": dict(_ACCOUNT_READER_APP),
+    "webapp.set.workflow": dict(_ACCOUNT_EDITOR_APP),
+    "webapp.reset": dict(_ACCOUNT_EDITOR_APP),
     "webapp_access.describe": dict(_WEBAPP_ACCESS_EDITOR),
     "apps.describe": dict(_ACCOUNT_READER_APP),
-    "apps.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "app_api_keys.list": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "app_api_keys.create": dict(_ACCOUNT_EDITOR_SETTINGS),
-    "app_api_keys.delete": dict(_ACCOUNT_EDITOR_SETTINGS),
+    "apps.delete": dict(_ACCOUNT_EDITOR_APP),
+    "app_api_keys.list": dict(_ACCOUNT_EDITOR_APP),
+    "app_api_keys.create": dict(_ACCOUNT_EDITOR_APP),
+    "app_api_keys.delete": dict(_ACCOUNT_EDITOR_APP),
     "app_dsl.export": dict(_ACCOUNT_EDITOR_APP),
     "app_package.export": dict(_ACCOUNT_EDITOR_APP),
     "app_package.check": dict(_ACCOUNT_EDITOR_APP),
@@ -1841,6 +1839,7 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "human_input_form.get": {**_DUAL_SUBJECT_RUN, Case.RBAC_ON_DENIED: ADMIT},
     "files.upload": {
         **_DUAL_SUBJECT_RUN,
+        Case.APP_API_DISABLED: ADMIT,
         Case.RBAC_ON_DENIED: ADMIT_NO_RBAC_PERMISSION,
     },
     "permitted_external.list": {
@@ -1947,7 +1946,6 @@ _REQ_DSL_WORKSPACE = (
 )
 _REQ_DSL_APP = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_READ),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp())),
@@ -1955,7 +1953,6 @@ _REQ_DSL_APP = (
 )
 _REQ_PACKAGE_READ = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.APPS_READ),
@@ -1964,7 +1961,6 @@ _REQ_PACKAGE_READ = (
 )
 _REQ_PACKAGE_WRITE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1973,7 +1969,6 @@ _REQ_PACKAGE_WRITE = (
 )
 _REQ_APP_DESCRIBE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_READ),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())),
@@ -1988,7 +1983,6 @@ _REQ_RUN = (
 _REQ_RUN_FORM = (*_REQ_RUN, CheckFormSurface())
 _REQ_RELEASE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -1997,7 +1991,6 @@ _REQ_RELEASE = (
 )
 _REQ_VERSION_READ = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.APPS_READ),
@@ -2006,7 +1999,6 @@ _REQ_VERSION_READ = (
 )
 _REQ_ENV_WRITE = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.WORKSPACE_WRITE),
@@ -2015,7 +2007,6 @@ _REQ_ENV_WRITE = (
 )
 _REQ_RUN_HISTORY = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckAppMode(_auth_matrix_AppMode.WORKFLOW, _auth_matrix_AppMode.ADVANCED_CHAT),
     CheckScope(Scope.APPS_READ),
@@ -2023,7 +2014,6 @@ _REQ_RUN_HISTORY = (
 )
 _REQ_DRAFT_RUN = (
     CheckSubject(allowed=_ACCOUNT),
-    CheckAppApiEnabled(),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
     CheckRBACPermission(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())),
@@ -2032,7 +2022,7 @@ _REQ_DRAFT_RUN = (
 
 
 def _draft_req(mode: _auth_matrix_AppMode) -> tuple[Requirement, ...]:
-    return (*_REQ_DRAFT_RUN[:3], CheckAppMode(mode), *_REQ_DRAFT_RUN[3:])
+    return (*_REQ_DRAFT_RUN[:2], CheckAppMode(mode), *_REQ_DRAFT_RUN[2:])
 
 
 _REQ_NODE_TYPES: tuple[Requirement, ...] = ()
@@ -2044,9 +2034,17 @@ _REQ_APP_CREATE = (
     CheckWorkspaceRole(_EDITOR_UP),
     CheckAppQuota(),
 )
+_REQ_AGENT_TEST = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.APPS_RUN),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentBehindApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
 _REQ_FILES = (
     CheckSubject(allowed=_ACCOUNT_OR_EXTERNAL),
-    CheckAppApiEnabled(),
+    CheckAppApiOrTester(test_app=_REQ_DRAFT_RUN, test_agent=_REQ_AGENT_TEST),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
     CheckAppAccess(),
@@ -2145,14 +2143,6 @@ def _settings_req(
     return (*base, CheckWorkspaceRole(roles)) if roles is not None else base
 
 
-_REQ_AGENT_TEST = (
-    CheckSubject(allowed=_ACCOUNT),
-    CheckWorkspaceMember(),
-    CheckRosterAgent(),
-    CheckScope(Scope.APPS_RUN),
-    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentBehindApp())),
-    CheckWorkspaceRole(_EDITOR_UP),
-)
 _REQ_AGENT_PACKAGE_READ = (
     CheckSubject(allowed=_ACCOUNT),
     CheckWorkspaceMember(),
@@ -2195,7 +2185,7 @@ _REQ_AGENT_PACKAGE_WRITE = (
 )
 _RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
-    CheckJobAppApi(test_agent=_REQ_AGENT_TEST),
+    CheckAppApiOrTester(test_app=_REQ_DRAFT_RUN, test_agent=_REQ_AGENT_TEST),
     CheckWorkspaceMember(),
     CheckScope(Scope.APPS_RUN),
 )
@@ -2847,8 +2837,8 @@ def _(requirement: CheckWorkspaceRole) -> object:
 
 
 @_config.register
-def _(requirement: CheckJobAppApi) -> object:
-    return tuple(map(_canonical, requirement.test_agent))
+def _(requirement: CheckAppApiOrTester) -> object:
+    return tuple(map(_canonical, (*requirement.test_app, *requirement.test_agent)))
 
 
 def _canonical(requirement: Requirement) -> tuple[type[Requirement], object]:

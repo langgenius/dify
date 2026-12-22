@@ -40,20 +40,19 @@ def exported_app(sqlite_session: Session, request: pytest.FixtureRequest) -> App
     return AppRequestContext(tenant_id=tenant_id, app_id=app_id)
 
 
-def test_export_scopes_openapi_but_allows_trusted_inner_apps(
+def test_export_checks_the_workspace_and_not_the_api_switch(
     sqlite_session: Session,
     app_services: AppServices,
     exported_app: AppRequestContext,
 ) -> None:
     with pytest.raises(AppDiscoveryNotFoundError):
         app_services.exports.export_app(replace(exported_app, tenant_id=str(uuid4())), AppExportOptions())
-    with pytest.raises(WorkflowNotFoundError):
-        app_services.exports.export_app(exported_app, AppExportOptions())
     app = sqlite_session.get(App, exported_app.app_id)
     assert app is not None
     app.enable_api = False
     sqlite_session.commit()
-    with pytest.raises(AppDiscoveryNotFoundError):
+    # The app is found; it has no draft yet.
+    with pytest.raises(WorkflowNotFoundError):
         app_services.exports.export_app(exported_app, AppExportOptions())
     with pytest.raises(WorkflowNotFoundError):
         app_services.exports.export_for_inner(exported_app.app_id, AppExportOptions())

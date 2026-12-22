@@ -17,7 +17,7 @@ from controllers.openapi.app_run import RosterAgentDraftRunApi
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppApiEnabled,
-    CheckJobAppApi,
+    CheckAppApiOrTester,
     CheckRBACPermission,
     CheckRosterAgent,
     CheckWorkspaceRole,
@@ -100,48 +100,36 @@ def test_an_app_of_another_mode_answers_the_mode(sqlite_session: Session) -> Non
         CheckRosterAgent().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
 
 
-def _check_job(session: Session, subject: Subject) -> None:
-    CheckJobAppApi(test_agent=tuple(guard for guard in TEST_GUARDS if isinstance(guard, CheckWorkspaceRole))).run(
+def _check_api_or_tester(session: Session, subject: Subject) -> None:
+    role = tuple(guard for guard in TEST_GUARDS if isinstance(guard, CheckWorkspaceRole))
+    CheckAppApiOrTester(test_app=role, test_agent=role).run(
         subject, make_ctx(session, subject=subject, app_id=APP_ID), session
     )
 
 
+@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.WORKFLOW])
 @pytest.mark.parametrize(
     ("role", "admitted"),
     [(TenantAccountRole.EDITOR, True), (TenantAccountRole.OWNER, True), (TenantAccountRole.NORMAL, False)],
 )
-def test_the_right_to_test_an_agent_opens_its_jobs_while_its_api_is_off(
-    sqlite_session: Session, role: TenantAccountRole, admitted: bool
+def test_the_right_to_test_an_app_opens_its_jobs_and_files_while_its_api_is_off(
+    sqlite_session: Session, mode: AppMode, role: TenantAccountRole, admitted: bool
 ) -> None:
-    persist(
-        sqlite_session,
-        make_app(mode=AppMode.AGENT, enable_api=False),
-        make_account(),
-        make_tenant(),
-        make_membership(role),
-    )
+    persist(sqlite_session, make_app(mode=mode, enable_api=False), make_account(), make_tenant(), make_membership(role))
 
     if admitted:
-        _check_job(sqlite_session, account_subject())
+        _check_api_or_tester(sqlite_session, account_subject())
         return
     with pytest.raises(Forbidden, match="insufficient workspace role"):
-        _check_job(sqlite_session, account_subject())
+        _check_api_or_tester(sqlite_session, account_subject())
 
 
-@pytest.mark.parametrize(
-    ("mode", "subject"),
-    [
-        pytest.param(AppMode.AGENT, sso_subject(), id="an external login never tests a draft"),
-        pytest.param(AppMode.WORKFLOW, account_subject(), id="other apps keep the rule"),
-    ],
-)
-def test_jobs_of_every_other_app_with_its_api_off_stay_closed(
-    sqlite_session: Session, mode: AppMode, subject: Subject
-) -> None:
+@pytest.mark.parametrize("mode", [AppMode.AGENT, AppMode.WORKFLOW])
+def test_an_external_login_stays_out_while_the_api_is_off(sqlite_session: Session, mode: AppMode) -> None:
     persist(sqlite_session, make_app(mode=mode, enable_api=False), make_tenant(), make_membership())
 
     with pytest.raises(ServiceApiDisabled):
-        _check_job(sqlite_session, subject)
+        _check_api_or_tester(sqlite_session, sso_subject())
 
 
 def test_testing_an_agent_is_for_accounts_and_does_not_ask_for_its_api() -> None:

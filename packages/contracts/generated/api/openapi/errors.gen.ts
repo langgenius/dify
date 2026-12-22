@@ -61,14 +61,6 @@ const zPaidPlanRequiredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zServiceApiDisabledError = /* @__PURE__ */ (() =>
-  zErrorBody.and(
-    z.object({
-      code: z.literal('service_api_disabled'),
-      status: z.literal(403),
-    }),
-  ))()
-
 const zWorkflowNotActiveError = /* @__PURE__ */ (() =>
   zErrorBody.and(
     z.object({
@@ -89,7 +81,4 @@ export const get18Errors = {
   expired: { status: 410, data: zExpiredError },
 }
 
-export const post25Errors = {
-  paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
-  service_api_disabled: { status: 403, data: zServiceApiDisabledError },
-}
+export const post25Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }

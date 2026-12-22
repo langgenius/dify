@@ -149,11 +149,12 @@ class CheckAppApiEnabled(Requirement):
             raise ServiceApiDisabled(hints=[hint])
 
 
-class CheckJobAppApi(CheckAppApiEnabled):
-    """The job routes' form of `CheckAppApiEnabled`. A draft of an Agent is tested with its API off, so the right to
-    test it admits a caller to the jobs of that Agent as well; the job service still finds only the caller's own."""
+class CheckAppApiOrTester(CheckAppApiEnabled):
+    """`CheckAppApiEnabled` for what a draft test needs too, such as its files and its job. A draft is tested with the
+    API off, so an account that may test the app is admitted."""
 
-    def __init__(self, *, test_agent: tuple[Requirement, ...]) -> None:
+    def __init__(self, *, test_app: tuple[Requirement, ...], test_agent: tuple[Requirement, ...]) -> None:
+        self.test_app = test_app
         self.test_agent = test_agent
 
     @override
@@ -161,10 +162,10 @@ class CheckJobAppApi(CheckAppApiEnabled):
         app = load_app(ctx)
         if app.enable_api:
             return
-        if app.mode != AppMode.AGENT or not isinstance(subject, AccountSubject):
+        if not isinstance(subject, AccountSubject):
             super().run(subject, ctx, session)
             return
-        for requirement in self.test_agent:
+        for requirement in self.test_agent if app.mode == AppMode.AGENT else self.test_app:
             requirement.run(subject, ctx, session)
 
 
@@ -510,14 +511,14 @@ def _app_guards(
 def account_app_guards(
     permission: RBACPermission, *, scope: Scope, roles: Roles, modes: Collection[AppMode] = ()
 ) -> tuple[Requirement, ...]:
-    """Guards for an account-only op on one app; `modes` limits it to apps of those modes."""
-    head = (CheckSubject(allowed=(AccountSubject,)), CheckAppApiEnabled(), CheckWorkspaceMember())
-    return _app_guards(head, RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
+    """Guards for an account-only op on one app; `modes` limits it to apps of those modes. The app's API may be off:
+    that switch is for running the app, not for building it."""
+    return account_settings_guards(RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
 
 
 def roster_agent_guards(*permissions: RBACPermission, scope: Scope, roles: Roles) -> tuple[Requirement, ...]:
-    """Guards for an account-only op on one standalone Agent, addressed by its app. Its API may be off: an Agent that
-    was never published has it off, and is still edited and tested. Every one of ``permissions`` is needed."""
+    """Guards for an account-only op on one standalone Agent, addressed by its app. Every one of ``permissions`` is
+    needed."""
     return (
         CheckSubject(allowed=(AccountSubject,)),
         CheckWorkspaceMember(),
@@ -531,6 +532,12 @@ def roster_agent_guards(*permissions: RBACPermission, scope: Scope, roles: Roles
 def account_settings_guards(
     check: RBACCheck, *, scope: Scope, modes: Collection[AppMode], roles: Roles
 ) -> tuple[Requirement, ...]:
-    """App-settings guards. No `CheckAppApiEnabled`, so an admin can always switch the Service API back on."""
+    """`account_app_guards` for a check that is not one permission on a plain app."""
     head = (CheckSubject(allowed=(AccountSubject,)), CheckWorkspaceMember())
     return _app_guards(head, check, scope=scope, modes=modes, roles=roles)
+
+
+APP_API_OR_TESTER: Final = CheckAppApiOrTester(
+    test_app=account_app_guards(RBACPermission.APP_TEST_AND_RUN, scope=Scope.APPS_RUN, roles=EDITOR_ROLES),
+    test_agent=roster_agent_guards(RBACPermission.AGENT_TEST_AND_RUN, scope=Scope.APPS_RUN, roles=EDITOR_ROLES),
+)
