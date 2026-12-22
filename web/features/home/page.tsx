@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { useLocale } from '#i18n'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { HomeContent } from './home-content/home-content'
@@ -26,6 +26,11 @@ export function HomePage() {
     enabled: enableExploreBanner,
   })
 
+  const isPending =
+    isSystemFeaturesPending || isContentPending || (enableExploreBanner && isBannerPending)
+  const [hasShownContent, setHasShownContent] = useState(false)
+  if (!isPending && !hasShownContent) setHasShownContent(true)
+
   const skeleton = (
     <HomeShell>
       <div className="flex flex-1 flex-col overflow-y-auto">
@@ -35,8 +40,9 @@ export function HomePage() {
   )
 
   // React keeps a Suspense fallback for at least 300ms, even when the data arrives right after it.
-  if (isSystemFeaturesPending || isContentPending || (enableExploreBanner && isBannerPending))
-    return skeleton
+  // Later loads, such as for another language, suspend instead, which keeps the state of the
+  // content, such as the search.
+  if (isPending && !hasShownContent) return skeleton
 
   return (
     <Suspense fallback={skeleton}>
