@@ -1,6 +1,8 @@
 import type { RouteObject } from 'react-router'
+import type { PageDataRoute } from './components/main-nav/route-prefetch'
 import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
+import { isEqual } from 'es-toolkit/predicate'
 import { delay } from 'es-toolkit/promise'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
@@ -95,20 +97,26 @@ export const consoleLoader = loadOnce(() => {
  * Starts the requests for a page's own data next to those of `consoleLoader`, instead of after the
  * first render. The route does not wait for them: the page shows its own loading and error states.
  */
-export const pageDataLoader = (pathname: '/' | '/apps' | '/datasets') =>
-  loadOnce(async (request) => {
+export const pageDataLoader = (route: PageDataRoute): RouteLoader => ({
+  loader: ({ request, params }) => {
     // Part of the navigation's chunk. A static import would add every list's code to the entry.
     void import('./components/main-nav/route-prefetch')
       .then(({ startPageQueries }) =>
         startPageQueries({
           queryClient: getQueryClient(),
-          href: pathname + new URL(request.url).search,
+          route,
+          params,
+          searchParams: new URL(request.url).searchParams,
           locale: getRootI18n().language as Locale,
           retry: retryUnlessSignedOut,
         }),
       )
       .catch(reportClientError)
-  })
+    return null
+  },
+  // Another app, agent or dataset is another page. New filters are up to the page.
+  shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
+})
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>
