@@ -3,6 +3,7 @@ import { createBrowserRouter } from 'react-router'
 import { env } from '@/env'
 import ConsoleNotFound from './(console)/not-found'
 import RootLayout from './layout'
+import { setPreloadableRoutes } from './route-code'
 import {
   AppRouteErrorBoundary,
   ExploreAppsRedirect,
@@ -14,6 +15,7 @@ import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
+  pageDataLoader,
   systemFeaturesLoader,
   translationsLoader,
 } from './startup-data'
@@ -366,10 +368,12 @@ const rootChildren: RouteObject[] = [
     children: withConsoleErrorBoundary([
       {
         index: true,
+        ...pageDataLoader('/'),
         ...lazyPage(() => import('./(console)/page')),
       },
       {
         path: 'apps',
+        ...pageDataLoader('/apps'),
         ...lazyPage(() => import('./(console)/apps/page')),
       },
       {
@@ -605,6 +609,7 @@ const rootChildren: RouteObject[] = [
         children: [
           {
             index: true,
+            ...pageDataLoader('/datasets'),
             ...lazyPage(() => import('./(console)/datasets/page')),
           },
           {
@@ -803,6 +808,7 @@ export const appRoutes: RouteObject[] = withRouteDefaults([
 ])
 
 export function createAppRouter() {
+  setPreloadableRoutes(appRoutes)
   return createBrowserRouter(appRoutes, {
     basename: env.NEXT_PUBLIC_BASE_PATH || '/',
   })

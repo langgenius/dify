@@ -92,6 +92,7 @@ function AppDetailNavLink({
   onPrefetch: (tabId: AppDetailTabId, prefetch: IntentPrefetcher) => void
 }) {
   const intentHandlers = usePrefetchOnIntent({
+    href: item.href,
     enabled: !item.disabled && pathname !== item.href,
     onPrefetch: (prefetch) => onPrefetch(item.id, prefetch),
   })

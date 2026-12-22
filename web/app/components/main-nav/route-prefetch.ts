@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { IntentInfinitePrefetcher, IntentPrefetcher } from '@/hooks/use-prefetch-on-intent'
 import type { Locale } from '@/i18n/locale'
+import { noop } from '@tanstack/react-query'
 import {
   appsListInfiniteOptions,
   appsStarredQueryOptions,
@@ -9,6 +10,7 @@ import {
 } from '@/app/components/apps/queries'
 import {
   datasetListInfiniteOptions,
+  knowledgeViewParser,
   parseDatasetsRouteQuery,
 } from '@/app/components/datasets/list/queries'
 import {
@@ -27,15 +29,6 @@ import {
 import { parseSkillsRouteQuery, skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
-const PREFETCHABLE_STATIC_ROUTES = new Set([
-  '/',
-  '/apps',
-  '/datasets',
-  '/agents',
-  '/skills',
-  '/published-apps',
-])
-
 function parseInternalHref(
   href: string,
 ): { pathname: string; searchParams: URLSearchParams } | null {
@@ -47,13 +40,6 @@ function parseInternalHref(
   } catch {
     return null
   }
-}
-
-export function canPrefetchStaticRoute(href: string, currentPathname?: string): boolean {
-  const parsed = parseInternalHref(href)
-  if (!parsed) return false
-  if (currentPathname && parsed.pathname === currentPathname) return false
-  return PREFETCHABLE_STATIC_ROUTES.has(parsed.pathname)
 }
 
 export function prefetchStaticRouteQueries({
@@ -92,6 +78,8 @@ export function prefetchStaticRouteQueries({
       return
     }
     case '/datasets': {
+      // The other view has a list of its own.
+      if (knowledgeViewParser.parse(parsed.searchParams.get('view') ?? '') === 'agent') return
       prefetchInfinite(datasetListInfiniteOptions(parseDatasetsRouteQuery(parsed.searchParams)))
       return
     }
@@ -111,4 +99,38 @@ export function prefetchStaticRouteQueries({
     default:
       break
   }
+}
+
+/**
+ * Starts the queries of a page that is being opened, without waiting for them. The page's own
+ * observers join these requests, so they retry like observers do, and failures stay silent here.
+ */
+export async function startPageQueries({
+  queryClient,
+  href,
+  locale,
+  retry,
+}: {
+  queryClient: QueryClient
+  href: string
+  locale: Locale
+  retry: (failureCount: number, error: unknown) => boolean
+}) {
+  const prefetch: IntentPrefetcher = (options) =>
+    void queryClient
+      .query({ ...options, retry, meta: { ...options.meta, errorToast: false } })
+      .catch(noop)
+  const prefetchInfinite: IntentInfinitePrefetcher = (options) =>
+    void queryClient
+      .infiniteQuery({ ...options, retry, meta: { ...options.meta, errorToast: false } })
+      .catch(noop)
+
+  prefetchStaticRouteQueries({ queryClient, href, locale, prefetch, prefetchInfinite })
+
+  // On a first visit only the system features tell whether the home page has banners.
+  if (parseInternalHref(href)?.pathname !== '/') return
+  const systemFeatures = await queryClient
+    .query({ ...systemFeaturesQueryOptions(), staleTime: 'static', retry })
+    .catch(noop)
+  if (systemFeatures?.enable_explore_banner) prefetch(homeExploreBannersQueryOptions(locale))
 }

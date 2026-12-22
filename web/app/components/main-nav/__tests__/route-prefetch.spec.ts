@@ -14,7 +14,7 @@ import {
 } from '@/features/home/queries'
 import { skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
+import { prefetchStaticRouteQueries } from '../route-prefetch'
 
 const createQueryClient = () =>
   new QueryClient({
@@ -22,23 +22,6 @@ const createQueryClient = () =>
       queries: { retry: false, staleTime: Infinity },
     },
   })
-
-describe('canPrefetchStaticRoute', () => {
-  it('returns true only for other prefetchable console static routes', () => {
-    expect(canPrefetchStaticRoute('/apps?category=workflow', '/datasets')).toBe(true)
-    expect(canPrefetchStaticRoute('/', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/datasets', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/agents', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/skills', '/apps')).toBe(true)
-    expect(canPrefetchStaticRoute('/published-apps', '/apps')).toBe(true)
-
-    expect(canPrefetchStaticRoute('/apps', '/apps')).toBe(false)
-    expect(canPrefetchStaticRoute('/apps?category=workflow', '/apps')).toBe(false)
-    expect(canPrefetchStaticRoute('/my-apps', '/connections')).toBe(false)
-    expect(canPrefetchStaticRoute('https://example.com/apps', '/')).toBe(false)
-    expect(canPrefetchStaticRoute('//example.com/apps', '/')).toBe(false)
-  })
-})
 
 describe('prefetchStaticRouteQueries', () => {
   it('prefetches studio apps and starred apps with parsed remembered query params', () => {
@@ -200,6 +183,20 @@ describe('prefetchStaticRouteQueries', () => {
         }).queryKey,
       }),
     )
+  })
+
+  it('leaves the classic knowledge list alone when the link opens the agent view', () => {
+    const prefetchInfinite = vi.fn()
+
+    prefetchStaticRouteQueries({
+      queryClient: createQueryClient(),
+      href: '/datasets?view=agent',
+      locale: 'en-US',
+      prefetch: vi.fn(),
+      prefetchInfinite,
+    })
+
+    expect(prefetchInfinite).not.toHaveBeenCalled()
   })
 
   it('skips prefetching for the current pathname, unknown routes, and external URLs', () => {

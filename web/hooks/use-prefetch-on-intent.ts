@@ -10,6 +10,7 @@ import type { FocusEvent, PointerEvent } from 'react'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { preloadRouteCode } from '@/app/route-code'
 
 export const DEFAULT_HOVER_INTENT_DELAY_MS = 150
 export const DEFAULT_FOCUS_INTENT_DELAY_MS = 150
@@ -40,6 +41,8 @@ type IntentPrefetchHelpers = {
 }
 
 export type UsePrefetchOnIntentOptions = {
+  /** Destination of the link. Its page code is downloaded together with the queries. */
+  href?: string
   /** Disables scheduling and cancels pending intent timers when false. */
   enabled?: boolean
   /** Hover-intent delay in milliseconds before triggering prefetch. Defaults to 150ms. */
@@ -61,10 +64,11 @@ export type PrefetchIntentHandlers = {
 }
 
 /**
- * Returns pointer and focus handlers that trigger TanStack Query prefetches only after
+ * Returns pointer and focus handlers that prefetch queries and the code of the route only after
  * sustained hover or keyboard focus intent, cancelling pending timers on leave, blur, or unmount.
  */
 export function usePrefetchOnIntent({
+  href,
   enabled = true,
   hoverDelayMs = DEFAULT_HOVER_INTENT_DELAY_MS,
   focusDelayMs = DEFAULT_FOCUS_INTENT_DELAY_MS,
@@ -74,11 +78,11 @@ export function usePrefetchOnIntent({
   const queryClient = useQueryClient()
   const hoverTimeout = useTimeout()
   const focusTimeout = useTimeout()
-  const latestStateRef = useRef({ enabled, onPrefetch })
+  const latestStateRef = useRef({ enabled, href, onPrefetch })
 
   useEffect(() => {
-    latestStateRef.current = { enabled, onPrefetch }
-  }, [enabled, onPrefetch])
+    latestStateRef.current = { enabled, href, onPrefetch }
+  }, [enabled, href, onPrefetch])
 
   useEffect(() => {
     if (!enabled) {
@@ -100,8 +104,9 @@ export function usePrefetchOnIntent({
   )
 
   const triggerPrefetch = useCallback(() => {
-    const { enabled: isEnabled, onPrefetch: runPrefetch } = latestStateRef.current
+    const { enabled: isEnabled, href: target, onPrefetch: runPrefetch } = latestStateRef.current
     if (!isEnabled) return
+    if (target) preloadRouteCode(target)
 
     const prefetch: IntentPrefetcher = (options) => {
       // Never pass skipToken or missing queryFn to queryClient.query().
