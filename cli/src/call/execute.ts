@@ -7,6 +7,7 @@ import { unsupportedFlags } from '@/call/flags'
 import { applyPins, loadInput, resolveFileRefs } from '@/call/input'
 import { rendererFor } from '@/call/render/index'
 import { buildRequest } from '@/call/request'
+import { typedInputSchema } from '@/call/validate'
 import { BaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { runSignal } from '@/plugins/commands/cancel'
@@ -67,7 +68,7 @@ export async function executeCall(req: CallRequest, ctx: CommandContext): Promis
   const fields = await resolveFileRefs(req.fields, req.op.input, source)
   const workspaceId = await (await ctx.get(session)).workspaceId()
   const body = applyPins({ ...whole, ...fields }, req.op.input, { [PIN.Workspace]: workspaceId })
-  assertValidInput({ command: commandWords(req.id), schema: req.op.input, input: body })
+  assertValidInput({ command: commandWords(req.id), schema: typedInputSchema(req.op), input: body })
 
   if (req.op.deprecated) out.notice(`${DEPRECATED_NOTICE}: ${req.id}`)
 
