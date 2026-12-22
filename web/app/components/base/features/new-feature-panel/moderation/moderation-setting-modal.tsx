@@ -404,6 +404,7 @@ const ModerationSettingModal = ({ data, onSave }: ModerationSettingModalProps) =
                   }
                   value={localeData.config?.keywords || ''}
                   onValueChange={handleDataKeywordsChange}
+                  // oxlint-disable-next-line shadcn/no-restyle -- The bottom padding keeps text clear of the line counter laid over the textarea.
                   className="size-full resize-none pb-8"
                   placeholder={t(($) => $['feature.moderation.modal.keywords.placeholder'], {
                     ns: 'appDebug',

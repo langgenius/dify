@@ -8,7 +8,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
@@ -18,6 +17,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { toCustomCollectionCreateBody } from '@/app/components/tools/utils/request-body'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useMarketplace } from '@/features/marketplace/client'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { marketplaceCollectionPluginsQueryOptions } from '@/service/plugin-list-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
@@ -154,7 +154,6 @@ export function ToolPickerContent({
       {canManageTools && (
         <EditCustomToolModal
           open={isShowEditCollectionToolModal}
-          dialogClassName="bg-background-overlay"
           payload={null}
           onHide={() => setIsShowEditCollectionToolModal(false)}
           onAdd={doCreateCustomToolCollection}

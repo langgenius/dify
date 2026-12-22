@@ -327,7 +327,6 @@ export function FileScanProvidersPage({ layout }: FileScanProvidersPageProps) {
         {({ payload: provider }) =>
           provider && (
             <AlertDialogContent
-              backdropProps={{ forceRender: true }}
               finalFocus={() => (deletedScannerRef.current ? (addButtonRef.current ?? true) : true)}
             >
               <DeleteScannerConfirm

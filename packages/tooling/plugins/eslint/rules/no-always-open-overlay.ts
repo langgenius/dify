@@ -1,5 +1,6 @@
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
 import type { Rule } from 'eslint'
+import { createComponentImportTracker } from './component-imports.ts'
 
 const OVERLAY_ROOTS = new Map<string, ReadonlySet<string>>([
   ['@langgenius/dify-ui/alert-dialog', new Set(['AlertDialog'])],
@@ -55,40 +56,12 @@ const rule: TSESLint.RuleModule<'alwaysOpenOverlay', []> = {
     defaultOptions: [],
   },
   create(context) {
-    const rootNames = new Map<string, string>()
-    const namespaceNames = new Map<string, ReadonlySet<string>>()
+    const imports = createComponentImportTracker(OVERLAY_ROOTS)
 
     return {
-      ImportDeclaration(node) {
-        if (node.importKind === 'type') return
-        const components = OVERLAY_ROOTS.get(node.source.value)
-        if (!components) return
-
-        for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier') {
-            if (specifier.importKind === 'type') continue
-            const importedName =
-              specifier.imported.type === 'Identifier'
-                ? specifier.imported.name
-                : specifier.imported.value
-            if (components.has(importedName)) rootNames.set(specifier.local.name, importedName)
-          } else if (specifier.type === 'ImportNamespaceSpecifier') {
-            namespaceNames.set(specifier.local.name, components)
-          }
-        }
-      },
+      ImportDeclaration: imports.ImportDeclaration,
       JSXOpeningElement(node) {
-        let component: string | undefined
-        if (node.name.type === 'JSXIdentifier') {
-          component = rootNames.get(node.name.name)
-        } else if (
-          node.name.type === 'JSXMemberExpression' &&
-          node.name.object.type === 'JSXIdentifier' &&
-          node.name.property.type === 'JSXIdentifier'
-        ) {
-          const components = namespaceNames.get(node.name.object.name)
-          if (components?.has(node.name.property.name)) component = node.name.property.name
-        }
+        const component = imports.resolve(node.name)
         if (!component) return
 
         if (

@@ -87,6 +87,10 @@ class OpenApiErrorCode(StrEnum):
     MEMBER_LICENSE_EXCEEDED = "member_license_exceeded"
     HUMAN_INPUT_FORM_NOT_FOUND = "form_not_found"
     RECIPIENT_SURFACE_MISMATCH = "recipient_surface_mismatch"
+    APP_IN_USE = "app_in_use"
+    APP_DEPLOY_UNAVAILABLE = "app_deploy_unavailable"
+    AGENT_ACCESS_DISABLED = "agent_access_disabled"
+    KNOWLEDGE_BASE_AGENT_ACCESS_BLOCKED = "knowledge_base_agent_access_blocked"
     KNOWLEDGE_FS_ACCESS_DENIED = "knowledge_fs_access_denied"
     KNOWLEDGE_FS_CONFLICT = "knowledge_fs_conflict"
     KNOWLEDGE_FS_INVALID_REQUEST = "knowledge_fs_invalid_request"
@@ -353,6 +357,33 @@ class RecipientSurfaceMismatch(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.RECIPIENT_SURFACE_MISMATCH
     description = "This form's recipient can't be submitted via the OpenAPI surface."
     hint = "Action it through its channel (web app or console)."
+
+
+class AppInUse(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_IN_USE
+    description = "The app is deployed, or being deployed, to one or more environments."
+    hint = "Undeploy it from every environment before deleting the app."
+
+
+class AppDeployUnavailable(OpenApiError):  # noqa: N818
+    code = 503
+    error_code = OpenApiErrorCode.APP_DEPLOY_UNAVAILABLE
+    description = "Cannot verify the deployment status of this resource right now. Please try again later."
+
+
+class WorkspaceAgentAccessDisabledError(OpenApiError):
+    code = 403
+    error_code = OpenApiErrorCode.AGENT_ACCESS_DISABLED
+    description = "Agent access to knowledge bases is turned off for this workspace."
+    hint = "A workspace owner or admin can turn it on in the knowledge settings."
+
+
+class KnowledgeBaseAgentAccessBlockedError(OpenApiError):
+    code = 403
+    error_code = OpenApiErrorCode.KNOWLEDGE_BASE_AGENT_ACCESS_BLOCKED
+    description = "Personal agents are turned off for this knowledge base."
+    hint = "A manager of the knowledge base can turn them on in its settings."
 
 
 class KnowledgeFsInvalidRequestError(OpenApiError):
@@ -667,7 +698,7 @@ class PrivateAppAccessDenied(OpenApiError):  # noqa: N818
 
     code = 403
     error_code = OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED
-    description = "This app's web access is private, and this login is not on its list."
+    description = "Neither this login's workspace permissions nor the app's web access let it use this app."
 
 
 class SkillsDisabled(OpenApiError):  # noqa: N818

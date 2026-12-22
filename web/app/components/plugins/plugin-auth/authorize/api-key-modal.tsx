@@ -33,6 +33,7 @@ import {
   useUpdatePluginCredentialHook,
 } from '../hooks/use-credential'
 import { CredentialTypeEnum } from '../types'
+import { DeleteCredentialDialog } from './delete-credential-dialog'
 import PermissionSelector from './permission-selector'
 
 export type ApiKeyModalDataSource = {
@@ -52,7 +53,6 @@ export type ApiKeyModalDataSource = {
 type ApiKeyModalCommonProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   onClose?: () => void
   editValues?: Record<string, unknown>
-  onRemove?: () => void
   disabled?: boolean
   onUpdate?: () => void
   onCreated?: (credentialId: string) => void
@@ -61,8 +61,12 @@ type ApiKeyModalCommonProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
 
 type ApiKeyModalProps = ApiKeyModalCommonProps &
   (
-    | { pluginPayload: PluginPayload; dataSource?: undefined }
-    | { pluginPayload?: PluginPayload; dataSource: ApiKeyModalDataSource }
+    | { pluginPayload: PluginPayload; dataSource?: undefined; onRemove?: undefined }
+    | {
+        pluginPayload?: PluginPayload
+        dataSource: ApiKeyModalDataSource
+        onRemove?: () => void
+      }
   )
 
 const ApiKeyModalContent = ({
@@ -73,12 +77,15 @@ const ApiKeyModalContent = ({
   onClose,
   editValues,
   onRemove,
+  deletableCredentialId,
   disabled,
   onUpdate,
   onCreated,
 }: ApiKeyModalCommonProps & {
   pluginPayload?: PluginPayload
   dataSource: ApiKeyModalDataSource
+  onRemove?: () => void
+  deletableCredentialId?: string
 }) => {
   const { t } = useTranslation(['common', 'plugin'])
   const [doingAction, setDoingAction] = useState(false)
@@ -175,7 +182,7 @@ const ApiKeyModalContent = ({
       disablePointerDismissal
       onOpenChange={handleOpenChange}
     >
-      <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+      <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>{t(($) => $['auth.useApiAuth'], { ns: 'plugin' })}</DialogTitle>
           <DialogDescription>
@@ -220,11 +227,23 @@ const ApiKeyModalContent = ({
           )}
         </DialogBody>
         <DialogFooter>
-          {editValues && (
+          {editValues && (deletableCredentialId || onRemove) && (
             <>
-              <Button variant="primary" onClick={onRemove} disabled={isDisabled}>
-                {t(($) => $['operation.remove'], { ns: 'common' })}
-              </Button>
+              {pluginPayload && deletableCredentialId ? (
+                <DeleteCredentialDialog
+                  pluginPayload={pluginPayload}
+                  credentialId={deletableCredentialId}
+                  disabled={!!isDisabled}
+                  onDeleted={() => {
+                    actionsRef.current?.close()
+                    onUpdate?.()
+                  }}
+                />
+              ) : (
+                <Button variant="primary" onClick={onRemove} disabled={isDisabled}>
+                  {t(($) => $['operation.remove'], { ns: 'common' })}
+                </Button>
+              )}
               <div className="mx-1 h-4 w-px bg-divider-regular"></div>
             </>
           )}
@@ -251,11 +270,15 @@ const WorkspaceApiKeyModal = ({
   )
   const { mutateAsync: addPluginCredential } = useAddPluginCredentialHook(pluginPayload)
   const { mutateAsync: updatePluginCredential } = useUpdatePluginCredentialHook(pluginPayload)
+  const editedCredentialId = props.editValues?.__credential_id__
 
   return (
     <ApiKeyModalContent
       {...props}
       pluginPayload={pluginPayload}
+      deletableCredentialId={
+        typeof editedCredentialId === 'string' ? editedCredentialId : undefined
+      }
       dataSource={{
         schemas: props.formSchemas?.length ? props.formSchemas : data,
         isLoading,

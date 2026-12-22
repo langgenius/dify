@@ -5,16 +5,13 @@ import { SystemModelDialog } from '@/app/components/header/account-setting/model
 import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ExternalServiceSync } from './external-service-sync'
-import { ConsoleHydrationBoundary } from './hydration-boundary'
 
-export async function ConsoleRuntimeProviders({ children }: { children: ReactNode }) {
+export function ConsoleRuntimeProviders({ children }: { children: ReactNode }) {
   return (
     <>
       <OAuthRegistrationAnalytics />
-      <ConsoleHydrationBoundary>
-        <ExternalServiceSync />
-        {children}
-      </ConsoleHydrationBoundary>
+      <ExternalServiceSync />
+      {children}
     </>
   )
 }

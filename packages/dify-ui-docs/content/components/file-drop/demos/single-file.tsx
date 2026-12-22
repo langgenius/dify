@@ -48,7 +48,7 @@ export function FileDropSingleFileDemo() {
             Drag a CSV of question and answer pairs here, or{' '}
             <FileDropTrigger
               aria-describedby={describedBy}
-              className="rounded-sm system-sm-medium text-text-accent hover:underline active:opacity-80"
+              className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled"
             >
               browse
             </FileDropTrigger>

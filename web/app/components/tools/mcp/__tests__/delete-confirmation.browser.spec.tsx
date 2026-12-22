@@ -1,9 +1,11 @@
 import type { ComponentProps } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
@@ -42,6 +44,7 @@ const fake = setupFakeApi({
             get: () => serverProviders,
           },
         },
+        toolProviders: { get: () => serverProviders },
         toolProvider: {
           mcp: {
             delete: ({ body }) => {
@@ -59,10 +62,15 @@ const fake = setupFakeApi({
 
 const mcpDeleteApi = () => fake.console.workspaces.current.toolProvider.mcp.delete
 
+function ToolProvidersObserver() {
+  useQuery(consoleQuery.workspaces.current.toolProviders.get.queryOptions())
+  return null
+}
+
 async function renderMCPList(
   initialProviders: MCPProviderFixture[],
   props: Partial<ComponentProps<typeof MCPList>> = {},
-  { errorToasts = false } = {},
+  { errorToasts = false, observeToolProviders = false } = {},
 ) {
   serverProviders = [...initialProviders]
   const queryClient = createConsoleQueryClient(
@@ -79,6 +87,7 @@ async function renderMCPList(
   await render(
     <Wrapper>
       <MCPList searchText="" {...props} />
+      {observeToolProviders && <ToolProvidersObserver />}
     </Wrapper>,
   )
   return { queryClient }
@@ -220,6 +229,8 @@ it('keeps the detail panel mounted while confirming, returns focus to its menu o
 
   const confirmDialog = page.getByRole('alertdialog', { name: 'tools.mcp.delete' })
   await expect.element(confirmDialog).toBeVisible()
+  // The confirmation shares the detail sheet's backdrop instead of dimming the page a second time.
+  expect(document.querySelectorAll('[role="presentation"][data-open]')).toHaveLength(1)
   await userEvent.keyboard('{Escape}')
   await expect.element(confirmDialog).not.toBeInTheDocument()
   await expect.element(drawer).toBeVisible()
@@ -235,4 +246,50 @@ it('keeps the detail panel mounted while confirming, returns focus to its menu o
   await expect.element(drawer).not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: /Weather MCP/ })).not.toBeInTheDocument()
   await expect.element(page.getByRole('button', { name: /Calendar MCP/ })).toHaveFocus()
+})
+
+it('retries a rejected deletion from the detail panel and keeps both surfaces open until the refreshed catalog settles', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  const pending = hold(mcpDeleteApi())
+  await renderMCPList(
+    [weatherProvider, calendarProvider],
+    { showCreateCard: false },
+    { errorToasts: true, observeToolProviders: true },
+  )
+
+  await page.getByRole('button', { name: /Weather MCP/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'Weather MCP', includeHidden: true })
+  await sheet.getByRole('button', { name: 'common.operation.more' }).click()
+  await page.getByRole('menuitem', { name: 'tools.mcp.operation.remove' }).click()
+  const confirmDialog = page.getByRole('alertdialog', { name: 'tools.mcp.delete' })
+  const confirm = confirmDialog.getByRole('button', { name: 'common.operation.confirm' })
+  await confirm.click()
+  await pending.arrived
+  await userEvent.keyboard('{Escape}')
+  await expect.element(confirmDialog).toBeVisible()
+  pending.reject(apiError({ status: 500, message: 'Delete failed' }))
+  await expect.element(confirm).not.toHaveAttribute('aria-disabled', 'true')
+  await expect.poll(() => errorToast.mock.calls.length).toBe(1)
+  await expect.element(confirmDialog).toBeVisible()
+  await expect.element(sheet).toBeVisible()
+
+  const catalogRefresh = hold(fake.console.workspaces.current.toolProviders.get)
+  await confirm.click()
+  await catalogRefresh.arrived
+  // The list has already dropped the provider while the deletion is still settling.
+  await expect.poll(() => document.querySelectorAll('[aria-haspopup="dialog"]').length).toBe(1)
+  expect(sheet.element()).toHaveAttribute('data-open')
+  expect(confirmDialog.element()).toHaveAttribute('data-open')
+
+  catalogRefresh.release()
+  await expect.element(confirmDialog).not.toBeInTheDocument()
+  await expect.element(sheet).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: /Calendar MCP/ })).toHaveFocus()
+  expect(mcpDeleteApi()).toHaveBeenCalledTimes(2)
+  expect(errorToast).toHaveBeenCalledOnce()
 })

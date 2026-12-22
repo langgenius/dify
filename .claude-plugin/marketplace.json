@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "dify-plugins",
+  "owner": {
+    "name": "Dify",
+    "url": "https://dify.ai"
+  },
+  "metadata": {
+    "description": "Dify plugins for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "dify",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/langgenius/dify.git",
+        "path": "connectors/agent-plugin",
+        "ref": "agent-plugin-stable"
+      },
+      "description": "Build, test and publish Dify apps from Claude Code with the official difyctl CLI.",
+      "category": "development",
+      "tags": ["dify", "workflow", "chatflow", "llm-apps", "agents"]
+    }
+  ]
+}
