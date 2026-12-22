@@ -8,7 +8,6 @@ export type RoutePreloads = {
   files: string[]
   /** Route path and the indexes of the files its first render needs. */
   routes: [path: string, files: number[]][]
-  /** For routes that load single translation namespaces: the file that locates them, by locale. */
-  namespaceRoutes: string[]
-  namespaceFiles: Record<string, number>
+  /** Routes whose first render needs translations, and the index of the file to load, by locale. */
+  translations: { routes: string[]; files: Record<string, number> }[]
 }

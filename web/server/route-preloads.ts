@@ -36,10 +36,9 @@ export function injectRoutePreloads(
   const route = matchRoutes(preloads.routes, request.pathname)?.at(-1)?.route
   if (!route) return html
 
-  const namespaceFile = preloads.namespaceRoutes.includes(route.path)
-    ? preloads.namespaceFiles[request.locale]
-    : undefined
-  const links = [...route.files, ...(namespaceFile === undefined ? [] : [namespaceFile])]
+  const translationFile = preloads.translations.find(({ routes }) => routes.includes(route.path))
+    ?.files[request.locale]
+  const links = [...route.files, ...(translationFile === undefined ? [] : [translationFile])]
     .map((index) => toLink(preloads.files[index]!))
     .join('')
   return html.replace(IMPORT_MAP_TAG, () => links + IMPORT_MAP_TAG)
