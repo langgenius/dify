@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router'
+import type { LoaderFunctionArgs, ShouldRevalidateFunctionArgs } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
@@ -13,9 +13,15 @@ import {
   systemFeaturesLoader,
 } from '../startup-data'
 
-const runLoader = async ({ loader }: typeof accountLoader, path = '/apps') => {
+vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
+
+const runLoader = async (
+  { loader }: Pick<typeof accountLoader, 'loader'>,
+  path = '/apps',
+  params: LoaderFunctionArgs['params'] = {},
+) => {
   if (typeof loader !== 'function') throw new TypeError('Expected a loader function')
-  const args = { request: new Request(`http://localhost${path}`), params: {} }
+  const args = { request: new Request(`http://localhost${path}`), params }
   return loader(args as LoaderFunctionArgs)
 }
 
@@ -154,6 +160,68 @@ describe('startup data loaders', () => {
       expect(requested.includes('/explore/banners')).toBe(enable_explore_banner)
     },
   )
+
+  it.each([
+    ['/agents', '/agents?keyword=sales', {}, ['/agent?name=sales']],
+    ['/agents', '/agents?agent_type=external', {}, []],
+    ['/agents/:agentId', '/agents/a1/logs', { agentId: 'a1' }, ['/agent/a1']],
+    ['/skills', '/skills?keyword=sales', {}, ['/workspaces/current/skills?keyword=sales']],
+    ['/published-apps', '/published-apps?category=workflow', {}, ['/installed-apps?mode=workflow']],
+    // The draft is missing on purpose: the previous page may still be saving it.
+    ['/app/:appId', '/app/a1/workflow', { appId: 'a1' }, ['/apps/a1']],
+    ['/app/:appId/configuration', '/app/a1/configuration', { appId: 'a1' }, ['/files/upload']],
+    ['/datasets/:datasetId', '/datasets/d1/documents', { datasetId: 'd1' }, ['/datasets/d1']],
+    [
+      '/datasets/:datasetId/documents',
+      '/datasets/d1/documents?page=3&status=enabled&sort=hit_count',
+      { datasetId: 'd1' },
+      ['/datasets/d1/documents?page=3&status=available&sort=hit_count'],
+    ],
+    [
+      '/integrations/*',
+      '/integrations/model-provider',
+      { '*': 'model-provider' },
+      [
+        '/workspaces/current/model-providers/summary',
+        '/trial-models',
+        '/workspaces/current/model-providers/credits',
+      ],
+    ],
+    ['/integrations/*', '/integrations/tools/mcp', { '*': 'tools/mcp' }, []],
+  ] as const)('starts only the requests of %s for %s', async (route, path, params, expected) => {
+    getQueryClient().setQueryData(
+      systemFeaturesQueryOptions().queryKey,
+      createSystemFeaturesFixture({ deployment_edition: 'CLOUD' }),
+    )
+    fetchMock.mockImplementation(async () => json({}))
+
+    await runLoader(pageDataLoader(route), path, params)
+    await vi.dynamicImportSettled()
+    await vi.waitFor(() => expect(getQueryClient().isFetching()).toBe(0))
+
+    const paths = fetchMock.mock.calls.map(([input]) => {
+      const { pathname, searchParams } = new URL((input as Request).url)
+      return {
+        path: pathname.replace(/^.*\/console\/api/, ''),
+        ...Object.fromEntries(searchParams),
+      }
+    })
+    expect(paths).toHaveLength(expected.length)
+    for (const url of expected) {
+      const [path, search] = url.split('?')
+      const filters = Object.fromEntries(new URLSearchParams(search))
+      expect(paths).toContainEqual(expect.objectContaining({ path, ...filters }))
+    }
+  })
+
+  it('starts the requests again for another app, but not for new filters', () => {
+    const { shouldRevalidate } = pageDataLoader('/app/:appId')
+    const revalidate = (currentParams: object, nextParams: object) =>
+      shouldRevalidate?.({ currentParams, nextParams } as ShouldRevalidateFunctionArgs)
+
+    expect(revalidate({ appId: 'a1' }, { appId: 'a2' })).toBe(true)
+    expect(revalidate({ appId: 'a1' }, { appId: 'a1' })).toBe(false)
+  })
 
   it('loads the namespaces a route asks for', async () => {
     await runLoader(namespacesLoader('login'))
