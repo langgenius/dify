@@ -4,7 +4,7 @@ import pytest
 from click.testing import CliRunner
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from commands import storage
 from extensions.storage.storage_type import StorageType
