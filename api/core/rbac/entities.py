@@ -42,6 +42,8 @@ class RBACPermission(StrEnum):
     APP_LOG_AND_ANNOTATION = "app_log_and_annotation"
     APP_DELETE = "app_delete"
     APP_ACCESS_CONFIG = "app_access_config"
+    APP_ACCESS_POINT_VIEW = "access_point_view"
+    APP_ACCESS_POINT_MANAGE = "access_point_manage"
 
     AGENT_CREATE = "agent_create"
     AGENT_TAG_MANAGE = "agent_tag_manage"

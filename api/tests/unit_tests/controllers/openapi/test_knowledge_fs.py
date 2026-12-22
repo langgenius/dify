@@ -19,6 +19,12 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
+from services.knowledge_agent.errors import (
+    AgentAccessDisabledError,
+    KnowledgeAgentError,
+    KnowledgeBasesBlockedError,
+)
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.product_dto import KnowledgeFSListQuery
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import (
@@ -428,6 +434,41 @@ def test_knowledge_fs_error_adapter_uses_stable_domain_errors() -> None:
 
         with pytest.raises(openapi_error):
             guarded()
+
+
+@pytest.mark.parametrize("operation", ["ls", "tree", "grep", "find", "cat", "stat", "diff"])
+@pytest.mark.parametrize(
+    ("switched_off", "code"),
+    [
+        (AgentAccessDisabledError(), "agent_access_disabled"),
+        (KnowledgeBasesBlockedError({"knowledge_base_ids": ["space-1"]}), "knowledge_base_agent_access_blocked"),
+    ],
+    ids=["workspace", "knowledge base"],
+)
+def test_every_operation_is_refused_while_agent_access_is_off(
+    admitted_bearer: AdmittedWorld,
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    switched_off: KnowledgeAgentError,
+    code: str,
+    operation: str,
+) -> None:
+    asked: list[tuple[str, str]] = []
+
+    def refuse(*, tenant_id: str, account_id: str, control_space_id: str) -> None:
+        assert account_id
+        asked.append((tenant_id, control_space_id))
+        raise switched_off
+
+    monkeypatch.setattr(account_application_services.knowledge_agent.policy, "require_open_to_agents", refuse)
+    response = admitted_bearer.client.open(
+        f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}/knowledge-fs/knowledge-spaces/space-1/fs:{operation}",
+        method="POST" if operation == "diff" else "GET",
+        headers=admitted_bearer.headers,
+    )
+
+    assert (response.status_code, response.get_json()["code"]) == (403, code)
+    assert asked == [(admitted_bearer.workspace_id, "space-1")]
 
 
 @pytest.mark.parametrize("operation", ["ls", "tree", "grep", "find", "cat", "stat", "diff"])

@@ -853,7 +853,6 @@ export function ContactsDirectoryPage() {
                       ? focusDirectory(removedContactIdsRef.current)
                       : true
                   }
-                  backdropProps={{ forceRender: true }}
                 >
                   <RemoveContactsConfirm
                     target={target}

@@ -169,14 +169,14 @@ Pass `filter={null}`, control the query with `value` and `onValueChange`, and re
 
 ## Keyboard
 
-| Key                                      | Action                                                              |
-| ---------------------------------------- | ------------------------------------------------------------------- |
-| `Enter`, `Space`, `ArrowDown`, `ArrowUp` | Opens the popup from the trigger and highlights the selected item.  |
-| `ArrowDown`, `ArrowUp`                   | Moves the highlight between items.                                  |
-| `Home`, `End`                            | Highlights the first or last item.                                  |
-| Printable characters                     | Highlights the next matching item; on a closed trigger, selects it. |
-| `Enter`, `Space`                         | Selects the highlighted item and closes the popup.                  |
-| `Escape`                                 | Closes the popup and returns focus to the trigger.                  |
+| Key                                      | Action                                                                                    |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `Enter`, `Space`, `ArrowDown`, `ArrowUp` | Opens the popup from the trigger and highlights the selected item.                        |
+| `ArrowDown`, `ArrowUp`                   | Moves the highlight between items.                                                        |
+| `Home`, `End`                            | Highlights the first or last item.                                                        |
+| Printable characters                     | Highlights the next matching item; on a closed trigger, selects it.                       |
+| `Enter`, `Space`                         | Selects the highlighted item and closes the popup. In multiple mode the popup stays open. |
+| `Escape`                                 | Closes the popup and returns focus to the trigger.                                        |
 
 In a filterable select, printable characters type into the input, and `ArrowDown` and `ArrowUp` move the highlight while focus stays there. `Space` selects the highlighted item only while the input is empty. `Tab` closes the popup, and `Shift+Tab` returns focus to the trigger.
 

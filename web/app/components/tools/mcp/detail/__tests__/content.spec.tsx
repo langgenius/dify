@@ -68,7 +68,7 @@ const setup = ({
   const onUpdate = vi.fn()
   const onFirstCreate = vi.fn()
   const onEdit = vi.fn()
-  const onDelete = vi.fn()
+  const onDeleted = vi.fn()
   const onHide = vi.fn()
   const view = render(
     <Sheet
@@ -84,7 +84,8 @@ const setup = ({
           onUpdate={onUpdate}
           onFirstCreate={onFirstCreate}
           onEdit={onEdit}
-          onDelete={onDelete}
+          onDeleted={onDeleted}
+          getAdjacentCards={() => []}
           {...props}
         />
       </SheetContent>
@@ -97,7 +98,7 @@ const setup = ({
     onUpdate,
     onFirstCreate,
     onEdit,
-    onDelete,
+    onDeleted,
     onHide,
     user: userEvent.setup(),
   }
@@ -251,11 +252,11 @@ describe('MCP authorization', () => {
 })
 
 describe('MCP detail actions', () => {
-  it.each(['edit', 'remove'] as const)('requests %s for the current provider', async (action) => {
-    const { user, onEdit, onDelete } = setup()
+  it('requests editing for the current provider', async () => {
+    const { user, onEdit } = setup()
     await user.click(button('common.operation.more'))
-    await user.click(screen.getByRole('menuitem', { name: `tools.mcp.operation.${action}` }))
-    expect(action === 'edit' ? onEdit : onDelete).toHaveBeenCalledWith('mcp-1')
+    await user.click(screen.getByRole('menuitem', { name: 'tools.mcp.operation.edit' }))
+    expect(onEdit).toHaveBeenCalledWith('mcp-1')
   })
 
   it('closes the provider detail', async () => {

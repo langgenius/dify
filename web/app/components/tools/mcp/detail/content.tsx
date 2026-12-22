@@ -1,4 +1,5 @@
 'use client'
+import type { DeleteMCPDialogPayload } from '../delete-mcp-dialog-content'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import {
   AlertDialog,
@@ -9,13 +10,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { SheetClose, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -24,6 +26,7 @@ import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissio
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { consoleQuery } from '@/service/console'
 import { selectToolProviderTools } from '../../utils/query-select'
+import { DeleteMCPDialogContent } from '../delete-mcp-dialog-content'
 import ListLoading from './list-loading'
 import OperationMenu from './operation-menu'
 import ToolItem from './tool-item'
@@ -32,7 +35,8 @@ type Props = {
   detail: ToolWithProvider
   onUpdate: () => void
   onEdit: (providerID: string) => void
-  onDelete: (providerID: string) => void
+  onDeleted: (deleted: DeleteMCPDialogPayload) => void
+  getAdjacentCards: (providerID: string) => HTMLElement[]
   isTriggerAuthorize: boolean
   onFirstCreate: () => void
 }
@@ -41,14 +45,17 @@ const MCPDetailContent = ({
   detail,
   onUpdate,
   onEdit,
-  onDelete,
+  onDeleted,
+  getAdjacentCards,
   isTriggerAuthorize,
   onFirstCreate,
 }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const canManageMCP = useCanManageMCP()
+  const queryClient = useQueryClient()
   const updateButtonRef = useRef<HTMLButtonElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
   const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
   const { data, isFetching: isGettingTools } = useQuery(
@@ -69,12 +76,34 @@ const MCPDetailContent = ({
   const { mutateAsync: authorizeMcp, isPending: isAuthorizing } = useMutation(
     consoleQuery.workspaces.current.toolProvider.mcp.auth.post.mutationOptions(),
   )
+  const deleteOperation = consoleQuery.workspaces.current.toolProvider.mcp.delete
+  const { mutate: deleteMCP, isPending: isDeleting } = useMutation(
+    deleteOperation.mutationOptions(),
+  )
+  const hasPendingDeletion = () =>
+    queryClient.isMutating({ mutationKey: deleteOperation.mutationKey(), exact: true }) > 0
   const toolList = data?.tools || []
 
   const handleUpdateTools = useCallback(() => {
     if (!canManageMCP || !detail) return
     updateTools({ params: { provider_id: detail.id } })
   }, [canManageMCP, detail, updateTools])
+
+  const handleDeleteConfirm = (payload: DeleteMCPDialogPayload) => {
+    if (!canManageMCP || hasPendingDeletion()) return
+
+    deleteMCP(
+      { body: { provider_id: payload.id } },
+      {
+        onSuccess: (response) => {
+          if ((response as { result?: string }).result !== 'success') return
+
+          onDeleted(payload)
+          deleteDialog.close()
+        },
+      },
+    )
+  }
 
   const hasTriggeredAuthorizeRef = useRef(false)
 
@@ -166,7 +195,13 @@ const MCPDetailContent = ({
             {canManageMCP && (
               <OperationMenu
                 onEdit={() => onEdit(detail.id)}
-                onRemove={() => onDelete(detail.id)}
+                onRemove={() =>
+                  deleteDialog.openWithPayload({
+                    id: detail.id,
+                    name: detail.name,
+                    adjacentFocusTargets: getAdjacentCards(detail.id),
+                  })
+                }
               />
             )}
             <SheetClose
@@ -332,6 +367,23 @@ const MCPDetailContent = ({
             </AlertDialogConfirmButton>
           </AlertDialogFooter>
         </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && hasPendingDeletion())
+            details.cancel()
+        }}
+      >
+        {({ payload }) =>
+          payload && (
+            <DeleteMCPDialogContent
+              name={payload.name}
+              isDeleting={isDeleting}
+              onConfirm={() => handleDeleteConfirm(payload)}
+            />
+          )
+        }
       </AlertDialog>
     </>
   )

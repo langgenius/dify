@@ -10,7 +10,6 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from controllers.common.rbac import checks
 from controllers.console import bp as console_bp
 from controllers.console import wraps
 from controllers.console.human_input_v2 import contact as controller
@@ -22,6 +21,7 @@ from models.human_input_v2 import (
     HumanInputExternalContactProfile,
     HumanInputPlatformContactWorkspaceEntry,
 )
+from services.rbac import resource_access
 
 _BASE_URL = "/console/api/workspaces/current/human-input/v2"
 _CONTACT_ID = "00000000-0000-0000-0000-000000000123"
@@ -265,7 +265,7 @@ def test_member_contact_count_is_available_without_directory_or_edit_permission(
 
     current_account.role = TenantAccountRole.NORMAL
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", rbac_enabled)
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", lambda *_args, **_kwargs: False)
     assert client.get(f"{_BASE_URL}/contacts").status_code == 403
     assert client.get(f"{_BASE_URL}/contact-options").status_code == 403
 
@@ -297,7 +297,7 @@ def test_rbac_checks_contact_directory_writes_and_options_independently(
         assert resource_id is None
         return scene in granted
 
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
     assert client.get(f"{_BASE_URL}/contacts").status_code == 403
     assert client.get(f"{_BASE_URL}/contact-options").status_code == 403
     assert client.get(f"{_BASE_URL}/contact-options/batch?contact_ids={_CONTACT_ID}").status_code == 403

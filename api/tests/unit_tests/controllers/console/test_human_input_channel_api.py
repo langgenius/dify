@@ -14,7 +14,7 @@ from flask_login import LoginManager
 
 from configs import dify_config
 from controllers.common.human_input_v2.config_version import encode_email_config_version
-from controllers.common.rbac import PlainApp, RBACPermission, RBACResourceScope, checks, locators
+from controllers.common.rbac import PlainApp, RBACPermission, RBACResourceScope, locators
 from controllers.console import bp as console_bp
 from controllers.console.human_input_v2 import channel as channel_controller
 from controllers.console.wraps import _is_setup_completed
@@ -35,6 +35,7 @@ from services.human_input_v2.errors import (
     UnexpectedChannelProviderError,
 )
 from services.human_input_v2.im_channel_service import IMChannelView
+from services.rbac import resource_access
 from tests.helpers.unit.model_factories import make_tenant
 
 _CANONICAL_ROUTES = {
@@ -654,7 +655,7 @@ def test_composite_guard_rejects_a_non_admin_workspace_member(
         assert resource_id is None
         return False
 
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
 
     application = Flask(__name__)
     LoginManager(application)
@@ -736,7 +737,7 @@ def test_rbac_test_channel_discovery_checks_workspace_app_edit(monkeypatch: pyte
         def list_channels(self) -> tuple[()]:
             return ()
 
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
     monkeypatch.setattr(channel_controller, "build_message_template_test_service", lambda **_: TestChannels())
     application = Flask(__name__)
     LoginManager(application)

@@ -48,7 +48,7 @@ export function AgentSkillPreviewDialogContent({
   skill?: AgentSkill
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {skill && (
         <AgentSkillPreviewSession apiContext={apiContext} canDownload={canDownload} skill={skill} />
       )}
