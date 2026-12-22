@@ -154,6 +154,7 @@ export type PageDataRoute =
 /**
  * Starts the queries of a page that is being opened, without waiting for them. The page's own
  * observers join these requests, so they retry like observers do, and failures stay silent here.
+ * `retry` is for queries without a policy of their own.
  */
 export async function startPageQueries({
   queryClient,
@@ -172,11 +173,19 @@ export async function startPageQueries({
 }) {
   const prefetch: IntentPrefetcher = (options) =>
     void queryClient
-      .query({ ...options, retry, meta: { ...options.meta, errorToast: false } })
+      .query({
+        ...options,
+        retry: options.retry ?? retry,
+        meta: { ...options.meta, errorToast: false },
+      })
       .catch(noop)
   const prefetchInfinite: IntentInfinitePrefetcher = (options) =>
     void queryClient
-      .infiniteQuery({ ...options, retry, meta: { ...options.meta, errorToast: false } })
+      .infiniteQuery({
+        ...options,
+        retry: options.retry ?? retry,
+        meta: { ...options.meta, errorToast: false },
+      })
       .catch(noop)
   const { appId = '', agentId = '', datasetId = '' } = params
 

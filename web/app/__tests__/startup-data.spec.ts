@@ -214,6 +214,20 @@ describe('startup data loaders', () => {
     }
   })
 
+  it.each([
+    ['/datasets/:datasetId', { datasetId: 'dataset-1' }, '/datasets/dataset-1'],
+    ['/agents/:agentId', { agentId: 'agent-1' }, '/agents/agent-1'],
+  ] as const)('gives up at once on a missing page of %s', async (route, params, path) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMock.mockImplementation(async () => json({ code: 'not_found', status: 404 }, 404))
+
+    await runLoader(pageDataLoader(route), path, params)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('starts the requests again for another app, but not for new filters', () => {
     const { shouldRevalidate } = pageDataLoader('/app/:appId')
     const revalidate = (currentParams: object, nextParams: object) =>
