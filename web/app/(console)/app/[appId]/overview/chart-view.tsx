@@ -1,0 +1,122 @@
+'use client'
+import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { ReactNode } from 'react'
+import type { PeriodParams } from '@/app/components/app/overview/app-chart'
+import type { I18nKeysByPrefix } from '@/types/i18n'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import dayjs from 'dayjs'
+import quarterOfYear from 'dayjs/plugin/quarterOfYear'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { AppCharts } from '@/app/components/app/overview/app-chart'
+import {
+  getInitialOverviewPeriodQuery,
+  OVERVIEW_QUERY_DATE_FORMAT,
+} from '@/app/components/app/overview/app-chart-utils'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
+import { TIME_PERIOD_MAPPING as LONG_TIME_PERIOD_MAPPING } from '@/features/logs/filters/log-time-range'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import LongTimeRangePicker from './long-time-range-picker'
+import TimeRangePicker from './time-range-picker'
+
+dayjs.extend(quarterOfYear)
+
+type TimePeriodName = I18nKeysByPrefix<'appLog', 'filter.period.'>
+
+const TIME_PERIOD_MAPPING: { value: number; name: TimePeriodName }[] = [
+  { value: 0, name: 'today' },
+  { value: 7, name: 'last7days' },
+  { value: 30, name: 'last30days' },
+]
+
+type IChartViewProps = {
+  appId: string
+  appMode: AppDetailWithSite['mode']
+  headerRight: ReactNode
+}
+
+export default function ChartView({ appId, appMode, headerRight }: IChartViewProps) {
+  const { data: deploymentEdition } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition,
+  })
+
+  return (
+    <ChartViewContent
+      appId={appId}
+      appMode={appMode}
+      headerRight={headerRight}
+      deploymentEdition={deploymentEdition}
+    />
+  )
+}
+
+function ChartViewContent({
+  appId,
+  appMode,
+  headerRight,
+  deploymentEdition,
+}: IChartViewProps & { deploymentEdition: DeploymentEdition }) {
+  const { t } = useTranslation(['appLog', 'common'])
+  const isCloudEdition = deploymentEdition === 'CLOUD'
+  const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
+  const docLink = useDocLink()
+  const [period, setPeriod] = useState<PeriodParams>(() => {
+    // Read the clock per render: a module-scope value goes stale (and is 1970 on Workers).
+    return {
+      name: isCloudEdition
+        ? t(($) => $['filter.period.today'], { ns: 'appLog' })
+        : t(($) => $['filter.period.last7days'], { ns: 'appLog' }),
+      query: getInitialOverviewPeriodQuery(deploymentEdition),
+    }
+  })
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="h-26.5 shrink-0">
+        <div className="px-6 pt-3">
+          <div className="flex h-6 items-center">
+            <h1 className="title-2xl-semi-bold text-text-primary">
+              {t(($) => $['appMenus.overview'], { ns: 'common' })}
+            </h1>
+          </div>
+          <div className="mt-0.5 flex h-4 min-w-0 items-start gap-0.5 system-xs-regular text-text-tertiary">
+            <p className="min-w-0 truncate">
+              {t(($) => $['monitoring.description'], { ns: 'appLog' })}
+            </p>
+            <TextLink
+              href={docLink('/use-dify/monitor/analysis')}
+              target="_blank"
+              className="shrink-0"
+            >
+              {t(($) => $['operation.learnMore'], { ns: 'common' })}
+            </TextLink>
+          </div>
+        </div>
+        <div className="mt-1 flex h-10 items-center justify-between ps-6 pe-10">
+          {isCloudEdition && (
+            <TimeRangePicker
+              ranges={TIME_PERIOD_MAPPING}
+              onSelect={setPeriod}
+              queryDateFormat={OVERVIEW_QUERY_DATE_FORMAT}
+            />
+          )}
+          {isNonCloudEdition && (
+            <LongTimeRangePicker
+              periodMapping={LONG_TIME_PERIOD_MAPPING}
+              onSelect={setPeriod}
+              queryDateFormat={OVERVIEW_QUERY_DATE_FORMAT}
+            />
+          )}
+
+          {headerRight}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-2 pb-6">
+        <AppCharts id={appId} period={period} appMode={appMode} />
+      </div>
+    </div>
+  )
+}

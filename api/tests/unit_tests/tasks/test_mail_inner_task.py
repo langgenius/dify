@@ -19,7 +19,7 @@ from python_http_client.exceptions import ForbiddenError, UnauthorizedError
 
 from configs.feature import TemplateMode
 from extensions.ext_mail import Mail
-from libs.email_i18n import EmailI18nConfig, EmailI18nService, EmailLanguage, EmailTemplate, EmailType
+from libs.email_i18n import EmailI18nService, EmailType, LocalizedEmailTemplate
 from libs.sendgrid import SendGridClient
 from libs.smtp import SMTPClient
 from services.entities.feature_entities import BrandingModel
@@ -786,13 +786,12 @@ class TestEmailI18nService:
         mock_sender = MagicMock()
         mock_sender_class.return_value = mock_sender
 
-        template = EmailTemplate(
-            subject="Test {application_title}",
+        template = LocalizedEmailTemplate(
             template_path="templates/test.html",
-            branded_template_path="templates/branded/test.html",
+            messages={"en-US": {"subject": "Test {application_title}"}},
         )
 
-        config = EmailI18nConfig(templates={EmailType.EMAIL_REGISTER: {EmailLanguage.EN_US: template}})
+        config = {EmailType.EMAIL_REGISTER: template}
 
         service = EmailI18nService(
             config=config, renderer=mock_renderer, branding_service=mock_branding, sender=mock_sender
@@ -808,8 +807,8 @@ class TestEmailI18nService:
 
         # Assert
         mock_renderer.render_template.assert_called_once()
-        # Should use branded template
-        assert mock_renderer.render_template.call_args[0][0] == "templates/branded/test.html"
+        assert mock_renderer.render_template.call_args.args[0] == "templates/test.html"
+        assert mock_renderer.render_template.call_args.kwargs["branding_enabled"] is True
         mock_sender.send_email.assert_called_once_with(
             to="test@example.com", subject="Test Custom App", html_content="<html>Rendered content</html>"
         )
@@ -822,7 +821,7 @@ class TestEmailI18nService:
         mock_sender_class.return_value = mock_sender
 
         service = EmailI18nService(
-            config=EmailI18nConfig(),
+            config={},
             renderer=MagicMock(),
             branding_service=MagicMock(),
             sender=mock_sender,
@@ -844,7 +843,7 @@ class TestEmailI18nService:
         mock_sender_class.return_value = mock_sender
 
         service = EmailI18nService(
-            config=EmailI18nConfig(),
+            config={},
             renderer=MagicMock(),
             branding_service=MagicMock(),
             sender=mock_sender,

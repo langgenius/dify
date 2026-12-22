@@ -2,7 +2,6 @@ import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
 import { createHttpError } from '@/service/http-error'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
@@ -18,10 +17,28 @@ vi.mock('@/next/navigation', () => ({
   }),
 }))
 
-vi.mock('@/service/datasets', () => ({
-  createWatercrawlTask: vi.fn(),
-  checkWatercrawlTaskStatus: vi.fn(),
+const { createWatercrawlTask, checkWatercrawlTaskStatus } = vi.hoisted(() => ({
+  createWatercrawlTask:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  checkWatercrawlTaskStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
 }))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'watercrawl' },
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': createWatercrawlTask,
+      'website.crawl.status.byJobId.get': checkWatercrawlTaskStatus,
+    }),
+  }
+})
 
 vi.mock('@/utils', () => ({
   sleep: vi.fn(() => Promise.resolve()),
@@ -89,7 +106,7 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       const docLink = screen.getByRole('link')
-      expect(docLink)!.toHaveAttribute('href', 'https://docs.watercrawl.dev/')
+      expect(docLink).toHaveAttribute('href', 'https://docs.watercrawl.dev/')
     })
   })
 
@@ -102,24 +119,15 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       // Find the limit input by its associated label text
-      const limitLabel = screen.queryByText('datasetCreation.stepOne.website.limit')
-
-      if (limitLabel) {
-        // The limit input is a number input (spinbutton role) within the same container
-        const limitInput = limitLabel
-          .closest('div')
-          ?.parentElement?.querySelector('input[type="number"]')
-
-        if (limitInput) {
-          await user.clear(limitInput)
-          await user.type(limitInput, '20')
-
-          expect(onCrawlOptionsChange).toHaveBeenCalled()
-        }
-      } else {
-        // Options might not be visible, just verify component renders
-        expect(screen.getByText('datasetCreation.stepOne.website.options'))!.toBeInTheDocument()
-      }
+      const limitLabel = screen.getByText('datasetCreation.stepOne.website.limit')
+      const limitInput =
+        limitLabel.parentElement?.parentElement?.querySelector<HTMLInputElement>(
+          'input[type="number"]',
+        )
+      expect(limitInput).toBeInstanceOf(HTMLInputElement)
+      await user.clear(limitInput!)
+      await user.type(limitInput!, '20')
+      expect(onCrawlOptionsChange).toHaveBeenCalled()
     })
   })
 
@@ -146,7 +154,7 @@ describe('WaterCrawl', () => {
 
       // Assert - crawling indicator should appear
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped/i))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped/i)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise
@@ -171,7 +179,7 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       // Options should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
       await user.type(input, 'https://example.com')
@@ -229,7 +237,7 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       // Options content should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const optionsHeader = screen.getByText('datasetCreation.stepOne.website.options')
       await user.click(optionsHeader)
@@ -242,7 +250,7 @@ describe('WaterCrawl', () => {
       await user.click(optionsHeader)
 
       // Options should be visible again
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
     })
   })
 
@@ -279,8 +287,11 @@ describe('WaterCrawl', () => {
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://api-test.com',
-          options: crawlOptions,
+          body: {
+            url: 'https://api-test.com',
+            options: crawlOptions,
+            provider: 'watercrawl',
+          },
         })
       })
     })
@@ -309,7 +320,7 @@ describe('WaterCrawl', () => {
       // Assert - max_depth should be deleted from the request
       await waitFor(() => {
         const callArgs = mockCreateTask.mock.calls[0]![0]
-        expect(callArgs.options).not.toHaveProperty('max_depth')
+        expect(callArgs.body.options).not.toHaveProperty('max_depth')
       })
     })
 
@@ -334,10 +345,10 @@ describe('WaterCrawl', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
 
-      expect(screen.getByText('Crawl failed due to network error'))!.toBeInTheDocument()
+      expect(screen.getByText('Crawl failed due to network error')).toBeInTheDocument()
     })
 
     it('should handle API error during status check', async () => {
@@ -360,7 +371,7 @@ describe('WaterCrawl', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
       expect(screen.getByText('API Error occurred')).toBeInTheDocument()
     })
@@ -373,10 +384,20 @@ describe('WaterCrawl', () => {
             resume = resolve
           }),
       )
-      vi.mocked(createWatercrawlTask).mockResolvedValueOnce({ job_id: 'limit-job' })
+      vi.mocked(createWatercrawlTask).mockResolvedValueOnce({
+        job_id: 'limit-job',
+        status: 'active',
+      })
       vi.mocked(checkWatercrawlTaskStatus)
-        .mockResolvedValueOnce({ status: 'running', current: 1, total: 100, data: [] })
         .mockResolvedValueOnce({
+          job_id: 'limit-job',
+          status: 'running',
+          current: 1,
+          total: 100,
+          data: [],
+        })
+        .mockResolvedValueOnce({
+          job_id: 'limit-job',
           status: 'completed',
           current: 1,
           total: 100,
@@ -391,7 +412,7 @@ describe('WaterCrawl', () => {
       )
       await user.click(screen.getByRole('button', { name: /run/i }))
       await waitFor(() => expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('1/5'))
-      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith('limit-job')
+      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith(statusInput('limit-job'))
       await act(async () => resume())
       await screen.findByText('Test Page Title')
       expect(props.onCheckedCrawlResultChange).toHaveBeenLastCalledWith([createCrawlResultItem()])
@@ -418,7 +439,7 @@ describe('WaterCrawl', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
     })
   })
@@ -524,8 +545,35 @@ describe('WaterCrawl', () => {
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
+      expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
+
+      consoleSpy.mockRestore()
+    })
+
+    it('shows the translated error code when task creation fails with an HTTP error', async () => {
+      const user = userEvent.setup()
+      const mockCreateTask = createWatercrawlTask as Mock
+      mockCreateTask.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'limit_exceeded',
+          message: 'Crawl quota exceeded',
+        }),
+      )
+      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(vi.fn())
+
+      render(<WaterCrawl {...createDefaultProps()} />)
+      await user.type(
+        screen.getByPlaceholderText('https://docs.dify.ai/en/'),
+        'https://exception-test.com',
+      )
+      await user.click(screen.getByRole('button', { name: /run/i }))
+
+      expect(await screen.findByText('requestErrors.code.limit_exceeded')).toBeInTheDocument()
+      expect(
+        screen.queryByText('datasetCreation.stepOne.website.unknownError'),
+      ).not.toBeInTheDocument()
 
       consoleSpy.mockRestore()
     })
@@ -549,9 +597,7 @@ describe('WaterCrawl', () => {
       await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(
-          screen.getByText('datasetCreation.stepOne.website.unknownError'),
-        )!.toBeInTheDocument()
+        expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
       })
     })
 
@@ -664,7 +710,7 @@ describe('WaterCrawl', () => {
 
       // Assert - should show 0/10 in crawling indicator
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/10/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/10/)).toBeInTheDocument()
       })
     })
 
@@ -692,7 +738,7 @@ describe('WaterCrawl', () => {
 
       // Assert - should show 0/0
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/0/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/0/)).toBeInTheDocument()
       })
     })
 
@@ -755,7 +801,7 @@ describe('WaterCrawl', () => {
       await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(screen.getByText(/scrapTimeInfo/i))!.toBeInTheDocument()
+        expect(screen.getByText(/scrapTimeInfo/i)).toBeInTheDocument()
       })
     })
   })
@@ -812,17 +858,20 @@ describe('WaterCrawl', () => {
 
       // Assert - final results should be displayed
       await waitFor(() => {
-        expect(screen.getByText('Page 1'))!.toBeInTheDocument()
-        expect(screen.getByText('Page 5'))!.toBeInTheDocument()
+        expect(screen.getByText('Page 1')).toBeInTheDocument()
+        expect(screen.getByText('Page 5')).toBeInTheDocument()
       })
 
       expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
-        url: 'https://full-workflow.com',
-        options: props.crawlOptions,
+        body: {
+          url: 'https://full-workflow.com',
+          options: props.crawlOptions,
+          provider: 'watercrawl',
+        },
       })
       expect(mockCheckStatus).toHaveBeenCalledTimes(2)
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, 'full-workflow-job')
-      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, 'full-workflow-job')
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, statusInput('full-workflow-job'))
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, statusInput('full-workflow-job'))
       // Assert - checked results should be updated
       expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
         [1, 2, 3, 4, 5].map((index) =>
@@ -871,7 +920,7 @@ describe('WaterCrawl', () => {
 
       // Step 3: Wait for completion
       await waitFor(() => {
-        expect(screen.getByText('Preview Page'))!.toBeInTheDocument()
+        expect(screen.getByText('Preview Page')).toBeInTheDocument()
       })
 
       // Step 4: Click preview

@@ -2,16 +2,15 @@ import type { DeliveryMethod, DeliveryMethodType, FormInputItem } from '../../ty
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { produce } from 'immer'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodesSyncDraft } from '../../../../hooks/use-nodes-sync-draft'
 import MethodItem from './method-item'
 import MethodSelector from './method-selector'
-import { UpgradeModal } from './upgrade-modal'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   value: DeliveryMethod[]
   nodesOutputVars?: NodeOutPutVar[]
@@ -20,9 +19,9 @@ type Props = Readonly<{
   formInputs?: FormInputItem[]
   onChange: (value: DeliveryMethod[]) => void
   readonly?: boolean
-}>
+}
 
-const DeliveryMethodForm: React.FC<Props> = ({
+const DeliveryMethodForm = ({
   nodeId,
   value,
   nodesOutputVars,
@@ -31,8 +30,8 @@ const DeliveryMethodForm: React.FC<Props> = ({
   formInputs,
   onChange,
   readonly,
-}) => {
-  const deliveryLabelId = React.useId()
+}: Props) => {
+  const deliveryLabelId = useId()
 
   const { t } = useTranslation(['workflowHumanInput'])
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
@@ -56,11 +55,6 @@ const DeliveryMethodForm: React.FC<Props> = ({
     onChange(newMethods)
   }
 
-  const [showUpgradeModal, setShowUpgradeModal] = React.useState(false)
-  const handleShowUpgradeModal = () => {
-    setShowUpgradeModal(true)
-  }
-
   return (
     <div className="px-4 py-2">
       <div className="mb-1 flex items-center justify-between">
@@ -77,11 +71,7 @@ const DeliveryMethodForm: React.FC<Props> = ({
         </div>
         {!readonly && (
           <div className="flex items-center px-1">
-            <MethodSelector
-              data={value}
-              onAdd={handleMethodAdd}
-              onShowUpgradeTip={handleShowUpgradeModal}
-            />
+            <MethodSelector data={value} onAdd={handleMethodAdd} />
           </div>
         )}
       </div>
@@ -108,7 +98,6 @@ const DeliveryMethodForm: React.FC<Props> = ({
           ))}
         </div>
       )}
-      <UpgradeModal open={showUpgradeModal} onOpenChange={setShowUpgradeModal} />
     </div>
   )
 }

@@ -11,7 +11,7 @@ export function EditorResourceScope({
   children,
 }: {
   resource: EditorResource
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <ScopeProvider

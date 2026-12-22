@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
 import pytest
+from psycopg2.errors import UniqueViolation
+from pymysql.err import IntegrityError as MySQLIntegrityError
 from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from constants import HIDDEN_VALUE
@@ -25,7 +28,6 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelLoadBalancingConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -36,6 +38,7 @@ from core.entities.provider_entities import (
 )
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly, create_model_type_instance
+from enums.provider import ProviderQuotaType
 from extensions.ext_database import db
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
@@ -62,6 +65,38 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    [
+        pytest.param(UniqueViolation(), False, id="postgres-unknown-constraint"),
+        pytest.param(
+            MySQLIntegrityError(1062, "Duplicate entry for key 'providers.unique_provider_name_type_quota'"),
+            True,
+            id="mysql-matching-constraint",
+        ),
+        pytest.param(
+            MySQLIntegrityError(1062, "Duplicate entry for key 'providers.PRIMARY'"),
+            False,
+            id="mysql-unrelated-constraint",
+        ),
+        pytest.param(MySQLIntegrityError(1048, "Column cannot be null"), False, id="mysql-not-duplicate"),
+        pytest.param(ValueError("Unknown driver error"), False, id="unknown-driver"),
+    ],
+)
+def test_activation_insert_conflict_is_scoped_to_the_target_constraint(original: Exception, expected: bool) -> None:
+    """Only a duplicate target record is safe to reconcile as a concurrent activation."""
+    error = IntegrityError(None, None, original)
+    assert (
+        provider_configuration_module._is_activation_insert_conflict(
+            error,
+            table="providers",
+            constraint="unique_provider_name_type_quota",
+            columns=("tenant_id", "provider_name", "provider_type", "quota_type"),
+        )
+        is expected
+    )
 
 
 def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderConfiguration:
@@ -394,6 +429,70 @@ class TestEntitiesProviderConfigurationCases:
         assert all(c.kwargs["provider"] == "openai" for c in mock_check.call_args_list)
 
     @staticmethod
+    def test_get_current_credentials_checks_the_policy_of_a_credential_once_per_configuration() -> None:
+        def configuration_with_current_credential() -> ProviderConfiguration:
+            configuration = _build_provider_configuration()
+            configuration.using_provider_type = ProviderType.CUSTOM
+            configuration.custom_configuration.provider = CustomProviderConfiguration(
+                credentials={"api_key": "provider-key"},
+                current_credential_id="credential-1",
+                current_credential_name="Primary",
+                available_credentials=[],
+            )
+            return configuration
+
+        configuration = configuration_with_current_credential()
+        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+            first = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            second = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            # Another configuration is another request's snapshot and checks for itself.
+            configuration_with_current_credential().get_current_credentials(ModelType.LLM, "gpt-4o")
+
+        assert first == second == {"api_key": "provider-key"}
+        assert [c.kwargs["credential_id"] for c in mock_check.call_args_list] == ["credential-1", "credential-1"]
+
+    @staticmethod
+    def test_get_current_credentials_checks_each_available_credential_once_per_configuration() -> None:
+        configuration = _build_provider_configuration()
+        configuration.using_provider_type = ProviderType.CUSTOM
+        configuration.custom_configuration.provider = CustomProviderConfiguration(
+            credentials={"api_key": "provider-key"},
+            available_credentials=[
+                CredentialConfiguration(credential_id="cred-1", credential_name="First"),
+                CredentialConfiguration(credential_id="cred-2", credential_name="Second"),
+            ],
+        )
+
+        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+            configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+
+        assert [c.kwargs["credential_id"] for c in mock_check.call_args_list] == ["cred-1", "cred-2"]
+
+    @staticmethod
+    def test_get_current_credentials_checks_a_credential_again_after_its_policy_check_failed() -> None:
+        configuration = _build_provider_configuration()
+        configuration.using_provider_type = ProviderType.CUSTOM
+        configuration.custom_configuration.provider = CustomProviderConfiguration(
+            credentials={"api_key": "provider-key"},
+            current_credential_id="credential-1",
+            current_credential_name="Primary",
+            available_credentials=[],
+        )
+
+        with patch(
+            "core.helper.credential_utils.check_credential_policy_compliance",
+            side_effect=[ValueError("not allowed"), None],
+        ) as mock_check:
+            with pytest.raises(ValueError, match="not allowed"):
+                configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+            configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
+
+        assert credentials == {"api_key": "provider-key"}
+        assert mock_check.call_count == 2
+
+    @staticmethod
     def test_get_system_configuration_status_returns_none_when_current_quota_missing() -> None:
         configuration = _build_provider_configuration()
         configuration.system_configuration.current_quota_type = ProviderQuotaType.FREE
@@ -508,6 +607,44 @@ class TestEntitiesProviderConfigurationCases:
         assert [model.model for model in active_models] == ["b-model"]
 
     @staticmethod
+    @pytest.mark.parametrize("restricted", [False, True])
+    def test_zero_credit_catalog_keeps_model_restrictions_with_an_exhausted_pool(
+        config_overrides: Callable[..., None], restricted: bool
+    ) -> None:
+        """Even without a usable custom key, list free hosted models but never grant disabled or unoffered ones."""
+        config_overrides(HOSTED_MODEL_CREDIT_CONFIG="free:0,disabled:0,other:0")
+        configuration = _build_provider_configuration()
+        configuration.preferred_provider_type = configuration.using_provider_type = ProviderType.CUSTOM
+        configuration.provider.models = [_build_ai_model(name) for name in ("free", "paid", "disabled", "other")]
+        configuration.model_settings = [ModelSettings(model="disabled", model_type=ModelType.LLM, enabled=False)]
+        quota = configuration.system_configuration.quota_configurations[0]
+        quota.quota_unit = QuotaUnit.CREDITS
+        quota.quota_used = quota.quota_limit
+        quota.is_valid = False
+        if restricted:
+            quota.restrict_models = [
+                RestrictModel(model=name, model_type=ModelType.LLM) for name in ("free", "disabled")
+            ]
+
+        active = {model.model for model in configuration.get_provider_models(only_active=True)}
+        assert active == ({"free"} if restricted else {"free", "other"})
+
+    @staticmethod
+    def test_hosted_overlay_preserves_the_default_model_order(config_overrides: Callable[..., None]) -> None:
+        """Replacing the route must not move an unpositioned model behind a billable fallback."""
+        config_overrides(HOSTED_MODEL_CREDIT_CONFIG="free:0")
+        config = _build_provider_configuration()
+        config.using_provider_type = ProviderType.CUSTOM
+        config.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "workspace"})
+        config.provider.models = [_build_ai_model("free"), _build_ai_model("metered")]
+        quota = config.system_configuration.quota_configurations[0]
+        quota.quota_unit = QuotaUnit.CREDITS
+        quota.quota_used = quota.quota_limit
+        quota.is_valid = False
+
+        assert [entry.model for entry in config.get_provider_models(only_active=True)] == ["free", "metered"]
+
+    @staticmethod
     def test_get_provider_models_system_filters_requested_model() -> None:
         configuration = _build_provider_configuration()
         provider_schema = ProviderEntity(
@@ -532,69 +669,65 @@ class TestEntitiesProviderConfigurationCases:
         assert [model.model for model in models] == ["target-model"]
 
     @staticmethod
-    def test_get_provider_models_system_customizable_filters_requested_restricted_model() -> None:
-        provider = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.CUSTOMIZABLE_MODEL],
+    @pytest.mark.parametrize(
+        ("schema_reply", "expected_models"),
+        [
+            pytest.param(_build_ai_model("target-model"), ["target-model"], id="available"),
+            pytest.param(None, [], id="missing-deployment"),
+            pytest.param(RuntimeError("plugin unavailable"), [], id="schema-lookup-failed"),
+            pytest.param(_build_ai_model("target-model", model_type=ModelType.TEXT_EMBEDDING), [], id="wrong-type"),
+        ],
+    )
+    def test_system_catalog_requires_a_matching_hosted_deployment_schema(
+        config_overrides: Callable[..., None],
+        schema_reply: AIModelEntity | RuntimeError | None,
+        expected_models: list[str],
+    ) -> None:
+        """A bucket can name a deployment, but its hosted schema must actually provide the requested model type."""
+        config_overrides(HOSTED_MODEL_CREDIT_CONFIG="target-model:0")
+        configuration = ProviderConfiguration(
+            tenant_id="tenant-1",
+            provider=ProviderEntity(
+                provider="langgenius/example/example",
+                label=I18nObject(en_US="Example"),
+                supported_model_types=[ModelType.LLM, ModelType.TEXT_EMBEDDING],
+                configurate_methods=[ConfigurateMethod.CUSTOMIZABLE_MODEL],
+            ),
+            preferred_provider_type=ProviderType.SYSTEM,
+            using_provider_type=ProviderType.SYSTEM,
+            system_configuration=SystemConfiguration(
+                enabled=True,
+                credentials={"api_key": "hosted"},
+                current_quota_type=ProviderQuotaType.TRIAL,
+                quota_configurations=[
+                    QuotaConfiguration(
+                        quota_type=ProviderQuotaType.TRIAL,
+                        quota_unit=QuotaUnit.CREDITS,
+                        quota_limit=1,
+                        quota_used=1,
+                        is_valid=False,
+                        restrict_models=[
+                            RestrictModel(model="target-model", base_model_name="base-model", model_type=ModelType.LLM),
+                            RestrictModel(model="other-model", model_type=ModelType.LLM),
+                        ],
+                    )
+                ],
+            ),
+            custom_configuration=CustomConfiguration(provider=None),
+            model_settings=[],
         )
-        system_configuration = SystemConfiguration(
-            enabled=True,
-            credentials={"api_key": "test-key"},
-            current_quota_type=ProviderQuotaType.TRIAL,
-            quota_configurations=[
-                QuotaConfiguration(
-                    quota_type=ProviderQuotaType.TRIAL,
-                    quota_unit=QuotaUnit.TOKENS,
-                    quota_limit=1_000,
-                    quota_used=0,
-                    is_valid=True,
-                    restrict_models=[
-                        RestrictModel(model="target-model", base_model_name="base-model", model_type=ModelType.LLM),
-                        RestrictModel(model="other-model", base_model_name="base-model", model_type=ModelType.LLM),
-                    ],
-                )
-            ],
+        runtime = PluginModelAssembly(tenant_id=configuration.tenant_id).model_runtime
+        configuration.bind_model_runtime(runtime)
+        with patch.object(runtime, "get_model_schema", side_effect=[schema_reply]) as resolve:
+            models = configuration.get_provider_models(ModelType.LLM, only_active=True, model="target-model")
+
+        assert [entry.model for entry in models] == expected_models
+        resolve.assert_called_once_with(
+            provider=configuration.provider.provider,
+            model_type=ModelType.LLM,
+            model="target-model",
+            credentials={"api_key": "hosted", "base_model_name": "base-model"},
         )
-        provider_schema = ProviderEntity(
-            provider="openai",
-            label=I18nObject(en_US="OpenAI"),
-            supported_model_types=[ModelType.LLM],
-            configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
-            models=[],
-        )
-        assembly = PluginModelAssembly(tenant_id="tenant-1")
-
-        with patch("core.entities.provider_configuration.original_provider_configurate_methods", dict[str, object]()):
-            configuration = ProviderConfiguration(
-                tenant_id="tenant-1",
-                provider=provider,
-                preferred_provider_type=ProviderType.SYSTEM,
-                using_provider_type=ProviderType.SYSTEM,
-                system_configuration=system_configuration,
-                custom_configuration=CustomConfiguration(provider=None, models=[]),
-                model_settings=[],
-            )
-
-        with (
-            patch("core.entities.provider_configuration.create_plugin_model_assembly", return_value=assembly),
-            patch.object(assembly.model_provider_factory, "get_model_provider", return_value=provider_schema),
-            patch.object(
-                ProviderConfiguration,
-                "get_model_schema",
-                side_effect=lambda *args, **kwargs: _build_ai_model(kwargs["model"]),
-            ) as mock_get_model_schema,
-        ):
-            models = configuration.get_provider_models(
-                model_type=ModelType.LLM,
-                only_active=False,
-                model="target-model",
-            )
-
-        assert [model.model for model in models] == ["target-model"]
-        mock_get_model_schema.assert_called_once()
-        assert mock_get_model_schema.call_args.kwargs["model"] == "target-model"
 
     @staticmethod
     def test_get_custom_provider_models_sets_status_for_removed_credentials_and_invalid_lb_configs() -> None:
@@ -1042,6 +1175,73 @@ class TestEntitiesProviderConfigurationCases:
         configuration_cache.assert_not_called()
 
     @staticmethod
+    # spec: credential-management/ee-activate-the-first-assigned-provider-credential
+    def test_activate_assigned_credential_initializes_provider(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        configuration.preferred_provider_type = ProviderType.SYSTEM
+        credential = _provider_credential(sqlite_provider_session, name="Assigned")
+        credential_id = credential.id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            with pytest.raises(ValueError, match="Provider record not found"):
+                configuration.switch_active_provider_credential(credential_id)
+            configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
+            configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
+
+        sqlite_provider_session.expire_all()
+        provider = sqlite_provider_session.scalars(select(Provider).where(Provider.tenant_id == "tenant-1")).one()
+        preference = sqlite_provider_session.scalars(
+            select(TenantPreferredModelProvider).where(TenantPreferredModelProvider.tenant_id == "tenant-1")
+        ).one()
+        assert provider.credential_id == credential_id
+        assert provider.is_valid
+        assert preference.preferred_provider_type == ProviderType.CUSTOM
+        assert credentials_cache.return_value.delete.call_count == 2
+        assert configuration_cache.call_count == 2
+
+    @staticmethod
+    # spec: credential-management/ee-activate-the-first-assigned-custom-model-credential
+    def test_activate_assigned_custom_model_credential_initializes_model(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        credential_id = _model_credential(sqlite_provider_session, name="Assigned").id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            with pytest.raises(ValueError, match="custom model record not found"):
+                configuration.switch_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
+            configuration.switch_custom_model_credential(
+                ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
+            )
+            configuration.switch_custom_model_credential(
+                ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
+            )
+
+        model = sqlite_provider_session.scalars(select(ProviderModel)).one()
+        assert model.model_name == "gpt-4o"
+        assert model.tenant_id == "tenant-1"
+        assert model.is_valid
+        assert model.credential_id == credential_id
+        assert credentials_cache.return_value.delete.call_count == 2
+        assert configuration_cache.call_count == 2
+
+    @staticmethod
+    # spec: credential-management/ee-reject-activation-using-a-credential-from-another-workspace
+    def test_activate_assigned_credential_rejects_other_workspace(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        credential = _provider_credential(sqlite_provider_session, name="Other workspace")
+        credential.tenant_id = "tenant-2"
+        sqlite_provider_session.commit()
+
+        with (
+            _mock_cache_boundaries() as (credentials_cache, configuration_cache),
+            pytest.raises(ValueError, match="Credential record not found"),
+        ):
+            configuration.switch_active_provider_credential(credential.id, initialize_if_missing=True)
+
+        assert sqlite_provider_session.scalars(select(Provider)).first() is None
+        credentials_cache.assert_not_called()
+        configuration_cache.assert_not_called()
+
+    @staticmethod
     def test_deleting_active_provider_credential_switches_preference_to_system(
         sqlite_provider_session: Session,
     ) -> None:
@@ -1239,6 +1439,28 @@ class TestEntitiesProviderConfigurationCases:
             provider_model_credentials=True,
             provider_load_balancing_configs=True,
         )
+
+    @staticmethod
+    def test_delete_custom_model_keeps_its_saved_credentials(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        with (
+            patch.object(ProviderConfiguration, "validate_custom_model_credentials", return_value={"api_key": "enc"}),
+            _mock_cache_boundaries(),
+        ):
+            configuration.create_custom_model_credential(ModelType.LLM, "gpt-4o", {"api_key": "raw"}, "Main")
+        credential = sqlite_provider_session.scalar(select(ProviderModelCredential))
+        model = sqlite_provider_session.scalar(select(ProviderModel))
+        assert credential is not None
+        assert model is not None
+        credential_id = credential.id
+        model_id = model.id
+
+        with _mock_cache_boundaries():
+            configuration.delete_custom_model(ModelType.LLM, "gpt-4o")
+
+        sqlite_provider_session.expire_all()
+        assert sqlite_provider_session.get(ProviderModel, model_id) is None
+        assert sqlite_provider_session.get(ProviderModelCredential, credential_id) is not None
 
     @staticmethod
     def test_add_and_switch_custom_model_credential(sqlite_provider_session: Session) -> None:

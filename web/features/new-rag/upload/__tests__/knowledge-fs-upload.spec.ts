@@ -68,6 +68,7 @@ describe('uploadKnowledgeFsDocuments', () => {
     vi.restoreAllMocks()
   })
 
+  // spec: knowledge-documents/member-removes-a-file-or-leaves-the-page
   it('stages and discards files through the generated Dify API contract', async () => {
     const file = new File(['one'], 'one.md', { type: 'text/markdown' })
     const controller = new AbortController()
@@ -77,12 +78,11 @@ describe('uploadKnowledgeFsDocuments', () => {
 
     expect(serviceMock.stageUpload).toHaveBeenCalledWith(
       { body: { file } },
-      { context: { silent: true }, signal: controller.signal },
+      { signal: controller.signal },
     )
-    expect(serviceMock.discardUpload).toHaveBeenCalledWith(
-      { params: { upload_id: 'staged-upload-1' } },
-      { context: { silent: true } },
-    )
+    expect(serviceMock.discardUpload).toHaveBeenCalledWith({
+      params: { upload_id: 'staged-upload-1' },
+    })
   })
 
   it('claims every staged file through the generated Dify API contract', async () => {
@@ -110,14 +110,12 @@ describe('uploadKnowledgeFsDocuments', () => {
           body: { upload_id: 'staged-upload-0' },
           params: { control_space_id: 'control-space-1' },
         },
-        { context: { silent: true } },
       ],
       [
         {
           body: { upload_id: 'staged-upload-1' },
           params: { control_space_id: 'control-space-1' },
         },
-        { context: { silent: true } },
       ],
     ])
     expect(onProgress.mock.calls).toEqual([
@@ -129,6 +127,7 @@ describe('uploadKnowledgeFsDocuments', () => {
     expect(directRequest).not.toHaveBeenCalled()
   })
 
+  // spec: knowledge-documents/upload-fails-part-way
   it('resumes at the failed file after a partial multi-file upload', async () => {
     serviceMock.uploadDocument
       .mockResolvedValueOnce({ logical_document_id: 'document-a' })
@@ -175,6 +174,7 @@ describe('uploadKnowledgeFsDocuments malware scan', () => {
     vi.useRealTimers()
   })
 
+  // spec: knowledge-documents/malware-detected-in-one-of-three-files
   it('records a scan rejection for its file and still claims the remaining files', async () => {
     serviceMock.uploadDocument
       .mockResolvedValueOnce({ logical_document_id: 'document-a' })
@@ -218,6 +218,7 @@ describe('uploadKnowledgeFsDocuments malware scan', () => {
     expect(progress.get('upload-b.txt')?.phase).toBe('failed')
   })
 
+  // spec: knowledge-documents/scanner-is-temporarily-unavailable
   it('claims a retryable rejection again but never a final one', async () => {
     serviceMock.uploadDocument
       .mockRejectedValueOnce(scanRejection('file_scan_malware_detected', { retryable: false }))
@@ -251,6 +252,8 @@ describe('uploadKnowledgeFsDocuments malware scan', () => {
     expect(claimedUploadIds()).toEqual(['staged-a.txt'])
   })
 
+  // spec: knowledge-documents/scan-does-not-finish-in-time
+  // spec: knowledge-documents/scan-is-still-running
   it('repeats the same claim every three seconds while the scanner is still working', async () => {
     vi.useFakeTimers()
     serviceMock.uploadDocument
@@ -274,6 +277,7 @@ describe('uploadKnowledgeFsDocuments malware scan', () => {
     expect(onProgress.mock.calls.at(-1)).toEqual([uploads[0]!.file, 'completed'])
   })
 
+  // spec: knowledge-documents/scan-does-not-finish-in-time
   it('stops waiting after forty retries and leaves the file retryable', async () => {
     vi.useFakeTimers()
     const uploads = stagedUploads('a.txt', 'b.txt')

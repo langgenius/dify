@@ -4,10 +4,10 @@ import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ViewType } from './types'
 
-type Props = Readonly<{
+type Props = {
   viewType: ViewType
   onChange: (viewType: ViewType) => void
-}>
+}
 
 function ViewTypeSelect({ viewType, onChange }: Props) {
   const { t } = useTranslation(['common', 'workflow'])

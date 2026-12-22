@@ -130,7 +130,9 @@ it('offers the partner application link only from the partner collection', async
       featured: [createPlugin('Featured Plugin')],
     },
   })
-  const link = screen.getByRole('link', { name: 'plugin.marketplace.becomePartner' })
+  const link = screen.getByRole('link', {
+    name: /^plugin\.marketplace\.becomePartner\b/,
+  })
   await expect
     .element(link)
     .toHaveAttribute('href', 'https://share-na2.hsforms.com/1NiS4r9lsSqGcuNBB77DeEQ40s9fk')
@@ -178,6 +180,12 @@ it('loads distant collections through native scrolling and keeps them available 
   })
   await expect
     .element(screen.getByRole('button', { name: 'Collection 0 Plugin 0', exact: true }))
+    .toBeVisible()
+  // The next collection sits inside the preload margin. Its mount proves the deferred
+  // sections' observers have taken their first measurement; scrolling earlier can land
+  // before that measurement, which then uses the unscrolled geometry and never repeats.
+  await expect
+    .element(screen.getByRole('button', { name: 'Collection 1 Plugin 0', exact: true }))
     .toBeVisible()
   const distant = screen.getByRole('button', { name: 'Collection 6 Plugin 0', exact: true })
   await expect.element(distant).not.toBeInTheDocument()

@@ -1,12 +1,13 @@
 import type { ComponentProps } from 'react'
 import type { Credential } from '@/app/components/plugins/plugin-auth/types'
 import { zToolApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { selectToolProvider } from '@/app/components/tools/utils/query-select'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
-import SettingBuiltInTool from '../setting-built-in-tool'
+import { SettingBuiltInToolContent } from '../setting-built-in-tool'
 
 const api = vi.hoisted(() => ({
   builtin:
@@ -22,7 +23,7 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.workflow.tools.get
     >(),
   credentials: vi.fn<
-    (url: string) => Promise<{
+    (input: { params: { provider: string } }) => Promise<{
       supported_credential_types: string[]
       credentials: Credential[]
       is_oauth_custom_client_enabled: boolean
@@ -31,21 +32,17 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.toolProvider.builtin.byProvider.credential.info.get': api.credentials,
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtin,
       'workspaces.current.toolProvider.api.tools.get': api.custom,
       'workspaces.current.toolProvider.workflow.tools.get': api.workflow,
     }),
   }
 })
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  get: api.credentials,
-}))
-
 const tool = zToolApiEntity.parse({
   name: 'search',
   author: 'Team',
@@ -75,19 +72,22 @@ const provider = createToolProviderFixture({
   allow_delete: false,
   tools: [tool],
 })
-const renderTool = (props: Partial<ComponentProps<typeof SettingBuiltInTool>> = {}) => {
+const renderTool = (props: Partial<ComponentProps<typeof SettingBuiltInToolContent>> = {}) => {
   const onSave = vi.fn()
   const onAuthorizationItemClick = vi.fn()
   renderWithConsoleQuery(
-    <SettingBuiltInTool
-      collection={selectToolProvider(provider)}
-      toolName="search"
-      setting={{ settingParam: 'value' }}
-      onHide={vi.fn()}
-      onSave={onSave}
-      onAuthorizationItemClick={onAuthorizationItemClick}
-      {...props}
-    />,
+    <Sheet open>
+      <SheetContent className="w-105">
+        <SettingBuiltInToolContent
+          collection={selectToolProvider(provider)}
+          toolName="search"
+          setting={{ settingParam: 'value' }}
+          onSave={onSave}
+          onAuthorizationItemClick={onAuthorizationItemClick}
+          {...props}
+        />
+      </SheetContent>
+    </Sheet>,
     { workspacePermissionKeys: ['credential.use'] },
   )
   return { onSave, onAuthorizationItemClick }
@@ -96,9 +96,9 @@ beforeEach(() => {
   api.builtin.mockReset().mockResolvedValue([tool])
   api.custom.mockReset().mockResolvedValue([tool])
   api.workflow.mockReset().mockResolvedValue([tool])
-  api.credentials.mockReset().mockImplementation(async (url) => {
-    if (url !== '/workspaces/current/tool-provider/builtin/vendor/provider/credential/info')
-      throw new Error(`Unexpected credential request: ${url}`)
+  api.credentials.mockReset().mockImplementation(async ({ params }) => {
+    if (params.provider !== 'vendor/provider')
+      throw new Error(`Unexpected credential provider: ${params.provider}`)
     return {
       supported_credential_types: ['api-key'],
       is_oauth_custom_client_enabled: false,
@@ -118,20 +118,32 @@ afterEach(async () => {
   await act(async () => cleanup())
 })
 
-it.each(['builtin', 'api', 'workflow'] as const)(
-  'loads %s actions when the provider does not include them',
-  async (type) => {
+it.each([
+  {
+    type: 'builtin' as const,
+    fetchSpy: () => api.builtin,
+    expectedArg: { params: { provider: 'provider' } },
+  },
+  {
+    type: 'api' as const,
+    fetchSpy: () => api.custom,
+    expectedArg: { query: { provider: 'provider' } },
+  },
+  {
+    type: 'workflow' as const,
+    fetchSpy: () => api.workflow,
+    expectedArg: { query: { workflow_tool_id: 'provider-id' } },
+  },
+])(
+  'loads $type actions when the provider does not include them',
+  async ({ type, fetchSpy, expectedArg }) => {
     renderTool({
       collection: selectToolProvider(createToolProviderFixture({ ...provider, type, tools: [] })),
       isBuiltIn: type === 'builtin',
     })
     expect(await screen.findByRole('dialog', { name: 'Search Tool' })).toBeInTheDocument()
     expect(await screen.findByRole('textbox', { name: /Setting Param/ })).toHaveValue('value')
-    if (type === 'builtin')
-      expect(api.builtin).toHaveBeenCalledWith({ params: { provider: 'provider' } })
-    else if (type === 'api')
-      expect(api.custom).toHaveBeenCalledWith({ query: { provider: 'provider' } })
-    else expect(api.workflow).toHaveBeenCalledWith({ query: { workflow_tool_id: 'provider-id' } })
+    expect(fetchSpy()).toHaveBeenCalledWith(expectedArg)
   },
 )
 

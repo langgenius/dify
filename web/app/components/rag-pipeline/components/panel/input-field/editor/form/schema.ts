@@ -22,31 +22,31 @@ export const createInputFieldSchema = (
     variable: z
       .string()
       .nonempty({
-        message: t(($) => $['varKeyError.canNoBeEmpty'], {
+        error: t(($) => $['varKeyError.canNoBeEmpty'], {
           ns: 'appDebug',
           key: t(($) => $['variableConfig.varName'], { ns: 'appDebug' }),
         }),
       })
       .max(MAX_VAR_KEY_LENGTH, {
-        message: t(($) => $['varKeyError.tooLong'], {
+        error: t(($) => $['varKeyError.tooLong'], {
           ns: 'appDebug',
           key: t(($) => $['variableConfig.varName'], { ns: 'appDebug' }),
         }),
       })
       .regex(/^(?!\d)\w+/, {
-        message: t(($) => $['varKeyError.notStartWithNumber'], {
+        error: t(($) => $['varKeyError.notStartWithNumber'], {
           ns: 'appDebug',
           key: t(($) => $['variableConfig.varName'], { ns: 'appDebug' }),
         }),
       })
       .regex(/^[a-z_]\w{0,29}$/i, {
-        message: t(($) => $['varKeyError.notValid'], {
+        error: t(($) => $['varKeyError.notValid'], {
           ns: 'appDebug',
           key: t(($) => $['variableConfig.varName'], { ns: 'appDebug' }),
         }),
       }),
     label: z.string().nonempty({
-      message: t(($) => $['variableConfig.errorMsg.labelNameRequired'], { ns: 'appDebug' }),
+      error: t(($) => $['variableConfig.errorMsg.labelNameRequired'], { ns: 'appDebug' }),
     }),
     required: z.boolean(),
     tooltips: z.string().optional(),
@@ -76,10 +76,10 @@ export const createInputFieldSchema = (
         options: z
           .array(z.string())
           .nonempty({
-            message: t(($) => $['variableConfig.errorMsg.atLeastOneOption'], { ns: 'appDebug' }),
+            error: t(($) => $['variableConfig.errorMsg.atLeastOneOption'], { ns: 'appDebug' }),
           })
           .refine((arr) => new Set(arr).size === arr.length, {
-            message: t(($) => $['variableConfig.errorMsg.optionRepeat'], { ns: 'appDebug' }),
+            error: t(($) => $['variableConfig.errorMsg.optionRepeat'], { ns: 'appDebug' }),
           }),
         default: z.string().optional(),
       })

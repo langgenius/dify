@@ -248,98 +248,113 @@ describe('InputsPanel', () => {
     })
   })
 
-  it.each([false, true])(
-    'submits the selected file and preserves clear semantics (required: %s)',
-    async (required) => {
-      const user = userEvent.setup()
-      const handleRun = vi.fn()
-      const defaultFile: FileEntity = {
-        id: 'default-file',
-        name: 'default.txt',
+  async function submitDefaultFileThenClear(required: boolean) {
+    const user = userEvent.setup()
+    const handleRun = vi.fn()
+    const defaultFile: FileEntity = {
+      id: 'default-file',
+      name: 'default.txt',
+      size: 10,
+      type: 'text/plain',
+      progress: 100,
+      transferMethod: TransferMethod.local_file,
+      supportFileType: 'document',
+      uploadedId: 'default-upload',
+    }
+    renderInputsPanel(
+      createStartNode({
+        data: {
+          variables: [
+            {
+              type: InputVarType.singleFile,
+              variable: 'file',
+              label: 'File',
+              required,
+              default: defaultFile,
+              allowed_file_types: ['document'],
+              allowed_file_upload_methods: [TransferMethod.remote_url],
+            },
+          ],
+        },
+      }),
+      { hooksStoreProps: createHooksStoreProps({ handleRun, fileSettings: { enabled: false } }) },
+    )
+    const runButton = screen.getByRole('button', { name: 'workflow.singleRun.startRun' })
+    await user.click(runButton)
+    expect(handleRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        inputs: {
+          file: {
+            type: 'document',
+            transfer_method: 'local_file',
+            url: '',
+            upload_file_id: 'default-upload',
+          },
+        },
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /remove.*default.txt/ }))
+    expect(screen.queryByText('default.txt')).not.toBeInTheDocument()
+    handleRun.mockClear()
+    await user.click(runButton)
+    return { user, handleRun, runButton }
+  }
+
+  async function replaceWithRemoteFileAndRun(
+    user: ReturnType<typeof userEvent.setup>,
+    runButton: HTMLElement,
+    handleRun: ReturnType<typeof vi.fn>,
+  ) {
+    const replacementUrl = 'https://example.com/replacement.txt'
+    request.mockResolvedValue(
+      Response.json({
+        id: 'replacement-upload',
+        name: 'replacement.txt',
+        mime_type: 'text/plain',
         size: 10,
-        type: 'text/plain',
-        progress: 100,
-        transferMethod: TransferMethod.local_file,
-        supportFileType: 'document',
-        uploadedId: 'default-upload',
-      }
-      renderInputsPanel(
-        createStartNode({
-          data: {
-            variables: [
-              {
-                type: InputVarType.singleFile,
-                variable: 'file',
-                label: 'File',
-                required,
-                default: defaultFile,
-                allowed_file_types: ['document'],
-                allowed_file_upload_methods: [TransferMethod.remote_url],
-              },
-            ],
+        url: replacementUrl,
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /fileUploader.pasteFileLink/ }))
+    await user.type(screen.getByPlaceholderText(/pasteFileLinkInputPlaceholder/), replacementUrl)
+    await user.click(screen.getByRole('button', { name: 'common.operation.ok' }))
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
+    await user.keyboard('{Escape}')
+    await user.click(runButton)
+    expect(handleRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        inputs: {
+          file: {
+            type: 'document',
+            transfer_method: 'remote_url',
+            url: replacementUrl,
+            upload_file_id: 'replacement-upload',
           },
-        }),
-        { hooksStoreProps: createHooksStoreProps({ handleRun, fileSettings: { enabled: false } }) },
-      )
-      const runButton = screen.getByRole('button', { name: 'workflow.singleRun.startRun' })
-      await user.click(runButton)
-      expect(handleRun).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          inputs: {
-            file: {
-              type: 'document',
-              transfer_method: 'local_file',
-              url: '',
-              upload_file_id: 'default-upload',
-            },
-          },
-        }),
-      )
+        },
+      }),
+    )
+  }
 
-      await user.click(screen.getByRole('button', { name: /remove.*default.txt/ }))
-      expect(screen.queryByText('default.txt')).not.toBeInTheDocument()
-      handleRun.mockClear()
-      await user.click(runButton)
-      if (required) {
-        expect(handleRun).not.toHaveBeenCalled()
-        expect(mockNotify).toHaveBeenCalledWith({
-          type: 'error',
-          message: 'appDebug.errorMessage.valueOfVarRequired:{"key":"File"}',
-        })
-      } else {
-        expect(handleRun).toHaveBeenCalledWith(expect.objectContaining({ inputs: { file: '' } }))
-      }
+  it('submits the selected file and preserves clear semantics when optional', async () => {
+    const { user, handleRun, runButton } = await submitDefaultFileThenClear(false)
 
-      const replacementUrl = 'https://example.com/replacement.txt'
-      request.mockResolvedValue(
-        Response.json({
-          id: 'replacement-upload',
-          name: 'replacement.txt',
-          mime_type: 'text/plain',
-          size: 10,
-          url: replacementUrl,
-        }),
-      )
-      await user.click(screen.getByRole('button', { name: /fileUploader.pasteFileLink/ }))
-      await user.type(screen.getByPlaceholderText(/pasteFileLinkInputPlaceholder/), replacementUrl)
-      await user.click(screen.getByRole('button', { name: 'common.operation.ok' }))
-      await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
-      await user.keyboard('{Escape}')
-      await user.click(runButton)
-      expect(handleRun).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          inputs: {
-            file: {
-              type: 'document',
-              transfer_method: 'remote_url',
-              url: replacementUrl,
-              upload_file_id: 'replacement-upload',
-            },
-          },
-        }),
-      )
-    },
-  )
+    expect(handleRun).toHaveBeenCalledWith(expect.objectContaining({ inputs: { file: '' } }))
+
+    await replaceWithRemoteFileAndRun(user, runButton, handleRun)
+  })
+
+  it('submits the selected file and blocks empty submission after clearing when required', async () => {
+    const { user, handleRun, runButton } = await submitDefaultFileThenClear(true)
+
+    expect(handleRun).not.toHaveBeenCalled()
+    expect(mockNotify).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'appDebug.errorMessage.valueOfVarRequired:{"key":"File"}',
+    })
+
+    await replaceWithRemoteFileAndRun(user, runButton, handleRun)
+  })
 
   it.each([false, true])(
     'accepts a zero default or explicit numeric override (%s)',

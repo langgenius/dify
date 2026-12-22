@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type MaskProps = {
   className?: string
@@ -16,4 +16,4 @@ const Mask = ({ className }: MaskProps) => {
   )
 }
 
-export default React.memo(Mask)
+export default memo(Mask)

@@ -15,7 +15,7 @@ import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import { traceCapabilitiesQueryOptions } from './capabilities'
 import { hasProviderForm } from './providers'
-import { tracingQueryParamName } from './query-params'
+import { serializeTracingSearchParams } from './query-params'
 
 function useAppTracingAccess(appId: string) {
   const { data: appDetail } = useQuery(
@@ -72,7 +72,7 @@ export function InheritedTracingSummary({
 
   const status = provider ? (
     <>
-      <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+      <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
       <span data-enabled={enabled || undefined} className="data-enabled:text-text-secondary">
         {t(
           ($) =>
@@ -119,7 +119,7 @@ export function InheritedTracingSummary({
             </span>
             <Button
               variant="secondary"
-              size="small"
+              size="sm"
               loading={statusQuery.isFetching}
               onClick={() => {
                 void statusQuery.refetch()
@@ -132,12 +132,14 @@ export function InheritedTracingSummary({
           <span aria-hidden className="h-2.5 w-24 rounded-xs bg-text-quaternary/20" />
         ) : canMonitor && canConfigureTracing ? (
           <Link
-            href={`/app/${appId}/overview?${tracingQueryParamName}=configure`}
+            href={serializeTracingSearchParams(`/app/${appId}/overview`, {
+              tracing: 'configure',
+            })}
             target="_blank"
             rel="noopener noreferrer"
             aria-describedby={settingsHintId}
             className={cn(
-              buttonVariants({ variant: 'ghost', size: 'small' }),
+              buttonVariants({ variant: 'ghost', size: 'sm' }),
               'shrink-0 gap-1.5 text-text-tertiary hover:text-text-secondary',
             )}
           >

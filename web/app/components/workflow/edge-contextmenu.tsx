@@ -5,7 +5,7 @@ import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useNodesReadOnly } from './hooks/use-workflow'
 import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 
 export function EdgeContextmenu({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['common'])

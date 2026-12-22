@@ -96,7 +96,7 @@ it.each(['time', 'date-time'] as const)(
     const changed = vi.fn()
     const screen = await render(<Example kind={kind} onChange={changed} />)
     const trigger = screen.getByRole('button', { name: /^Selection / })
-    for (const dismissal of ['close', 'outside'] as const) {
+    const editHour = async () => {
       await trigger.click()
       if (kind === 'date-time') {
         await screen.getByRole('button', { name: 'Pick Time: 1:30 PM' }).click()
@@ -105,19 +105,22 @@ it.each(['time', 'date-time'] as const)(
       await expect.element(hours.getByRole('option', { name: '1' })).toHaveFocus()
       await userEvent.keyboard('{ArrowDown}')
       await expect.element(hours.getByRole('option', { name: '2' })).toHaveFocus()
-      if (dismissal === 'close') {
-        const closeButton = screen
-          .getByRole('button', { name: 'Close', exact: true })
-          .element() as HTMLButtonElement
-        closeButton.click()
-        await expect.element(trigger).toHaveFocus()
-      } else {
-        await screen.getByText('After picker', { exact: true }).click()
-        await expect.element(screen.getByRole('button', { name: 'After picker' })).toHaveFocus()
-      }
-      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
-      expect(changed).not.toHaveBeenCalled()
     }
+
+    await editHour()
+    const closeButton = screen
+      .getByRole('button', { name: 'Close', exact: true })
+      .element() as HTMLButtonElement
+    closeButton.click()
+    await expect.element(trigger).toHaveFocus()
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+    expect(changed).not.toHaveBeenCalled()
+
+    await editHour()
+    await screen.getByText('After picker', { exact: true }).click()
+    await expect.element(screen.getByRole('button', { name: 'After picker' })).toHaveFocus()
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+    expect(changed).not.toHaveBeenCalled()
     await trigger.click()
     if (kind === 'date-time') {
       await screen.getByRole('button', { name: 'Pick Time: 1:30 PM' }).click()

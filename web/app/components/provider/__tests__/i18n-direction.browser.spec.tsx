@@ -15,14 +15,16 @@ import arTime from '@/i18n/locales/ar-TN/time.json'
 import enTime from '@/i18n/locales/en-US/time.json'
 
 vi.unmock('react-i18next')
-// boundary: server-inserted HTML is provided only by the Next App Router runtime.
-vi.mock('@/next/navigation', () => ({ useServerInsertedHTML: () => {} }))
 
 function LanguageControls() {
   return (
     <>
-      <button onClick={() => void setLocaleOnClient('ar-TN')}>Arabic</button>
-      <button onClick={() => void setLocaleOnClient('en-US')}>English</button>
+      <button type="button" onClick={() => void setLocaleOnClient('ar-TN')}>
+        Arabic
+      </button>
+      <button type="button" onClick={() => void setLocaleOnClient('en-US')}>
+        English
+      </button>
     </>
   )
 }

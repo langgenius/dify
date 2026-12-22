@@ -4,7 +4,7 @@ import time
 from collections.abc import Sequence
 
 import click
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app
@@ -23,8 +23,8 @@ from models.model import (
 )
 from models.web import SavedMessage
 from models.workflow import ConversationVariable, WorkflowRun
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ def clean_workflow_runlogs_precise() -> None:
     retention_days = dify_config.WORKFLOW_LOG_RETENTION_DAYS
     cutoff_date = datetime.datetime.now() - datetime.timedelta(days=retention_days)
     session_factory = sessionmaker(db.engine, expire_on_commit=False)
-    workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_factory)
+    workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
     workflow_ids = _get_specific_workflow_ids()
     workflow_ids_filter = workflow_ids or None
 
@@ -110,7 +110,11 @@ def _delete_batch(
     workflow_runs: Sequence[WorkflowRun],
     attempt_count: int,
 ) -> bool:
-    """Delete a single batch of workflow runs and all related data within a nested transaction."""
+    """Delete a single batch of workflow runs and all related data within a nested transaction.
+
+    A conversation and its variables are deleted only once none of its messages remain.
+    Returns False and rolls back the nested transaction when any deletion fails.
+    """
     try:
         with session.begin_nested():
             workflow_run_ids = [run.id for run in workflow_runs]
@@ -138,15 +142,23 @@ def _delete_batch(
                 session.execute(delete(Message).where(Message.workflow_run_id.in_(workflow_run_ids)))
 
             if conversation_id_list:
-                session.execute(
-                    delete(ConversationVariable).where(ConversationVariable.conversation_id.in_(conversation_id_list))
-                )
-
-                session.execute(delete(Conversation).where(Conversation.id.in_(conversation_id_list)))
+                empty_conversation_ids = session.scalars(
+                    select(Conversation.id).where(
+                        Conversation.id.in_(conversation_id_list),
+                        ~exists().where(Message.conversation_id == Conversation.id),
+                    )
+                ).all()
+                if empty_conversation_ids:
+                    session.execute(
+                        delete(ConversationVariable).where(
+                            ConversationVariable.conversation_id.in_(empty_conversation_ids)
+                        )
+                    )
+                    session.execute(delete(Conversation).where(Conversation.id.in_(empty_conversation_ids)))
 
             def _delete_node_executions(active_session: Session, runs: Sequence[WorkflowRun]) -> tuple[int, int]:
                 run_ids = [run.id for run in runs]
-                repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
+                repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
                     session_maker=sessionmaker(bind=active_session.get_bind(), expire_on_commit=False)
                 )
                 return repo.delete_by_runs(active_session, run_ids)

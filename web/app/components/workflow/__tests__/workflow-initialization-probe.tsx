@@ -1,4 +1,4 @@
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 
 // The full editors have their own interaction suites. At the page boundary, read the
 // graph initialized by the real provider instead of capturing provider props in a mock.

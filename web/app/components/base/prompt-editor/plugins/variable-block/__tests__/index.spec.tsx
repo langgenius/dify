@@ -6,10 +6,8 @@ import {
   waitForEditorReady,
 } from '../../__tests__/test-helpers'
 import { CustomTextNode } from '../../custom-text/node'
-import VariableBlock, {
-  INSERT_VARIABLE_BLOCK_COMMAND,
-  INSERT_VARIABLE_VALUE_BLOCK_COMMAND,
-} from '../index'
+import { INSERT_VARIABLE_BLOCK_COMMAND, INSERT_VARIABLE_VALUE_BLOCK_COMMAND } from '../commands'
+import VariableBlock from '../index'
 
 const renderVariableBlock = () => {
   return renderLexicalEditor({

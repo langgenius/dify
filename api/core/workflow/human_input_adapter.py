@@ -19,6 +19,7 @@ import markdown
 from markdown.extensions.tables import TableExtension
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
 
+from domain.workflow.agent_node import is_dify_agent_node_data
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
@@ -307,6 +308,7 @@ def is_human_input_webapp_enabled(node_data: Mapping[str, Any] | BaseModel) -> b
 
 
 def adapt_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[str, Any]:
+    """Return a new node payload with persisted editor spellings normalized for Graphon."""
     normalized = _copy_mapping(node_data)
     if normalized is None:
         raise TypeError(f"node data must be a mapping, got {type(node_data).__name__}")
@@ -314,6 +316,10 @@ def adapt_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[
     node_type = normalized.get("type")
     if node_type == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR:
         normalized["type"] = BuiltinNodeTypes.VARIABLE_AGGREGATOR
+    if node_type == "agent-v2":
+        agent_data = {**normalized, "type": BuiltinNodeTypes.AGENT}
+        if is_dify_agent_node_data(agent_data):
+            return agent_data
     if node_type == BuiltinNodeTypes.HUMAN_INPUT:
         return adapt_human_input_node_data_for_graph(normalized)
     if node_type == BuiltinNodeTypes.TOOL:
@@ -336,6 +342,15 @@ def adapt_node_config_for_graph(node_config: Mapping[str, Any] | BaseModel) -> d
 
 def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, Any]:
     normalized = dict(node_data)
+
+    # The editor saves an input left in variable mode with no variable picked as "" or [].
+    # That input is unset, so drop it here like the graph drops inputs whose value is None.
+    for key in ("tool_parameters", "tool_configurations"):
+        tool_inputs = normalized.get(key)
+        if isinstance(tool_inputs, Mapping):
+            normalized[key] = {
+                name: value for name, value in tool_inputs.items() if not _is_unset_variable_tool_input(value)
+            }
 
     raw_tool_configurations = normalized.get("tool_configurations")
     if not isinstance(raw_tool_configurations, Mapping):
@@ -381,6 +396,12 @@ def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, A
     normalized["tool_parameters"] = normalized_tool_parameters
     normalized["tool_configurations"] = normalized_tool_configurations
     return normalized
+
+
+def _is_unset_variable_tool_input(tool_input: Any) -> bool:
+    return (
+        isinstance(tool_input, Mapping) and tool_input.get("type") == "variable" and tool_input.get("value") in ("", [])
+    )
 
 
 def _flatten_legacy_tool_configuration_value(*, input_type: Any, input_value: Any) -> str | int | float | bool | None:

@@ -9,23 +9,25 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { DeleteDatasetConfirmation } from '../delete-dataset-confirmation'
 import DatasetCard from './dataset-card'
-import DatasetCardSkeleton from './dataset-card-skeleton'
 import { useInvalidDatasetList } from './use-dataset-list'
+
+const EMPTY_ON_OPEN_TAG_MANAGEMENT = () => {}
 
 const DATASET_GRID_CLASS_NAME = cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
 
 type DatasetListQuery = UseInfiniteQueryResult<InfiniteData<DatasetListResponse, number>>
 
-type Props = Readonly<{
+type Props = {
   datasetList: DatasetListQuery['data'] | null
   fetchNextPage: DatasetListQuery['fetchNextPage']
   hasNextPage: DatasetListQuery['hasNextPage']
@@ -38,7 +40,7 @@ type Props = Readonly<{
   stepByStepTourActionMenuHighlightPart?: string
   stepByStepTourActionMenuOpen?: boolean
   stepByStepTourCardTarget?: string
-}>
+}
 
 const Datasets = ({
   datasetList,
@@ -49,7 +51,7 @@ const Datasets = ({
   isLoading,
   isPlaceholderData,
   emptyElement,
-  onOpenTagManagement = () => {},
+  onOpenTagManagement = EMPTY_ON_OPEN_TAG_MANAGEMENT,
   stepByStepTourActionMenuHighlightPart,
   stepByStepTourActionMenuOpen,
   stepByStepTourCardTarget,
@@ -64,7 +66,9 @@ const Datasets = ({
     }>(),
   )
   const deletion = useMutation(
-    consoleQuery.datasets.byDatasetId.delete.mutationOptions({ context: { silent: true } }),
+    consoleQuery.datasets.byDatasetId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const invalidDatasetList = useInvalidDatasetList()
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -101,19 +105,18 @@ const Datasets = ({
       role="region"
       aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
       aria-busy={isFetching}
-      className="relative grow px-8 pt-2 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+      className="relative grow px-8 pt-2 pb-8 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
     >
       {showDatasetSkeleton ? (
         <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-          <ul aria-hidden className={DATASET_GRID_CLASS_NAME}>
-            <DatasetCardSkeleton />
-          </ul>
+          <div aria-hidden className={DATASET_GRID_CLASS_NAME}>
+            <KnowledgeCardSkeleton meta />
+          </div>
         </div>
       ) : (
         datasets.length > 0 && (
           <ul
             // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
             role="list"
             aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             className={DATASET_GRID_CLASS_NAME}
@@ -148,7 +151,11 @@ const Datasets = ({
         )
       )}
       {!showDatasetSkeleton && !hasAnyDataset && emptyElement}
-      {isFetchingNextPage && <LoadingPlaceholder />}
+      {isFetchingNextPage && (
+        <div className="flex w-full items-center justify-center">
+          <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+        </div>
+      )}
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {
@@ -174,9 +181,7 @@ const Datasets = ({
               <DeleteDatasetConfirmation
                 datasetId={payload.id}
                 isPending={deletion.isPending}
-                error={
-                  deletion.isError ? t(($) => $['api.actionFailed'], { ns: 'common' }) : undefined
-                }
+                error={deletion.error}
                 onConfirm={() => {
                   if (deletion.isPending) return
                   deletion.mutate(

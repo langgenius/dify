@@ -20,10 +20,10 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from lark_oapi.core.cache import LocalCache
 from lark_oapi.core.token import TokenManager
 
-from controllers.console.human_input_v2.providers import (
+from controllers.common.human_input_v2.providers import (
     FeishuCredentialsInput as FeishuCredentialRequest,
 )
-from controllers.console.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
+from controllers.common.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
 from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
@@ -421,7 +421,7 @@ def _intent() -> ResolvedForm:
         title="Approval",
         parts=(
             MarkdownFragment(text="Rendered **content**"),
-            ParagraphInput(output_variable_name="comment", default_value="Initial"),
+            ParagraphInput(output_variable_name="comment", resolved_default_value="Initial"),
         ),
         actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
         legacy_form_content="This value must not be rendered",

@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test -- Exercise native TS hover resolution against real Python exports. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -6,7 +5,6 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { rpcProcess } from '../test/rpc.mjs'
 import navigation from '../vscode/locations.cjs'
-/* oxlint-enable vitest/no-import-node-test */
 
 const root = resolve(import.meta.dirname, '..')
 const compiler = join(root, 'node_modules/typescript/bin/tsc')

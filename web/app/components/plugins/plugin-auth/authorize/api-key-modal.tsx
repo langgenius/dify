@@ -1,10 +1,17 @@
+import type {
+  DialogActions,
+  DialogChangeEventDetails,
+  DialogProps,
+} from '@langgenius/dify-ui/dialog'
 import type { PluginPayload } from '../types'
+import type { PermissionProfile } from './permission-selector'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type { CredentialPermission } from '@/models/permission'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -26,51 +33,76 @@ import {
   useUpdatePluginCredentialHook,
 } from '../hooks/use-credential'
 import { CredentialTypeEnum } from '../types'
+import { DeleteCredentialDialog } from './delete-credential-dialog'
 import PermissionSelector from './permission-selector'
 
-type ApiKeyModalProps = {
-  pluginPayload: PluginPayload
-  open?: boolean
-  onOpenChange?: (open: boolean) => void
+export type ApiKeyModalDataSource = {
+  schemas: FormSchema[]
+  isLoading?: boolean
+  defaultName?: string
+  defaultVisibility?: CredentialPermission
+  permissionProfile?: PermissionProfile
+  save: (values: {
+    name: string
+    credentialId?: string
+    credentials: Record<string, unknown>
+    visibility: CredentialPermission
+  }) => Promise<void | { credentialId: string }>
+}
+
+type ApiKeyModalCommonProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   onClose?: () => void
   editValues?: Record<string, unknown>
-  onRemove?: () => void
   disabled?: boolean
   onUpdate?: () => void
+  onCreated?: (credentialId: string) => void
   formSchemas?: FormSchema[]
 }
-const ApiKeyModal = ({
+
+type ApiKeyModalProps = ApiKeyModalCommonProps &
+  (
+    | { pluginPayload: PluginPayload; dataSource?: undefined; onRemove?: undefined }
+    | {
+        pluginPayload?: PluginPayload
+        dataSource: ApiKeyModalDataSource
+        onRemove?: () => void
+      }
+  )
+
+const ApiKeyModalContent = ({
   pluginPayload,
+  dataSource,
   open = true,
   onOpenChange,
   onClose,
   editValues,
   onRemove,
+  deletableCredentialId,
   disabled,
   onUpdate,
-  formSchemas: formSchemasFromProps = [],
-}: ApiKeyModalProps) => {
+  onCreated,
+}: ApiKeyModalCommonProps & {
+  pluginPayload?: PluginPayload
+  dataSource: ApiKeyModalDataSource
+  onRemove?: () => void
+  deletableCredentialId?: string
+}) => {
   const { t } = useTranslation(['common', 'plugin'])
   const [doingAction, setDoingAction] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   const doingActionRef = useRef(doingAction)
   const handleSetDoingAction = useCallback((value: boolean) => {
     doingActionRef.current = value
     setDoingAction(value)
   }, [])
-  const { data = [], isLoading } = useGetPluginCredentialSchemaHook(
-    pluginPayload,
-    CredentialTypeEnum.API_KEY,
-  )
-  const [permission, setPermission] = useState<CredentialPermission>(
-    editValues?.__visibility__ === PermissionLevel.onlyMe
-      ? PermissionLevel.onlyMe
-      : PermissionLevel.allTeamMembers,
-  )
-  const mergedData = useMemo(() => {
-    if (formSchemasFromProps?.length) return formSchemasFromProps
-
-    return data
-  }, [formSchemasFromProps, data])
+  const { schemas: mergedData, isLoading } = dataSource
+  const [permission, setPermission] = useState<CredentialPermission>(() => {
+    if (editValues)
+      return editValues.__visibility__ === PermissionLevel.onlyMe
+        ? PermissionLevel.onlyMe
+        : PermissionLevel.allTeamMembers
+    return dataSource.defaultVisibility ?? PermissionLevel.allTeamMembers
+  })
   const formSchemas = useMemo(() => {
     return [
       {
@@ -78,10 +110,11 @@ const ApiKeyModal = ({
         name: '__name__',
         label: t(($) => $['auth.authorizationName'], { ns: 'plugin' }),
         required: false,
+        default: dataSource.defaultName,
       },
       ...mergedData,
     ]
-  }, [mergedData, t])
+  }, [mergedData, dataSource.defaultName, t])
   const defaultValues = formSchemas.reduce(
     (acc, schema) => {
       if (schema.default) acc[schema.name] = schema.default
@@ -89,9 +122,8 @@ const ApiKeyModal = ({
     },
     {} as Record<string, unknown>,
   )
-  const { mutateAsync: addPluginCredential } = useAddPluginCredentialHook(pluginPayload)
-  const { mutateAsync: updatePluginCredential } = useUpdatePluginCredentialHook(pluginPayload)
   const formRef = useRef<FormRefObject>(null)
+  const actionsRef = useRef<DialogActions>(null)
   const handleConfirm = useCallback(async () => {
     if (doingActionRef.current) return
     const { isCheckValidated, values } = formRef.current?.getFormValues({
@@ -111,51 +143,46 @@ const ApiKeyModal = ({
       } = values
 
       handleSetDoingAction(true)
-      // Visibility is settable only at creation. On edit we don't send it.
-      if (editValues) {
-        await updatePluginCredential({
-          credentials: restValues,
-          credential_id: __credential_id__,
-          name: __name__ || '',
-        })
-      } else {
-        await addPluginCredential({
-          credentials: restValues,
-          type: CredentialTypeEnum.API_KEY,
-          name: __name__ || '',
-          visibility: permission,
-        })
-      }
+      setSaveFailed(false)
+      const result = await dataSource.save({
+        credentials: restValues,
+        credentialId: __credential_id__,
+        name: __name__ || '',
+        visibility: permission,
+      })
 
-      onOpenChange?.(false)
-      onClose?.()
+      if (!editValues && !__credential_id__ && result?.credentialId)
+        onCreated?.(result.credentialId)
+      actionsRef.current?.close()
       onUpdate?.()
+    } catch {
+      setSaveFailed(true)
     } finally {
       handleSetDoingAction(false)
     }
-  }, [
-    addPluginCredential,
-    onClose,
-    onOpenChange,
-    onUpdate,
-    updatePluginCredential,
-    editValues,
-    handleSetDoingAction,
-    permission,
-  ])
+  }, [dataSource, editValues, onCreated, onUpdate, handleSetDoingAction, permission])
 
   const isDisabled = disabled || isLoading || doingAction
   const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      onOpenChange?.(nextOpen)
+    (nextOpen: boolean, details: DialogChangeEventDetails) => {
+      if (!nextOpen && details.reason !== 'imperative-action' && doingActionRef.current) {
+        details.cancel()
+        return
+      }
+      onOpenChange?.(nextOpen, details)
       if (!nextOpen) onClose?.()
     },
     [onClose, onOpenChange],
   )
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-160">
+    <Dialog
+      open={open}
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={handleOpenChange}
+    >
+      <DialogContent className="w-160">
         <DialogHeader>
           <DialogTitle>{t(($) => $['auth.useApiAuth'], { ns: 'plugin' })}</DialogTitle>
           <DialogDescription>
@@ -164,7 +191,7 @@ const ApiKeyModal = ({
           <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
         </DialogHeader>
         <DialogBody>
-          {pluginPayload.detail && (
+          {pluginPayload?.detail && (
             <ReadmeEntrance pluginDetail={pluginPayload.detail} presentation="dialog" />
           )}
           {isLoading && (
@@ -189,22 +216,40 @@ const ApiKeyModal = ({
                 disabled={disabled}
                 permission={permission}
                 onChange={setPermission}
+                profile={dataSource.permissionProfile}
               />
             </div>
           )}
+          {saveFailed && (
+            <p role="alert" className="system-sm-regular text-text-destructive">
+              {t(($) => $['api.actionFailed'], { ns: 'common' })}
+            </p>
+          )}
         </DialogBody>
         <DialogFooter>
-          {editValues && (
+          {editValues && (deletableCredentialId || onRemove) && (
             <>
-              <Button variant="primary" onClick={onRemove} disabled={isDisabled}>
-                {t(($) => $['operation.remove'], { ns: 'common' })}
-              </Button>
+              {pluginPayload && deletableCredentialId ? (
+                <DeleteCredentialDialog
+                  pluginPayload={pluginPayload}
+                  credentialId={deletableCredentialId}
+                  disabled={!!isDisabled}
+                  onDeleted={() => {
+                    actionsRef.current?.close()
+                    onUpdate?.()
+                  }}
+                />
+              ) : (
+                <Button variant="primary" onClick={onRemove} disabled={isDisabled}>
+                  {t(($) => $['operation.remove'], { ns: 'common' })}
+                </Button>
+              )}
               <div className="mx-1 h-4 w-px bg-divider-regular"></div>
             </>
           )}
-          <Button onClick={() => handleOpenChange(false)} disabled={isDisabled}>
+          <DialogClose disabled={isDisabled} render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
-          </Button>
+          </DialogClose>
           <Button variant="primary" onClick={handleConfirm} disabled={isDisabled}>
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
@@ -213,6 +258,52 @@ const ApiKeyModal = ({
       </DialogContent>
     </Dialog>
   )
+}
+
+const WorkspaceApiKeyModal = ({
+  pluginPayload,
+  ...props
+}: ApiKeyModalCommonProps & { pluginPayload: PluginPayload }) => {
+  const { data = [], isLoading } = useGetPluginCredentialSchemaHook(
+    pluginPayload,
+    CredentialTypeEnum.API_KEY,
+  )
+  const { mutateAsync: addPluginCredential } = useAddPluginCredentialHook(pluginPayload)
+  const { mutateAsync: updatePluginCredential } = useUpdatePluginCredentialHook(pluginPayload)
+  const editedCredentialId = props.editValues?.__credential_id__
+
+  return (
+    <ApiKeyModalContent
+      {...props}
+      pluginPayload={pluginPayload}
+      deletableCredentialId={
+        typeof editedCredentialId === 'string' ? editedCredentialId : undefined
+      }
+      dataSource={{
+        schemas: props.formSchemas?.length ? props.formSchemas : data,
+        isLoading,
+        save: async ({ name, credentialId, credentials, visibility }) => {
+          if (props.editValues) {
+            const id = credentialId ?? props.editValues.__credential_id__
+            if (typeof id !== 'string') return Promise.reject(new Error('Missing credential ID'))
+            await updatePluginCredential({ credentials, credential_id: id, name })
+            return
+          }
+          await addPluginCredential({
+            credentials,
+            type: CredentialTypeEnum.API_KEY,
+            name,
+            visibility,
+          })
+        },
+      }}
+    />
+  )
+}
+
+const ApiKeyModal = (props: ApiKeyModalProps) => {
+  if (props.dataSource) return <ApiKeyModalContent {...props} dataSource={props.dataSource} />
+  return <WorkspaceApiKeyModal {...props} pluginPayload={props.pluginPayload} />
 }
 
 export default memo(ApiKeyModal)

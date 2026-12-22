@@ -14,7 +14,8 @@ from werkzeug.test import TestResponse
 
 import controllers.console.explore.conversation as module
 from core.app.entities.app_invoke_entities import InvokeFrom
-from models.enums import ConversationFromSource, ConversationStatus, CreatorUserRole
+from enums.creator import CreatorUserRole
+from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, Message
 from models.utils.file_input_compat import restore_input_files
@@ -37,6 +38,10 @@ _CREATED_AT = datetime(2024, 1, 1)
 _CREATED_TIMESTAMP = int(_CREATED_AT.timestamp())
 type _Operation = Literal["list", "delete", "rename", "pin", "unpin"]
 _OPERATIONS: tuple[_Operation, ...] = ("list", "delete", "rename", "pin", "unpin")
+
+
+def _unexpected_agent_workspace_collection(*, tenant_id: str, agent_workspace_ids: tuple[str, ...]) -> None:
+    raise AssertionError(f"No Agent workspace collection expected: {tenant_id} {agent_workspace_ids}")
 
 
 @dataclass(frozen=True)
@@ -133,6 +138,7 @@ def conversations(
                 commands=ConversationCommandService(
                     conversations=ConversationRepository(session_factory=factory),
                     enqueue_delete_cleanup=state.enqueue_cleanup,
+                    collect_agent_workspaces=_unexpected_agent_workspace_collection,
                 ),
             )
         )

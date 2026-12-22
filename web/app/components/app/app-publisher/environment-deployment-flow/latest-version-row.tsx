@@ -20,7 +20,7 @@ export function PublisherLatestVersionRow({
   const { t } = useTranslation(['deployments'])
 
   return (
-    <div className="flex items-center gap-1 py-0.5 pr-0.5 pl-1">
+    <div className="flex items-center gap-1 py-0.5 ps-1 pe-0.5">
       {isDeploying ? <PublisherDeployingMarker /> : <PublisherTimelineMarker position="bottom" />}
       <p
         role={isDeploying ? 'status' : undefined}
@@ -52,7 +52,7 @@ export function PublisherLatestVersionRow({
       <button
         type="button"
         disabled={disabled}
-        className="flex shrink-0 items-center gap-0.5 rounded system-xs-regular text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:text-text-disabled"
+        className="flex shrink-0 items-center gap-0.5 rounded system-xs-regular text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled disabled:hover:text-text-disabled"
         onClick={onShowAllVersions}
       >
         {t(($) => $['studio.allVersions'], { ns: 'deployments' })}

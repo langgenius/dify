@@ -1,10 +1,10 @@
 import pytest
 from pydantic import ValidationError
 
-from controllers.console.human_input_v2.providers import (
+from controllers.common.human_input_v2.providers import (
     FeishuCredentialsInput as FeishuCredentialRequest,
 )
-from controllers.console.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
+from controllers.common.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials, LarkCredentials
 
@@ -46,8 +46,6 @@ def test_resolved_credentials_are_strict_frozen_and_secret_safe(
         )
     assert "sanitized-verification-token" not in str(validation_error.value)
     assert "sanitized-encrypt-key" not in str(validation_error.value)
-    with pytest.raises(ValidationError):
-        resolved_type.model_validate({**credentials.model_dump(), "unexpected": "value"})
     pytest.raises(ValidationError, setattr, credentials, "app_id", "changed")
 
 

@@ -68,8 +68,12 @@ def install_connection_hold_monitor(engine: Engine) -> ConnectionHoldMonitor | N
     return monitor
 
 
-def init_app(app: DifyApp):
+def init_app(app: DifyApp) -> None:
+    """Configure the database and register post-commit effects for the selected services."""
+    from extensions.tidb_binding_invalidation import install
+
     db.init_app(app)
+    install()
     _setup_gevent_compatibility()
 
     try:

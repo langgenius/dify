@@ -1,6 +1,8 @@
 import type { SnippetWorkflow } from '@/types/snippet'
 import { act, waitFor } from '@testing-library/react'
 import { renderWorkflowHook } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { importedSnippetDraft } from '@/app/components/workflow/utils/imported-draft'
+import { toast } from '@/app/notifications'
 import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { useSnippetInit } from '../use-snippet-init'
@@ -63,6 +65,41 @@ beforeEach(() => {
 })
 const renderInit = () => renderWorkflowHook(() => useSnippetInit('snippet-1'))
 
+it('uses the imported snippet once and fetches fresh data on subsequent opens', async () => {
+  importedSnippetDraft.prepare('snippet-1', workflow({ hash: 'imported-hash' }))
+  const first = renderInit()
+  await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+  expect(requests.draft).not.toHaveBeenCalled()
+  expect(first.store.getState().syncWorkflowDraftHash).toBe('imported-hash')
+  first.unmount()
+
+  requests.draft.mockResolvedValueOnce(workflow())
+  const second = renderInit()
+  await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+  expect(requests.draft).toHaveBeenCalledOnce()
+  expect(second.store.getState().syncWorkflowDraftHash).toBe('draft-hash')
+})
+
+it('discards the pending import if another snippet opens first', async () => {
+  importedSnippetDraft.prepare('snippet-2', workflow())
+  const { result } = renderInit()
+  await waitFor(() => expect(result.current.isLoading).toBe(false))
+  expect(requests.draft).toHaveBeenCalledOnce()
+  expect(result.current.data?.draftWorkflow).toBeUndefined()
+  expect(importedSnippetDraft.take('snippet-2')).toBeUndefined()
+})
+
+it('expires a draft if navigation was abandoned', () => {
+  vi.useFakeTimers()
+  try {
+    importedSnippetDraft.prepare('snippet-1', workflow())
+    vi.advanceTimersByTime(60_000)
+    expect(importedSnippetDraft.take('snippet-1')).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('initializes an empty graph when no draft or published workflow exists', async () => {
   const { result, store } = renderInit()
   await waitFor(() => expect(result.current.isLoading).toBe(false))
@@ -120,6 +157,26 @@ it('keeps initialization gated on an unexpected draft failure', async () => {
   expect(result.current.data).toBeUndefined()
   expect(result.current.isLoading).toBe(true)
   expect(store.getState().isWorkflowDataLoaded).toBe(false)
+})
+
+it('reports an unexpected draft failure with the server message', async () => {
+  const toastError = vi.spyOn(toast, 'error')
+  requests.draft.mockRejectedValue(
+    createHttpError(
+      { status: 500, statusText: '', headers: new Headers() },
+      { message: 'Draft unavailable' },
+    ),
+  )
+  const { result } = renderInit()
+  await waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable'))
+  expect(result.current.isLoading).toBe(true)
+})
+
+it('treats a missing draft as an empty one without reporting it', async () => {
+  const toastError = vi.spyOn(toast, 'error')
+  const { result } = renderInit()
+  await waitFor(() => expect(result.current.isLoading).toBe(false))
+  expect(toastError).not.toHaveBeenCalled()
 })
 
 it('ignores an outdated draft response after selecting another snippet', async () => {

@@ -27,6 +27,7 @@ export function I18nResourceStream({
     return (
       <script
         nonce={nonce}
+        // oxlint-disable-next-line react/no-danger -- SSR hydration script serializes trusted i18n resource payloads with a CSP nonce.
         dangerouslySetInnerHTML={{ __html: serializeResourceUpdate(id, resources) }}
       />
     )
