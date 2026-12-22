@@ -2027,7 +2027,10 @@ class TestInPlaceUpdateCases:
         result = _save_in_place(sqlite_session, folder, app_id)
 
         assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
-        assert _node(sqlite_session, app_id, "call")["authorization"]["config"]["api_key"] == ""
+        assert _node(sqlite_session, app_id, "call")["authorization"] == {
+            "type": "api-key",
+            "config": {"type": "bearer", "api_key": ""},
+        }
 
     @staticmethod
     def test_a_save_does_not_bring_back_an_older_app_name(

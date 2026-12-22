@@ -68,13 +68,16 @@ def test_a_missing_plugin_comes_with_the_way_to_install_it(monkeypatch: pytest.M
     assert "acme/gone" not in hint.summary
 
 
+_UNUSABLE_ANSWERS: list[object] = [{}, {"data": None}, {"data": {"plugins": None}}, "text"]
+
+
 @pytest.mark.parametrize(
     "answer",
     [
         pytest.param(httpx.ConnectError("down"), id="unreachable"),
         *(
             pytest.param(httpx.Response(200, json=body, request=httpx.Request("POST", "https://m.test")), id=str(body))
-            for body in ({}, {"data": None}, {"data": {"plugins": None}}, "text")
+            for body in _UNUSABLE_ANSWERS
         ),
     ],
 )

@@ -108,7 +108,8 @@ def test_a_step_whose_plugin_is_not_certain_asks_nothing(data: dict[str, object]
 
 @pytest.mark.parametrize("variables", [None, 3, [None], [{"name": "M", "value_type": "llm"}]])
 def test_malformed_variables_choose_no_model(variables: object) -> None:
-    app = {"workflow": {"graph": {"nodes": []}, "environment_variables": variables}}
+    no_steps: list[object] = []
+    app = {"workflow": {"graph": {"nodes": no_steps}, "environment_variables": variables}}
 
     assert plugin_report(_CONTEXT, app, _EmptyWorkspace()).missing == ()
 
