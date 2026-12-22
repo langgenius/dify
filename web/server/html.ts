@@ -92,13 +92,14 @@ export function injectSpaHtmlRuntime(html: string, options: InjectSpaHtmlOptions
   }
 
   const attrs = Array.from(attrMap.entries(), ([name, val]) => `${name}="${escapeAttr(val)}"`)
-  let transformed = html.replace(/<html\b[^>]*>/i, `<html ${attrs.join(' ')}>`)
+  // Function replacers keep `$` sequences in configured values literal.
+  let transformed = html.replace(/<html\b[^>]*>/i, () => `<html ${attrs.join(' ')}>`)
 
   if (options.nonce) {
     const escapedNonce = escapeAttr(options.nonce)
     transformed = transformed.replace(
       /<script\b(?![^>]+\bnonce=)/gi,
-      `<script nonce="${escapedNonce}"`,
+      () => `<script nonce="${escapedNonce}"`,
     )
   }
 

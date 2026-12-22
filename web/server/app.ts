@@ -40,13 +40,9 @@ export function createWebServerApp({
   const basePath = (basePathOption ?? env.NEXT_PUBLIC_BASE_PATH) || ''
 
   app.use('*', async (c, next) => {
-    const requestUrl = new URL(c.req.url)
-    if (requestUrl.pathname.length > 1 && requestUrl.pathname.endsWith('/')) {
-      return c.redirect(
-        `${canonicalizeRedirectPathname(requestUrl.pathname)}${requestUrl.search}`,
-        308,
-      )
-    }
+    const { pathname, search } = new URL(c.req.url)
+    const canonicalPathname = canonicalizeRedirectPathname(pathname)
+    if (pathname !== canonicalPathname) return c.redirect(`${canonicalPathname}${search}`, 308)
     return next()
   })
 
@@ -60,6 +56,11 @@ export function createWebServerApp({
       return c.redirect(`${basePath || '/'}${search}`, 308)
     })
   }
+
+  // Tabs opened on the Next.js build still request its chunks. An HTML answer would load as a
+  // script without an error and leave them waiting forever.
+  for (const base of basePath ? [basePath, ''] : [''])
+    app.all(`${base}/_next/*`, () => finalizeImmutableAssetResponse(undefined))
 
   // The log export download frame sets its own policy; every other server route gets the default.
   app.route(
