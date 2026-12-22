@@ -320,7 +320,7 @@ export function AgentSkillUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <AgentSkillUploadPanel
           isError={uploadSkillMutation.isError}
           isPending={uploadSkillMutation.isPending}

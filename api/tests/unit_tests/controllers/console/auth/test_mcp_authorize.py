@@ -56,7 +56,9 @@ def console(world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Cal
     monkeypatch.setattr(module, "application_services", lambda: services)
     app = Flask(__name__)
     app.register_blueprint(bp)
-    return app.test_client()
+    client = app.test_client()
+    client.set_cookie("access_token", "browser-session")
+    return client
 
 
 def authorization_query(world: World, *, resource: str, code_challenge: str | None = None) -> dict[str, str]:

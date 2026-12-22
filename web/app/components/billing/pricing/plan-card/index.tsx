@@ -212,7 +212,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         </div>
         <CloudPlanFeatures plan={plan} />
 
-        <DialogContent backdropProps={{ forceRender: true }} className="w-130">
+        <DialogContent className="w-130">
           <DialogHeader>
             <DialogTitle>
               {needsCycleNotice

@@ -182,7 +182,7 @@ export default function MarketplaceUpdateDialog({
           if (!nextOpen) onClose()
         }}
       >
-        <DialogContent className="w-140" backdropProps={{ forceRender: true }}>
+        <DialogContent className="w-140">
           <UpdateFromMarketplaceContent {...session} onSuccess={onClose} />
         </DialogContent>
       </Dialog>
@@ -193,7 +193,7 @@ export default function MarketplaceUpdateDialog({
           else if (!nextOpen) onClose()
         }}
       >
-        <AlertDialogContent className="w-160" backdropProps={{ forceRender: true }}>
+        <AlertDialogContent className="w-160">
           <UpdateFromMarketplaceContent {...session} warnAboutAutoUpdate onSuccess={onClose} />
         </AlertDialogContent>
       </AlertDialog>

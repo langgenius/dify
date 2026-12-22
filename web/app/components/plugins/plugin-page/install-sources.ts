@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useMarketplace } from '@/features/marketplace/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { useOpenPluginPricing } from './use-open-plugin-pricing'
@@ -30,23 +29,16 @@ export function usePluginInstallAccess() {
 }
 
 type InstallSource = {
-  action: 'marketplace' | 'github' | 'local'
+  action: 'github' | 'local'
   text: string
   requiresUpgrade: boolean
 }
 
 export function usePluginInstallSources() {
   const { t } = useTranslation(['plugin'])
-  const marketplace = useMarketplace()
   const access = usePluginInstallAccess()
   const openPricing = useOpenPluginPricing()
   const sources: InstallSource[] = []
-  if (marketplace)
-    sources.push({
-      action: 'marketplace',
-      text: t(($) => $['source.marketplace'], { ns: 'plugin' }),
-      requiresUpgrade: false,
-    })
   if (access.github || access.offerUpgrade)
     sources.push({
       action: 'github',

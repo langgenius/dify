@@ -7,7 +7,6 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -15,6 +14,7 @@ import {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
+  ComboboxTrigger,
   ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
@@ -82,7 +82,7 @@ export function ComboboxMultipleChipsDemo() {
               )
             }}
           </ComboboxValue>
-          <ComboboxInputTrigger />
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>

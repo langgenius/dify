@@ -31,7 +31,7 @@ import { ContactImRepositoryError, ContactImRepositoryErrorCode } from './types'
 
 export function ContactImSyncDetailsDialogContent({ runId }: { runId: string | null }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-173.25">
+    <DialogContent className="h-180 w-173.25">
       {runId && <SyncDetailsContent key={runId} runId={runId} />}
     </DialogContent>
   )

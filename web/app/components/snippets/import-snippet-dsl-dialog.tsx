@@ -219,27 +219,25 @@ function ImportSnippetDSLDialog({ isOpen, onClose }: ImportSnippetDSLDialogProps
   }, [canCreateAndModifySnippet, confirmSnippetImport, handleImportResponse, importId, t])
 
   return (
-    <>
-      <Dialog open={isOpen} onOpenChange={(open) => !open && !showConfirmModal && handleClose()}>
-        <DialogContent className="w-120">
-          <ImportSnippetDSLDialogContent
-            canCreateAndModifySnippet={canCreateAndModifySnippet}
-            isConfirmingImport={isConfirmingImport}
-            getSessionId={getSessionId}
-            onClose={handleClose}
-            onImportResponse={handleImportResponse}
-            onSessionInvalidate={invalidateSession}
-          />
-        </DialogContent>
-      </Dialog>
-      <SnippetDSLConfirmDialog
-        open={showConfirmModal}
-        versions={versions}
-        confirmDisabled={isConfirmingImport || !canCreateAndModifySnippet}
-        onCancel={() => setShowConfirmModal(false)}
-        onConfirm={handleConfirmImport}
-      />
-    </>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && !showConfirmModal && handleClose()}>
+      <DialogContent className="w-120">
+        <ImportSnippetDSLDialogContent
+          canCreateAndModifySnippet={canCreateAndModifySnippet}
+          isConfirmingImport={isConfirmingImport}
+          getSessionId={getSessionId}
+          onClose={handleClose}
+          onImportResponse={handleImportResponse}
+          onSessionInvalidate={invalidateSession}
+        />
+        <SnippetDSLConfirmDialog
+          open={showConfirmModal}
+          versions={versions}
+          confirmDisabled={isConfirmingImport || !canCreateAndModifySnippet}
+          onCancel={() => setShowConfirmModal(false)}
+          onConfirm={handleConfirmImport}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 

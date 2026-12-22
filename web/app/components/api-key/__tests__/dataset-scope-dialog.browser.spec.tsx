@@ -141,10 +141,12 @@ describe('DatasetScopeDialog', () => {
 
     // Popup anchors to the full ComboboxInputGroup width, not just the inner input.
     const inputGroup = input.element().closest('[role="group"]')!
-    const popupEl = listbox.element().closest('[data-dify-combobox-popup]')!
     await expect
       .poll(() =>
-        Math.abs(popupEl.getBoundingClientRect().width - inputGroup.getBoundingClientRect().width),
+        Math.abs(
+          listbox.element().getBoundingClientRect().width -
+            inputGroup.getBoundingClientRect().width,
+        ),
       )
       .toBeLessThanOrEqual(2)
 

@@ -5,10 +5,8 @@ import { Combobox as BaseCombobox } from '@base-ui/react/combobox'
 import { cva } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '../cn'
-import { filterEmptyClassName } from '../internal/filter'
 import { focusRingClassName, insetFocusRingClassName } from '../internal/focus'
 import {
-  formLabelClassName,
   textControlGroupClassName,
   textControlGroupInputClassName,
   textControlLineBySize,
@@ -52,7 +50,6 @@ function Combobox<Value, Multiple extends boolean | undefined = false, Item = Va
 }
 
 const createComboboxItems = BaseCombobox.createItems
-const ComboboxRow = BaseCombobox.Row
 const useComboboxFilter = BaseCombobox.useFilter
 const useComboboxFilteredItems = BaseCombobox.useFilteredItems
 
@@ -102,9 +99,7 @@ function ComboboxCollection<Item = unknown>(props: ComboboxCollectionProps<Item>
   return <BaseCombobox.Collection {...props} />
 }
 
-type ComboboxRowProps = BaseCombobox.Row.Props
-
-// The popup is limited to the available height and lays its parts out in a column, so an input or status
+// The popup is limited to the available height and lays its parts out in a column, so a status
 // sharing it with the list leaves the list to shrink. The popup scrolls only when nothing can.
 // Same layout as `AutocompletePopup`; keep the two local definitions aligned.
 const comboboxPopupClassName = [
@@ -113,7 +108,7 @@ const comboboxPopupClassName = [
 
 // Same layout as `AutocompleteList`; keep the two local definitions aligned.
 const comboboxListClassName = [
-  'max-h-[min(20rem,var(--available-height))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
+  'max-h-[min(20rem,var(--available-height,20rem))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
   'data-empty:max-h-none data-empty:p-0',
 ]
 
@@ -125,36 +120,12 @@ const comboboxItemClassName = [
   'data-disabled:cursor-not-allowed data-disabled:opacity-30 data-disabled:hover:bg-transparent data-disabled:hover:text-text-secondary',
 ]
 
-type ComboboxTriggerProps = BaseCombobox.Trigger.Props
-
-/**
- * Opens the combobox popup; carries only focus-ring styles so callers own its appearance directly
- * or via `render`. Render inside `ComboboxInputGroup`.
- * Renders a `<button>` element.
- */
-function ComboboxTrigger({ className, ...props }: ComboboxTriggerProps) {
-  return (
-    <BaseCombobox.Trigger
-      className={(state) =>
-        cn('group/combobox-trigger', focusRingClassName, resolveClassName(className, state))
-      }
-      {...props}
-    />
-  )
-}
-
 // Same size scale as `AutocompleteInputGroup`; keep the two local definitions aligned.
 // The group owns the horizontal padding and the gap, so an icon, the input, and the controls sit in
 // it without margins of their own, like `MenuInputGroup`. The input keeps a narrow inset so
 // its text lands where a standalone `Input` of the same size puts it.
 const comboboxInputGroupVariants = cva(
-  [
-    textControlGroupClassName,
-    'group/combobox items-center gap-0.5',
-    // The popup marks itself with a data attribute because a `role="dialog"` ancestor could also be
-    // a Dialog hosting a field anchor.
-    'in-data-dify-combobox-popup:m-2 in-data-dify-combobox-popup:w-auto',
-  ],
+  [textControlGroupClassName, 'group/combobox items-center gap-0.5'],
   {
     variants: {
       /**
@@ -279,9 +250,13 @@ function ComboboxClear({ className, children, ...props }: ComboboxClearProps) {
   )
 }
 
-type ComboboxInputTriggerProps = BaseCombobox.Trigger.Props
+type ComboboxTriggerProps = BaseCombobox.Trigger.Props
 
-function ComboboxInputTrigger({ className, children, ...props }: ComboboxInputTriggerProps) {
+/**
+ * A button inside `ComboboxInputGroup` that opens the popup.
+ * Renders a `<button>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
+function ComboboxTrigger({ className, children, ...props }: ComboboxTriggerProps) {
   const size = React.use(ComboboxInputGroupSizeContext)
   return (
     <BaseCombobox.Trigger
@@ -295,30 +270,6 @@ function ComboboxInputTrigger({ className, children, ...props }: ComboboxInputTr
     >
       {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Trigger>
-  )
-}
-
-type ComboboxIconProps = BaseCombobox.Icon.Props
-
-/**
- * An icon that indicates the trigger button opens a combobox popup.
- * Renders a `<span>` element with a default chevron-down glyph; pass `children` to replace it.
- */
-function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
-  return (
-    <BaseCombobox.Icon
-      data-dify-combobox-icon=""
-      className={(state) =>
-        cn(
-          'flex shrink-0 items-center text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none group-data-disabled/combobox-trigger:forced-colors:text-[GrayText]',
-          'group-data-popup-open/combobox-trigger:text-text-secondary group-[:hover:not([data-disabled],[data-readonly])]/combobox-trigger:text-text-secondary',
-          resolveClassName(className, state),
-        )
-      }
-      {...props}
-    >
-      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
-    </BaseCombobox.Icon>
   )
 }
 
@@ -360,7 +311,6 @@ type ComboboxPopupProps = BaseCombobox.Popup.Props
 function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
   return (
     <BaseCombobox.Popup
-      data-dify-combobox-popup=""
       className={(state) =>
         cn(
           comboboxPopupClassName,
@@ -415,32 +365,16 @@ function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
 
-function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIndicatorProps) {
+type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'>
+
+function ComboboxItemIndicator({ className, ...props }: ComboboxItemIndicatorProps) {
   return (
     <BaseCombobox.ItemIndicator
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
+      <span className="i-dify-ui-ri-check-line size-4" aria-hidden />
     </BaseCombobox.ItemIndicator>
-  )
-}
-
-type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'> & {
-  /**
-   * The indicator content. Renders a check icon when omitted.
-   */
-  children?: React.ReactNode
-}
-
-type ComboboxLabelProps = BaseCombobox.Label.Props
-
-function ComboboxLabel({ className, ...props }: ComboboxLabelProps) {
-  return (
-    <BaseCombobox.Label
-      className={(state) => cn(formLabelClassName, resolveClassName(className, state))}
-      {...props}
-    />
   )
 }
 
@@ -477,8 +411,7 @@ function ComboboxEmpty({ className, ...props }: ComboboxEmptyProps) {
     <BaseCombobox.Empty
       className={(state) =>
         cn(
-          filterEmptyClassName,
-          'pt-2 empty:h-0 empty:p-0 in-[[data-dify-combobox-popup]:has(input)]:pt-0',
+          'px-3 py-2 system-sm-regular text-text-tertiary empty:h-0 empty:p-0',
           resolveClassName(className, state),
         )
       }
@@ -608,19 +541,15 @@ export {
   ComboboxEmpty,
   ComboboxGroup,
   ComboboxGroupLabel,
-  ComboboxIcon,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
-  ComboboxLabel,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
-  ComboboxRow,
   ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
@@ -645,21 +574,17 @@ export type {
   ComboboxGroupProps,
   ComboboxHighlightEventDetails,
   ComboboxHighlightEventReason,
-  ComboboxIconProps,
   ComboboxInputGroupProps,
   ComboboxInputProps,
-  ComboboxInputTriggerProps,
   ComboboxItemIndicatorProps,
   ComboboxItemProps,
   ComboboxItemTextProps,
-  ComboboxLabelProps,
   ComboboxListProps,
   ComboboxOpenChangeEventDetails,
   ComboboxPopupProps,
   ComboboxPortalProps,
   ComboboxPositionerProps,
   ComboboxProps,
-  ComboboxRowProps,
   ComboboxSeparatorProps,
   ComboboxStatusProps,
   ComboboxTriggerProps,
