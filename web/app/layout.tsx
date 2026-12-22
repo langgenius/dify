@@ -20,6 +20,7 @@ import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/docum
 import { searchParamsToRecord } from '@/utils/url-path'
 import { basePath } from '@/utils/var'
 import { CloudAnalytics } from './components/base/analytics-consent/cloud-analytics'
+import { useSetStartupMark } from './components/base/startup-screen/storage'
 import { AgentationLoader } from './components/devtools/agentation-loader'
 import { ReactScanLoader } from './components/devtools/react-scan/loader'
 import { I18nServerProvider } from './components/provider/i18n-server'
@@ -135,10 +136,20 @@ function DocumentMetadataSync() {
   const iconHref = rootMeta.icons?.icon ?? `${basePath}/favicon.ico`
   const includeAppleIcon = Boolean(rootMeta.icons?.apple)
 
-  // The outline in `index.html` is for the page that was opened, not for later loading states.
+  // The surfaces in `index.html` are for the page that was opened, not for later loading states.
+  // They stay until the startup screen has faded out.
   useEffect(() => {
-    delete document.documentElement.dataset.startupShell
+    const fadeOut = document.getElementById('startup-screen')?.getAnimations() ?? []
+    void Promise.allSettled(fadeOut.map((animation) => animation.finished)).then(() => {
+      delete document.documentElement.dataset.startupShell
+    })
   }, [])
+
+  const brandingEnabled = systemFeatures?.branding.enabled
+  const setStartupMark = useSetStartupMark()
+  useEffect(() => {
+    if (brandingEnabled !== undefined) setStartupMark(brandingEnabled ? 'none' : 'dify')
+  }, [brandingEnabled, setStartupMark])
 
   useEffect(() => {
     syncFaviconLinks(iconHref, includeAppleIcon)

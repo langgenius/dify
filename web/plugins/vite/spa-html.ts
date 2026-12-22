@@ -82,16 +82,14 @@ export function spaDevPlugin(projectRoot: string): Plugin {
       const mod = (await ctx.server.ssrLoadModule(
         '/server/html.ts',
       )) as typeof import('../../server/html.ts')
-      const { resolveStartupShell } = (await ctx.server.ssrLoadModule(
+      const { getStartupAttributes } = (await ctx.server.ssrLoadModule(
         '/server/startup-shell.ts',
       )) as typeof import('../../server/startup-shell.ts')
       const [pathname = '/'] = (ctx.originalUrl ?? '/').split('?')
       const basePath = ctx.server.config.base.replace(/\/$/, '')
       return mod.injectSpaHtmlRuntime(html, {
         locale: mod.resolveRequestLocale(headers),
-        extraAttributes: {
-          'data-startup-shell': resolveStartupShell(stripBasePath(pathname, basePath), headers),
-        },
+        extraAttributes: getStartupAttributes(stripBasePath(pathname, basePath), headers),
       })
     },
   }

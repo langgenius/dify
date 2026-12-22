@@ -27,9 +27,9 @@ function canSeeSessionCookie(headers: Pick<Headers, 'get'>) {
 }
 
 /**
- * Which layout `index.html` outlines while the app starts: the console with its main navigation or
- * the sidebar of a detail page, or the card of the sign-in pages, where signed-out visitors of the
- * console end up. Pages without an outline show a loading indicator.
+ * Which surfaces the `StartupScreen` in `index.html` draws while the app starts: those of the
+ * console, of a detail page with its sidebar, or of the sign-in card, where signed-out visitors of
+ * the console end up.
  */
 export function resolveStartupShell(pathname: string, headers: Pick<Headers, 'get'>) {
   if (AUTH_PATH_RE.test(pathname)) return 'auth'
@@ -51,3 +51,16 @@ export function resolveStartupShell(pathname: string, headers: Pick<Headers, 'ge
   if (!hasDetailSidebar) return 'main'
   return `detail-${parseDetailSidebarMode(cookies[DETAIL_SIDEBAR_COOKIE_NAME])}` as const
 }
+
+/**
+ * Detail pages with a panel for their content next to the sidebar, like the layouts of apps and
+ * datasets. Canvases and the retrieval test have none.
+ */
+const CONTENT_PANEL_PATH_RE =
+  /^\/(?:app\/[^/]+\/(?!workflow)|datasets\/(?!new\/)[^/]+\/(?!pipeline|hitTesting|documents\/create-from-pipeline))/
+
+/** The attributes of the document that `startup-screen.css` reads. */
+export const getStartupAttributes = (pathname: string, headers: Pick<Headers, 'get'>) => ({
+  'data-startup-shell': resolveStartupShell(pathname, headers),
+  'data-startup-panel': CONTENT_PANEL_PATH_RE.test(pathname) ? '' : undefined,
+})
