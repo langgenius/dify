@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openapi } from '@dify/openapi-content-mapper/vite'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
@@ -5,6 +6,7 @@ import { playwright } from 'vite-plus/test/browser-playwright'
 import languages from './i18n/languages.ts'
 import { partialNamespaceLocales } from './i18n/partial-namespaces.ts'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
+import { documentPlugin } from './plugins/vite/document.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
 import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
@@ -71,11 +73,28 @@ export default defineConfig(({ mode }) => {
       // Only the browser build: a Cloudflare Worker must keep the exports of its entry.
       client: {
         build: {
+          // Files import each other through this map instead of by content hash. Without it, one edit
+          // renames half of the files, and returning visitors download them again.
+          chunkImportMap: true,
           rolldownOptions: {
+            experimental: {
+              chunkImportMap: {
+                // The map is part of every HTML response. Single translation files import nothing, so a
+                // change to one already stops at the mapped file that imports it.
+                include: /^(?!i18n-)/,
+              },
+            },
             // `inlineChunks` requires an explicit value; nothing imports the exports of our entry.
             preserveEntrySignatures: false,
             output: {
               codeSplitting: {
+                // Gives translations names of their own; `layout` and others also name code.
+                groups: [
+                  {
+                    test: /\/i18n\/locales\/.+\.json$/,
+                    name: (id) => id.replace(/^.*\/locales\/([^/]+)\/([^/]+)\.json$/, 'i18n-$1-$2'),
+                  },
+                ],
                 // Code shared by lazy routes otherwise becomes hundreds of tiny files, which queue up on
                 // HTTP/1.1 because browsers open six connections per host. Copies share one module state.
                 inlineChunks: { maxSize: 30 * 1024 },
@@ -121,6 +140,7 @@ export default defineConfig(({ mode }) => {
         tailwindcss(),
         react(),
         spaDevPlugin(projectRoot),
+        documentPlugin(path.join(projectRoot, 'app')),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
       ]
     }),

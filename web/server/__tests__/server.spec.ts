@@ -454,6 +454,34 @@ describe('spaDevPlugin preview server', () => {
     }
   })
 
+  it('preloads the files of the requested route ahead of the import map', async () => {
+    const { injectRoutePreloads } = await import('../route-preloads')
+    const preloads = {
+      files: ['/assets/entry.js', '/assets/page.js', '/assets/page.css', '/assets/de.js'],
+      routes: [
+        ['/signin', [0, 1, 2]],
+        ['/app/:appId/logs', [0]],
+      ],
+      namespaceRoutes: ['/signin'],
+      namespaceFiles: { 'de-DE': 3 },
+    }
+    const map = '<script type="importmap">{}</script>'
+    const source = `<head>${map}<script type="dify/route-preloads">${JSON.stringify(preloads)}</script></head>`
+    const hrefs = (pathname: string, locale = 'en-US') =>
+      Array.from(
+        injectRoutePreloads(source, { pathname, locale })
+          .split(map)[0]!
+          .matchAll(/href="([^"]+)"/g),
+        ([, href]) => href,
+      )
+
+    expect(hrefs('/signin')).toEqual(['/assets/entry.js', '/assets/page.js', '/assets/page.css'])
+    expect(hrefs('/signin', 'de-DE')).toContain('/assets/de.js')
+    expect(hrefs('/app/123/logs', 'de-DE')).toEqual(['/assets/entry.js'])
+    expect(hrefs('/unknown')).toEqual([])
+    expect(injectRoutePreloads(source, undefined)).toBe(`<head>${map}</head>`)
+  })
+
   it('adds CSP nonces to the pre-paint theme bootstrap script in index.html and initializes data-theme before paint', async () => {
     const typeSafeUrl = await import('node:url')
     const vm = await import('node:vm')

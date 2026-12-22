@@ -1,5 +1,6 @@
+import { BUILD_ID_META_NAME } from '@/utils/document-markers'
+
 const LEFT_BUILDS_KEY = 'dify-left-builds'
-const ENTRY_SELECTOR = 'script[type="module"][src]'
 
 const chunkLoadErrors = new WeakSet<object>()
 
@@ -14,8 +15,8 @@ export function isChunkLoadError(error: unknown) {
   return typeof error === 'object' && error !== null && chunkLoadErrors.has(error)
 }
 
-/** The hashed entry script names the build a document belongs to. */
-const getBuild = (page: Document) => page.querySelector(ENTRY_SELECTOR)?.getAttribute('src')
+const getBuild = (page: Document) =>
+  page.querySelector(`meta[name="${BUILD_ID_META_NAME}"]`)?.getAttribute('content')
 
 async function fetchServedBuild() {
   // oxlint-disable-next-line no-restricted-globals -- Reads this page's own document, which is not an API.
