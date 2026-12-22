@@ -267,7 +267,8 @@ def test_legacy_initialization_must_match_stored_run_identity(
                 "connection_context": execution.connection_context.model_copy(update={"end_user_id": user.id}),
             }
         )
-    with pytest.raises(ValueError, match="identity"):
+    expected_error = "Unauthorized access to workflow run" if scope == "workflow" else "identity"
+    with pytest.raises(ValueError, match=expected_error):
         repository.save(incoming)
     with sqlite_session_factory() as session:
         run = session.get(WorkflowRun, execution.id_)
