@@ -60,6 +60,7 @@ from repositories.agent.agent_app_queries import (
     find_roster_agent_app_id,
     get_roster_agent_app,
 )
+from repositories.agent.agent_app_references import load_calling_apps
 from repositories.agent.agent_debug_conversations import (
     count_agent_debug_conversation_messages,
     create_agent_debug_conversation,
@@ -132,6 +133,7 @@ from services.agent.agent_app_contracts import (
     AgentAppListPage,
     AgentAppNameConflictError,
     AgentAppNotFoundError,
+    AgentAppReference,
     AgentReferencingWorkflow,
 )
 from services.agent.agent_config_contracts import (
@@ -561,7 +563,12 @@ class AgentAppRepository:
                 session, tenant_id=tenant_id, tag_type="agent", target_ids=agent_ids
             )
             references = load_published_workflows_by_agent_id(session, tenant_id=tenant_id, agent_ids=agent_ids)
-            reference_counts = load_reference_counts_by_agent_id(session, tenant_id=tenant_id, agent_ids=agent_ids)
+            calling_apps = load_calling_apps(
+                session, tenant_id=tenant_id, agent_ids=agent_ids, accessible_agent_ids=accessible_agent_ids
+            )
+            reference_counts = load_reference_counts_by_agent_id(
+                session, tenant_id=tenant_id, agent_ids=agent_ids, calling_apps=calling_apps
+            )
             items: list[AgentAppListItem] = []
             for app in page.items:
                 agent = agents.get(app.id)
@@ -598,6 +605,7 @@ class AgentAppRepository:
                             agent and agent.active_config_snapshot_id and agent.active_config_is_published
                         ),
                         reference_count=reference_counts.get(agent.id, 0) if agent else None,
+                        agent_app_references=calling_apps.get(agent.id, []) if agent else [],
                         published_references=[
                             project_referencing_workflow(reference)
                             for reference in (references.get(agent.id, ()) if agent else ())
@@ -1779,6 +1787,15 @@ class AgentAppRepository:
         if target is None:
             raise AgentAppNotFoundError
         return target
+
+    def list_calling_apps(
+        self, *, tenant_id: str, agent_id: str, accessible_agent_ids: set[str] | None
+    ) -> list[AgentAppReference]:
+        """List visible direct callers without changing the published Workflow impact list."""
+        with self._session_factory() as session:
+            return load_calling_apps(
+                session, tenant_id=tenant_id, agent_ids=[agent_id], accessible_agent_ids=accessible_agent_ids
+            ).get(agent_id, [])
 
     def list_referencing_workflows(self, *, tenant_id: str, agent_id: str) -> list[AgentReferencingWorkflow]:
         """Require a public Agent App and return its current published Workflow references without writing."""

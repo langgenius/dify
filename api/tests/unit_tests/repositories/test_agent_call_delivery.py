@@ -18,6 +18,7 @@ from repositories.agent_calls import SqlAlchemyAgentCallRepository
 from services.agent_calls.contracts import (
     AdmissionReceipt,
     AdmissionRequest,
+    CallDelivery,
     CallNotFoundError,
     CallStatus,
     DeliveryKind,
@@ -193,6 +194,60 @@ def test_wait_matches_only_actionable_requests_from_the_selected_call(delivery: 
         delivery.service.peek_delivery(delivery.scope, a.receipt.call_id, action.sequence).kind == DeliveryKind.PENDING
     )
     assert delivery.service.get_call(delivery.scope, a.receipt.call_id).status == CallStatus.RUNNING
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.EXTERNAL])
+# spec: agent-v2-conversation-runtime/return-an-already-delivered-question-without-waiting
+def test_new_question_and_independent_terminal_take_precedence_over_seen_question(
+    delivery: _Delivery, kind: TargetKind
+) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running(kind)
+    cid, token = child.receipt.call_id, child.permit.dispatch_token
+    delivery.question(child)
+    calls.parent_delivery(scope, seen_questions=((cid, 1),))
+
+    def wait() -> CallDelivery:
+        return calls.peek_delivery(scope, cid, after_sequence=1, seen_question_sequences=(1,))
+
+    seen = wait()
+    assert seen.kind == DeliveryKind.ALREADY_IN_CONTEXT
+    assert seen.message is None
+    assert seen.offer is None
+    assert not seen.consumed
+    assert calls.peek_delivery(scope, cid, 1, seen_question_sequences=(2,)).kind == DeliveryKind.PENDING
+    delivery.question(child, "new")
+    update = wait()
+    assert update.kind == DeliveryKind.ACTIONABLE
+    assert update.sequence == 2
+    calls.finish_call(scope, cid, token, TerminalResult("done", CallStatus.SUCCEEDED, "ready"))
+    terminal = wait()
+    assert terminal.kind == DeliveryKind.TERMINAL
+    assert terminal.offer is not None
+    assert wait().offer == terminal.offer
+    calls.ack_result(scope, cid, terminal.offer.delivery_token, "checkpoint")
+    assert wait().consumed
+
+
+@pytest.mark.parametrize("boundary", ["unavailable", "stop", "expire", "closed"])
+# spec: agent-v2-conversation-runtime/return-an-already-delivered-question-without-waiting
+def test_seen_question_wait_rechecks_the_child_before_returning_a_hint(delivery: _Delivery, boundary: str) -> None:
+    scope, calls = delivery.scope, delivery.service
+    child = delivery.running()
+    cid, token = child.receipt.call_id, child.permit.dispatch_token
+    delivery.question(child)
+    calls.parent_delivery(scope, seen_questions=((cid, 1),))
+    if boundary == "unavailable":
+        calls.append_supplement(scope, cid, "decline", "Unavailable", question_sequence=1, unavailable=True)
+    elif boundary == "stop":
+        calls.request_stop(scope, cid)
+    elif boundary == "expire":
+        expired, _ = calls.expire_child_input(scope, cid, token, question_sequence=1, after_sequence=0)
+        assert expired
+    else:
+        calls.close_parent(scope)
+    result = calls.peek_delivery(scope, cid, after_sequence=1, seen_question_sequences=(1,))
+    assert result.kind == (DeliveryKind.CLOSED if boundary == "closed" else DeliveryKind.PENDING)
 
 
 @pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.EXTERNAL])

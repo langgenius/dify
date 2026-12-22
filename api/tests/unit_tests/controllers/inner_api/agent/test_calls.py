@@ -1184,15 +1184,25 @@ def test_review_consumes_only_the_admitted_parents_observed_questions(transport:
     )
     assert proactive.get_json()["kind"] == "accepted"
     assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
+    # Waiting can occur before the next model hook confirms delivery. The
+    # receipt is a read hint, not permission to consume the pending question.
+    wait = {"call_id": cid, "after_sequence": 1, "seen_questions": [receipt]}
+    unrelated = {**wait, "seen_questions": [{"call_id": _id(), "sequence": 1}]}
+    assert transport.post(launch, run, "wait", **unrelated).get_json()["kind"] == "pending"
+    assert transport.post(launch, run, "wait", **wait).get_json() == {"kind": "already_in_context", "call_id": cid}
+    assert transport.post(launch, run, "try_finalize").get_json() == {"kind": "review"}
     assert transport.post(launch, run, "pending", seen_questions=[receipt]).get_json()["results"] == []
+    assert transport.post(launch, run, "wait", **wait).get_json() == {"kind": "already_in_context", "call_id": cid}
     answer = transport.post(
         launch, run, "supplement", call_id=cid, idempotency_key="reply", question_sequence=1, input="B-120"
     )
     assert answer.get_json()["kind"] == "accepted"
+    assert transport.post(launch, run, "wait", **wait).get_json()["kind"] == "pending"
     calls.append_child_message(
         scope, cid, permit.dispatch_token, "new", MessageKind.NEEDS_INPUT, {"question": "Which date?"}
     )
     assert transport.post(launch, run, "try_finalize", seen_questions=[receipt]).get_json() == {"kind": "review"}
+    assert transport.post(launch, run, "wait", **wait).get_json()["sequence"] == 4
     [last] = transport.post(launch, run, "pending").get_json()["results"]
     assert last["sequence"] == 4
     assert transport.post(launch, run, "try_finalize", seen_questions=[{"call_id": cid, "sequence": 4}]).get_json() == {

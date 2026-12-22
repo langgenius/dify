@@ -139,7 +139,15 @@ class AgentCallRepository(Protocol):
         """
         ...
 
-    def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery: ...
+    def peek_delivery(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        after_sequence: int,
+        now: datetime,
+        *,
+        seen_question_sequences: tuple[int, ...] = (),
+    ) -> CallDelivery: ...
     def parent_delivery(
         self,
         scope: ParentScope,

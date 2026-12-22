@@ -1898,7 +1898,7 @@ Get Agent App message details by ID
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /agent/{agent_id}/referencing-workflows
-List workflow apps that reference this Agent App's bound Agent (read-only)
+List published workflows and visible direct Agent App callers (read-only)
 
 #### Parameters
 
@@ -23082,6 +23082,7 @@ default (the config form sends the full desired feature state on save).
 | ---- | ---- | ----------- | -------- |
 | access_mode | [WebAppAccessMode](#webappaccessmode) |  | No |
 | active_config_is_published | boolean |  | No |
+| agent_app_references | [ [AgentAppReferenceResponse](#agentappreferenceresponse) ] |  | No |
 | app_id | string |  | No |
 | author_name | string |  | No |
 | backing_app_id | string |  | No |
@@ -23127,6 +23128,18 @@ default (the config form sends the full desired feature state on save).
 | app_icon_type | string |  | No |
 | app_id | string |  | Yes |
 | app_name | string |  | Yes |
+
+#### AgentAppReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| agent_id | string |  | Yes |
+| app_icon | string |  | No |
+| app_icon_background | string |  | No |
+| app_icon_type | string |  | No |
+| app_id | string |  | Yes |
+| app_name | string |  | Yes |
+| app_updated_at | integer |  | No |
 
 #### AgentAppUpdatePayload
 
@@ -24547,6 +24560,7 @@ Publish the Agent before enabling Web App or API access.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_app_references | [ [AgentAppReferenceResponse](#agentappreferenceresponse) ] |  | No |
 | data | [ [AgentReferencingWorkflowResponse](#agentreferencingworkflowresponse) ] |  | No |
 
 #### AgentRosterListResponse
@@ -32176,6 +32190,7 @@ Built-in tool icons are URL strings; API-based tool icons are provider-defined p
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| agent_id | string |  | No |
 | app_id | string |  | Yes |
 | icon | string | Current App emoji, image upload ID or link; null when unset. | Yes |
 | icon_background | string | Current App icon background; null when unset. | Yes |

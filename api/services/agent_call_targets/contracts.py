@@ -41,8 +41,8 @@ class CallAgentInput:
 class CallAgentCard:
     """Safe model-facing metadata bound to one actual release or connection revision.
 
-    The native Agent name is a display label. Native description and capabilities
-    come from the published configuration identified by version_id.
+    The name always comes from the workspace. External provider names are
+    descriptive metadata. Capabilities belong to the release identified by version_id.
     """
 
     name: str

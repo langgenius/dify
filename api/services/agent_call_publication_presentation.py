@@ -78,7 +78,8 @@ def present_call_agent_check(
         if issue.reason == CallAgentFindingReason.CHECK_INCOMPLETE:
             fix = CallAgentFix(CallAgentFixKind.RETRY)
         else:
-            if source.inline:
+            edit_node = source.inline or source.roster_issue is not None
+            if edit_node:
                 can_edit = inline_edit_allowed
             elif owner is not None and source_visible:
                 if owner not in edits:
@@ -88,7 +89,7 @@ def present_call_agent_check(
                         edits[owner] = False
                 can_edit = edits[owner]
 
-            if can_edit and source.inline:
+            if can_edit and edit_node:
                 fix = CallAgentFix(CallAgentFixKind.WORKFLOW_NODE, node_id=source.node_id)
             elif can_edit:
                 fix = CallAgentFix(CallAgentFixKind.AGENT_CONFIG, agent_id=source.agent_id)

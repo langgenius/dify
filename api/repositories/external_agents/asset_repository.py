@@ -16,6 +16,7 @@ from libs.uuid_utils import uuidv7
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.agent import Agent, AgentIconType, AgentKind, AgentSource, AgentStatus, WorkflowAgentNodeBinding
+from models.agent_config_entities import AgentCallCandidateKind
 from models.enums import AppStatus, TagType
 from models.external_agent import (
     ExternalAgentConnectionRevision,
@@ -28,6 +29,7 @@ from models.external_agent import (
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.model import App, Tag, TagBinding
 from models.workflow import Workflow
+from repositories.agent.agent_app_references import load_calling_apps
 from repositories.app_quota_repository import create_roster_agent_record
 from repositories.file.icon_uploads import owned_icon_file_ids
 from repositories.tag_repository import TagRepository
@@ -213,6 +215,7 @@ class ExternalAssetRepository:
                     tenant_id=tenant_id,
                     agent_ids=tuple(asset.id for asset in assets),
                     app_ids=reference_app_ids,
+                    visible_ids=visible_ids,
                 )
                 if reference_app_ids is not None
                 else {}
@@ -278,17 +281,35 @@ class ExternalAssetRepository:
 
     @classmethod
     def _reference_counts(
-        cls, session: Session, *, tenant_id: str, agent_ids: Sequence[str], app_ids: frozenset[str]
+        cls,
+        session: Session,
+        *,
+        tenant_id: str,
+        agent_ids: Sequence[str],
+        app_ids: frozenset[str],
+        visible_ids: frozenset[str] | None = None,
     ) -> Mapping[str, int]:
         if not agent_ids or not app_ids:
             return {}
         stmt = (
             cls._reference_statement(tenant_id, agent_ids)
-            .with_only_columns(WorkflowAgentNodeBinding.agent_id, func.count(func.distinct(App.id)))
+            .with_only_columns(WorkflowAgentNodeBinding.agent_id, App.id)
             .where(App.id.in_(app_ids))
-            .group_by(WorkflowAgentNodeBinding.agent_id)
+            .distinct()
         )
-        return {str(agent_id): int(count) for agent_id, count in session.execute(stmt)}
+        parents = load_calling_apps(
+            session,
+            tenant_id=tenant_id,
+            agent_ids=agent_ids,
+            kind=AgentCallCandidateKind.EXTERNAL,
+            accessible_agent_ids=visible_ids,
+            app_ids=app_ids,
+        )
+        usage = {target: {app["app_id"] for app in apps} for target, apps in parents.items()}
+        for target, identifier in session.execute(stmt):
+            if target is not None:
+                usage.setdefault(target, set()).add(identifier)
+        return {target: len(ids) for target, ids in usage.items()}
 
     def owned_icon_file_ids(self, *, tenant_id: str, file_ids: Sequence[str]) -> frozenset[str]:
         """Admit ordinary image uploads in one query; never renew a temporary BYOA file."""
@@ -741,7 +762,14 @@ class ExternalAssetRepository:
                 raise ExternalAgentNotFoundError("Operation not found.")
             return self._operation_result(op)
 
-    def references(self, *, tenant_id: str, agent_id: str, app_ids: frozenset[str] | None) -> ExternalAssetReferences:
+    def references(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        app_ids: frozenset[str] | None,
+        visible_ids: frozenset[str] | None = None,
+    ) -> ExternalAssetReferences:
         """Read active graph references and a conservative, identity-free warning.
 
         All statements use the validated tenant/asset. App rows additionally
@@ -765,7 +793,28 @@ class ExternalAssetRepository:
             )
             if app_ids is not None:
                 stmt = stmt.where(App.id.in_(app_ids))
-            grouped: dict[str, dict[str, Any]] = {}
+            callers = load_calling_apps(
+                session,
+                tenant_id=tenant_id,
+                agent_ids=[agent_id],
+                kind=AgentCallCandidateKind.EXTERNAL,
+                accessible_agent_ids=visible_ids,
+                app_ids=app_ids,
+            )
+            grouped: dict[str, dict[str, Any]] = {
+                parent["app_id"]: {
+                    "app_id": parent["app_id"],
+                    "agent_id": parent["agent_id"],
+                    "name": parent["app_name"],
+                    "mode": "agent",
+                    "status": AppStatus.NORMAL,
+                    "node_ids": [],
+                    "icon_type": parent["app_icon_type"],
+                    "icon": parent["app_icon"],
+                    "icon_background": parent["app_icon_background"],
+                }
+                for parent in callers.get(agent_id, [])
+            }
             for id, name, mode, status, node, icon_type, icon, icon_background in session.execute(stmt):
                 item = grouped.setdefault(
                     id,
@@ -819,6 +868,7 @@ class ExternalAssetRepository:
                 apps=tuple(
                     ExternalAssetAppReference(
                         app_id=item["app_id"],
+                        agent_id=item.get("agent_id"),
                         name=item["name"],
                         mode=item["mode"],
                         status=item["status"],

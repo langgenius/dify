@@ -22,6 +22,7 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.agent.app_references import AgentAppReferenceResponse
 from controllers.console.apikey import (
     API_KEY_DELETE_ROLES,
     API_KEY_EDIT_ROLES,
@@ -328,6 +329,7 @@ class AgentAppPartial(AppPartialBase):
     role: str | None = None
     active_config_is_published: bool = False
     reference_count: int | None = None
+    agent_app_references: list[AgentAppReferenceResponse] = Field(default_factory=list)
     published_reference_count: int = 0
     published_references: list[AgentAppPublishedReferenceResponse] = Field(default_factory=list)
 
@@ -464,6 +466,9 @@ def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
                 role=record.role,
                 active_config_is_published=record.active_config_is_published,
                 reference_count=record.reference_count,
+                agent_app_references=[
+                    AgentAppReferenceResponse.model_validate(item) for item in record.agent_app_references
+                ],
                 published_reference_count=len(record.published_references),
                 published_references=[
                     {

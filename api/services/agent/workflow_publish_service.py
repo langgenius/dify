@@ -11,7 +11,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
+from core.workflow.nodes.agent_v2.validators import (
+    UnavailableRosterAgentError,
+    WorkflowAgentNodeValidationError,
+    WorkflowAgentNodeValidator,
+    retains_draft_roster_binding,
+)
 from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
@@ -48,6 +53,7 @@ from services.agent.session_policy import (
 )
 from services.agent_call_publication import (
     CallAgentCheckSource,
+    CallAgentFindingReason,
     CallAgentPublicationError,
     PublicationCheckResult,
     incomplete_publication_check,
@@ -121,6 +127,29 @@ class WorkflowAgentPublishService:
                 WorkflowAgentNodeBinding.node_id.in_(list(agent_nodes.keys())),
             )
         ).all()
+        roster_ids = {
+            binding.agent_id
+            for binding in bindings
+            if binding_version == Workflow.VERSION_DRAFT
+            and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+            and binding.agent_id
+        }
+        available = (
+            set(
+                session.scalars(
+                    select(Agent.id).where(
+                        Agent.tenant_id == draft_workflow.tenant_id,
+                        Agent.id.in_(roster_ids),
+                        Agent.scope == AgentScope.ROSTER,
+                        Agent.agent_kind == AgentKind.DIFY_AGENT,
+                        Agent.status == AgentStatus.ACTIVE,
+                        workflow_callable_active_snapshot_filter(),
+                    )
+                )
+            )
+            if roster_ids
+            else set()
+        )
         for binding in bindings:
             node_data = agent_nodes.get(binding.node_id)
             if not isinstance(node_data, dict):
@@ -137,6 +166,8 @@ class WorkflowAgentPublishService:
                     "agent_id": binding.agent_id,
                     "current_snapshot_id": binding.current_snapshot_id,
                 }
+                if binding.agent_id in roster_ids and binding.agent_id not in available:
+                    node_data[cls._AGENT_BINDING_KEY]["is_unavailable"] = True
             node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
             apply_workflow_agent_session_policy_to_node_data(node_data=node_data, node_job=node_job)
             if node_job.workflow_prompt is not None:
@@ -216,16 +247,15 @@ class WorkflowAgentPublishService:
             agent = agents.get(binding.agent_id or "")
             if agent is not None and agent.agent_kind != AgentKind.DIFY_AGENT:
                 agent = None
-            # Archived, deleted, or unpublished Roster node bindings are deterministic
-            # Workflow validation errors (HTTP 400), not retryable incomplete Call checks.
-            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and (
-                agent is None or agent.status != AgentStatus.ACTIVE or agent.active_config_snapshot_id is None
-            ):
-                continue
             title = nodes[binding.node_id].get("title")
             snapshot_id = None
             soul = None
-            if agent is not None and agent.agent_kind == AgentKind.DIFY_AGENT:
+            roster_issue = None
+            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and (
+                agent is None or agent.status != AgentStatus.ACTIVE
+            ):
+                roster_issue = CallAgentFindingReason.DELETED
+            elif agent is not None:
                 try:
                     if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
                         _, snapshot_id = cls._resolve_roster_agent_graph_binding(
@@ -253,22 +283,30 @@ class WorkflowAgentPublishService:
                         )
                         if snapshot is not None and snapshot.config_snapshot is not None:
                             soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+                except UnavailableRosterAgentError:
+                    roster_issue = CallAgentFindingReason.UNPUBLISHED
                 except ValueError:
                     # Known binding plus an unreadable/mismatched source cannot
                     # complete the child-reference check. Preserve its identity.
                     soul = None
-            sources.append(
-                CallAgentCheckSource(
-                    agent_id=binding.agent_id,
-                    soul=soul,
-                    node_id=binding.node_id,
-                    node_title=title if isinstance(title, str) else None,
-                    source_name=agent.name if agent is not None else None,
-                    source_version_id=snapshot_id,
-                    maintainer_id=(agent.updated_by or agent.created_by) if agent is not None else None,
-                    inline=binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT,
+            # The publication path keeps its deterministic node validation error
+            # (HTTP 400). Checklist must still identify this node before publish.
+            if not lock or roster_issue is None:
+                sources.append(
+                    CallAgentCheckSource(
+                        agent_id=binding.agent_id,
+                        soul=soul,
+                        node_id=binding.node_id,
+                        node_title=title if isinstance(title, str) else None,
+                        source_name=agent.name if agent is not None and roster_issue is None else None,
+                        source_version_id=snapshot_id,
+                        maintainer_id=(agent.updated_by or agent.created_by)
+                        if agent is not None and roster_issue is None
+                        else None,
+                        inline=binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT,
+                        roster_issue=roster_issue,
+                    )
                 )
-            )
         return tuple(sources)
 
     @classmethod
@@ -451,6 +489,8 @@ class WorkflowAgentPublishService:
                 continue
             if not isinstance(binding_payload, Mapping):
                 raise ValueError(f"Workflow Agent node {node_id} has invalid agent_binding.")
+            if isinstance(binding_payload, dict):
+                binding_payload.pop("is_unavailable", None)
             if binding_payload.get("binding_type") == WorkflowAgentBindingType.INLINE_AGENT.value and (
                 not binding_payload.get("agent_id") or not binding_payload.get("current_snapshot_id")
             ):
@@ -535,8 +575,8 @@ class WorkflowAgentPublishService:
 
         Preconditions: the caller owns the locked draft and has admitted the
         graph binding payload. Postconditions: the saved binding has a validated
-        node job with a server-owned session generation; unavailable Agent
-        references raise ValueError before the caller commits. Managed inline
+        node job with a server-owned session generation. Only unchanged, already
+        bound draft roster references may remain unavailable. Managed inline
         config and node-job changes require revision-aware Composer writes;
         graph autosave may echo their current state but cannot roll it back.
         """
@@ -583,12 +623,23 @@ class WorkflowAgentPublishService:
         )
 
         if binding_type == WorkflowAgentBindingType.ROSTER_AGENT.value:
-            agent, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
-                session=session,
-                draft_workflow=draft_workflow,
-                node_id=node_id,
-                agent_id=agent_id,
-            )
+            try:
+                agent, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
+                    session=session,
+                    draft_workflow=draft_workflow,
+                    node_id=node_id,
+                    agent_id=agent_id,
+                )
+                agent_id = agent.id
+            except UnavailableRosterAgentError:
+                if existing_binding is None or not retains_draft_roster_binding(
+                    draft_workflow, node_id, node_binding, existing_binding
+                ):
+                    raise
+                # Preserve the prior pointer as identity only. Runtime and publish
+                # independently require a current callable roster release.
+                agent_id = existing_binding.agent_id
+                current_snapshot_id = existing_binding.current_snapshot_id
             resolved_binding_type = WorkflowAgentBindingType.ROSTER_AGENT
         elif binding_type == WorkflowAgentBindingType.INLINE_AGENT.value:
             raw_current_snapshot_id = node_binding.get("current_snapshot_id")
@@ -630,6 +681,7 @@ class WorkflowAgentPublishService:
                         source_snapshot_id=current_snapshot_id,
                         account_id=account_id,
                     )
+            agent_id = agent.id
             resolved_binding_type = WorkflowAgentBindingType.INLINE_AGENT
         else:
             raise ValueError(f"Workflow Agent node {node_id} has unsupported agent_binding type.")
@@ -651,7 +703,7 @@ class WorkflowAgentPublishService:
             binding.node_job_config = node_job_config
 
         binding.binding_type = resolved_binding_type
-        binding.agent_id = agent.id
+        binding.agent_id = agent_id
         binding.current_snapshot_id = current_snapshot_id
         binding.binding_epoch = None
         binding.external_job_config = {}
@@ -660,7 +712,7 @@ class WorkflowAgentPublishService:
         session.flush()
         inline_state_changed = previous_inline_state is not None and (
             resolved_binding_type != WorkflowAgentBindingType.INLINE_AGENT
-            or previous_inline_state != (agent.id, current_snapshot_id, node_job_config)
+            or previous_inline_state != (agent_id, current_snapshot_id, node_job_config)
         )
         if inline_state_changed or (
             previous_inline_state is None and resolved_binding_type == WorkflowAgentBindingType.INLINE_AGENT
@@ -771,13 +823,16 @@ class WorkflowAgentPublishService:
                 Agent.tenant_id == draft_workflow.tenant_id,
                 Agent.id == agent_id,
                 Agent.scope == AgentScope.ROSTER,
-                Agent.status != AgentStatus.ARCHIVED,
+                Agent.agent_kind == AgentKind.DIFY_AGENT,
+                Agent.status == AgentStatus.ACTIVE,
                 workflow_callable_active_snapshot_filter(),
             )
             .limit(1)
         )
         if agent is None:
-            raise ValueError(f"Workflow Agent node {node_id} references an unavailable or unpublished roster agent.")
+            raise UnavailableRosterAgentError(
+                f"Workflow Agent node {node_id} references an unavailable or unpublished roster agent."
+            )
         if agent.scope != AgentScope.ROSTER:
             raise ValueError(f"Workflow Agent node {node_id} roster_agent binding must reference a roster agent.")
         if not agent.active_config_snapshot_id:

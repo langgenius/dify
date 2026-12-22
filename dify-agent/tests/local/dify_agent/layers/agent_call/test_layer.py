@@ -267,6 +267,61 @@ def test_actual_model_hooks_deduplicate_wait_and_only_record_successful_request_
     asyncio.run(exercise())
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize("lost_confirmation", [False, True])
+# spec: agent-v2-conversation-runtime/return-an-already-delivered-question-without-waiting
+async def test_wait_for_automatic_question_during_other_calls_returns_once(lost_confirmation):
+    """Wait for X, receive Y automatically, wait for Z's result, then ask about Y."""
+    z = str(uuid4())
+    waits = []
+    turn = 0
+    receipt = {"call_id": _OTHER, "sequence": 4}
+    question = {"kind": "actionable", **receipt, "payload": {"question": "Which item for Y?"}}
+
+    async def runtime(request):
+        args = json.loads(request.content)
+        if args["action"] == "pending":
+            if turn == 2:
+                assert receipt in args["seen_questions"]
+                if lost_confirmation:
+                    raise httpx.ReadTimeout("confirmation lost")
+            return httpx.Response(200, json={"results": [question] if turn in (1, 3) else []})
+        if args["action"] == "try_finalize":
+            return httpx.Response(200, json={"kind": "sealed"})
+        assert args["action"] == "wait"
+        cid = args["call_id"]
+        waits.append(cid)
+        if cid == _CALL:
+            return httpx.Response(
+                200, json={"kind": "actionable", "call_id": cid, "sequence": 1, "payload": {"question": "X?"}}
+            )
+        if cid == z:
+            assert "seen_questions" not in args
+            return httpx.Response(200, json=_terminal(z))
+        assert cid == _OTHER and args["after_sequence"] == 4
+        assert args.get("seen_questions") == [receipt]
+        return httpx.Response(200, json={"kind": "already_in_context", "call_id": cid})
+
+    async def respond(messages, _info):
+        nonlocal turn
+        turn += 1
+        if turn > 1:
+            assert repr(messages).count("Which item for Y?") == 1
+        if turn == 4:
+            assert _contents(messages)[-1] == {"kind": "already_in_context", "call_id": _OTHER}
+            return ModelResponse(parts=[TextPart("Y needs an answer")])
+        cid = (_CALL, z, _OTHER)[turn - 1]
+        return ModelResponse(
+            parts=[ToolCallPart("wait_agent_call", {"call_id": cid, "timeout_seconds": 60}, tool_call_id=f"w{turn}")]
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        agent = Agent(FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call")])
+        result = await asyncio.wait_for(agent.run("Wait X, Z, Y", deps=_deps(http)), timeout=5)
+    assert result.output == "Y needs an answer"
+    assert waits == [_CALL, z, _OTHER]
+
+
 def test_actionable_question_then_supplement_stays_on_original_call_and_terminal_is_independent():
     async def exercise():
         gateway, turns = Gateway(automatic=False, actionable=True), 0
@@ -307,6 +362,7 @@ def test_actionable_question_then_supplement_stays_on_original_call_and_terminal
             waits = [body for body in gateway.requests if body["action"] == "wait"]
             assert [body["call_id"] for body in waits] == [_CALL, _CALL]
             assert [body["after_sequence"] for body in waits] == [0, 1]
+            assert all("seen_questions" not in body for body in waits)
             feed = next(body for body in gateway.requests if body["action"] == "supplement")
             assert feed["input"] == {"answer": "SKU-4"} and feed["idempotency_key"]
             assert feed["question_sequence"] == 1
@@ -427,6 +483,8 @@ def test_six_real_tools_use_runtime_identity_and_never_expose_transport_authorit
             async def respond(messages, info):
                 nonlocal turn
                 assert _TOKEN not in repr(messages) and _CAPABILITY not in repr(messages)
+                assert "Match named targets by their configured name" in info.instructions
+                assert "Child display label" in info.instructions and _TARGET in info.instructions
                 names = {tool.name for tool in info.function_tools}
                 assert names == {
                     "call_agent",
@@ -973,6 +1031,38 @@ async def test_removed_question_cannot_be_acknowledged_by_an_untrusted_copy():
             capabilities=[Capability("agent_call"), RecreateAutoContentAsUntrustedPrompt()],
         ).run("Work", deps=_deps(http))
     assert all("seen_questions" not in body for body in gateway.requests)
+
+
+@pytest.mark.anyio
+# spec: agent-v2-conversation-runtime/return-an-already-delivered-question-without-waiting
+async def test_explicit_wait_can_recover_a_question_trimmed_before_model_input():
+    class TrimFirstQuestion(AbstractCapability[Deps]):
+        @override
+        async def before_model_request(
+            self, ctx: RunContext[Deps], request_context: ModelRequestContext
+        ) -> ModelRequestContext:
+            if not gateway.waiter_seen.is_set():
+                assert "Which SKU?" in repr(request_context.messages[-1])
+                request_context.messages = request_context.messages[:-1]
+            return request_context
+
+    gateway = Gateway(proactive_actionable=True, actionable=True)
+
+    async def respond(messages, info):
+        if not gateway.waiter_seen.is_set():
+            assert "Which SKU?" not in repr(messages)
+            return ModelResponse(parts=[ToolCallPart("wait_agent_call", {"call_id": _CALL}, tool_call_id="wait")])
+        assert repr(messages).count("Which SKU?") == 1
+        assert _contents(messages)[-1]["kind"] == "actionable"
+        return ModelResponse(parts=[TextPart("Question recovered")])
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=gateway.app())) as http:
+        await Agent(
+            FunctionModel(respond), deps_type=Deps, capabilities=[Capability("agent_call"), TrimFirstQuestion()]
+        ).run("Work", deps=_deps(http))
+    wait = next(call for call in gateway.requests if call["action"] == "wait")
+    assert wait["after_sequence"] == 0 and "seen_questions" not in wait
+    assert gateway.requests[-1]["seen_questions"] == [{"call_id": _CALL, "sequence": 1}]
 
 
 # spec: agent-v2-conversation-runtime/review-unseen-questions-before-submitting

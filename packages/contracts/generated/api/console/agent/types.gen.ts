@@ -663,6 +663,7 @@ export type BadRequestError = ErrorResponse & {
 }
 
 export type AgentReferencingWorkflowsResponse = {
+  agent_app_references?: Array<AgentAppReferenceResponse>
   data?: Array<AgentReferencingWorkflowResponse>
 }
 
@@ -914,6 +915,7 @@ export type AgentConfigSnapshotRestoreResponse = {
 export type AgentAppPartial = {
   access_mode?: WebAppAccessMode | null
   active_config_is_published?: boolean
+  agent_app_references?: Array<AgentAppReferenceResponse>
   app_id?: string | null
   author_name?: string | null
   backing_app_id?: string | null
@@ -1641,6 +1643,16 @@ export type RetrievalSourceMetadata = {
   summary?: string | null
   title?: string | null
   word_count?: number | null
+}
+
+export type AgentAppReferenceResponse = {
+  agent_id: string
+  app_icon?: string | null
+  app_icon_background?: string | null
+  app_icon_type?: string | null
+  app_id: string
+  app_name: string
+  app_updated_at?: number | null
 }
 
 export type AgentReferencingWorkflowResponse = {
@@ -3186,6 +3198,7 @@ export type ComposerSavePayloadWritable = {
 export type AgentAppPartialWritable = {
   access_mode?: WebAppAccessMode | null
   active_config_is_published?: boolean
+  agent_app_references?: Array<AgentAppReferenceResponse>
   app_id?: string | null
   author_name?: string | null
   backing_app_id?: string | null

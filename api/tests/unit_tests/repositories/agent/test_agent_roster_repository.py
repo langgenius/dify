@@ -329,7 +329,7 @@ def test_reference_counts_include_draft_and_published_bindings_once_per_app(sqli
     stale_workflow.version = "current-version"
     session.add_all([*bindings, app_one, app_two, draft_workflow, published_workflow, stale_workflow])
     session.commit()
-    result = load_reference_counts_by_agent_id(session, tenant_id="tenant-1", agent_ids=["agent-1"])
+    result = load_reference_counts_by_agent_id(session, tenant_id="tenant-1", agent_ids=["agent-1"], calling_apps={})
 
     assert result == {"agent-1": 1}
 
@@ -515,7 +515,9 @@ class TestPublishedWorkflowReferences:
         )
         session.commit()
 
-        assert load_reference_counts_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id]) == {agent.id: 2}
+        assert load_reference_counts_by_agent_id(
+            session, tenant_id="tenant-1", agent_ids=[agent.id], calling_apps={}
+        ) == {agent.id: 2}
 
         published_workflows = load_published_workflows_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id])
         assert {ref.app.id: ref.app.status for ref in published_workflows[agent.id]} == {

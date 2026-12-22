@@ -1925,11 +1925,11 @@ export const publish = {
 }
 
 /**
- * List workflow apps that reference this Agent App's bound Agent (read-only)
+ * List published workflows and visible direct Agent App callers (read-only)
  */
 export const get36 = oc
   .route({
-    description: "List workflow apps that reference this Agent App's bound Agent (read-only)",
+    description: 'List published workflows and visible direct Agent App callers (read-only)',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getAgentByAgentIdReferencingWorkflows',

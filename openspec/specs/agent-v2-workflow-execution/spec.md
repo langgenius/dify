@@ -242,6 +242,17 @@ Chatflow conversation logs SHALL show the recorded Agent activity for each answe
 - **THEN** the answer remains readable without an empty Thinking section
 - **AND** a missing, deleted, or unrelated conversation cannot be used to inspect delegated calls or their files
 
+### Requirement: Keep a draft editable when a referenced Agent disappears
+
+An existing draft node whose Dify Agent is unavailable SHALL retain its identity and task until repaired or removed. The editor SHALL identify the unavailable node without revealing its old configuration. A new binding to an unavailable Agent SHALL be rejected. Publication and execution SHALL still require a callable Agent.
+
+#### Scenario: Save other nodes around an unavailable reference
+
+- **GIVEN** a saved draft node A references a Dify Agent that has since been removed
+- **WHEN** an editor keeps A, rebinds B and adds C with available Agents, saves and reopens the draft
+- **THEN** B and C show their selected published configurations and A is still flagged for repair
+- **AND** the publication check identifies A and publishing remains blocked
+
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.

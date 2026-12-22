@@ -1262,6 +1262,19 @@ def read_workflow_composer_state(
         )
 
     agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=snapshot_id is None)
+    # A retained draft reference identifies a node to repair, never a grant
+    # to load an archived or unpublished Agent's current or historical Soul.
+    if (
+        binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+        and agent is not None
+        and (
+            agent.agent_kind != AgentKind.DIFY_AGENT
+            or agent.scope != AgentScope.ROSTER
+            or agent.status != AgentStatus.ACTIVE
+            or not agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
+        )
+    ):
+        agent = None
     version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, snapshot_id)
     return project_workflow_composer_state(
         session,

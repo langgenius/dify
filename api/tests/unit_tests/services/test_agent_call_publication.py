@@ -148,6 +148,33 @@ def test_checklist_gives_authorized_source_remediation_without_leaking_soul(edit
     assert "PRIVATE_SOUL_PROMPT" not in repr(asdict(result))
 
 
+@pytest.mark.parametrize("editable", [True, False])
+def test_unavailable_roster_remediation_targets_the_node_only(editable: bool) -> None:
+    """The reader can repair a missing workflow source only by editing that Workflow node."""
+    source = CallAgentCheckSource(
+        agent_id=_id(),
+        node_id="agent-A",
+        node_title="Missing reference",
+        soul=None,
+        roster_issue=CallAgentFindingReason.DELETED,
+    )
+    report = evaluate_call_agent_references((source,), read_targets=lambda _: ())
+    view = present_call_agent_check(
+        report, _CONTEXT, access=_Access(CandidateVisibility((), ()), True), inline_edit_allowed=editable
+    )
+    [finding] = view.findings
+    assert finding.reason == CallAgentFindingReason.DELETED
+    assert finding.node_id == "agent-A"
+    assert finding.source_agent_name is None
+    assert finding.fix.agent_id is None
+    assert finding.can_edit is editable
+    if editable:
+        assert finding.fix.kind == CallAgentFixKind.WORKFLOW_NODE
+        assert finding.fix.node_id == "agent-A"
+    else:
+        assert finding.fix.kind == CallAgentFixKind.CONTACT_MAINTAINER
+
+
 def test_incomplete_check_has_retry_instead_of_a_fix_location() -> None:
     report = incomplete_publication_check()
     view = present_call_agent_check(

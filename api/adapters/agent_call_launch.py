@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
@@ -27,7 +28,7 @@ from repositories.agent_calls.runtime_registration import (
     agent_call_launch_id,
 )
 from services.agent.prompt_mentions import MentionKind, MentionResolver, PromptMention, agent_mention_ids
-from services.agent_call_targets.contracts import TargetState
+from services.agent_call_targets.contracts import CallAgentCard, TargetState
 from services.agent_call_targets.service import RuntimeTargetResolver
 from services.agent_calls.contracts import (
     CallNotFoundError,
@@ -37,6 +38,7 @@ from services.agent_calls.contracts import (
     ParentScope,
     ParentSurface,
     PrincipalKind,
+    Target,
     TargetKind,
     TemporaryCallConfiguration,
 )
@@ -107,6 +109,30 @@ class AgentCallLaunch:
 
 class _RegisterParent(Protocol):
     def __call__(self, *, deadline_at: datetime) -> ParentScope: ...
+
+
+def _candidate_names(cards: dict[Target, CallAgentCard]) -> dict[str, str]:
+    """Label only usable Cards, in stable target order, without changing the selector IDs.
+
+    Unique workspace names are reserved before generating aliases. Hidden
+    targets never participate, even when their names would otherwise collide.
+    """
+    counts = Counter(card.name.strip().casefold() for card in cards.values())
+    reserved = set(counts)
+    names: dict[str, str] = {}
+    for target, card in cards.items():
+        name = card.name
+        if counts[name.strip().casefold()] > 1:
+            # Use the tail because time-ordered UUIDs often share a prefix.
+            suffix = f"{target.kind.value} {target.id[-8:]}"
+            name = f"{card.name} ({suffix})"
+            ordinal = 2
+            while name.strip().casefold() in reserved:
+                name = f"{card.name} ({suffix} #{ordinal})"
+                ordinal += 1
+            reserved.add(name.strip().casefold())
+        names[target.id] = name
+    return names
 
 
 class AgentCallLaunchGateway:
@@ -314,39 +340,41 @@ class AgentCallLaunchGateway:
         config = self._configurations.get_parent_config(scope)
         if config is None:
             raise CallNotFoundError("parent_unavailable")
-        candidates: list[JsonValue] = []
-        names: dict[str, str] = {}
+        cards: dict[Target, CallAgentCard] = {}
         for target in sorted(config.configured_targets, key=lambda item: (item.kind.value, item.id)):
             found = self._targets.resolve(scope, target, configured_targets=config.configured_targets)
             card = found.card
             if found.state == TargetState.AVAILABLE and card is not None:
-                names[target.id] = card.name
-                candidates.append(
-                    {
-                        "target_id": target.id,
-                        "target_kind": target.kind.value,
-                        "name": card.name,
-                        "description": card.description,
-                        "version_id": card.version_id,
-                        "input_modes": list(card.input_modes),
-                        "output_modes": list(card.output_modes),
-                        "inputs": [
-                            {"name": item.name, "type": item.type, "required": item.required, "label": item.label}
-                            for item in card.inputs
-                        ],
-                        "skills": [
-                            {
-                                "id": skill.id,
-                                "name": skill.name,
-                                "description": skill.description,
-                                "examples": list(skill.examples),
-                                "input_modes": list(skill.input_modes),
-                                "output_modes": list(skill.output_modes),
-                            }
-                            for skill in card.skills
-                        ],
-                    }
-                )
+                cards[target] = card
+        names = _candidate_names(cards)
+        candidates: list[JsonValue] = []
+        for target, card in cards.items():
+            candidates.append(
+                {
+                    "target_id": target.id,
+                    "target_kind": target.kind.value,
+                    "name": names[target.id],
+                    "description": card.description,
+                    "version_id": card.version_id,
+                    "input_modes": list(card.input_modes),
+                    "output_modes": list(card.output_modes),
+                    "inputs": [
+                        {"name": item.name, "type": item.type, "required": item.required, "label": item.label}
+                        for item in card.inputs
+                    ],
+                    "skills": [
+                        {
+                            "id": skill.id,
+                            "name": skill.name,
+                            "description": skill.description,
+                            "examples": list(skill.examples),
+                            "input_modes": list(skill.input_modes),
+                            "output_modes": list(skill.output_modes),
+                        }
+                        for skill in card.skills
+                    ],
+                }
+            )
         return AgentCallLaunch(
             scope,
             self._calls,

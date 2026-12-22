@@ -906,16 +906,21 @@ def _answered_question() -> ColumnElement[bool]:
     )
 
 
-def _reply_target(session: Session, call: AgentCall, sequence: int | None, unavailable: bool) -> int | None:
-    """Old clients answer the single outstanding question. Unsolicited material remains valid."""
-    if unavailable and call.target_kind == TargetKind.EXTERNAL:
-        raise InvalidAgentCallError("external_input_requires_task_reply")
-    statement = select(AgentCallMessage.sequence).where(
+def _unanswered_questions(call: AgentCall) -> Select[tuple[int]]:
+    """Waiting and answering use the same durable question-to-reply association."""
+    return select(AgentCallMessage.sequence).where(
         AgentCallMessage.tenant_id == call.tenant_id,
         AgentCallMessage.call_id == call.id,
         AgentCallMessage.kind == MessageKind.NEEDS_INPUT,
         ~_answered_question(),
     )
+
+
+def _reply_target(session: Session, call: AgentCall, sequence: int | None, unavailable: bool) -> int | None:
+    """Old clients answer the single outstanding question. Unsolicited material remains valid."""
+    if unavailable and call.target_kind == TargetKind.EXTERNAL:
+        raise InvalidAgentCallError("external_input_requires_task_reply")
+    statement = _unanswered_questions(call)
     if sequence is not None:
         statement = statement.where(AgentCallMessage.sequence == sequence)
     choices = session.scalars(statement.order_by(AgentCallMessage.sequence.desc()).limit(2)).all()
@@ -1989,7 +1994,15 @@ class SqlAlchemyAgentCallRepository:
                 return True, CallEventPage(call.id, (), after_sequence, False)
             return False, _event_page(session, call, after_sequence, 100, closed=False, supplements_only=True)
 
-    def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int, now: datetime) -> CallDelivery:
+    def peek_delivery(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        after_sequence: int,
+        now: datetime,
+        *,
+        seen_question_sequences: tuple[int, ...] = (),
+    ) -> CallDelivery:
         """Poll exactly one Call under its Parent mutex; closure/terminal suppresses stale action events."""
         with self._sessions.begin() as session:
             workflow_active = _workflow_root_is_active(session, scope, lock=True)
@@ -2061,6 +2074,19 @@ class SqlAlchemyAgentCallRepository:
                             message.sequence,
                             message=_actionable_message(session, call, message),
                         )
+            if seen_question_sequences and not page.has_more and call.input_closed_at is None:
+                # A successful model request may predate its next durable receipt.
+                # This hint never acknowledges a question or replays its content.
+                pending = session.scalar(
+                    _unanswered_questions(call)
+                    .where(
+                        AgentCallMessage.sequence.in_(seen_question_sequences),
+                        AgentCallMessage.sequence <= after_sequence,
+                    )
+                    .limit(1)
+                )
+                if pending is not None:
+                    return CallDelivery(DeliveryKind.ALREADY_IN_CONTEXT, call.id, pending)
             return CallDelivery(DeliveryKind.PENDING, call.id, page.next_sequence)
 
     def parent_delivery(

@@ -141,6 +141,7 @@ def coerce_structured_output(value: JsonValue, expected: OutputFormat | None) ->
 
 class DeliveryKind(StrEnum):
     PENDING = "pending"
+    ALREADY_IN_CONTEXT = "already_in_context"
     ACTIONABLE = "actionable"
     TERMINAL = "terminal"
     ENDED = "ended"

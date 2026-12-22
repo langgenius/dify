@@ -27,6 +27,7 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentKind,
     AgentScope,
     AgentSource,
     WorkflowAgentBindingType,
@@ -35,6 +36,7 @@ from models.agent import (
 from models.agent_call import AgentCall, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.enums import CreatorUserRole
+from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead
 from models.workflow import WorkflowRun, WorkflowRunTriggeredFrom, WorkflowType
 from repositories.agent_call_targets import SQLAlchemyAgentCallTargetStore
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
@@ -374,6 +376,128 @@ def test_child_launch_uses_own_published_config_and_settles_only_bound_native_ch
         assert completed.delivery_checkpoint == f"native-session:{run_id}"
         assert completed.status == CallStatus.SUCCEEDED
         assert completed.output_data == "done"
+
+
+def _external_target(launch: _LaunchFixture, label: str, *, enabled: bool = True) -> str:
+    """Persist an independently named connection with a shared provider Card name."""
+    tenant_id = launch.context.dify_context.tenant_id
+    target_id, revision = _id(), _id()
+    with launch.sessions.begin() as session:
+        session.add(
+            Agent(
+                id=target_id,
+                tenant_id=tenant_id,
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                agent_kind=AgentKind.EXTERNAL_A2A,
+                name=label,
+            )
+        )
+        session.add(
+            ExternalAgentHead(
+                tenant_id=tenant_id, agent_id=target_id, enabled=enabled, active_connection_revision_id=revision
+            )
+        )
+        session.add(
+            ExternalAgentConnectionRevision(
+                id=revision,
+                tenant_id=tenant_id,
+                agent_id=target_id,
+                endpoint="https://private-endpoint.invalid",
+                interface_url="https://private-interface.invalid",
+                auth_type="none",
+                credential_ciphertext=None,
+                agent_card={"name": "Scoring", "description": "Score a lead" if enabled else "private-disabled"},
+                capabilities={},
+                fingerprint="a" * 64,
+                auth_check="not_required",
+                created_by=_id(),
+                verified_at=naive_utc_now(),
+            )
+        )
+    return target_id
+
+
+# spec: agent-v2-conversation-runtime/distinguish-external-targets-by-their-configured-names
+def test_app_and_workflow_use_the_same_visible_external_labels_and_mention_selectors(launch: _LaunchFixture) -> None:
+    """An unavailable namesake cannot affect the visible set. Resolved mentions stay bound to identity."""
+    first = _external_target(launch, "Scoring")
+    second = _external_target(launch, "Timing")
+    disabled = _external_target(launch, "TIMING", enabled=False)
+    refs = [{"kind": "external", "agent_id": agent_id} for agent_id in (first, second, disabled)]
+    soul = AgentSoulConfig.model_validate({"call_agents": refs})
+    app = AgentAppRuntimeBuildContext(
+        dify_context=launch.context.dify_context,
+        agent_id=launch.context.agent.id,
+        agent_config_snapshot_id=launch.context.snapshot.id,
+        agent_soul=soul,
+        conversation_id=_id(),
+        user_query="delegate",
+        idempotency_key=_id(),
+        binding_id=_id(),
+        backend_binding_ref="app-binding",
+    )
+    prepared = launch.gateway.agent_app(app, granted_upload_ids=frozenset())
+    assert prepared is not None
+    assert prepared.names == {first: "Scoring", second: "Timing"}
+    candidates = AgentCallLayerConfig.model_validate(prepared.layer.config).candidates
+    assert {card.target_id: card.name for card in candidates} == prepared.names
+    assert all(card.description == "Score a lead\nProvider name: Scoring" for card in candidates)
+    assert "private-" not in json.dumps(prepared.layer.config)
+    mention = parse_prompt_mentions(f"[§agent:{second}:Scoring§]")[0]
+    hidden = parse_prompt_mentions(f"[§agent:{disabled}:private-disabled§]")[0]
+    resolve = prepared.mention_resolver(lambda _: "private-fallback")
+    assert resolve(mention) == f"Timing (call_agent selector={second})"
+    assert resolve(hidden) == "[Unavailable Call Agent]"
+
+    launch.context.snapshot.config_snapshot = AgentSoulConfig.model_validate({"call_agents": refs[::-1]})
+    workflow = launch.gateway.workflow(launch.context, soul=soul, granted_upload_ids=frozenset())
+    assert workflow is not None
+    assert AgentCallLayerConfig.model_validate(workflow.layer.config).candidates == candidates
+    assert workflow.mention_resolver(lambda _: None)(mention) == resolve(mention)
+
+    other_actor = replace(
+        app,
+        dify_context=app.dify_context.model_copy(update={"user_id": _id()}),
+        conversation_id=_id(),
+        idempotency_key=_id(),
+    )
+    forbidden = launch.gateway.agent_app(other_actor, granted_upload_ids=frozenset())
+    assert forbidden is not None
+    assert forbidden.names == {}
+    assert AgentCallLayerConfig.model_validate(forbidden.layer.config).candidates == []
+    assert forbidden.mention_resolver(lambda _: "private-fallback")(mention) == "[Unavailable Call Agent]"
+
+
+# spec: agent-v2-conversation-runtime/distinguish-external-targets-by-their-configured-names
+def test_colliding_labels_have_stable_distinct_selector_names(launch: _LaunchFixture) -> None:
+    """Treat case-only duplicates as ambiguous, reserving even labels that look like a generated alias."""
+    first = _external_target(launch, "Scoring")
+    second = _external_target(launch, "SCORING")
+    reserved_name = f"Scoring (external {first[-8:]})"
+    reserved = _external_target(launch, reserved_name)
+    refs = [{"kind": "external", "agent_id": agent_id} for agent_id in (first, second, reserved)]
+    soul = AgentSoulConfig.model_validate({"call_agents": refs})
+    launch.context.snapshot.config_snapshot = soul
+    prepared = launch.gateway.workflow(launch.context, soul=soul, granted_upload_ids=frozenset())
+    assert prepared is not None
+    names = prepared.names
+    assert names[reserved] == reserved_name
+    assert len({label.casefold() for label in names.values()}) == 3
+    assert names[first].startswith("Scoring (")
+    assert names[second].startswith("SCORING (")
+    assert {
+        card.target_id: card.name for card in AgentCallLayerConfig.model_validate(prepared.layer.config).candidates
+    } == names
+    resolve = prepared.mention_resolver(lambda _: None)
+    for agent_id in (first, second, reserved):
+        mention = parse_prompt_mentions(f"[§agent:{agent_id}:old§]")[0]
+        assert resolve(mention) == f"{names[agent_id]} (call_agent selector={agent_id})"
+
+    launch.context.snapshot.config_snapshot = AgentSoulConfig.model_validate({"call_agents": refs[::-1]})
+    replay = launch.gateway.workflow(replace(launch.context, attempt=1), soul=soul, granted_upload_ids=frozenset())
+    assert replay is not None
+    assert replay.names == names
 
 
 def test_launch_projects_only_safe_current_card_metadata_and_resolves_mentions_by_stable_identity(
