@@ -64,24 +64,6 @@
     "./single-module": {
       "types": "./dist/single-module.d.ts",
       "default": "./dist/single-module.js"
-    },
-    "./console/*": {
-      "types": "./contracts/console/*.d.ts"
-    },
-    "./service": {
-      "types": "./contracts/service.d.ts"
-    },
-    "./web": {
-      "types": "./contracts/web.d.ts"
-    },
-    "./openapi": {
-      "types": "./contracts/openapi.d.ts"
-    },
-    "./enterprise": {
-      "types": "./contracts/enterprise.d.ts"
-    },
-    "./enterprise-app-deploy": {
-      "types": "./contracts/enterprise-app-deploy.d.ts"
     }
   },
   "publishConfig": {

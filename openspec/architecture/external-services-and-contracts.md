@@ -94,7 +94,7 @@ spelling goes unnoticed (DIFY-SEC-02). An undocumented operation is used by gues
 
 **Rule.** A change to a source of generation MUST include the regenerated output in the same
 commit, produced by the generator and never edited by hand: request/response models →
-`api/openapi/markdown/*.md` and `packages/contracts/generated/**`; an upstream service's contract
+`api/openapi/markdown/*.md`; an upstream service's contract
 → its pinned snapshot, provenance and lock (exported from a clean, committed upstream checkout,
 with the pinned commit named in the message); the billing OpenAPI snapshot → `api/services/billing_client`;
 `pyproject.toml` → `uv.lock`. Wire field
@@ -109,8 +109,7 @@ boundary it can verify.
 **Test case.** `uv lock --project api --check` (CI "Check UV lockfile");
 `api/dev/generate_billing_client.py --check`; `api/dev/generate_knowledge_fs_contract.py --check`
 (`.github/workflows/knowledge-fs-ci.yml`); `.github/workflows/autofix.yml` regenerates the OpenAPI
-markdown and contracts. Gap: no blocking job fails when committed `packages/contracts/generated/**`
-differs from a fresh generation; autofix pushes the difference instead.
+markdown. The frontend contracts are rendered from the current schemas and are not committed.
 
 ### DIFY-EXT-06 — An optional dependency's outage degrades only its own feature
 

@@ -126,10 +126,10 @@ An empty UUID string is invalid even with text. A voice selection cannot enable
 disabled speech synthesis. For transcription, missing, unsupported or oversized
 uploads return the upload error before the speech feature check.
 
-The [API schema guide](controllers/API_SCHEMA_GUIDE.md) owns schema changes and verification. Generate the OpenAPI specifications and TypeScript/Zod contracts through the workspace script:
+The [API schema guide](controllers/API_SCHEMA_GUIDE.md) owns schema changes and verification. The frontend renders its TypeScript and Zod [contracts](../packages/contracts/README.md) from these schemas. Write the OpenAPI specifications to ignored files with:
 
 ```bash
-pnpm -C packages/contracts gen-api-contract
+pnpm -C packages/contracts gen-api-openapi
 ```
 
 Refresh the checked-in Markdown reference with:
@@ -139,4 +139,4 @@ uv run --project api python api/dev/generate_swagger_markdown_docs.py \
   --swagger-dir packages/contracts/openapi --markdown-dir api/openapi/markdown --keep-swagger-json
 ```
 
-Update the backend schema owner and regenerate contracts instead of converting types manually or editing generated files.
+Update the backend schema owner instead of converting types manually.

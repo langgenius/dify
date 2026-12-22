@@ -1,9 +1,6 @@
 import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { defineConfig } from '@hey-api/openapi-ts'
 import { loadOpenApiYaml } from './openapi-yaml.ts'
-import { stripEnterpriseSchemaNamePrefix, typescriptPlugin } from './typescript-generation.ts'
+import { stripEnterpriseSchemaNamePrefix } from './typescript-generation.ts'
 
 type JsonObject = Record<string, unknown>
 
@@ -38,17 +35,6 @@ type OpenApiSchema = JsonObject & {
   type?: string | string[]
 }
 
-type ContractOperation = {
-  id: string
-  operationId?: string
-  tags?: readonly string[]
-}
-
-const currentDir = path.dirname(fileURLToPath(import.meta.url))
-const enterpriseServerDir = process.env.DIFY_ENTERPRISE_SERVER
-  ? path.resolve(process.env.DIFY_ENTERPRISE_SERVER)
-  : path.resolve(currentDir, '../../../dify-enterprise/server')
-const enterpriseOpenApiPath = path.join(enterpriseServerDir, 'pkg/apis/appdeploy/openapi.yaml')
 const operationMethods = new Set(['delete', 'get', 'patch', 'post', 'put'])
 
 const isConsoleApiPath = (routePath: string) => routePath.startsWith('/console/api/')
@@ -77,27 +63,6 @@ const stripConsoleApiPrefix = (routePath: string) => {
   if (isConsoleApiPath(routePath)) return routePath.replace('/console/api', '')
 
   return routePath
-}
-
-const contractTagSegment = (tag?: string) => {
-  if (tag === 'ConsoleDeploymentService') return 'DeploymentService'
-  if (tag === 'ConsoleAccessService') return 'AccessService'
-
-  return tag || 'default'
-}
-
-const contractNameSegments = (operation: ContractOperation) => {
-  const operationId = operation.operationId || operation.id
-  const tag = operation.tags?.[0]
-  const tagPrefixPattern = tag ? new RegExp(`^${tag}[._/-]`) : undefined
-  const name = tagPrefixPattern ? operationId.replace(tagPrefixPattern, '') : operationId
-  const segments = name.split(/[._/-]+/).filter(Boolean)
-
-  return segments.length > 0 ? segments : [operationId]
-}
-
-const contractPathSegments = (operation: ContractOperation) => {
-  return [contractTagSegment(operation.tags?.[0]), ...contractNameSegments(operation)]
 }
 
 const hasSchemaLessResponseContent = (operation: OpenApiOperation) => {
@@ -259,7 +224,8 @@ const promoteReusableEnumSchemasForHeyApi = (document: OpenApiDocument) => {
   })
 }
 
-const normalizeEnterpriseOpenApi = () => {
+/** The Console routes of an Enterprise specification, prepared for the contract generator. */
+export const readEnterpriseDocument = (enterpriseOpenApiPath: string) => {
   const openApi = loadOpenApiYaml(fs.readFileSync(enterpriseOpenApiPath, 'utf8'))
 
   if (!openApi || typeof openApi !== 'object' || Array.isArray(openApi))
@@ -283,48 +249,3 @@ const normalizeEnterpriseOpenApi = () => {
 
   return document
 }
-
-export const enterpriseDocument = normalizeEnterpriseOpenApi()
-
-export default defineConfig({
-  input: enterpriseDocument,
-  output: {
-    module: { extension: '.ts' },
-    entryFile: false,
-    path: 'generated/enterprise-app-deploy',
-    fileName: {
-      suffix: '.gen',
-    },
-    postProcess: [
-      {
-        command: 'vp',
-        args: ['fmt', '{{path}}'],
-      },
-    ],
-  },
-  parser: {
-    transforms: {
-      schemaName: stripEnterpriseSchemaNamePrefix,
-    },
-  },
-  plugins: [
-    typescriptPlugin(true),
-    'zod',
-    {
-      name: 'orpc',
-      contracts: {
-        strategy: 'single',
-        contractName: {
-          name: '{{name}}',
-          casing: 'camelCase',
-        },
-        nesting: contractPathSegments,
-        segmentName: {
-          name: '{{name}}',
-          casing: 'camelCase',
-        },
-      },
-      validator: 'zod',
-    },
-  ],
-})

@@ -1,7 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { utimes } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import { record } from '../document.js'
 import { readFrames } from './framing.js'
 import { mapperTransform } from './mapper-cache.js'
@@ -17,7 +16,6 @@ import {
 const projects = new Map<string, ReturnType<typeof sourceProject> & { forcesModules: boolean }>()
 let initialized = false
 const transform = mapperTransform()
-const bundledDirectory = fileURLToPath(new URL('../../contracts', import.meta.url))
 
 /**
  * An editor asks again after a refresh, but a command-line check reports only once and needs current
@@ -69,7 +67,7 @@ async function dispatch(method: string, params: Record<string, unknown>): Promis
     case 'openProject': {
       if (!initialized || typeof params.projectHandle !== 'string')
         throw new Error('Initialize the mapper and supply a projectHandle first')
-      const project = sourceProject(params.configFileName, params.options, bundledDirectory)
+      const project = sourceProject(params.configFileName, params.options)
       projects.set(params.projectHandle, {
         ...project,
         forcesModules: forcesModules(params.compilerOptions),

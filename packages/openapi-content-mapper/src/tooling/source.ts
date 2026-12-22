@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, globSync, readFileSync, statSync } from 'node:fs'
+import { globSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
@@ -336,11 +336,7 @@ type OptionDiagnostic = { path: (string | number)[]; messageText: string; code: 
  * TS must know external inputs before transforming files, including on incremental builds. Problems
  * become diagnostics: after a failed request TS would watch nothing, and miss the change that fixes it.
  */
-export function sourceProject(
-  configFileName: unknown,
-  options: unknown,
-  bundledDirectory?: string,
-) {
+export function sourceProject(configFileName: unknown, options: unknown) {
   const optionDiagnostics: OptionDiagnostic[] = []
   const report = (path: OptionDiagnostic['path'], messageText: string) =>
     optionDiagnostics.push({ path, messageText, code: 1003 })
@@ -363,19 +359,6 @@ export function sourceProject(
   const registered = new Set<string>()
   const optionPaths = new Map<string, OptionDiagnostic['path']>()
   const watchedFiles = new Set<string>()
-  // Workspace-only contract sources belong to this package, never the consumer.
-  // The published SDK has no contracts directory and needs no repository inputs.
-  if (bundledDirectory && existsSync(bundledDirectory)) {
-    watchedFiles.add(bundledDirectory)
-    for (const file of globSync('**/*.openapi-types', { cwd: bundledDirectory }).sort()) {
-      registered.add(resolve(bundledDirectory, file))
-      let parent = dirname(resolve(bundledDirectory, file))
-      while (parent !== bundledDirectory && parent !== dirname(parent)) {
-        watchedFiles.add(parent)
-        parent = dirname(parent)
-      }
-    }
-  }
   for (const [index, entry] of entries.entries()) {
     const path = ['sources', index]
     const register = (file: string) => {

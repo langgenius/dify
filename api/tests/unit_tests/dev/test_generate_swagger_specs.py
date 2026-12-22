@@ -962,41 +962,16 @@ def test_generate_specs_include_evaluation_console_contract(generated_specs: lis
     assert "node_info" in schemas["EvaluationMetric"]["properties"]
 
 
-def test_checked_in_agent_v2_knowledge_openapi_and_generated_contracts_are_in_sync() -> None:
+def test_agent_v2_knowledge_is_in_the_console_spec_and_checked_in_markdown(generated_specs: list[Path]) -> None:
     api_dir = Path(__file__).resolve().parents[3]
-    repo_root = api_dir.parent
-
     markdown = (api_dir / "openapi" / "markdown" / "console-openapi.md").read_text(encoding="utf-8")
-    agent_types = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "agent" / "types.gen.ts"
-    ).read_text(encoding="utf-8")
-    apps_types = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "apps" / "types.gen.ts"
-    ).read_text(encoding="utf-8")
-    agent_zod = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "agent" / "zod.gen.ts"
-    ).read_text(encoding="utf-8")
-    apps_zod = (
-        repo_root / "packages" / "contracts" / "generated" / "api" / "console" / "apps" / "zod.gen.ts"
-    ).read_text(encoding="utf-8")
+    payload = json.loads((generated_specs[0].parent / "console-openapi.json").read_text(encoding="utf-8"))
+    schemas = payload["components"]["schemas"]
 
-    assert "#### AgentKnowledgeSetConfig" in markdown
-    assert "#### AgentSoulKnowledgeConfig" in markdown
-    assert "#### AgentKnowledgeQueryMode" in markdown
-
-    for content in (agent_types, apps_types):
-        assert "export type AgentKnowledgeSetConfig = {" in content
-        assert "export type AgentSoulKnowledgeConfig = {" in content
-        assert "AgentKnowledgeQueryMode" in content
-        assert "generated_query" in content
-        assert "user_query" in content
-
-    for content in (agent_zod, apps_zod):
-        assert "export const zAgentKnowledgeSetConfig = z.object({" in content
-        assert "export const zAgentSoulKnowledgeConfig = z.object({" in content
-        assert "zAgentKnowledgeQueryMode = z.enum([" in content
-        assert "generated_query" in content
-        assert "user_query" in content
+    for name in ("AgentKnowledgeSetConfig", "AgentSoulKnowledgeConfig", "AgentKnowledgeQueryMode"):
+        assert f"#### {name}" in markdown
+        assert name in schemas
+    assert set(schemas["AgentKnowledgeQueryMode"]["enum"]) == {"generated_query", "user_query"}
 
 
 def test_service_api_knowledge_availability_responses(generated_specs: list[Path]) -> None:

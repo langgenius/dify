@@ -90,7 +90,7 @@ These endpoints call `helper.compact_generate_response(...)`. They return JSON i
 
 ## Redirects Not Included In Generated Contracts
 
-These console endpoints are browser redirect flows with no 2xx success response. They are documented in the backend OpenAPI as `302` responses with `RedirectResponse`, but `openapi-ts.api.config.ts` excludes 3xx-only operations from the oRPC contract input because they are not JSON contract operations.
+These console endpoints are browser redirect flows with no 2xx success response. They are documented in the backend OpenAPI as `302` responses with `RedirectResponse`, but `api-documents.ts` excludes 3xx-only operations from the oRPC contract input because they are not JSON contract operations.
 
 | Spec    | Method | Path                                              | Runtime response                                  | Schema             |
 | ------- | ------ | ------------------------------------------------- | ------------------------------------------------- | ------------------ |

@@ -9,7 +9,7 @@ import { transformSpec } from '../dist/tooling/transform.js'
 const root = resolve(import.meta.dirname, '..')
 const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
-test('package sources merge with explicit sources and track shared inputs and module additions', (t) => {
+test('globbed sources merge with explicit sources and track shared inputs and module additions', (t) => {
   const dir = mkdtempSync(join(import.meta.dirname, '.package-sources-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const bundled = join(dir, 'contracts')
@@ -29,8 +29,8 @@ test('package sources merge with explicit sources and track shared inputs and mo
   const custom = join(dir, 'custom.openapi-types')
   writeFileSync(custom, JSON.stringify({ ...config, cwd: '.' }))
   const configPath = join(dir, 'tsconfig.json')
-  const options = { sources: ['./custom.openapi-types'] }
-  const inspect = () => sourceProject(configPath, options, bundled)
+  const options = { sources: ['./custom.openapi-types', './contracts/**/*.openapi-types'] }
+  const inspect = () => sourceProject(configPath, options)
   const initial = inspect()
   assert.deepEqual([...initial.registered].sort(), [first, custom].sort())
   for (const file of [bundled, join(bundled, 'console'), first, shared, input, custom])
@@ -45,8 +45,6 @@ test('package sources merge with explicit sources and track shared inputs and mo
   assert(inspect().registered.has(added))
   rmSync(first)
   assert(!inspect().registered.has(first))
-  const standalone = sourceProject(configPath, options, join(dir, 'missing-contracts'))
-  assert.deepEqual([...standalone.registered], [custom])
 })
 
 test('thin type sources inherit cwd and watched inputs and invalidate when shared configuration changes', (t) => {

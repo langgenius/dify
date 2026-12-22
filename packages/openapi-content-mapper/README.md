@@ -304,122 +304,14 @@ the awaited successful result, equivalent to `Awaited<ReturnType<...>>`, includi
 Inline schemas and media-type discrimination are preserved. All three exports
 are erased from JavaScript; use `import type` or `export type` to consume them.
 
-### Dify contract type subpaths
-
-Inside the Dify repository, import compatible contract types directly from this
-package's subpaths. Existing type names and structures are preserved; only the
-module specifier changes:
-
-```ts
-import type {
-  DatasetCreatePayload,
-  PostDatasetsData,
-  PostDatasetsResponses,
-  PostDatasetsResponse,
-  PostDatasetsErrors,
-  PostDatasetsError,
-} from '@dify/openapi-content-mapper/console/datasets'
-
-const body: DatasetCreatePayload = { name: 'Documentation' }
-const request: PostDatasetsData = { url: '/datasets', body }
-type Created = PostDatasetsResponses[201]
-type Conflict = PostDatasetsErrors[409]
-```
-
-Available subpaths are `/console/*`, `/service`, `/web`, `/openapi`, `/enterprise`
-and `/enterprise-app-deploy`. They provide models, `ClientOptions`, legacy `*Data`
-request envelopes, status-indexed `*Responses` / `*Errors`, and the singular
-response/error unions. Same-named types stay isolated in their modules. The
-original `@dify/contracts` exports remain unchanged; no `customConditions` or
-conditional overrides of those paths are needed.
-
-These subpaths are **type-only**. For runtime enum objects, continue to import the
-original contracts module, while the mapper subpath can supply the type:
-
-```ts
-import type { AccessMode } from '@dify/openapi-content-mapper/enterprise'
-import { AccessMode as AccessModes } from '@dify/contracts/enterprise/types.gen'
-
-const mode: AccessMode = AccessModes.ACCESS_MODE_PRIVATE
-```
-
-Enable `.openapi-types` in the consuming project's mapper settings. The mapper
-automatically registers the contract sources shipped in its workspace package:
-
-```json
-{
-  "contentMappers": [
-    {
-      "package": "@dify/openapi-content-mapper",
-      "extensions": [".openapi", ".openapi-source", ".openapi-types"]
-    }
-  ]
-}
-```
-
-No `options.sources` or `paths` entries are needed for these package subpaths.
-Registration watches descriptors and backend inputs without running exporters;
-exporters run when their modules are imported. Modules sharing inputs reuse one
-filesystem scan per registration. Custom `.openapi-source` and `.openapi-types`
-files outside the package's `contracts/` directory still require `options.sources`,
-with paths relative to the consuming tsconfig. Explicit sources are combined with
-the automatic sources. Run TypeScript 7.1 with `--runExternalCode`, and enable
-content mappers in the editor. The [repository compatibility example]
-and its tsconfig already use these subpaths:
-
-```sh
-pnpm --filter @dify/openapi-content-mapper type-check:contracts
-```
-
-The compatibility exporter reuses the same Community document normalization,
-Console module splitting and Hey API TypeScript plugin as regular generation.
-It exports current Python schemas into memory and runs Hey API with disk output
-and cleanup disabled. Request `path`/`url`, status maps, writable variants,
-recursive models, binary types and enum naming therefore follow the existing
-contracts rules, rather than the mapper RPC `Inputs`/`Outputs` rules. Backend
-contract changes still change the inferred types.
-
-Type hovers include **Open backend implementation** links for registered Community
-Python models and API request/response/error envelopes. With the local
-[VS Code extension], F12 / Cmd+click and Go to
-Implementation follow these links, including through import aliases and re-exports.
-In the example, `DatasetCreatePayload` opens its Python class and `PostDatasetsData`
-opens `DatasetListApi.post`. Synthetic models and snapshots without source metadata
-have no backend target; the exporter does not guess by type name.
-
-Enterprise and App Deploy use the retained OpenAPI snapshots. These snapshots omit
-some non-Console models; missing exports are re-exported from the existing complete
-contracts modules. Those retained types update with regular Enterprise generation,
-rather than with unavailable private backend sources.
-
-The three contracts generation commands also regenerate the mapper's thin subpath
-selectors and `.d.ts` entry points. To refresh them alone after adding modules, run
-`pnpm --filter @dify/contracts gen-compatibility-sources`. Each selector contains
-only an `extends` path and module argument; exporter commands and watched inputs
-live in two shared source configurations. Each declaration entry contains only an
-`export type *` pointing to its selector; model declarations remain virtual and new
-names are discovered automatically. No additional OpenAPI snapshots are written.
-
-Package exports resolve through these standard `.d.ts` entries so TypeScript 7's
-language service does not report a missing-declaration hint for the custom source
-extension. Consumers need no `compilerOptions.paths` overrides or ambient module
-declarations; they only enable the mapper and extension as shown above.
-
-Dify-specific subpaths require the repository's Python and JavaScript development
-dependencies, but no running API or database. They are workspace integrations and
-are excluded from the standalone npm SDK's published exports and files. The
-standalone package continues to support generic OpenAPI imports. Production
-consumers of `@dify/contracts` are unaffected.
-
-#### Type-only command sources
+### Type-only command sources
 
 `.openapi-types` uses the same descriptor shape, watched-input validation and
 cache invalidation as `.openapi-source`. Its exporter writes JSON of the form
 `{"typescript":"export type Example = { id: string };"}` to stdout. The mapper
 uses this TypeScript module as virtual compiler input. Exporter logs belong on
 stderr, and empty or malformed results are diagnostics, not cached successes.
-These files are for type resolution, not runtime imports. Dify subpaths expose
-only a `types` target; runtime imports continue to use the original contracts. Ordinary OpenAPI imports still export `Schemas`,
+These files are for type resolution, not runtime imports. Ordinary OpenAPI imports still export `Schemas`,
 `Inputs`, `Outputs`, `api` and `query` as described above.
 
 Descriptors can share a configuration with `extends`. `extends` and `cwd` paths
@@ -643,6 +535,5 @@ This package retains the repository's modified Apache 2.0 terms, including its a
 [Petstore type examples]: examples/petstore/types.ts
 [README]: ../contracts/README.md
 [VS Code extension]: ./vscode/README.md
-[repository compatibility example]: examples/repository/compatibility.ts
 [the real Dify type examples]: examples/repository/types.ts
 [the runnable demo]: examples/petstore/demo.ts
