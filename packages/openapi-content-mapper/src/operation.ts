@@ -31,8 +31,10 @@ function isBinary(value: unknown, spec: OpenApiDocument, parents: unknown[] = []
   if (parents.includes(schema) || schema.nullable === true) return false
   const matches = (item: unknown) => isBinary(item, spec, [...parents, schema])
   const { allOf, anyOf, oneOf } = schema
+  const types = [schema.type].flat()
   return (
-    (schema.type === 'string' &&
+    (types.length > 0 &&
+      types.every((type) => type === 'string') &&
       schema.format === 'binary' &&
       !('const' in schema) &&
       !('enum' in schema)) ||

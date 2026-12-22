@@ -115,6 +115,36 @@ function zodNames(zod: string) {
   }
 }
 
+/**
+ * Copies only the schemas that error maps need. Importing them from `zod.gen` would add them to the
+ * chunks of every page that uses another schema of that module.
+ */
+function errorSchemas(zod: string, names: Iterable<string>) {
+  const declarations = new Map<string, ts.VariableDeclaration>()
+  for (const statement of parse(zod).statements)
+    if (ts.isVariableStatement(statement))
+      for (const declaration of statement.declarationList.declarations)
+        declarations.set(declaration.name.getText(), declaration)
+  const needed = new Set<string>()
+  const select = (name: string) => {
+    if (needed.has(name)) return
+    needed.add(name)
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node) && declarations.has(node.text)) select(node.text)
+      ts.forEachChild(node, visit)
+    }
+    visit(declarations.get(name)!.initializer!)
+  }
+  for (const name of names) select(name)
+  return [...declarations]
+    .filter(([name]) => needed.has(name))
+    .map(
+      ([name, { initializer, type }]) =>
+        `const ${name}${type ? `: ${type.getText()}` : ''} = /* @__PURE__ */ (() => ${initializer!.getText()})();\n`,
+    )
+    .join('')
+}
+
 /** Adds what `@hey-api/openapi-ts` cannot express: typed SSE outputs and documented errors. */
 function completeContract(
   source: { orpc: string; zod: string },
@@ -175,7 +205,12 @@ function completeContract(
     ? `import { ${[...imports].sort().join(', ')} } from './zod.gen';\n`
     : ''
   if (streamIds.size) orpc = `import { eventIterator } from '@orpc/contract';\n${orpc}`
-  return { orpc: importErrors + orpc, errors: `${importErrors}${errors.join('\n')}\nexport {}\n` }
+  return {
+    orpc: importErrors + orpc,
+    errors: imports.size
+      ? `import * as z from 'zod';\n${errorSchemas(source.zod, imports)}${errors.join('\n')}\n`
+      : 'export {}\n',
+  }
 }
 
 async function generate(config: GenerationConfig, document: SwaggerDocument) {

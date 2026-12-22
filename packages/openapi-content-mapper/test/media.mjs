@@ -48,6 +48,22 @@ export const mediaSpec = {
         },
       },
     },
+    '/csv-type-array': {
+      get: {
+        responses: {
+          200: { content: { 'text/csv': { schema: { type: ['string'], format: 'binary' } } } },
+        },
+      },
+    },
+    '/csv-nullable': {
+      get: {
+        responses: {
+          200: {
+            content: { 'text/csv': { schema: { type: ['string', 'null'], format: 'binary' } } },
+          },
+        },
+      },
+    },
     '/csv-range': {
       get: {
         responses: {

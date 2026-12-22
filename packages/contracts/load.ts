@@ -23,6 +23,7 @@ const communitySurfaces = ['console', 'web', 'service', 'openapi'] as const
 const enterpriseSurfaces = ['enterprise', 'enterprise-app-deploy'] as const
 const surfaces: readonly Surface[] = [...communitySurfaces, ...enterpriseSurfaces]
 const cachedRevisions = 4
+const renderAttempts = 4
 
 const isEnterprise = (surface: Surface) => surface.startsWith('enterprise')
 
@@ -157,14 +158,19 @@ export const resetSurfaces = () => loaded.clear()
 export function loadSurface(surface: Surface): RenderedSurface {
   const known = loaded.get(surface)
   if (known) return known
-  const file = cacheFile(surface, surfaceRevision(surface))
-  if (!existsSync(file))
+  // A source edited before the renderer reads it gives the result a newer revision than requested.
+  for (let attempt = 0; attempt < renderAttempts; attempt++) {
+    const file = cacheFile(surface, surfaceRevision(surface))
+    if (existsSync(file)) {
+      const rendered: RenderedSurface = JSON.parse(readFileSync(file, 'utf8'))
+      loaded.set(surface, rendered)
+      return rendered
+    }
     execFileSync(process.execPath, [fileURLToPath(import.meta.url), surface], {
       stdio: ['ignore', 'ignore', 'inherit'],
     })
-  const rendered: RenderedSurface = JSON.parse(readFileSync(file, 'utf8'))
-  loaded.set(surface, rendered)
-  return rendered
+  }
+  throw new Error(`The ${surface} schemas kept changing while their contracts were rendered`)
 }
 
 const specifierPattern =

@@ -401,12 +401,12 @@ test('binary text responses are files even without Content-Disposition', async (
     fetch: async () =>
       new Response('id,name', { status, headers: { 'content-type': 'text/csv; charset=utf-8' } }),
   })
-  for (const path of ['/csv', '/csv-file', '/csv-composed']) {
+  for (const path of ['/csv', '/csv-file', '/csv-composed', '/csv-type-array']) {
     const file = await client.request(operation(path))
     assert(file instanceof Blob, path)
     assert.equal(await file.text(), 'id,name')
   }
-  for (const path of ['/csv-range', '/csv-optional'])
+  for (const path of ['/csv-range', '/csv-optional', '/csv-nullable'])
     assert.equal(await client.request(operation(path)), 'id,name', path)
   status = 201
   assert.equal(await client.request(operation('/csv')), 'id,name')

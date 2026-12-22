@@ -63,6 +63,9 @@ describe('rendered contracts', () => {
     )
     expect(modules['orpc.gen']).toContain('.output(eventIterator(zGetPetsEventsResponse))')
     expect(modules['errors.gen']).toContain('export { postPetsErrors as "POST /pets" }')
+    // Only what the error needs, and removable when its map is unused.
+    expect(modules['errors.gen']).toContain('const zPetConflictError = /* @__PURE__ */')
+    expect(modules['errors.gen']).not.toMatch(/zod\.gen|zPet\b/)
   })
 
   it('links types and operation envelopes to their backend source', async () => {

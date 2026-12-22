@@ -648,6 +648,8 @@ const csvFile: Blob = await api.csvFile.get();
 const csvText: string = await api.csvFile.get();
 const csv: Blob | string = await api.csv.get();
 const composed: Blob = await api.csvComposed.get();
+const typeArray: Blob = await api.csvTypeArray.get();
+const nullable: string = await api.csvNullable.get();
 const optional: string = await api.csvOptional.get();
 // @ts-expect-error each status keeps its own declaration
 const csvOnlyFile: Blob = await api.csv.get();
