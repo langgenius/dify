@@ -18,6 +18,8 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.app.error import (
+    AppDeployUnavailableError,
+    AppInUseError,
     AppNotFoundError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
@@ -91,6 +93,7 @@ from services.entities.app_entities import (
 )
 from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.knowledge.entities.knowledge_entities import (
     DataSource,
@@ -469,6 +472,7 @@ class AppApi(AppResource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @error_responses(AppInUseError, AppDeployUnavailableError)
     @console_account_admission(
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
@@ -477,7 +481,12 @@ class AppApi(AppResource):
         ],
     )
     def delete(self, context: RequestContext, app_id: uuid.UUID):
-        application_services().apps.console.delete(context, str(app_id))
+        try:
+            application_services().apps.console.delete(context, str(app_id))
+        except AppStillDeployedError as error:
+            raise AppInUseError from error
+        except AppDeploymentCheckError as error:
+            raise AppDeployUnavailableError from error
         return "", HTTPStatus.NO_CONTENT
 
 

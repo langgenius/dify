@@ -132,6 +132,8 @@ export type WorkflowProps = {
   viewport?: Viewport
   children?: React.ReactNode
   sidePanel?: React.ReactNode
+  onExportDSL?: () => void
+  onImportDSL?: () => void
   onWorkflowDataUpdate?: (v: WorkflowDataUpdatePayload) => void
   isCollaborationEnabled?: boolean
   cursors?: Record<string, CursorPosition>
@@ -146,6 +148,8 @@ export const Workflow = memo(
     viewport,
     children,
     sidePanel,
+    onExportDSL,
+    onImportDSL,
     onWorkflowDataUpdate,
     isCollaborationEnabled = false,
     cursors,
@@ -573,7 +577,7 @@ export const Workflow = memo(
         )}
         ref={workflowContainerRef}
       >
-        <WorkflowContextmenu>
+        <WorkflowContextmenu onExportDSL={onExportDSL} onImportDSL={onImportDSL}>
           <WorkflowCanvas
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}

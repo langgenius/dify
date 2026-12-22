@@ -183,7 +183,8 @@ class AgentLogFeedbackResponse(ResponseModel):
 
 
 class AgentLogMessageItemResponse(ResponseModel):
-    id: str
+    # Console exposes the same identifier under both names.
+    id: str = Field(validation_alias="message_id")
     message_id: str
     conversation_id: str
     query: str

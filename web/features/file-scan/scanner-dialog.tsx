@@ -73,7 +73,7 @@ export function FileScanProviderDialogContent({
   providerTypes,
 }: FileScanProviderDialogContentProps) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="w-150">
+    <DialogContent className="w-150">
       <FileScanProviderForm onSaved={onSaved} provider={provider} providerTypes={providerTypes} />
     </DialogContent>
   )

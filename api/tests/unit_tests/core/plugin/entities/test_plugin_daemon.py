@@ -310,7 +310,6 @@ class TestPluginDaemonEntities:
         assert CredentialType.API_KEY.get_name() == "API KEY"
         assert CredentialType.OAUTH2.get_name() == "AUTH"
         assert CredentialType.UNAUTHORIZED.get_name() == "UNAUTHORIZED"
-
         assert CredentialType.API_KEY.is_editable() is True
         assert CredentialType.OAUTH2.is_editable() is False
         assert CredentialType.API_KEY.is_validate_allowed() is True
