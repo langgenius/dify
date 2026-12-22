@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { Locale } from '@/i18n/locale'
 import type { PrefetchQuery } from '@/service/prefetch-query'
-import { noop } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
 
@@ -40,5 +39,5 @@ export function getHomeRouteQueries({
 
 export function prefetchHomeRouteQueries(queryClient: QueryClient, options: HomeRouteOptions) {
   for (const query of getHomeRouteQueries(options))
-    void prefetchQuery(queryClient, query, { meta: { errorToast: false } }).catch(noop)
+    void prefetchQuery(queryClient, query, { meta: { errorToast: false } })
 }

@@ -315,8 +315,10 @@ describe('usePrefetchOnIntent', () => {
     const link = screen.getByRole('link', { name: 'Target link' })
     await act(async () => {
       fireEvent.focus(link)
+      await vi.runAllTimersAsync()
     })
 
+    expect(queryClient.getQueryState(failingOptions.queryKey)?.status).toBe('error')
     expect(toastErrorSpy).not.toHaveBeenCalled()
     expect(queryClient.getQueryData(skippedOptions.queryKey)).toBeUndefined()
   })
@@ -358,8 +360,10 @@ describe('usePrefetchOnIntent', () => {
     const link = screen.getByRole('link', { name: 'Target link' })
     await act(async () => {
       fireEvent.focus(link)
+      await vi.runAllTimersAsync()
     })
 
+    expect(queryClient.getQueryState(failingInfiniteOptions.queryKey)?.status).toBe('error')
     expect(infiniteFn).toHaveBeenCalledTimes(1)
     expect(queryClient.getQueryData(listOptions.queryKey)).toEqual({
       pageParams: [1],

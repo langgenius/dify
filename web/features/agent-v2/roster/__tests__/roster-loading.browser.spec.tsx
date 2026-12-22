@@ -64,7 +64,7 @@ it.each([
   const queryClient = createConsoleQueryClient()
   await Promise.all(
     getRosterRouteQueries(new URLSearchParams(searchParams)).map((query) =>
-      prefetchQuery(queryClient, query, {}),
+      prefetchQuery(queryClient, query),
     ),
   )
 
@@ -106,6 +106,20 @@ it('keeps the current agents while a changed filter loads', async () => {
   filtered.resolve(rosterPage([reviewer]))
   await expect.element(card('Reviewer')).toBeVisible()
   await expect.element(card('Analyst')).not.toBeInTheDocument()
+})
+
+it('shows the error after a changed filter fails once', async () => {
+  await renderRoster()
+  await expect.element(card('Analyst')).toBeVisible()
+  const requests = fake.console.agent.get.mock.calls.length
+  fake.console.agent.get.mockRejectedValue(apiError({ status: 500, message: 'Unavailable' }))
+
+  await page.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 4' }).click()
+
+  await expect
+    .element(page.getByRole('alert', { name: 'agentRoster.roster.loadingError' }))
+    .toBeVisible()
+  expect(fake.console.agent.get).toHaveBeenCalledTimes(requests + 1)
 })
 
 it('offers a retry in the list when the agents fail to load', async () => {

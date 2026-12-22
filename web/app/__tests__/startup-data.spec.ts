@@ -2,13 +2,17 @@ import type { LoaderFunctionArgs } from 'react-router'
 import { ORPCError } from '@orpc/client'
 import { queryOptions } from '@tanstack/react-query'
 import { delay } from 'es-toolkit/promise'
-import { createMemoryRouter } from 'react-router'
+import { createMemoryRouter, matchRoutes } from 'react-router'
+import { getStudioRouteQueries } from '@/app/components/apps/queries'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { getRosterRouteQueries } from '@/features/agent-v2/roster/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
 import { consoleQuery } from '@/service/console'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getQueryClient } from '../get-query-client'
+import { appRoutes } from '../router'
 import {
   accountLoader,
   consoleLoader,
@@ -16,6 +20,8 @@ import {
   pageQueriesLoader,
   systemFeaturesLoader,
 } from '../startup-data'
+
+vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
 const runLoader = async ({ loader }: typeof accountLoader, path = '/apps') => {
   if (typeof loader !== 'function') throw new TypeError('Expected a loader function')
@@ -122,6 +128,24 @@ describe('startup data loaders', () => {
     const tags = consoleQuery.tags.get.queryOptions({ input: { query: { type: 'app' } } })
     const loader = pageQueriesLoader(async () => () => [tags])
 
+    it.each([
+      { path: '/apps', getQueries: getStudioRouteQueries },
+      { path: '/agents', getQueries: getRosterRouteQueries },
+    ])(
+      'requests what $path shows first when the route is entered',
+      async ({ path, getQueries }) => {
+        fetchMock.mockImplementation(async () => json({ data: [], has_more: false, page: 1 }))
+        const route = matchRoutes(appRoutes, path)!.at(-1)!.route
+
+        await runLoader(route as typeof accountLoader, path)
+
+        const queries = getQueries(new URLSearchParams())
+        expect(queries).not.toHaveLength(0)
+        for (const { queryKey } of queries)
+          expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
+      },
+    )
+
     it('has the main content ready before the page renders', async () => {
       fetchMock.mockImplementation(async () => json([]))
 
@@ -184,20 +208,42 @@ describe('startup data loaders', () => {
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
-    it('requests the content again when the open page is visited again, not when its filters change', async () => {
-      const getQueries = vi.fn<(searchParams: URLSearchParams) => []>(() => [])
+    it('requests failed content again when a link leads to the open page', async () => {
+      const queryFn = vi
+        .fn<() => Promise<unknown>>()
+        .mockRejectedValueOnce(new ORPCError('UNAUTHORIZED', { status: 401 }))
+        .mockResolvedValue([])
+      const list = queryOptions({ queryKey: ['list'], queryFn })
       const router = createMemoryRouter(
-        [{ path: '/apps', ...pageQueriesLoader(async () => getQueries) }],
+        [{ path: '/apps', ...pageQueriesLoader(async () => () => [list]) }],
         { initialEntries: ['/apps'] },
       )
+      onTestFinished(() => router.dispose())
       await vi.waitFor(() => expect(router.state.initialized).toBe(true))
-      expect(getQueries).toHaveBeenCalledTimes(1)
+      expect(getQueryClient().getQueryState(list.queryKey)?.status).toBe('error')
 
+      // Filters change the address without the router, so the link's address can differ from its own.
       await router.navigate('/apps?category=chat')
-      expect(getQueries).toHaveBeenCalledTimes(1)
+
+      expect(getQueryClient().getQueryData(list.queryKey)).toEqual([])
       await router.navigate('/apps?category=chat')
-      expect(getQueries).toHaveBeenCalledTimes(2)
-      router.dispose()
+      expect(queryFn).toHaveBeenCalledTimes(2)
+    })
+
+    it('retries content that a link already started to request', async () => {
+      vi.useFakeTimers()
+      const queryFn = vi
+        .fn<() => Promise<unknown>>()
+        .mockRejectedValueOnce(new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }))
+        .mockResolvedValue([])
+      const list = queryOptions({ queryKey: ['list'], queryFn })
+
+      void prefetchQuery(getQueryClient(), list)
+      const loading = runLoader(pageQueriesLoader(async () => () => [list]))
+      await vi.advanceTimersByTimeAsync(1000)
+      await loading
+
+      expect(getQueryClient().getQueryData(list.queryKey)).toEqual([])
     })
 
     it('keeps waiting for the other content when one request fails', async () => {
@@ -216,16 +262,6 @@ describe('startup data loaders', () => {
 
       expect(getQueryClient().getQueryState(failing.queryKey)?.status).toBe('error')
       expect(getQueryClient().getQueryData(tags.queryKey)).toEqual([])
-    })
-
-    it('leaves a failed request to the page instead of failing the route', async () => {
-      vi.useFakeTimers()
-      fetchMock.mockImplementation(async () => json({ message: 'Unavailable' }, 503))
-
-      const loading = runLoader(loader)
-      await vi.advanceTimersByTimeAsync(1000)
-
-      await expect(loading).resolves.toBeNull()
     })
   })
 

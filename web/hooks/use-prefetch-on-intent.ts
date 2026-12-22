@@ -1,7 +1,7 @@
 import type { FocusEvent, PointerEvent } from 'react'
 import type { PrefetchQuery } from '@/service/prefetch-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { noop, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { prefetchQuery } from '@/service/prefetch-query'
 
@@ -65,7 +65,7 @@ export function usePrefetchOnIntent({
         queryClient.getQueryCache().find({ queryKey: query.queryKey })?.getObserversCount() ?? 0
       // Nobody asked for this request yet, so its failure stays silent.
       const meta = observerCount > 0 ? query.meta : { errorToast: false as const, ...query.meta }
-      void prefetchQuery(queryClient, query, { meta }).catch(noop)
+      void prefetchQuery(queryClient, query, { meta })
     }
   }, [queryClient])
 

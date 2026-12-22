@@ -479,6 +479,25 @@ it('keeps the apps when only the starred apps fail to load', async () => {
   expect(screen.getByRole('link', { name: 'Chat app' })).toBeInTheDocument()
 })
 
+it('shows the starred apps when their request fails once after the apps load', async () => {
+  let fail!: (error: Error) => void
+  api.starred
+    .mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject
+      }),
+    )
+    .mockResolvedValue(page([app({ id: 'starred', name: 'Starred app' })]))
+  const { queryClient } = await setup('', { waitForResults: false })
+  await waitFor(() =>
+    expect(queryClient.isFetching({ queryKey: consoleQuery.apps.get.key() })).toBe(0),
+  )
+
+  await act(async () => fail(new Error('Unavailable')))
+
+  expect(await screen.findByRole('list', { name: 'app.studio.starred' })).toBeInTheDocument()
+})
+
 it('keeps a settled empty announcement during background refresh', async () => {
   api.apps.mockResolvedValue(page([]))
   const { queryClient } = await setup('?keywords=missing')

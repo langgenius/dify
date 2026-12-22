@@ -251,177 +251,101 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
   }, [appACLCapabilities, appDetail, isEvaluationVisible, systemFeatures, t])
 
   const getTabQueries = (tabId: AppDetailTabId): PrefetchQuery[] => {
-    const queries: PrefetchQuery[] = []
-    if (!appDetail || !systemFeatures || !appACLCapabilities) return queries
+    if (!appDetail || !systemFeatures || !appACLCapabilities) return []
 
     const resolvedAppId = appDetail.id
+    const input = { params: { app_id: resolvedAppId } }
     const isWorkflowApp = appDetail.mode === 'workflow' || appDetail.mode === 'advanced-chat'
     const planState = getCloudSandboxPlanState(
       systemFeatures.deployment_edition,
       workspaceFeatures?.subscriptionPlan,
     )
+    const { deploymentService } = consoleQuery.enterprise.appDeploy
 
     switch (tabId) {
-      case 'promptEng': {
-        if (!appACLCapabilities.canAccessLayout) return queries
-        if (isWorkflowApp) {
-          queries.push(appWorkflowQueryOptions(resolvedAppId))
-          return queries
-        }
-        queries.push(consoleQuery.files.upload.get.queryOptions())
-        return queries
-      }
-      case 'evaluation': {
-        if (
-          appDetail.mode !== 'workflow' ||
-          !appACLCapabilities.canViewLayout ||
-          !workspaceFeatures?.evaluationEnabled
-        )
-          return queries
-        queries.push(appWorkflowQueryOptions(resolvedAppId))
-        return queries
-      }
+      case 'promptEng':
+        if (!appACLCapabilities.canAccessLayout) return []
+        return isWorkflowApp
+          ? [appWorkflowQueryOptions(resolvedAppId)]
+          : [consoleQuery.files.upload.get.queryOptions()]
+      case 'evaluation':
+        return appDetail.mode === 'workflow' &&
+          appACLCapabilities.canViewLayout &&
+          workspaceFeatures?.evaluationEnabled
+          ? [appWorkflowQueryOptions(resolvedAppId)]
+          : []
       case 'accessPoint': {
-        if (!appACLCapabilities.canViewAccessPoint) return queries
-        queries.push(
-          consoleQuery.apps.byAppId.server.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
+        if (!appACLCapabilities.canViewAccessPoint) return []
+        const workspaceSummary = queryClient.getQueryData(
+          consoleQuery.workspaces.current.summary.get.queryKey(),
         )
-        if (isWorkflowApp) {
-          if (systemFeatures.deployment_edition === 'ENTERPRISE') {
-            queries.push(
-              consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-                input: { params: { app_id: resolvedAppId } },
-              }),
-            )
-          }
-          const workspaceSummary = queryClient.getQueryData(
-            consoleQuery.workspaces.current.summary.get.queryKey(),
-          )
-          const canReadWorkflow =
-            appACLCapabilities.canViewLayout &&
-            (systemFeatures.rbac_enabled ||
-              (workspaceSummary !== undefined &&
-                ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
-          if (canReadWorkflow) queries.push(appWorkflowQueryOptions(resolvedAppId))
-        }
-        if (appDetail.mode === 'workflow') {
-          queries.push(
-            consoleQuery.apps.byAppId.triggers.get.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
-        }
-        return queries
+        const canReadWorkflow =
+          appACLCapabilities.canViewLayout &&
+          (systemFeatures.rbac_enabled ||
+            (workspaceSummary !== undefined &&
+              ['owner', 'admin', 'editor'].includes(workspaceSummary.role)))
+        return [
+          consoleQuery.apps.byAppId.server.get.queryOptions({ input }),
+          ...(isWorkflowApp && systemFeatures.deployment_edition === 'ENTERPRISE'
+            ? [deploymentService.listAppEnvironments.queryOptions({ input })]
+            : []),
+          ...(isWorkflowApp && canReadWorkflow ? [appWorkflowQueryOptions(resolvedAppId)] : []),
+          ...(appDetail.mode === 'workflow'
+            ? [consoleQuery.apps.byAppId.triggers.get.queryOptions({ input })]
+            : []),
+        ]
       }
-      case 'deploy': {
-        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return queries
-        queries.push(appWorkflowQueryOptions(resolvedAppId))
-        queries.push(
-          consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        queries.push(
-          consoleQuery.enterprise.appDeploy.deploymentService.listEnvironmentDeployments.queryOptions(
-            {
-              input: { params: { app_id: resolvedAppId } },
-            },
-          ),
-        )
-        return queries
-      }
+      case 'deploy':
+        if (!isWorkflowApp || !appACLCapabilities.canDeploy) return []
+        return [
+          appWorkflowQueryOptions(resolvedAppId),
+          deploymentService.listAppEnvironments.queryOptions({ input }),
+          deploymentService.listEnvironmentDeployments.queryOptions({ input }),
+        ]
       case 'logs': {
-        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return queries
-        if (appDetail.mode === 'workflow') {
-          queries.push(
-            getInitialWorkflowLogListQueryOptions({
-              appId: resolvedAppId,
-              timezone: userTimezone,
-              planState,
-            }),
-          )
-          return queries
-        }
-        if (appDetail.mode !== 'completion') {
-          queries.push(
-            getInitialChatLogListQueryOptions({
-              appId: resolvedAppId,
-              planState,
-              timezone: userTimezone,
-            }),
-          )
-        } else {
-          queries.push(
-            getInitialCompletionLogListQueryOptions({
-              appId: resolvedAppId,
-              planState,
-              timezone: userTimezone,
-            }),
-          )
-        }
-        queries.push(
-          consoleQuery.apps.byAppId.annotations.count.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        return queries
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !userTimezone) return []
+        const logParams = { appId: resolvedAppId, timezone: userTimezone, planState }
+        if (appDetail.mode === 'workflow') return [getInitialWorkflowLogListQueryOptions(logParams)]
+        return [
+          appDetail.mode === 'completion'
+            ? getInitialCompletionLogListQueryOptions(logParams)
+            : getInitialChatLogListQueryOptions(logParams),
+          consoleQuery.apps.byAppId.annotations.count.get.queryOptions({ input }),
+        ]
       }
       case 'annotations': {
         const supportsAnnotations = appDetail.mode !== 'workflow' && appDetail.mode !== 'completion'
-        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return queries
-        queries.push(
+        if (!appACLCapabilities.canAccessLogAndAnnotation || !supportsAnnotations) return []
+        return [
           consoleQuery.apps.byAppId.annotations.get.queryOptions({
-            input: {
-              params: { app_id: resolvedAppId },
-              query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' },
-            },
+            input: { ...input, query: { page: 1, limit: APP_PAGE_LIMIT, keyword: '' } },
           }),
-        )
-        queries.push(
-          consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        return queries
+          consoleQuery.apps.byAppId.annotationSetting.get.queryOptions({ input }),
+        ]
       }
-      case 'overview': {
-        if (!appACLCapabilities.canMonitor) return queries
-        const periodQuery = getInitialOverviewPeriodQuery(systemFeatures.deployment_edition)
-        getOverviewChartQueryOptions(resolvedAppId, appDetail.mode, periodQuery).forEach(
-          (options) => {
-            queries.push(options)
-          },
-        )
-        if (appACLCapabilities.canConfigureTracing) {
-          queries.push(
-            consoleQuery.apps.byAppId.trace.get.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
-        }
-        return queries
-      }
+      case 'overview':
+        if (!appACLCapabilities.canMonitor) return []
+        return [
+          ...getOverviewChartQueryOptions(
+            resolvedAppId,
+            appDetail.mode,
+            getInitialOverviewPeriodQuery(systemFeatures.deployment_edition),
+          ),
+          ...(appACLCapabilities.canConfigureTracing
+            ? [consoleQuery.apps.byAppId.trace.get.queryOptions({ input })]
+            : []),
+        ]
       case 'accessConfig': {
-        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return queries
-        const language = getAccessControlTemplateLanguage(locale)
-        queries.push(
-          consoleQuery.workspaces.current.rbac.apps.byAppId.accessPolicy.get.queryOptions({
-            input: { params: { app_id: resolvedAppId }, query: { language } },
+        if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return []
+        const { accessPolicy, whitelist, whitelistConfig } =
+          consoleQuery.workspaces.current.rbac.apps.byAppId
+        return [
+          accessPolicy.get.queryOptions({
+            input: { ...input, query: { language: getAccessControlTemplateLanguage(locale) } },
           }),
-        )
-        queries.push(
-          consoleQuery.workspaces.current.rbac.apps.byAppId.whitelist.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        queries.push(
-          consoleQuery.workspaces.current.rbac.apps.byAppId.whitelistConfig.get.queryOptions({
-            input: { params: { app_id: resolvedAppId } },
-          }),
-        )
-        return queries
+          whitelist.get.queryOptions({ input }),
+          whitelistConfig.get.queryOptions({ input }),
+        ]
       }
     }
   }

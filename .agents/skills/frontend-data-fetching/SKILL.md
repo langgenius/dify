@@ -55,6 +55,7 @@ streamEvents(
 - **Conditional queries:** Branch the entire `input` with `skipToken` when required arguments are absent. Add `enabled` only for an independent condition, never by coercing missing IDs to `''` or placing `skipToken` inside a partial payload. Skipped options carry a dedicated key and stay disabled even if defaults set `enabled: true`; never pass `skipToken` options to `queryClient.query()`.
 - **Entity-scoped placeholder data:** Use [`keepPreviousDataForKey`][query-placeholder] instead of bare `keepPreviousData` when a paginated or filtered query can switch entities (`appId`, `datasetId`), guard pagination/action triggers against `isPlaceholderData`, and wrap filter or page updates in `startTransition`.
 - **Intent prefetching:** Use [`usePrefetchOnIntent`][prefetch-on-intent] for sustained hover/focus route prefetching (150ms default debounce, silent `errorToast: false` when unobserved). **Never prefetch GET endpoints with server-side side effects** (e.g., read receipts such as `mark_console_read`).
+- **Page queries:** Keep a function next to the page's options factories that returns the queries its first view needs, as `getStudioRouteQueries` does. Pass it to [`pageQueriesLoader`][page-queries-loader] on the route and to the navigation's intent prefetch, and read the same factories with the same parsed parameters in the page.
 - **RSC / Layout prefetch & hydration:** Routes and layouts own prefetching via `getQueryClient()` ([QueryClient factory][query-client]), `queryClient.query(...)`, and `<HydrationBoundary state={dehydrate(queryClient)}>` around matching-key client consumers. See [Component data][component-data] for SSR auth gates, Jotai `atomWithQuery`, and workspace-switch isolation.
 
 ```ts
@@ -138,6 +139,7 @@ Enforced by `dify/prefer-invalidate-query-keys` across `web/` (excluding tests, 
 [mutation-invalidation]: ../../../web/service/console/mutation-invalidation.ts
 [mutation-policies]: ../../../web/service/mutation-policies.ts
 [optimistic-sequence]: ../../../web/service/optimistic-sequence.ts
+[page-queries-loader]: ../../../web/app/startup-data.ts
 [prefetch-on-intent]: ../../../web/hooks/use-prefetch-on-intent.ts
 [query-client]: ../../../web/app/get-query-client.ts
 [query-invalidation]: ../../../web/service/query-invalidation.ts

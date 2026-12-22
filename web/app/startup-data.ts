@@ -10,8 +10,7 @@ import { normalizeLocale } from '@/i18n/locale'
 import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
-import { isUnauthorizedError } from '@/service/http-error'
-import { prefetchQuery } from '@/service/prefetch-query'
+import { prefetchQuery, retryUnlessSignedOut } from '@/service/prefetch-query'
 import { getQueryClient } from './get-query-client'
 
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
@@ -80,9 +79,6 @@ export const translationsLoader = loadOnce(loadTranslations)
 /** For routes that need a signed-in account and every translation. */
 export const accountLoader = loadOnce(loadAccount)
 
-const retryUnlessSignedOut = (failureCount: number, error: unknown) =>
-  !isUnauthorizedError(error) && failureCount < 3
-
 /**
  * For the console, whose navigation and pages lay out differently depending on what the account may
  * do, its role in the workspace and the features that are on. Loading these here keeps links and
@@ -104,19 +100,19 @@ export const consoleLoader = loadOnce(() => {
  * Requests a page's main content next to its code and the console data, so the page usually opens
  * complete. The page reads the same queries with Suspense, which covers a request that is slow or
  * fails. Cached content is accepted at any age, because the page refreshes it after it opens.
+ * Following the link to the open page again retries content that failed to load.
  */
 export const pageQueriesLoader = (
   importGetQueries: () => Promise<(searchParams: URLSearchParams) => PrefetchQuery[]>,
 ): RouteLoader => ({
-  ...loadOnce(async (request) => {
+  loader: async ({ request }) => {
     const getQueries = await importGetQueries()
     const requests = getQueries(new URL(request.url).searchParams).map((query) =>
-      prefetchQuery(getQueryClient(), query, { staleTime: 'static', retry: retryUnlessSignedOut }),
+      prefetchQuery(getQueryClient(), query, { staleTime: 'static' }),
     )
-    await settleSoon(Promise.allSettled(requests))
-  }),
-  // Following the link to the open page again retries content that failed to load.
-  shouldRevalidate: ({ currentUrl, nextUrl }) => currentUrl.href === nextUrl.href,
+    await settleSoon(Promise.all(requests))
+    return null
+  },
 })
 
 /** For routes that need only a few namespaces, not every translation. */
