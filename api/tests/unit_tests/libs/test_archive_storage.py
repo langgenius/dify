@@ -376,7 +376,7 @@ def test_serialization_roundtrip():
         {
             "id": "1",
             "created_at": datetime(2024, 1, 1, 12, 0, 0),
-            "payload": {"nested": "value"},
+            "payload": {"nested": "value", "id": 2**100 + 1},
             "items": [{"name": "a"}],
         },
         {"id": "2", "value": 123},
@@ -386,7 +386,7 @@ def test_serialization_roundtrip():
     decoded = ArchiveStorage.deserialize_from_jsonl(data)
 
     assert decoded[0]["id"] == "1"
-    assert decoded[0]["payload"]["nested"] == "value"
+    assert decoded[0]["payload"] == records[0]["payload"]
     assert decoded[0]["items"][0]["name"] == "a"
     assert "2024-01-01T12:00:00" in decoded[0]["created_at"]
     assert decoded[1]["value"] == 123

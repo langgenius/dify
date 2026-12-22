@@ -5,9 +5,8 @@ import traceback
 from datetime import UTC, datetime
 from typing import Any
 
-import orjson
-
 from configs import dify_config
+from libs import json_codec
 
 
 class StructuredJSONFormatter(logging.Formatter):
@@ -41,13 +40,7 @@ class StructuredJSONFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         log_dict = self._build_log_dict(record)
-        try:
-            return orjson.dumps(log_dict).decode("utf-8")
-        except TypeError:
-            # Fallback: convert non-serializable objects to string
-            import json
-
-            return json.dumps(log_dict, default=str, ensure_ascii=False)
+        return json_codec.dumps(log_dict, default=str).decode()
 
     def _build_log_dict(self, record: logging.LogRecord) -> dict[str, Any]:
         # Core fields

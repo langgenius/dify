@@ -1,7 +1,6 @@
 from collections import defaultdict
 from typing import Any
 
-import orjson
 from pydantic import BaseModel
 from sqlalchemy import select
 from typing_extensions import TypedDict
@@ -13,6 +12,7 @@ from core.rag.models.document import Document
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
+from libs import json_codec
 from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
 
 
@@ -263,12 +263,12 @@ class Jieba(BaseKeyword):
 
 
 def set_orjson_default(obj: Any):
-    """Default function for orjson serialization of set types"""
+    """Encode sets in the keyword table as JSON arrays."""
     if isinstance(obj, set):
         return list(obj)
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
 def dumps_with_sets(obj: Any) -> str:
-    """JSON dumps with set support using orjson"""
-    return orjson.dumps(obj, default=set_orjson_default).decode("utf-8")
+    """Serialize a keyword table with set support."""
+    return json_codec.dumps(obj, default=set_orjson_default).decode("utf-8")

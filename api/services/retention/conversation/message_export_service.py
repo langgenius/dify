@@ -18,7 +18,6 @@ from collections.abc import Generator, Iterable
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO, cast
 
-import orjson
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, tuple_
@@ -26,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from extensions.ext_database import db
 from extensions.ext_storage import storage
+from libs import json_codec
 from models.model import Message, MessageFeedback
 
 logger = logging.getLogger(__name__)
@@ -172,7 +172,7 @@ class AppMessageExportService:
     def write_jsonl_gz(records: Iterable[AppMessageExportRecord], fileobj: BinaryIO) -> None:
         with gzip.GzipFile(fileobj=fileobj, mode="wb") as gz:
             for record in records:
-                gz.write(orjson.dumps(record.model_dump(mode="json")) + b"\n")
+                gz.write(json_codec.dumps(record.model_dump(mode="json")) + b"\n")
 
     def _export_to_local(self, stats: AppMessageExportStats) -> None:
         output_path = Path.cwd() / self.output_gz_name

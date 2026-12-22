@@ -1,6 +1,6 @@
 import dataclasses
+import json
 
-import orjson
 import pytest
 from pydantic import BaseModel
 
@@ -496,16 +496,19 @@ class TestSegmentUtils:
         with pytest.raises(TypeError, match="not JSON serializable"):
             segment_orjson_default(object())
 
-    def test_dumps_with_segments(self):
+    @pytest.mark.parametrize("identifier", [7, 2**100 + 1])
+    def test_dumps_with_segments(self, identifier: int) -> None:
         data = {
             "segment": StringSegment(value="hello"),
             "group": SegmentGroup(value=[StringSegment(value="x"), StringSegment(value="y")]),
             1: "numeric-key",
+            "id": identifier,
         }
 
         dumped = dumps_with_segments(data)
-        loaded = orjson.loads(dumped)
+        loaded = json.loads(dumped)
 
         assert loaded["segment"] == "hello"
         assert loaded["group"] == ["x", "y"]
         assert loaded["1"] == "numeric-key"
+        assert loaded["id"] == identifier

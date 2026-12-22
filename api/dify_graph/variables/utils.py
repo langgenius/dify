@@ -1,7 +1,9 @@
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-import orjson
+import meteorjson
+
+from libs import json_codec
 
 from .segment_group import SegmentGroup
 from .segments import ArrayFileSegment, FileSegment, Segment
@@ -15,7 +17,7 @@ def to_selector(node_id: str, name: str, paths: Iterable[str] = ()) -> Sequence[
 
 
 def segment_orjson_default(o: Any):
-    """Default function for orjson serialization of Segment types"""
+    """Encode segment values for JSON serialization."""
     if isinstance(o, ArrayFileSegment):
         return [v.model_dump() for v in o.value]
     elif isinstance(o, FileSegment):
@@ -28,6 +30,6 @@ def segment_orjson_default(o: Any):
 
 
 def dumps_with_segments(obj: Any, ensure_ascii: bool = False) -> str:
-    """JSON dumps with segment support using orjson"""
-    option = orjson.OPT_NON_STR_KEYS
-    return orjson.dumps(obj, default=segment_orjson_default, option=option).decode("utf-8")
+    """Serialize segment values while allowing non-string keys."""
+    option = meteorjson.OPT_NON_STR_KEYS
+    return json_codec.dumps(obj, default=segment_orjson_default, option=option).decode("utf-8")
