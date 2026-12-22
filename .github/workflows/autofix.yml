@@ -42,14 +42,6 @@ jobs:
             api:
               - api/**
               - .github/workflows/autofix.yml
-            frontend-contract:
-              - api/**
-              - packages/contracts/openapi-ts.api.config.ts
-              - packages/contracts/package.json
-              - packages/contracts/openapi/**
-              - pnpm-lock.yaml
-              - pnpm-workspace.yaml
-              - .github/workflows/autofix.yml
             dify-agent:
               - dify-agent/**/*.py
               - dify-agent/pyproject.toml
@@ -59,12 +51,12 @@ jobs:
               - packages/dify-ui/scripts/generate-icons.ts
               - pnpm-workspace.yaml
               - .github/workflows/autofix.yml
-      - if: github.event_name != 'merge_group' && (steps.changes.outputs.docker-compose == 'true' || steps.changes.outputs.api == 'true' || steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-agent == 'true')
+      - if: github.event_name != 'merge_group' && (steps.changes.outputs.docker-compose == 'true' || steps.changes.outputs.api == 'true' || steps.changes.outputs.dify-agent == 'true')
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
-      - if: github.event_name != 'merge_group' && (steps.changes.outputs.api == 'true' || steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-agent == 'true')
+      - if: github.event_name != 'merge_group' && (steps.changes.outputs.api == 'true' || steps.changes.outputs.dify-agent == 'true')
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
@@ -138,7 +130,7 @@ jobs:
           git ls-files -z -- '*.py' | xargs -0 -r sed -i -E 's/"([^"]+)" \| None/Optional["\1"]/g; s/'"'"'([^'"'"']+)'"'"' \| None/Optional['"'"'\1'"'"']/g'
 
       - name: Setup web environment
-        if: github.event_name != 'merge_group' && (steps.changes.outputs.frontend-contract == 'true' || steps.changes.outputs.dify-ui-icons == 'true' || env.UPDATE_VISUAL_BASELINES == 'true')
+        if: github.event_name != 'merge_group' && (steps.changes.outputs.dify-ui-icons == 'true' || env.UPDATE_VISUAL_BASELINES == 'true')
         uses: ./.github/actions/setup-web
 
       - name: Generate API docs
@@ -146,14 +138,6 @@ jobs:
         run: |
           cd api
           uv run dev/generate_swagger_markdown_docs.py --swagger-dir ../packages/contracts/openapi --markdown-dir openapi/markdown --keep-swagger-json
-
-      - name: Generate OpenAPI specs
-        if: github.event_name != 'merge_group' && steps.changes.outputs.frontend-contract == 'true' && steps.changes.outputs.api != 'true'
-        run: pnpm --dir packages/contracts gen-api-openapi
-
-      - name: Generate frontend contracts
-        if: github.event_name != 'merge_group' && steps.changes.outputs.frontend-contract == 'true'
-        run: pnpm --dir packages/contracts gen-api-contract-from-openapi
 
       - name: Generate dify-ui icons
         if: github.event_name != 'merge_group' && steps.changes.outputs.dify-ui-icons == 'true'

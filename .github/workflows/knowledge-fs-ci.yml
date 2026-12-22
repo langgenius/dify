@@ -108,8 +108,6 @@ jobs:
               - 'api/uv.lock'
               - 'dify-agent/src/dify_agent/layers/dify_core_tools/client.py'
               - 'dify-agent/tests/local/dify_agent/layers/dify_core_tools/test_client.py'
-              - 'packages/contracts/generated/api/console/**'
-              - 'packages/contracts/generated/api/service/**'
               - 'docker/.env.example'
               - 'docker/README.md'
               - 'docker/dify-env-sync.py'
