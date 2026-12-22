@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from inspect import unwrap as _generator_api_unwrap
-from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask, request
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from controllers.console.app import generator as generator_module
 from controllers.console.app.error import ProviderNotInitializeError
@@ -21,13 +21,17 @@ from controllers.console.app.generator import (
     WorkflowInstructionSuggestionsPayload,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from core.llm_generator.llm_generator import WorkflowInstructionSuggestionsCall
 from core.workflow.generator.types import WorkflowGraphMode
 from graphon.model_runtime.errors.invoke import InvokeError
-from models.dataset import Dataset
 from models.model import App, AppMode
 from models.workflow import Workflow
-from tests.helpers.unit.model_factories import make_dataset, make_workflow
+from services.workflow.generation.suggestions import WorkflowInstructionSuggestions
+from tests.helpers.unit.model_factories import make_workflow
+
+
+@dataclass
+class SuggestionServices:
+    workflow_suggestions: WorkflowInstructionSuggestions
 
 
 def _persist_app(session: Session, *, tenant_id: str = "t1") -> App:
@@ -455,7 +459,7 @@ def test_workflow_generate_maps_invoke_error(app: Flask, monkeypatch: pytest.Mon
 
 
 def test_workflow_generate_accepts_advanced_chat_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The payload enum accepts advanced-chat as well as workflow."""
+    """The payload enum must accept advanced-chat as well as workflow."""
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
 
@@ -573,39 +577,41 @@ def test_workflow_generate_accepts_auto_mode(app: Flask, monkeypatch: pytest.Mon
 # ─ /workflow-generate/suggestions ─────────────────────────────────────────────
 
 
-def test_generate_instruction_suggestions_parses_and_cleans(sqlite_session: Session) -> None:
-    """Task 1c (i): an injected model returning a JSON array is parsed + cleaned."""
-    from core.llm_generator import llm_generator as llm_gen_module
+def test_generate_instruction_suggestions_parses_and_cleans(
+    monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
+) -> None:
+    """The default model's suggestions are parsed without changing their order."""
+    _improvement_model(monkeypatch, '["Summarize a URL", "Translate text"]')
+    monkeypatch.setattr(workflow_suggestions, "_build_suggestion_context", lambda _tenant: "")
 
-    instance = MagicMock()
-    instance.invoke_llm.return_value.message.get_text_content.return_value = '["Summarize a URL", "Translate text"]'
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW, count=4, model_instance=instance
+    result = workflow_suggestions.generate_workflow_instruction_suggestions(
+        tenant_id="t1", mode=WorkflowGraphMode.WORKFLOW, count=4
     )
 
     assert result == ["Summarize a URL", "Translate text"]
 
 
-def test_generate_instruction_suggestions_dedupes_and_caps(sqlite_session: Session) -> None:
+def test_generate_instruction_suggestions_dedupes_and_caps(
+    monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
+) -> None:
     """Whitespace / surrounding quotes are stripped, case-insensitive dupes dropped, capped to count."""
-    from core.llm_generator import llm_generator as llm_gen_module
-
-    instance = MagicMock()
-    instance.invoke_llm.return_value.message.get_text_content.return_value = (
-        '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]'
+    _improvement_model(
+        monkeypatch,
+        '["  Summarize a URL  ", "summarize a URL", "\'Translate text\'", "Draft an email", "Extra idea"]',
     )
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.ADVANCED_CHAT, count=3, model_instance=instance
+    monkeypatch.setattr(workflow_suggestions, "_build_suggestion_context", lambda _tenant: "")
+
+    result = workflow_suggestions.generate_workflow_instruction_suggestions(
+        tenant_id="t1", mode=WorkflowGraphMode.ADVANCED_CHAT, count=3
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]
 
 
 def test_generate_instruction_suggestions_no_default_model_returns_empty(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
     """Task 1c (ii): a missing default model degrades to an empty list, never raising."""
-    from core.llm_generator import llm_generator as llm_gen_module
 
     _instance, manager = _improvement_model(monkeypatch, "")
 
@@ -614,91 +620,53 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(
 
     monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
 
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", session=sqlite_session, mode=WorkflowGraphMode.WORKFLOW
+    result = workflow_suggestions.generate_workflow_instruction_suggestions(
+        tenant_id="t1", mode=WorkflowGraphMode.WORKFLOW
     )
 
     assert result == []
 
 
 def test_workflow_instruction_suggestions_route_returns_list(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    app: Flask, monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
-    """The injected SQLite Session reads committed tenant context.
-
-    Preconditions: sqlite_session and sqlite_session_factory use the same SQLite
-    database. Postconditions: the generator receives the exact Session, reads the
-    persisted tenant context through it, and the committed row is visible to an
-    independent Session.
-    """
-    dataset = make_dataset(dataset_id="suggestion-context", tenant_id="t1", name="Persisted KB")
-    sqlite_session.add(dataset)
-    sqlite_session.commit()
-
+    """Task 1c (iii): the route wraps the generator output in {"suggestions": [...]}."""
+    monkeypatch.setattr(generator_module, "application_services", lambda: SuggestionServices(workflow_suggestions))
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
-    captured: WorkflowInstructionSuggestionsCall | None = None
-    captured_context: str | None = None
+    captured: dict[str, object] = {}
 
-    def _suggest(
-        *,
-        tenant_id: str,
-        session: Session,
-        mode: WorkflowGraphMode,
-        language: str | None,
-        count: int,
-    ) -> list[str]:
-        nonlocal captured, captured_context
-        captured = {
-            "tenant_id": tenant_id,
-            "session": session,
-            "mode": mode,
-            "language": language,
-            "count": count,
-        }
-        captured_context = generator_module.LLMGenerator._build_suggestion_context(tenant_id, session=session)
+    def _suggest(**kwargs: object) -> list[str]:
+        captured.update(kwargs)
         return ["Summarize a URL", "Translate text"]
 
-    monkeypatch.setattr(generator_module.LLMGenerator, "generate_workflow_instruction_suggestions", _suggest)
+    monkeypatch.setattr(workflow_suggestions, "generate_workflow_instruction_suggestions", _suggest)
 
     with app.test_request_context(
         "/console/api/workflow-generate/suggestions",
         method="POST",
         json={"mode": "workflow", "language": "French", "count": 3},
     ):
-        payload = WorkflowInstructionSuggestionsPayload.model_validate(request.get_json())
-        assert payload.mode is WorkflowGraphMode.WORKFLOW
-        assert payload.model_dump(mode="json")["mode"] == "workflow"
-        response = method(api, payload, sqlite_session, "t1")
+        response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
 
     assert response == {"suggestions": ["Summarize a URL", "Translate text"]}
-    assert captured is not None
-    assert captured["session"] is sqlite_session
+    assert captured["tenant_id"] == "t1"
     assert captured["mode"] is WorkflowGraphMode.WORKFLOW
     assert captured["language"] == "French"
     assert captured["count"] == 3
-    assert captured_context is not None
-    assert "Persisted KB" in captured_context
-
-    with sqlite_session_factory() as verification_session:
-        persisted_dataset = verification_session.get(Dataset, "suggestion-context")
-    assert persisted_dataset is not None
-    assert persisted_dataset.name == "Persisted KB"
 
 
 def test_workflow_instruction_suggestions_route_empty_is_valid_200(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch, workflow_suggestions: WorkflowInstructionSuggestions
 ) -> None:
-    """An empty list is a valid soft-fail response with an injected Session."""
+    """Task 1c (iii): an empty list is a valid soft-fail response."""
+    monkeypatch.setattr(generator_module, "application_services", lambda: SuggestionServices(workflow_suggestions))
     api = generator_module.WorkflowInstructionSuggestionsApi()
     method = _generator_api_unwrap(api.post)
 
     monkeypatch.setattr(
-        generator_module.LLMGenerator,
+        workflow_suggestions,
         "generate_workflow_instruction_suggestions",
         lambda **_kwargs: [],
     )
@@ -708,10 +676,7 @@ def test_workflow_instruction_suggestions_route_empty_is_valid_200(
         method="POST",
         json={"mode": "advanced-chat"},
     ):
-        payload = WorkflowInstructionSuggestionsPayload.model_validate(request.get_json())
-        assert payload.mode is WorkflowGraphMode.ADVANCED_CHAT
-        assert payload.model_dump(mode="json")["mode"] == "advanced-chat"
-        response = method(api, payload, sqlite_session, "t1")
+        response = method(api, WorkflowInstructionSuggestionsPayload.model_validate(request.get_json()), "t1")
 
     assert response == {"suggestions": []}
 

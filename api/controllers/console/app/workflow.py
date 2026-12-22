@@ -90,7 +90,7 @@ from models import Account, App
 from models.human_input_entities import FormInputConfig, UserActionConfig
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
-from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
+from repositories.workflow.collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError

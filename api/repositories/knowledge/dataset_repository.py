@@ -917,3 +917,19 @@ class SQLAlchemyDatasetRepository:
                 if actor_id is not None
                 else None,
             )
+
+
+class SuggestionDatasetRepository:
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    def names(self, *, tenant_id: str, limit: int) -> list[str]:
+        with self._session_factory() as session:
+            return list(
+                session.scalars(
+                    select(Dataset.name)
+                    .where(Dataset.tenant_id == tenant_id)
+                    .order_by(Dataset.created_at.desc())
+                    .limit(limit)
+                )
+            )

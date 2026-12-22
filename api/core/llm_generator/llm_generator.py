@@ -64,29 +64,6 @@ def _normalize_completion_params(completion_params: dict[str, object]) -> tuple[
     return normalized_parameters, stop
 
 
-# ── Workflow instruction-suggestion tuning ────────────────────────────────
-# Suggestions are a soft, pre-model-pick enhancement: short, buildable example
-# instructions proposed from the tenant's DEFAULT model. Every failure path
-# degrades to an empty list, never an error.
-_SUGGESTION_MIN_COUNT = 1
-_SUGGESTION_MAX_COUNT = 6
-_SUGGESTION_MAX_TOKENS = 512
-_SUGGESTION_TEMPERATURE = 0.8
-# Bound the grounding context so the prompt stays small regardless of how many
-# knowledge bases / tools the tenant has installed.
-_SUGGESTION_KB_LIMIT = 10
-_SUGGESTION_TOOL_SAMPLE_LINES = 20
-
-_SUGGESTION_SYSTEM_PROMPT = (
-    "You help a user start building a Dify app by proposing example build instructions. "
-    "Each suggestion must be a SHORT (at most 8 words), concrete, and BUILDABLE instruction "
-    "describing an app to generate for the given app type. Make the suggestions diverse — cover "
-    "different use cases. When the listed knowledge bases or installed tools fit a suggestion, "
-    "prefer them, but NEVER invent tools or knowledge bases that are not listed. "
-    "Reply with ONLY a JSON array of strings and nothing else."
-)
-
-
 # ── Workflow instruction-improvement tuning ─────────────────────────────
 # "Add missing details": expand a short build prompt into one that states what
 # the builder would otherwise have to ask about. Pre-model-pick like
@@ -126,30 +103,6 @@ def _clean_improved_instruction(text: str) -> str:
     return cleaned.strip().strip("\"'").strip()
 
 
-def _parse_string_list(text: str) -> list[str]:
-    """Extract a JSON array of strings from a (possibly noisy) LLM response.
-
-    Slices the first ``[...]`` span so surrounding prose / markdown fences are
-    tolerated, parses it with ``json`` and falls back to ``json_repair``, then
-    keeps only ``str`` items. Returns ``[]`` on any failure so callers can
-    treat parsing as best-effort.
-    """
-    match = re.search(r"\[.*\]", text.strip(), re.DOTALL)
-    if not match:
-        return []
-    raw = match.group(0)
-    try:
-        parsed = json.loads(raw)
-    except Exception:
-        try:
-            parsed = json_repair.loads(raw)
-        except Exception:
-            return []
-    if not isinstance(parsed, list):
-        return []
-    return [item for item in parsed if isinstance(item, str)]
-
-
 class WorkflowServiceInterface(Protocol):
     def get_draft_workflow(self, app_model: App, *, session: Session) -> Workflow | None:
         pass
@@ -167,16 +120,6 @@ class CodeGenerateResultDict(TypedDict):
 class StructuredOutputResultDict(TypedDict):
     output: str
     error: str
-
-
-class WorkflowInstructionSuggestionsCall(TypedDict):
-    """Validated inputs passed from the Console route to suggestion generation."""
-
-    tenant_id: str
-    session: Session
-    mode: WorkflowGraphMode
-    language: str | None
-    count: int
 
 
 class LLMGenerator:
@@ -300,90 +243,6 @@ class LLMGenerator:
         return name
 
     @classmethod
-    @with_credit_usage_created_by(CreditUsageCreatedBy.WORKFLOW_INSTRUCTION_SUGGESTIONS)
-    def generate_workflow_instruction_suggestions(
-        cls,
-        tenant_id: str,
-        *,
-        session: Session,
-        mode: WorkflowGraphMode,
-        language: str | None = None,
-        count: int = 4,
-        model_instance: ModelInstance | None = None,
-    ) -> list[str]:
-        """Propose short, buildable example instructions for the workflow generator.
-
-        Runs BEFORE the user picks a model, so it uses the tenant's DEFAULT LLM
-        only. `session` must be scoped to `tenant_id`; a supplied model instance
-        must already be resolved for that tenant. When omitted, the tenant's default
-        model is resolved here. Suggestions are a soft enhancement, never a blocker:
-        every failure path (no default model, KB / tool lookup error, LLM error,
-        unparseable output) is swallowed and surfaced as an empty list. The method
-        never raises and returns parsed suggestions or an empty list on failure.
-        """
-        count = max(_SUGGESTION_MIN_COUNT, min(count, _SUGGESTION_MAX_COUNT))
-
-        try:
-            if model_instance is None:
-                model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
-                    tenant_id=tenant_id,
-                    model_type=ModelType.LLM,
-                )
-        except Exception:
-            logger.info("Workflow instruction suggestions: no default model for tenant %s", tenant_id)
-            return []
-
-        context_block = cls._build_suggestion_context(tenant_id, session=session)
-        app_type_label = (
-            "Workflow — single-shot automation"
-            if mode == WorkflowGraphMode.WORKFLOW
-            else "Chatflow — conversational multi-turn"
-        )
-
-        user_lines = [
-            f"App type: {app_type_label}",
-            context_block,
-            f"Return exactly {count} distinct ideas as a JSON array of strings.",
-        ]
-        if language:
-            user_lines.append(f"Write every idea in this language: {language}.")
-        user_prompt = "\n".join(line for line in user_lines if line)
-
-        prompt_messages: list[PromptMessage] = [
-            SystemPromptMessage(content=_SUGGESTION_SYSTEM_PROMPT),
-            UserPromptMessage(content=user_prompt),
-        ]
-
-        try:
-            response: LLMResult = model_instance.invoke_llm(
-                prompt_messages=prompt_messages,
-                model_parameters={"max_tokens": _SUGGESTION_MAX_TOKENS, "temperature": _SUGGESTION_TEMPERATURE},
-                stream=False,
-            )
-        except Exception:
-            logger.exception("Workflow instruction suggestions: LLM invocation failed")
-            return []
-
-        raw_suggestions = _parse_string_list(response.message.get_text_content() or "")
-
-        # Strip whitespace + surrounding quotes, drop empties, dedupe
-        # case-insensitively (preserving first-seen casing), cap to ``count``.
-        cleaned: list[str] = []
-        seen: set[str] = set()
-        for item in raw_suggestions:
-            idea = item.strip().strip("\"'").strip()
-            if not idea:
-                continue
-            key = idea.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            cleaned.append(idea)
-            if len(cleaned) >= count:
-                break
-        return cleaned
-
-    @classmethod
     def improve_workflow_instruction(
         cls,
         tenant_id: str,
@@ -447,45 +306,6 @@ class LLMGenerator:
         if not improved or improved == original or len(improved) < len(original):
             return ""
         return improved
-
-    @staticmethod
-    def _build_suggestion_context(tenant_id: str, *, session: Session) -> str:
-        """Assemble optional grounding context from the supplied database session.
-
-        Precondition: session is the database session for this tenant lookup.
-        Postcondition: returns available context, or an empty string if unavailable;
-        failures in either optional section are isolated from the other section.
-        """
-        sections: list[str] = []
-
-        try:
-            from models.dataset import Dataset
-
-            names = session.scalars(
-                select(Dataset.name)
-                .where(Dataset.tenant_id == tenant_id)
-                .order_by(Dataset.created_at.desc())
-                .limit(_SUGGESTION_KB_LIMIT)
-            ).all()
-            kb_names = [name for name in names if name]
-            if kb_names:
-                sections.append("Knowledge bases:\n" + "\n".join(f"- {name}" for name in kb_names))
-        except Exception:
-            logger.info("Workflow instruction suggestions: failed to load knowledge bases", exc_info=True)
-
-        try:
-            from core.workflow.generator.tool_catalogue import build_tool_catalogue, format_tool_catalogue
-
-            tool_text = format_tool_catalogue(build_tool_catalogue(tenant_id))
-            if tool_text:
-                sample = "\n".join(tool_text.splitlines()[:_SUGGESTION_TOOL_SAMPLE_LINES])
-                sections.append("Installed tools:\n" + sample)
-        except Exception:
-            logger.info("Workflow instruction suggestions: failed to load tool catalogue", exc_info=True)
-
-        if not sections:
-            return ""
-        return "\n\n".join(sections) + "\n\n"
 
     @classmethod
     @with_credit_usage_created_by(CreditUsageCreatedBy.RULE_CONFIG)
