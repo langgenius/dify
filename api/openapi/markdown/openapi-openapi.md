@@ -3663,7 +3663,7 @@ A chat run against an advanced-chat (chatflow) app, which can also pin a workflo
 | auto_generate_name | boolean, <br>**Default:** true | Let the server name a new conversation | No |
 | conversation_id | string | Continue an existing conversation | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | User message | Yes |
 | workflow_id | string | Pin a published workflow version | No |
 | workspace_id | string | Workspace that owns the app | No |
@@ -3948,7 +3948,7 @@ Request body for POST /workspaces/<workspace_id>/apps/imports.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| files | object | The app folder from export.console_app.package, edited; app.yaml at its root | Yes |
+| files | object | The folder this app or Agent was exported as, edited; app.yaml at its root | Yes |
 
 #### AppInfo
 
@@ -4095,7 +4095,7 @@ Button styles for user actions.
 | auto_generate_name | boolean, <br>**Default:** true | Let the server name a new conversation | No |
 | conversation_id | string | Continue an existing conversation | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | User message | Yes |
 | workspace_id | string | Workspace that owns the app | No |
 
@@ -4159,7 +4159,7 @@ Button styles for user actions.
 | ---- | ---- | ----------- | -------- |
 | attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | query | string | Prompt text; most completion apps take their input through `inputs` | No |
 | workspace_id | string | Workspace that owns the app | No |
 
@@ -4577,7 +4577,7 @@ Chunking shape of a document.
 | ---- | ---- | ----------- | -------- |
 | attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | workspace_id | string | Workspace that owns the app | No |
 
 #### DslCheckPayload
@@ -6750,7 +6750,7 @@ Page of published versions, newest first; there is no total, `hints` carries the
 | ---- | ---- | ----------- | -------- |
 | attachments | [ string ] | Files attached to the run itself (the app's `sys.files`), not to a variable | No |
 | files | object | Files keyed by the app's file variable name; each becomes that variable's value. Give a list for a file-list variable | No |
-| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
+| inputs | object | Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both. | No |
 | workflow_id | string | Pin a published workflow version | No |
 | workspace_id | string | Workspace that owns the app | No |
 

@@ -4,7 +4,7 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
 
 ## How to plan
 
-1. Turn each spec step into nodes. Use only node types `difyctl get node_type` lists. Read each type's schema, defaults and `version` with `difyctl describe node_type --node-type <type>`.
+1. Turn each spec step into nodes. Use only node types `difyctl get node_type` lists. [steps.md](steps.md) has a working example and each type's outputs. Read a type's schema and `version` with `difyctl describe node_type --node-type <type>`.
 2. Settle every config in full, so the build only changes format:
    - LLM: model, prompt text and outputs.
    - If-else: conditions, and where each branch goes.
@@ -17,7 +17,7 @@ Start only when the human has approved `spec.md`. The plan phase ends when the h
 3. Draw the node-level Mermaid graph with real node ids, every edge, and a label on every branch.
 4. Cut the build into slices. Each slice is small and connected, and imports and runs on its own. Slice 1 is the skeleton: start → end (Chatflow: start → answer; set the starter `llm` node's model or remove it and rewrite `answer`) with the final inputs and outputs.
 5. Map the tests: a `difyctl test node <mode>` call with inputs for each new node, and a full draft run (`difyctl test console_app <mode>`) at the end of each slice on the cases it can pass. `build-workflow.md` says what `<mode>` is.
-6. Check coverage. Every requirement maps to a node and a test. Every resource is confirmed, and each chosen plugin is installed and configured. An open resource blocks approval.
+6. Check coverage. Every requirement maps to a node and a test. Every resource is confirmed, and each chosen plugin is installed and configured. `configured: true` only says a key is saved, not that it works: test the tool in the first slice that has it. An open resource blocks approval.
 7. Ask the human to review the plan, and to choose how to build:
    - you build it alone; or
    - one fresh subagent per slice, one after another, given the slice text, the file paths and the `app_id`. A reviewer subagent checks each slice. Never run two on one app at once: each import replaces the whole draft.

@@ -18,7 +18,9 @@ Use this path when the app already exists. It reuses the four phases.
    difyctl get console_app version --app-id <app_id> --json
    ```
 
-   Note the `id` of the row with `current: true`: that is the live version, the one to go back to. If the draft differs from it, show the human the difference and ask which one to start from. If the human picks live, copy that version into the draft. This replaces the draft:
+   If the app was never published, there is no version to go back to, and the first publish makes the whole app live. Tell the human.
+
+   Otherwise note the `id` of the row with `current: true`: that is the live version, the one to go back to. If the draft differs from it, show the human the difference and ask which one to start from. If the human picks live, copy that version into the draft. This replaces the draft:
 
    ```bash
    difyctl restore console_app version --app-id <app_id> --version-id <version_id> --json
@@ -26,7 +28,7 @@ Use this path when the app already exists. It reuses the four phases.
 
    An Agent's versions can only be compared and restored in Dify.
 
-3. Export the draft twice: `before/` stays untouched, so you can go back to it, and `app/` is the one you edit.
+3. Export the draft twice: `before/` stays untouched, so you can go back to it, and `app/` is the one you edit. If you already have `app/` from building it, export only `before/` and check `app/`: with an empty `changes` it is up to date; otherwise export into a new folder.
 
    ```bash
    difyctl export console_app package --app-id <app_id> --into difyctl/<app-slug>/before --json
@@ -34,8 +36,9 @@ Use this path when the app already exists. It reuses the four phases.
    ```
 
 4. If `difyctl/<app-slug>/` has no `spec.md`, the app was built elsewhere. Rebuild a baseline spec from the folder: the graph, the requirements you can infer, the inputs and outputs. The human confirms it.
-5. Write the change as a "Change" section in the spec: new, changed and removed requirements and cases. Existing cases become regression cases.
-6. Plan only what changes, in slices as usual, and build as in [build.md](build.md).
-7. At the end, run every old case again. Then hand over as usual.
+5. Run the draft once on an existing case before you edit, so you can tell an old fault from a new one. Report an old fault; don't fix it unasked.
+6. Write the change as a "Change" section in the spec: new, changed and removed requirements and cases. Existing cases become regression cases.
+7. Plan only what changes, in slices as usual, and build as in [build.md](build.md).
+8. At the end, run every old case again. Then hand over as usual.
 
 To undo the change before publishing, import `before/`. To undo it after publishing a Workflow or Chatflow, restore the old live version and publish again, with the human's yes.

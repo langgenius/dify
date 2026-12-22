@@ -17,6 +17,7 @@ from services.app.package_folder import (
     FolderProblem,
     complete_folder,
     dump_yaml,
+    folder_changes,
     folder_of_package,
     package_of_folder,
     unconnected_agent_settings,
@@ -37,6 +38,7 @@ from services.app.workflow_folder import StepToolDefaults, StepTools, WorkflowFo
 from services.app_in_place import SavedApp
 from services.app_package_service import AppPackageService
 from services.entities.app_entities import AppExportOptions
+from services.entities.dsl_entities import DslImportWarning
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
@@ -1168,3 +1170,44 @@ def test_a_tool_id_of_another_type_is_left_for_the_reader_to_refuse() -> None:
     sent = with_hidden_agent_settings(_folder(soul=_soul_with({"id": ["cli-1"], "name": "search"})), saved)
 
     assert _helper_soul(sent)["tools"] == {"cli_tools": [{"id": ["cli-1"], "name": "search"}]}
+
+
+def test_what_an_agent_step_leaves_out_beside_its_settings_is_kept_and_reads_as_no_change() -> None:
+    saved = _folder()
+    document = yaml.safe_load(saved[APP_FILE])
+    document["agent_packages"]["helper"] |= {
+        "metadata": {"name": "Helper", "description": "Answers returns", "role": "Support", "icon": None},
+        "omitted_assets": [],
+        "schema_version": 1,
+    }
+    saved = {**saved, APP_FILE: dump_yaml(document)}
+    package = document["agent_packages"]["helper"]
+    written = {"metadata": {"name": "Helper"}, "soul": package["soul"]}
+    document["agent_packages"]["helper"] = written
+    renamed = {**document, "agent_packages": {"helper": {**written, "metadata": {"name": "Returns"}}}}
+
+    same = with_hidden_agent_settings({**saved, APP_FILE: dump_yaml(document)}, saved)
+    other = with_hidden_agent_settings({**saved, APP_FILE: dump_yaml(renamed)}, saved)
+
+    assert folder_changes(saved, same) == []
+    assert yaml.safe_load(other[APP_FILE])["agent_packages"]["helper"]["metadata"] == {
+        "name": "Returns",
+        "description": "Answers returns",
+        "role": "Support",
+        "icon": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        ("agent_tool_authorization_required", False),
+        ("agent_secret_required", False),
+        ("agent_knowledge_unresolved", True),
+        ("a_code_of_a_later_version", True),
+    ],
+)
+def test_a_save_repeats_no_warning_the_check_already_gave(code: str, said: bool) -> None:
+    warnings = FolderIssue.of_warnings([DslImportWarning(code=code, path="app", message="Left to do")])
+
+    assert [issue.message for issue in warnings] == (["Left to do"] if said else [])

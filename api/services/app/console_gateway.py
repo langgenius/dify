@@ -557,7 +557,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.commit()
         return PackageSave(
             error=result.error if result.status in _DISCARDED_IMPORT_STATUSES else None,
-            warnings=tuple(FolderIssue.of_warning(warning) for warning in result.warnings),
+            warnings=FolderIssue.of_warnings(result.warnings),
         )
 
     @staticmethod

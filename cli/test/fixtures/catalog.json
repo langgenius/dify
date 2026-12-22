@@ -210,7 +210,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -338,7 +338,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -432,7 +432,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -928,7 +928,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -1043,7 +1043,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local file in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -2833,7 +2833,7 @@
                 }
               ]
             },
-            "description": "The app folder from export.console_app.package, edited; app.yaml at its root",
+            "description": "The folder this app or Agent was exported as, edited; app.yaml at its root",
             "title": "Files",
             "type": "object"
           }
@@ -2874,7 +2874,7 @@
                 }
               ]
             },
-            "description": "The app folder from export.console_app.package, edited; app.yaml at its root",
+            "description": "The folder this app or Agent was exported as, edited; app.yaml at its root",
             "title": "Files",
             "type": "object"
           }
@@ -2915,7 +2915,7 @@
                 }
               ]
             },
-            "description": "The app folder from export.console_app.package, edited; app.yaml at its root",
+            "description": "The folder this app or Agent was exported as, edited; app.yaml at its root",
             "title": "Files",
             "type": "object"
           }
@@ -2956,7 +2956,7 @@
                 }
               ]
             },
-            "description": "The app folder from export.console_app.package, edited; app.yaml at its root",
+            "description": "The folder this app or Agent was exported as, edited; app.yaml at its root",
             "title": "Files",
             "type": "object"
           }
@@ -3226,7 +3226,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -3341,7 +3341,7 @@
           },
           "inputs": {
             "additionalProperties": true,
-            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
+            "description": "Variables declared by the app. The exact shape is per app: read `input_schema` from describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify file mapping (remote url or upload id) here, or a local path in `files`, not both.",
             "title": "Inputs",
             "type": "object"
           },
@@ -3416,6 +3416,66 @@
       "method": "POST",
       "path": "/openapi/v1/apps/{app_id}/draft/agent:run",
       "summary": "Test-run the draft of a standalone Agent; streams message events. Without a conversation_id it replaces your preview conversation in the console"
+    },
+    "describe.webapp.workflow": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"]
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp/workflow",
+      "summary": "A workflow app's web app: on or off, its URL token and page settings"
+    },
+    "describe.webapp.advanced_chat": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"]
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp/advanced-chat",
+      "summary": "An advanced-chat app's web app: on or off, its URL token and page settings"
+    },
+    "describe.webapp.agent": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"]
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webapp/agent",
+      "summary": "An agent app's web app: on or off, its URL token and page settings"
     }
   }
 }

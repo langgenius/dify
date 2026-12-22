@@ -29,5 +29,6 @@ The build pages write difyctl commands. Over these tools, each command is one op
 - Pass `workspace_id` wherever an operation takes it. difyctl fills it in for you; these tools do not.
 - A local path goes into the file field as in Files. An app's file variable goes under `files`, not `inputs`.
 - `--into <folder>` is `save_as` with a zip path that does not exist yet. Unpack the zip into a new folder yourself.
-- To check a folder, pass `{"folder": "<path>"}`. To import it, zip the folder's contents, with `app.yaml` at the root of the zip, and pass `{"folder_zip": "<path>", "sha256": "<value>"}`. Make a new zip after every edit.
+- To check a folder, pass `{"folder": "<path>"}` and run the answer's command.
+- To import a folder, start the same way with `{"folder": "<path>"}`. The first answer is a line that zips it and prints a `folder_zip` and its `sha256`. Call again with those two values, then run the command you get. Do both again after every edit, and delete the zips at the end.
 - Runs and tests have the same names on both sides: `difyctl test console_app workflow` is `test.console_app.workflow`. Each answers a job (see Runs).

@@ -204,7 +204,7 @@ class RosterAgentFolder(FolderKind):
             return PackageSave(error=error.description or str(error), warnings=())
         except AgentAppNameConflictError:
             return PackageSave(error="Another Agent is already using this name", warnings=())
-        return PackageSave(error=None, warnings=tuple(FolderIssue.of_warning(warning) for warning in warnings))
+        return PackageSave(error=None, warnings=FolderIssue.of_warnings(warnings))
 
 
 def _identity(folder: Folder) -> list[object]:

@@ -633,7 +633,7 @@ class AppModeMismatch(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.APP_MODE_MISMATCH
     description = "This op does not serve apps of this mode."
-    hint = "describe.console_app shows the app's mode."
+    hint = "describe.console_app shows the app's mode. A standalone Agent has its own ops, named roster_agent."
 
 
 class ServiceApiDisabled(OpenApiError):  # noqa: N818

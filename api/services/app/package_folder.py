@@ -408,8 +408,15 @@ class _FolderForm:
         return []
 
     def with_kept_parts(self, package: dict[str, Any], saved: Mapping[str, Any]) -> dict[str, Any]:
-        """An Agent's sent package with the parts beside its settings that leaving out does not remove."""
-        return package
+        """An Agent's sent package with the parts beside its settings that leaving out does not remove.
+
+        Shared skills are not one of them: here an Agent's list of them may be dropped.
+        """
+        kept = {key: value for key, value in saved.items() if key != _WORKSPACE_SKILLS_KEY}
+        sent = {**kept, **package}
+        if not isinstance(sent.get(_METADATA_KEY), dict):
+            return sent
+        return {**sent, _METADATA_KEY: {**_mapping(saved.get(_METADATA_KEY)), **sent[_METADATA_KEY]}}
 
     def subjects(self, name: str, package: object) -> dict[tuple[str, ...], _Subject]:
         """What a person would name in an Agent's package."""

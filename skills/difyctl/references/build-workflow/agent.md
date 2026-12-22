@@ -27,12 +27,13 @@ agent_packages:
 
 - `package_ref` is the name under `agent_packages`, and the folder name under `agents/`. Never rename it.
 - `agent_task` says what to do in this run. `soul.prompt.system_prompt` says who the Agent is.
+- In a run the Agent sees `{{#…#}}` as written, with the values listed beside the task. That is not a broken reference.
 - Later steps read its reply as `{{#writer.text#}}`.
 - A step with `binding_type: roster_agent` uses a standalone Agent. Leave the binding as it is, and change that Agent in its own folder.
 
 ## Settings under `soul`
 
-Write only the ones you need.
+Write only the ones you need. An export shows many more, such as `human`, `sandbox`, `memory` and `misc_legacy`: leave them as they are. A new standalone Agent already has a model.
 
 ```yaml
 prompt:
@@ -60,6 +61,7 @@ config_files: [{ name: prices.csv }]
 - **Knowledge base:** ids come from `difyctl get knowledge_base`.
 - **Skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both.
 - **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both.
+- Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. The check warns when the name does not exist.
 - **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills.
 - A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.
 
@@ -67,4 +69,6 @@ config_files: [{ name: prices.csv }]
 
 `difyctl test roster_agent --app-id <app_id> --query "<message>" --json` runs the draft of a standalone Agent. It replaces the human's own preview chat in Dify; to continue a test, pass the answer's `conversation_id`.
 
-`agent_preview_unavailable` means this Dify edition can't test a standalone Agent's draft. Then the first real test is after publishing. Tell the human before you ask for the yes to publish.
+`agent_preview_unavailable` means this Dify edition can't test a standalone Agent's draft. Then check and import every slice, and tick it without a run. The first real test is after publishing: tell the human before you ask for the yes to publish, then run every case on the live Agent.
+
+An Agent's answer has no `run_id`. Record its `message_id`.

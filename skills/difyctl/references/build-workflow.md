@@ -24,7 +24,7 @@ An Agent can also be one step of a Workflow or Chatflow. It is then part of that
 - Nothing goes live without the human's yes. Exception: an Agent's name, icon and description change as soon as you import.
 - **Report problems; never work around them.** When something blocks the agreed design, stop and tell the human what you found and the options. Examples: a tool that isn't configured, a missing credential or plugin, a requirement a node can't meet, a check you can't pass. Never swap in a substitute on your own: an HTTP Request or Code node in place of a tool, prompt text in place of a knowledge base, a dropped or weakened requirement.
 - **Every change from the approved spec or plan needs the human's yes before you build it.** List each one: what changes, why, and what it costs. "Use defaults" or "go" approves only the options you already showed with your recommendation. It never approves a substitute you didn't show.
-- **Prefer an existing tool; the human picks.** For each outside service or model, rank the options: an installed and configured tool, then an official or partner plugin, then a workflow tool. HTTP Request or Code comes last. A missing key is not a reason to pick HTTP Request or Code: ask the human to add it in Dify.
+- **Prefer an existing tool; the human picks.** For each outside service or model, rank the options: an installed and configured tool, then an official or partner plugin, then a workflow tool. HTTP Request or Code comes last (a Code node for a small local calculation is fine). A missing key is not a reason to pick HTTP Request or Code: ask the human to add it in Dify.
 
 ## Read next
 
@@ -34,6 +34,7 @@ An Agent can also be one step of a Workflow or Chatflow. It is then part of that
 - [`build-workflow/build.md`](build-workflow/build.md): read in the build phase.
 - [`build-workflow/handover.md`](build-workflow/handover.md): read when the build is done.
 - [`build-workflow/folder.md`](build-workflow/folder.md): read before you edit the folder or read a check answer.
+- [`build-workflow/steps.md`](build-workflow/steps.md): read before you write steps: a working example, connections, tools and outputs.
 - [`build-workflow/agent.md`](build-workflow/agent.md): read when the app is an Agent or has an Agent step.
 - Read [`plugins.md`](plugins.md) in the spec phase to find tools, models and knowledge bases, and when a plugin, model, tool or credential is missing.
 

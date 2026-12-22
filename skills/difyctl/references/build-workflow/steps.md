@@ -1,0 +1,116 @@
+# Steps and connections
+
+## Contents
+
+- [Example](#example)
+- [Fields](#fields)
+- [What each step gives](#what-each-step-gives)
+- [Branches](#branches)
+- [Tool step](#tool-step)
+
+## Example
+
+They are under `workflow.graph` in `app.yaml`. This Workflow runs as it is written here, once the model is one of yours:
+
+```yaml
+nodes:
+  - id: start
+    data:
+      {
+        type: start,
+        title: Start,
+        variables: [{ variable: ticket, label: Ticket, type: paragraph, required: true }],
+      }
+  - id: is_refund
+    data:
+      type: if-else
+      title: Is it a refund?
+      cases:
+        - case_id: refund
+          logical_operator: and
+          conditions:
+            [{ variable_selector: [start, ticket], comparison_operator: contains, value: refund }]
+  - id: reply
+    data:
+      type: llm
+      title: Reply
+      model:
+        { provider: langgenius/openai/openai, name: <model>, mode: chat, completion_params: {} }
+      prompt_template: [{ role: user, text: 'Reply briefly to: {{#start.ticket#}}' }]
+  - id: fixed
+    data:
+      {
+        type: template-transform,
+        title: Fixed text,
+        template: We will get back to you,
+        variables: [],
+      }
+  - id: joined
+    data:
+      {
+        type: variable-aggregator,
+        title: Joined,
+        output_type: string,
+        variables: [[reply, text], [fixed, output]],
+      }
+  - id: end
+    data:
+      { type: end, title: End, outputs: [{ variable: reply, value_selector: [joined, output] }] }
+edges:
+  - { source: start, target: is_refund }
+  - { source: is_refund, sourceHandle: refund, target: reply }
+  - { source: is_refund, sourceHandle: 'false', target: fixed }
+  - { source: reply, target: joined }
+  - { source: fixed, target: joined }
+  - { source: joined, target: end }
+```
+
+A new Workflow is empty. A new Chatflow is `start` → `llm` (no model yet) → `answer` (`{{#llm.text#}}`). In a Chatflow the user's message is `{{#sys.query#}}`, or `[sys, query]` in a selector, and each branch can end in its own `answer` step.
+
+## Fields
+
+- `difyctl describe node_type --node-type <type>` gives a step type's fields and its `version`. Follow its `schema`, not the names in `default_config`. A field it calls required can still be left out when it has a default: the check says what is really missing.
+- Read another step's output as `{{#<node_id>.<var>#}}` in text, and `[<node_id>, <var>]` in a selector.
+- An LLM step's `model` is the `node_model` of a row from `difyctl get model --model-type llm`, as the plan names it.
+- To get structured output from an LLM step, write `structured_output_enabled: true` next to `structured_output`. The schema calls it `structured_output_switch_on`; the server accepts both, but the console reads only `structured_output_enabled`.
+- A knowledge-retrieval step starts from a row's `node_data` in `difyctl get knowledge_base`.
+- `contains` in an if-else is case sensitive. An if-else can't test the length of a text: use a small `code` step for that.
+- End output names must be unique across all End steps.
+- Don't use `datasource` or `knowledge-index` steps. They belong to knowledge pipelines.
+
+## What each step gives
+
+| Type                                                     | Outputs                                   |
+| -------------------------------------------------------- | ----------------------------------------- |
+| `start`                                                  | its variables                             |
+| `llm`, `agent`, `document-extractor`                     | `text`                                    |
+| `template-transform`, `variable-aggregator`, `iteration` | `output`                                  |
+| `code`                                                   | the names in its `outputs`                |
+| `question-classifier`                                    | `class_name`, `class_id`                  |
+| `knowledge-retrieval`                                    | `result`                                  |
+| `http-request`                                           | `body`, `status_code`, `headers`, `files` |
+| `list-operator`                                          | `result`, `first_record`, `last_record`   |
+| `tool`                                                   | `outputs` in `difyctl describe tool`      |
+
+## Branches
+
+An edge from a step with branches needs `sourceHandle`:
+
+- if-else: the case's `case_id`, or `'false'` for else;
+- question classifier: the class's `id`;
+- human input: the `user_actions` id, or `__timeout`;
+- a step with `error_strategy: fail-branch`: `fail-branch` for the failure.
+
+Give every branch an edge, including `'false'` and `__timeout`.
+
+A question classifier also reports `succeeded` when the model's answer was useless; it can then fall on the first class. In a test, read which class it chose.
+
+## Tool step
+
+```bash
+difyctl describe tool --provider <provider> --name <tool> --json
+```
+
+- Copy the answer's `step` into the step's `data`. Fill every `null`. Keep the inputs you need and leave out the rest.
+- Every value is `{type, value}`: `{type: constant, value: 5}`, `{type: mixed, value: "{{#node_id.var#}}"}`, or `{type: variable, value: [node_id, var]}`.
+- **Read the tool's output in a test, not only the status.** Some tools return their own error, such as a refused API key, as normal text. The step then says `succeeded`, its `fail-branch` never runs, and the release check says ready.

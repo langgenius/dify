@@ -437,8 +437,8 @@ class RunPayloadBase(BaseModel):
         default_factory=dict,
         description=(
             "Variables declared by the app. The exact shape is per app: read `input_schema` from "
-            "describe.console_app. A file variable takes a Dify file mapping (remote url or upload id) here, "
-            "or a local path in `files`, not both."
+            "describe.console_app, or describe.roster_agent for a standalone Agent. A file variable takes a Dify "
+            "file mapping (remote url or upload id) here, or a local path in `files`, not both."
         ),
     )
     files: UploadParts | None = Field(
@@ -779,9 +779,7 @@ class DslCheckResponse(Hinted):
 class AppFolderPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    files: UploadParts = Field(
-        description="The app folder from export.console_app.package, edited; app.yaml at its root"
-    )
+    files: UploadParts = Field(description="The folder this app or Agent was exported as, edited; app.yaml at its root")
 
 
 class FolderChangeRow(BaseModel):

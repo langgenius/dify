@@ -265,7 +265,8 @@ def unconnected_issues(unconnected: Mapping[str, Sequence[str]]) -> list[FolderI
         _issue(
             FolderIssueCode.NEEDS_CONNECTING,
             f"Agent {agent!r}: {', '.join(settings)} is new or changed, so it has no account, secret value or "
-            "approval. If it needs one, a person sets it in Dify",
+            "approval of its own. A tool without one uses the workspace's default account, if there is one. "
+            "Anything else a person sets in Dify",
         )
         for agent, settings in unconnected.items()
     ]

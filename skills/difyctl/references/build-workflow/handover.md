@@ -9,7 +9,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
    difyctl check console_app release --app-id <app_id> --json
    ```
 
-   Fix every item in `issues`. If `tested` fails, run the draft again. Go on only when `ready` is true.
+   Fix every item in `issues`. If `tested` fails, run the draft again. Go on only when `ready` is true. It means the last test ended without an error; it does not read the outputs. A tool that returned an error as text is a fault: tell the human before you ask to publish.
 
 3. Stop at the human gate. Show in plain words: the `changes` against the published version, the `checks`, the acceptance results, the "Changes during build" list, and anything still open.
 4. On a yes, publish. Show any `warning` in the result. Then confirm the row whose `id` is the result's `version_id` shows `current: true`:
@@ -20,7 +20,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
    ```
 
 5. Settle access. A new app starts with the web app and the Service API on. Ask the human about each one. `--enabled=false` turns a setting off.
-   - Web app. When it stays on, give the human the `url` from the result.
+   - Web app. When it stays on, give the human the `url` from `difyctl describe webapp <mode> --app-id <app_id>`. To change it:
 
      ```bash
      difyctl set webapp <mode> --app-id <app_id> --enabled --json
@@ -32,7 +32,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
      difyctl set service_api --app-id <app_id> --enabled --json
      ```
 
-   - Who may open the web app (Enterprise). A new app starts `private`: only people picked in the Dify console can open it. Tell the human before you change it, because difyctl can't set it back to `private`. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
+   - Who may open the web app. `webapp_access_requires_ee` means this Dify is not Enterprise: skip this. On Enterprise, a new app starts `private`: only people picked in the Dify console can open it. Tell the human before you change it, because difyctl can't set it back to `private`. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
 
      ```bash
      difyctl set webapp_access --app-id <app_id> --access-mode <access_mode> --json
@@ -57,5 +57,6 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
   difyctl publish roster_agent --app-id <app_id> --version-note "<what changed>" --json
   ```
 
-- Step 5: use `difyctl set webapp agent`, `difyctl set service_api agent` and `difyctl set webapp_access agent` with the same flags.
+- Step 4: there is no version list. The publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `published: true`. An Agent's first publish is version 2.
+- Step 5: use `difyctl describe webapp agent`, `difyctl set webapp agent`, `difyctl set service_api agent` and `difyctl set webapp_access agent` with the same flags.
 - Step 6: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`. To continue the conversation, pass its `conversation_id`.

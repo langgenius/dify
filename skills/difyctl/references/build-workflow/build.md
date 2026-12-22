@@ -17,7 +17,7 @@ Build this one app; never make copies.
 
 ## Each slice
 
-1. Edit the files for this slice from the plan. Make no new decisions. Read [folder.md](folder.md), and [agent.md](agent.md) for an Agent.
+1. Edit the files for this slice from the plan. Make no new decisions. Read [folder.md](folder.md), [steps.md](steps.md) for steps, and [agent.md](agent.md) for an Agent.
 2. Check the folder. Fix every `error` and check again until `valid` is true. Read `changes` and every `warning` as [folder.md](folder.md) says.
 
    ```bash
@@ -34,13 +34,13 @@ Build this one app; never make copies.
 
 For a standalone Agent, test as [agent.md](agent.md) says, then go to step 6.
 
-4. Test each new node alone. It reuses the last full run's values; override them with `--inputs`. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, the input's own name (such as `text`) in a Code or Template node. A wrong key is refused with the list of right ones; a server before 1.22 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
+4. Test each new node alone. It reuses the last full run's values; override them with `--inputs`. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, a selector or a tool input, the input's own name (such as `text`) in a Code or Template node. A wrong key is refused with the list of right ones; a server before 1.22 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json
    ```
 
-5. Run the whole draft on the slice's acceptance cases; check each by its check type. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
+5. Run the whole draft on the slice's acceptance cases; check each by its check type. Read the outputs and which branch ran (`difyctl get run node`), not only the status. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
 
    ```bash
    difyctl test console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json
