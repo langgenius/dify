@@ -246,7 +246,11 @@ def test_stop_unconfirmed_retains_claim_until_authoritative_reconciliation(call_
     assert api.offer_result(scope, receipt.call_id) is None
 
 
-def test_workspace_fifo_and_single_permit_with_independent_postgres_workers(call_engine: Engine) -> None:
+@pytest.mark.parametrize("uncertain", [None, CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED])
+# spec: agent-v2-conversation-runtime/release-capacity-on-uncertain-outcomes
+def test_workspace_fifo_and_single_permit_with_independent_postgres_workers(
+    call_engine: Engine, uncertain: CallStatus | None
+) -> None:
     """The shared workspace row orders real transactions across different Parent owners."""
     sessions = sessionmaker(bind=call_engine)
     with sessions.begin() as session:
@@ -257,11 +261,26 @@ def test_workspace_fifo_and_single_permit_with_independent_postgres_workers(call
 
     def service(engine: Engine) -> AgentCallService:
         return AgentCallService(
-            SqlAlchemyAgentCallRepository(sessionmaker(bind=engine), dispatch_limits=lambda _: DispatchLimits(1)),
+            SqlAlchemyAgentCallRepository(
+                sessionmaker(bind=engine), dispatch_limits=lambda _: DispatchLimits(1, frozenset(TargetKind))
+            ),
             probe.Policy(),
         )
 
     api = service(call_engine)
+    if uncertain is not None:
+        # Two independent App workers will compete for the Workflow's newly released slot.
+        owner = replace(probe.scope_for(ParentSurface.WORKFLOW), tenant_id=tenant_id)
+        api.register_parent(ParentRegistration(owner, datetime.now(UTC) + timedelta(minutes=5)))
+        lost = api.admit(owner, AdmissionRequest(probe.uid(), Target(TargetKind.EXTERNAL, probe.uid()), "task"))
+        permit = api.dispatch(owner, lost.call_id)
+        assert permit is not None
+        if uncertain == CallStatus.STOP_UNCONFIRMED:
+            api.request_stop(owner, lost.call_id)
+        api.record_uncertain(owner, lost.call_id, permit.dispatch_token, "receipt_lost")
+        assert api.get_call(owner, lost.call_id).status == uncertain
+        assert api.dispatch(owner, lost.call_id) is None
+
     scopes = [
         replace(probe.scope_for(ParentSurface.AGENT_APP), tenant_id=tenant_id),
         replace(probe.scope_for(ParentSurface.AGENT_APP), tenant_id=tenant_id),

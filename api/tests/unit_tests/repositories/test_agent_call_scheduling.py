@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from models.account import Tenant
-from models.agent_call import AgentCall
+from models.agent_call import AgentCall, AgentCallContext
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.scheduling import SqlAlchemyNativeCallScheduling
 from services.agent_calls.contracts import (
@@ -26,7 +27,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
-from services.agent_calls.scheduling import ROOT_CALL_LIMIT, DispatchLimits
+from services.agent_calls.scheduling import ROOT_CALL_LIMIT, TERMINAL_GRACE, DispatchLimits
 from services.agent_calls.service import AgentCallService
 from tests.e2e_tests.agent_calls.durable_postgres_probe import Policy
 
@@ -112,7 +113,7 @@ def scheduling(sqlite_session_factory: sessionmaker[Session]) -> _Scheduling:
     repository = SqlAlchemyAgentCallRepository(
         sqlite_session_factory,
         clock=clock,
-        dispatch_limits=lambda _: DispatchLimits(1),
+        dispatch_limits=lambda _: DispatchLimits(1, frozenset(TargetKind)),
         call_timeout=_CALL,
         submission_lease=_SUBMIT,
         retry_interval=_RETRY,
@@ -142,7 +143,9 @@ def test_older_eligible_call_claims_capacity_before_a_newer_worker(scheduling: _
     assert scheduling.api.get_call(first, a.call_id).output_data == "saved"
 
 
-def test_full_workspace_has_one_sponsored_slot_per_owning_call(scheduling: _Scheduling) -> None:
+@pytest.mark.parametrize("outcome", [CallStatus.SUCCEEDED, CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED])
+# spec: agent-v2-conversation-runtime/release-capacity-on-uncertain-outcomes
+def test_full_workspace_has_one_sponsored_slot_per_owning_call(scheduling: _Scheduling, outcome: CallStatus) -> None:
     root, other = scheduling.parent(), scheduling.parent()
     a = scheduling.admit(root, "a")
     primary = scheduling.api.dispatch(root, a.call_id)
@@ -158,7 +161,13 @@ def test_full_workspace_has_one_sponsored_slot_per_owning_call(scheduling: _Sche
     assert scheduling.api.dispatch(nested, second.call_id) is None
     with scheduling.sessions() as session:
         assert session.get_one(AgentCall, first.call_id).capacity_parent_call_id == a.call_id
-    scheduling.finish(nested, borrowed)
+    if outcome == CallStatus.SUCCEEDED:
+        scheduling.finish(nested, borrowed)
+    else:
+        if outcome == CallStatus.STOP_UNCONFIRMED:
+            scheduling.api.request_stop(nested, first.call_id)
+        scheduling.api.record_uncertain(nested, first.call_id, borrowed.dispatch_token, "receipt_lost")
+        assert scheduling.api.get_call(nested, first.call_id).status == outcome
     assert scheduling.api.dispatch(nested, second.call_id) is not None
     assert scheduling.api.dispatch(other, independent.call_id) is None
     scheduling.finish(root, primary)
@@ -218,19 +227,75 @@ def test_expired_submission_is_read_only_and_observer_worker_loss_keeps_cursor(s
     assert next_observer.cursor == "8-0"
 
 
-def test_expired_unknown_releases_workspace_capacity_without_new_permit(scheduling: _Scheduling) -> None:
+@pytest.mark.parametrize("status", [CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED])
+# spec: agent-v2-conversation-runtime/release-capacity-on-uncertain-outcomes
+def test_uncertain_external_call_immediately_frees_capacity_but_keeps_its_claim(
+    scheduling: _Scheduling, status: CallStatus
+) -> None:
     first, second = scheduling.parent(), scheduling.parent()
-    a = scheduling.admit(first, "potentially-running")
+    request = AdmissionRequest("external", Target(TargetKind.EXTERNAL, _id()), "task")
+    a = scheduling.api.admit(first, request)
     permit = scheduling.api.dispatch(first, a.call_id)
     assert permit is not None
-    scheduling.api.record_uncertain(first, a.call_id, permit.dispatch_token, "submit_lost")
-    scheduling.clock.now += _CALL - timedelta(seconds=1)
-    b = scheduling.admit(second, "queued-after")
-    assert scheduling.api.dispatch(second, b.call_id) is None
-    scheduling.clock.now += timedelta(minutes=1, seconds=1)
+    if status == CallStatus.STOP_UNCONFIRMED:
+        scheduling.api.request_stop(first, a.call_id)
+    scheduling.api.record_uncertain(first, a.call_id, permit.dispatch_token, "external_submission_unknown")
+
+    b = scheduling.admit(second, "new-native-call")
     assert scheduling.api.dispatch(second, b.call_id) is not None
+    assert scheduling.api.admit(first, request) == a
     assert scheduling.api.dispatch(first, a.call_id) is None
-    assert scheduling.api.get_call(first, a.call_id).status == CallStatus.OUTCOME_UNKNOWN
+    with scheduling.sessions() as session:
+        assert session.get_one(AgentCallContext, a.context_id).active_call_id == a.call_id
+        assert session.get_one(AgentCall, a.call_id).dispatch_token == permit.dispatch_token
+
+    logs = SQLAlchemyAgentCallLogs(scheduling.sessions)
+    (original,) = logs.list_direct((first,), limit=1, after_call_id=None, historical=True).items
+    assert original.status.value == status.value
+    assert original.status_details.lifecycle_status == status
+    assert original.status_details.reason == original.status_details.wait_ended_reason == "external_submission_unknown"
+    assert original.status_details.stop_requested_reason == (
+        "stop_requested" if status == CallStatus.STOP_UNCONFIRMED else None
+    )
+    assert original.status_details.stop_confirmed_at is original.status_details.terminal_at is None
+
+
+# spec: agent-v2-conversation-runtime/release-capacity-on-uncertain-outcomes
+def test_queued_work_retries_normally_and_late_recovery_never_reissues_a_permit(scheduling: _Scheduling) -> None:
+    first, second = scheduling.parent(), scheduling.parent()
+    a = scheduling.admit(first, "unconfirmed")
+    permit = scheduling.api.dispatch(first, a.call_id)
+    assert permit is not None
+    b = scheduling.admit(second, "queued")
+    assert scheduling.api.dispatch(second, b.call_id) is None
+    scheduling.api.record_uncertain(first, a.call_id, permit.dispatch_token, "submit_lost")
+    scheduling.clock.now += _RETRY
+    assert b.call_id in scheduling.scheduler.due(scheduling.clock.now)
+    replacement = scheduling.api.dispatch(second, b.call_id)
+    assert replacement is not None
+
+    scheduling.api.record_started(first, a.call_id, permit.dispatch_token, _id())
+    assert scheduling.api.get_call(first, a.call_id).status == CallStatus.RUNNING
+    assert scheduling.api.dispatch(first, a.call_id) is None
+    scheduling.finish(second, replacement)
+    c = scheduling.admit(second, "still-waiting")
+    assert scheduling.api.dispatch(second, c.call_id) is None
+    scheduling.finish(first, permit)
+    assert scheduling.api.dispatch(second, c.call_id) is not None
+
+
+def test_active_call_keeps_capacity_during_stop_grace(scheduling: _Scheduling) -> None:
+    first, second = scheduling.parent(), scheduling.parent()
+    a = scheduling.admit(first, "running")
+    permit = scheduling.api.dispatch(first, a.call_id)
+    assert permit is not None
+    scheduling.api.record_started(first, a.call_id, permit.dispatch_token, _id())
+    scheduling.api.request_stop(first, a.call_id)
+    scheduling.clock.now += _CALL + TERMINAL_GRACE - timedelta(seconds=1)
+    b = scheduling.admit(second, "wait-for-grace")
+    assert scheduling.api.dispatch(second, b.call_id) is None
+    scheduling.clock.now += timedelta(seconds=1)
+    assert scheduling.api.dispatch(second, b.call_id) is not None
 
 
 def test_finished_sponsor_cannot_extend_a_full_workspace(scheduling: _Scheduling) -> None:
