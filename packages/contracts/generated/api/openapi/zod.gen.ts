@@ -496,6 +496,18 @@ export const zCreateAppPayload = z.object({
 })
 
 /**
+ * CreateRosterAgentPayload
+ */
+export const zCreateRosterAgentPayload = z.object({
+  description: z.string().max(400).nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.enum(['emoji', 'image', 'link']).nullish(),
+  name: z.string().min(1),
+  role: z.string().max(255).nullish(),
+})
+
+/**
  * CreatedAppResponse
  */
 export const zCreatedAppResponse = z.object({
@@ -1136,6 +1148,15 @@ export const zAppPackageImportResponse = z.object({
   savable: z.boolean(),
   saved: z.boolean(),
   valid: z.boolean(),
+})
+
+/**
+ * CreatedRosterAgentResponse
+ */
+export const zCreatedRosterAgentResponse = z.object({
+  app_id: z.string(),
+  hints: z.array(zHint).optional(),
+  name: z.string(),
 })
 
 /**
@@ -2452,6 +2473,23 @@ export const zPublishResponse = z.object({
 })
 
 /**
+ * PublishRosterAgentPayload
+ */
+export const zPublishRosterAgentPayload = z.object({
+  version_note: z.string().nullish(),
+})
+
+/**
+ * PublishRosterAgentResponse
+ */
+export const zPublishRosterAgentResponse = z.object({
+  first_publication: z.boolean(),
+  hints: z.array(zHint).optional(),
+  version: z.int(),
+  version_id: z.string(),
+})
+
+/**
  * ReleaseCheckName
  */
 export const zReleaseCheckName = z.enum(['draft_valid', 'tested'])
@@ -2486,6 +2524,51 @@ export const zRestoreResponse = z.object({
  */
 export const zRevokeResponse = z.object({
   status: z.string(),
+})
+
+/**
+ * RosterAgentListQuery
+ */
+export const zRosterAgentListQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  name: z.string().max(200).nullish(),
+  page: z.int().gte(1).optional().default(1),
+  published: z.boolean().nullish(),
+})
+
+/**
+ * RosterAgentRow
+ */
+export const zRosterAgentRow = z.object({
+  app_id: z.string(),
+  description: z.string(),
+  name: z.string(),
+  published: z.boolean(),
+  role: z.string(),
+  service_api_enabled: z.boolean(),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * RosterAgentDescribeResponse
+ */
+export const zRosterAgentDescribeResponse = z.object({
+  hints: z.array(zHint).optional(),
+  info: zRosterAgentRow,
+  input_schema: z.record(z.string(), z.unknown()).nullish(),
+  parameters: z.record(z.string(), z.unknown()).nullish(),
+})
+
+/**
+ * RosterAgentListResponse
+ */
+export const zRosterAgentListResponse = z.object({
+  data: z.array(zRosterAgentRow),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
 })
 
 /**
@@ -3855,6 +3938,15 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
+export const zGetAppsByAppIdAgentPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Agent description
+ */
+export const zGetAppsByAppIdAgentResponse = zRosterAgentDescribeResponse
+
 export const zGetAppsByAppIdAgentPackagePath = z.object({
   app_id: z.string(),
 })
@@ -3885,6 +3977,17 @@ export const zPostAppsByAppIdAgentPackageImportPath = z.object({
  * The check, and whether the folder was saved
  */
 export const zPostAppsByAppIdAgentPackageImportResponse = zAppPackageImportResponse
+
+export const zPostAppsByAppIdAgentPublishBody = zPublishRosterAgentPayload
+
+export const zPostAppsByAppIdAgentPublishPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Published
+ */
+export const zPostAppsByAppIdAgentPublishResponse = zPublishRosterAgentResponse
 
 export const zPostAppsByAppIdAgentRunBody = zChatRunPayload
 
@@ -4712,6 +4815,33 @@ export const zGetWorkspacesByWorkspaceIdPath = z.object({
  * Workspace detail
  */
 export const zGetWorkspacesByWorkspaceIdResponse = zWorkspaceDetailResponse
+
+export const zGetWorkspacesByWorkspaceIdAgentsPath = z.object({
+  workspace_id: z.string(),
+})
+
+export const zGetWorkspacesByWorkspaceIdAgentsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  name: z.string().max(200).optional(),
+  page: z.int().gte(1).optional().default(1),
+  published: z.boolean().optional(),
+})
+
+/**
+ * Agent list
+ */
+export const zGetWorkspacesByWorkspaceIdAgentsResponse = zRosterAgentListResponse
+
+export const zPostWorkspacesByWorkspaceIdAgentsBody = zCreateRosterAgentPayload
+
+export const zPostWorkspacesByWorkspaceIdAgentsPath = z.object({
+  workspace_id: z.string(),
+})
+
+/**
+ * Created
+ */
+export const zPostWorkspacesByWorkspaceIdAgentsResponse = zCreatedRosterAgentResponse
 
 export const zGetWorkspacesByWorkspaceIdApiToolProvidersPath = z.object({
   workspace_id: z.string(),

@@ -29,6 +29,7 @@ from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.agent.edited_agent_repository import EditedAgentRepository
+from repositories.agent.roster_directory_repository import RosterDirectoryRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
@@ -67,6 +68,7 @@ from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent.roster_directory import RosterAgentDirectory
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_update import RosterAgentPackageUpdater
 from services.agent.runtime_usage_service import SandboxUsageService
@@ -121,6 +123,7 @@ class AgentAppServices:
     knowledge: AgentKnowledgeGateway
     runtime: AgentConsoleRuntime
     package_folders: AppPackageFolderService
+    directory: RosterAgentDirectory
 
 
 def _can_restore_version(
@@ -302,6 +305,10 @@ def build_agent_app_services(
             validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
         ),
         composer=composer,
+        directory=RosterAgentDirectory(
+            store=RosterDirectoryRepository(session_factory=database_client),
+            visibility=AgentListVisibilityGateway(members=rbac_members),
+        ),
         package_folders=AppPackageFolderService(
             kind=RosterAgentFolder(
                 exports=RosterAgentPackageExporter(

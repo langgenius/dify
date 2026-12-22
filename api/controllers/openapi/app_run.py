@@ -539,6 +539,7 @@ _RUN_ROUTES: Final = (
 )
 
 _DRAFT_TEST_ROUTES: Final = {mode: route for route in _RUN_ROUTES if route.draft for mode in route.modes}
+_PUBLISHED_RUN_ROUTES: Final = {mode: route for route in _RUN_ROUTES if not route.draft for mode in route.modes}
 _REPLY_OPS: Final = frozenset(route.op for route in _RUN_ROUTES if _CONVERSATION_FIELD in route.payload.model_fields)
 
 
@@ -548,8 +549,17 @@ def takes_reply(op: str) -> bool:
 
 
 def draft_test_hint(mode: AppMode, *, app_id: str, summary: str) -> Hint:
-    """Test-run the draft of an app in `mode`, every required field of that route's payload null."""
-    route = _DRAFT_TEST_ROUTES[mode]
+    """Test-run the draft of an app in `mode`."""
+    return _route_hint(_DRAFT_TEST_ROUTES[mode], app_id=app_id, summary=summary)
+
+
+def published_run_hint(mode: AppMode, *, app_id: str, summary: str) -> Hint:
+    """Run the published version of an app in `mode`."""
+    return _route_hint(_PUBLISHED_RUN_ROUTES[mode], app_id=app_id, summary=summary)
+
+
+def _route_hint(route: _RunRoute, *, app_id: str, summary: str) -> Hint:
+    """Call `route`, every required field of its payload null."""
     required = {name: None for name, field in route.payload.model_fields.items() if field.is_required()}
     return Hint(summary=summary, op=route.op, input={"app_id": app_id} | required)
 

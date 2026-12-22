@@ -155,6 +155,48 @@ class AppDescribeResponse(Hinted):
     input_schema: dict[str, Any] | None = Field(default=None)
 
 
+class RosterAgentListQuery(PageQuery):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(None, max_length=200, description="Filter by a name substring")
+    published: bool | None = Field(
+        None, description="true lists the Agents that have a published version, false the ones that have none yet"
+    )
+
+
+class RosterAgentRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    app_id: str = Field(description="Every roster_agent operation takes this id")
+    name: str
+    description: str
+    role: str
+    published: bool = Field(
+        description="Whether a published version exists. It stays true when the draft was edited since"
+    )
+    service_api_enabled: bool = Field(description="run.roster_agent needs it on; editing and testing do not")
+    updated_at: datetime
+
+
+class RosterAgentListResponse(PaginationEnvelope[RosterAgentRow]):
+    pass
+
+
+class RosterAgentDescribeResponse(Hinted):
+    info: RosterAgentRow
+    parameters: dict[str, Any] | None = Field(
+        default=None, description="What the published version offers a caller; null without a published version"
+    )
+    input_schema: dict[str, Any] | None = Field(
+        default=None, description="JSON Schema of what a run takes; null without a published version"
+    )
+
+
+class CreatedRosterAgentResponse(Hinted):
+    app_id: str
+    name: str
+
+
 class WorkflowRunData(BaseModel):
     id: str
     workflow_id: str
@@ -883,6 +925,20 @@ class PublishPayload(BaseModel):
     marked_comment: str = Field("", max_length=100, description="Version note")
 
 
+class PublishRosterAgentPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_note: str | None = Field(default=None, description="What changed in this version")
+
+
+class PublishRosterAgentResponse(Hinted):
+    version_id: str
+    version: int
+    first_publication: bool = Field(
+        description="true when the Agent had no published version; its web page and its API were then switched on"
+    )
+
+
 class PublishResponse(BaseModel):
     version_id: str
     created_at: int
@@ -987,6 +1043,10 @@ class CreateAppPayload(BaseModel):
     icon_type: AppIconType | None = Field(default=None, description="emoji, image or link")
     icon: str | None = Field(default=None, description="Emoji, file id or URL, per icon_type")
     icon_background: str | None = Field(default=None, description="Background colour for an emoji icon")
+
+
+class CreateRosterAgentPayload(CreateAppPayload):
+    role: str | None = Field(default=None, max_length=255, description="What the Agent is, such as researcher")
 
 
 class CreatedAppResponse(BaseModel):

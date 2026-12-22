@@ -1079,6 +1079,20 @@ ROUTES: tuple[Route, ...] = (
         "/apps/{app_id}/package:import",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
+    Route("roster_agents.list", "GET", "/workspaces/{workspace_id}/agents", frozenset({Trait.ACCOUNT_PRIMARY})),
+    Route("roster_agents.create", "POST", "/workspaces/{workspace_id}/agents", frozenset({Trait.ACCOUNT_PRIMARY})),
+    Route(
+        "roster_agents.describe",
+        "GET",
+        "/apps/{app_id}/agent",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agents.publish",
+        "POST",
+        "/apps/{app_id}/agent:publish",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
     Route(
         "roster_agent_package.export",
         "GET",
@@ -2147,6 +2161,29 @@ _REQ_AGENT_PACKAGE_READ = (
     CheckRBACPermission(RBACCheck(RBACPermission.AGENT_IMPORT_EXPORT_DSL, AgentBehindApp())),
     CheckWorkspaceRole(_EDITOR_UP),
 )
+_REQ_AGENT_LIST = (CheckSubject(allowed=_ACCOUNT), CheckScope(Scope.APPS_READ), CheckWorkspaceMember())
+_REQ_AGENT_CREATE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckWorkspaceMember(),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_CREATE, Workspace())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_AGENT_DESCRIBE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.APPS_READ),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentBehindApp())),
+)
+_REQ_AGENT_PUBLISH = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentBehindApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
 _REQ_AGENT_PACKAGE_WRITE = (
     CheckSubject(allowed=_ACCOUNT),
     CheckWorkspaceMember(),
@@ -2333,6 +2370,10 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_package.export": _REQ_PACKAGE_READ,
     "app_package.check": (*_REQ_PACKAGE_READ, CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0)),
     "app_package.import": (*_REQ_PACKAGE_WRITE, CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0)),
+    "roster_agents.list": _REQ_AGENT_LIST,
+    "roster_agents.create": _REQ_AGENT_CREATE,
+    "roster_agents.describe": _REQ_AGENT_DESCRIBE,
+    "roster_agents.publish": _REQ_AGENT_PUBLISH,
     "roster_agent_package.export": _REQ_AGENT_PACKAGE_READ,
     "roster_agent_package.check": (
         *_REQ_AGENT_PACKAGE_READ,
@@ -2993,6 +3034,10 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/apps/{app_id}/package"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/package:check"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/package:import"): frozenset({"200", "422", "default"}),
+    ("get", "/workspaces/{workspace_id}/agents"): frozenset({"200", "422", "default"}),
+    ("post", "/workspaces/{workspace_id}/agents"): frozenset({"201", "422", "default"}),
+    ("get", "/apps/{app_id}/agent"): frozenset({"200", "default"}),
+    ("post", "/apps/{app_id}/agent:publish"): frozenset({"200", "422", "default"}),
     ("get", "/apps/{app_id}/agent/package"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/agent/package:check"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/agent/package:import"): frozenset({"200", "422", "default"}),
@@ -3315,6 +3360,10 @@ class TestAuthMatrixCases:
             "app_package.export",
             "app_package.check",
             "app_package.import",
+            "roster_agents.list",
+            "roster_agents.create",
+            "roster_agents.describe",
+            "roster_agents.publish",
             "roster_agent_package.export",
             "roster_agent_package.check",
             "roster_agent_package.import",

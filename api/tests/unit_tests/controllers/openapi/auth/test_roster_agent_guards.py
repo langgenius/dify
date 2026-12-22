@@ -9,7 +9,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import Scope, TokenType
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACPermission
-from controllers.console.agent import composer
+from controllers.console.agent import composer, roster
 from controllers.console.app import app as console_app
 from controllers.console.app import completion
 from controllers.openapi._errors import AppModeMismatch, ServiceApiDisabled
@@ -30,6 +30,7 @@ from controllers.openapi.roster_agent_package import (
     RosterAgentPackageExportApi,
     RosterAgentPackageImportApi,
 )
+from controllers.openapi.roster_agents import RosterAgentPublishApi, RosterAgentsApi
 from models.account import TenantAccountRole
 from models.agent import AgentScope, AgentSource, AgentStatus
 from models.model import AppMode
@@ -160,12 +161,16 @@ def test_testing_an_agent_is_for_accounts_and_does_not_ask_for_its_api() -> None
             [console_app.AppExportApi.get, composer.AgentComposerApi.put],
             composer._COMPOSER_EDIT_ROLES,
         ),
+        (RosterAgentsApi.post, [roster.AgentAppListApi.post], EDITOR_ROLES),
+        (RosterAgentPublishApi.post, [roster.AgentPublishApi.post], roster._EDIT_ROLES),
     ],
     ids=[
         "test.roster_agent",
         "export.roster_agent.package",
         "check.roster_agent.package",
         "import.roster_agent.package",
+        "create.roster_agent",
+        "publish.roster_agent",
     ],
 )
 def test_an_operation_asks_for_the_rights_the_console_asks_for_the_same_acts(

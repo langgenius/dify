@@ -32,22 +32,26 @@ def active_app_backed_agent_filter(tenant_id: str) -> ColumnElement[bool]:
     )
 
 
+def roster_agent_apps_statement(*, tenant_id: str) -> Select[tuple[Agent, App]]:
+    """Select the workspace's active roster Agents, each with its normal public App."""
+    return (
+        select(Agent, App)
+        .join_from(App, Agent, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
+        .where(
+            active_app_backed_agent_filter(tenant_id),
+            App.mode == AppMode.AGENT,
+            App.status == AppStatus.NORMAL,
+        )
+    )
+
+
 def roster_agent_app_statement(*, tenant_id: str, agent_id: str) -> Select[tuple[Agent, App]]:
     """Select the requested roster Agent and its normal public App in the same tenant.
 
     Use the public App id here even when the Agent has a separate runtime App.
     Callers that only need an id can narrow the projection before execution.
     """
-    return (
-        select(Agent, App)
-        .join_from(App, Agent, (App.id == Agent.app_id) & (App.tenant_id == Agent.tenant_id))
-        .where(
-            active_app_backed_agent_filter(tenant_id),
-            Agent.id == agent_id,
-            App.mode == AppMode.AGENT,
-            App.status == AppStatus.NORMAL,
-        )
-    )
+    return roster_agent_apps_statement(tenant_id=tenant_id).where(Agent.id == agent_id)
 
 
 def find_roster_agent_app_id(session: Session, *, tenant_id: str, agent_id: str) -> str | None:

@@ -2611,11 +2611,12 @@ ignore_imports =
     repositories.workflow.agent_package_import -> services.workflow.agent_package_contracts
 
 [importlinter:contract:agent-invite-options-service-boundary]
-name = Agent invite options use case and contracts are framework and persistence neutral
+name = Agent directory and invite options use cases and contracts are framework and persistence neutral
 type = forbidden
 source_modules =
     services.agent.invite_options
     services.agent.invite_options_store
+    services.agent.roster_directory
 forbidden_modules =
     configs
     controllers

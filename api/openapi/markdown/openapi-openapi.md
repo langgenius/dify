@@ -172,6 +172,20 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [GET] /apps/{app_id}/agent
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent description | **application/json**: [RosterAgentDescribeResponse](#rosteragentdescriberesponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /apps/{app_id}/agent/package
 #### Parameters
 
@@ -225,6 +239,27 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | The check, and whether the folder was saved | **application/json**: [AppPackageImportResponse](#apppackageimportresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /apps/{app_id}/agent:publish
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PublishRosterAgentPayload](#publishrosteragentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Published | **application/json**: [PublishRosterAgentResponse](#publishrosteragentresponse)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -1716,6 +1751,46 @@ per-token limit, 403 for a broken licence, 503 when bearer login is off. ``ping`
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Workspace detail | **application/json**: [WorkspaceDetailResponse](#workspacedetailresponse)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [GET] /workspaces/{workspace_id}/agents
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query |  | No | integer, <br>**Default:** 20 |
+| name | query | Filter by a name substring | No | string |
+| page | query |  | No | integer, <br>**Default:** 1 |
+| published | query | true lists the Agents that have a published version, false the ones that have none yet | No | boolean |
+| workspace_id | path |  | Yes | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent list | **application/json**: [RosterAgentListResponse](#rosteragentlistresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/agents
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [CreateRosterAgentPayload](#createrosteragentpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 201 | Created | **application/json**: [CreatedRosterAgentResponse](#createdrosteragentresponse)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [GET] /workspaces/{workspace_id}/api-tool-providers
@@ -4098,12 +4173,31 @@ Button styles for user actions.
 | icon_type | string, <br>**Available values:** "emoji", "image", "link" | emoji, image or link | No |
 | name | string | App name | Yes |
 
+#### CreateRosterAgentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| description | string | App description | No |
+| icon | string | Emoji, file id or URL, per icon_type | No |
+| icon_background | string | Background colour for an emoji icon | No |
+| icon_type | string, <br>**Available values:** "emoji", "image", "link" | emoji, image or link | No |
+| name | string | App name | Yes |
+| role | string | What the Agent is, such as researcher | No |
+
 #### CreatedAppResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | app_id | string |  | Yes |
 | mode | string |  | Yes |
+| name | string |  | Yes |
+
+#### CreatedRosterAgentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
 | name | string |  | Yes |
 
 #### CredentialFormField
@@ -5682,6 +5776,21 @@ configured value equals the given string literal.
 | version_id | string |  | Yes |
 | warning | string | Variable references that may read a skipped branch | No |
 
+#### PublishRosterAgentPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| version_note | string | What changed in this version | No |
+
+#### PublishRosterAgentResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| first_publication | boolean | true when the Agent had no published version; its web page and its API were then switched on | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| version | integer |  | Yes |
+| version_id | string |  | Yes |
+
 #### ReleaseCheckName
 
 | Name | Type | Description | Required |
@@ -5726,6 +5835,47 @@ configured value equals the given string literal.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | status | string |  | Yes |
+
+#### RosterAgentDescribeResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| info | [RosterAgentRow](#rosteragentrow) |  | Yes |
+| input_schema | object | JSON Schema of what a run takes; null without a published version | No |
+| parameters | object | What the published version offers a caller; null without a published version | No |
+
+#### RosterAgentListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 |  | No |
+| name | string | Filter by a name substring | No |
+| page | integer, <br>**Default:** 1 |  | No |
+| published | boolean | true lists the Agents that have a published version, false the ones that have none yet | No |
+
+#### RosterAgentListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [RosterAgentRow](#rosteragentrow) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### RosterAgentRow
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string | Every roster_agent operation takes this id | Yes |
+| description | string |  | Yes |
+| name | string |  | Yes |
+| published | boolean | Whether a published version exists. It stays true when the draft was edited since | Yes |
+| role | string |  | Yes |
+| service_api_enabled | boolean | run.roster_agent needs it on; editing and testing do not | Yes |
+| updated_at | dateTime |  | Yes |
 
 #### RunListQuery
 

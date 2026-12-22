@@ -458,9 +458,24 @@ export type CreateAppPayload = {
   name: string
 }
 
+export type CreateRosterAgentPayload = {
+  description?: string | null
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: 'emoji' | 'image' | 'link' | null
+  name: string
+  role?: string | null
+}
+
 export type CreatedAppResponse = {
   app_id: string
   mode: string
+  name: string
+}
+
+export type CreatedRosterAgentResponse = {
+  app_id: string
+  hints?: Array<Hint>
   name: string
 }
 
@@ -1810,6 +1825,17 @@ export type PublishResponse = {
   warning?: string | null
 }
 
+export type PublishRosterAgentPayload = {
+  version_note?: string | null
+}
+
+export type PublishRosterAgentResponse = {
+  first_publication: boolean
+  hints?: Array<Hint>
+  version: number
+  version_id: string
+}
+
 export type ReleaseCheckName = 'draft_valid' | 'tested'
 
 export type ReleaseCheckResponse = {
@@ -1839,6 +1865,43 @@ export type RestoreResponse = {
 
 export type RevokeResponse = {
   status: string
+}
+
+export type RosterAgentDescribeResponse = {
+  hints?: Array<Hint>
+  info: RosterAgentRow
+  input_schema?: {
+    [key: string]: unknown
+  } | null
+  parameters?: {
+    [key: string]: unknown
+  } | null
+}
+
+export type RosterAgentListQuery = {
+  limit?: number
+  name?: string | null
+  page?: number
+  published?: boolean | null
+}
+
+export type RosterAgentListResponse = {
+  data: Array<RosterAgentRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type RosterAgentRow = {
+  app_id: string
+  description: string
+  name: string
+  published: boolean
+  role: string
+  service_api_enabled: boolean
+  updated_at: string
 }
 
 export type RunListQuery = {
@@ -2921,6 +2984,28 @@ export type PostAppsByAppIdAdvancedChatRunResponses = {
 export type PostAppsByAppIdAdvancedChatRunResponse =
   PostAppsByAppIdAdvancedChatRunResponses[keyof PostAppsByAppIdAdvancedChatRunResponses]
 
+export type GetAppsByAppIdAgentData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent'
+}
+
+export type GetAppsByAppIdAgentErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentError = GetAppsByAppIdAgentErrors[keyof GetAppsByAppIdAgentErrors]
+
+export type GetAppsByAppIdAgentResponses = {
+  200: RosterAgentDescribeResponse
+}
+
+export type GetAppsByAppIdAgentResponse =
+  GetAppsByAppIdAgentResponses[keyof GetAppsByAppIdAgentResponses]
+
 export type GetAppsByAppIdAgentPackageData = {
   body?: never
   path: {
@@ -2991,6 +3076,30 @@ export type PostAppsByAppIdAgentPackageImportResponses = {
 
 export type PostAppsByAppIdAgentPackageImportResponse =
   PostAppsByAppIdAgentPackageImportResponses[keyof PostAppsByAppIdAgentPackageImportResponses]
+
+export type PostAppsByAppIdAgentPublishData = {
+  body: PublishRosterAgentPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent:publish'
+}
+
+export type PostAppsByAppIdAgentPublishErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentPublishError =
+  PostAppsByAppIdAgentPublishErrors[keyof PostAppsByAppIdAgentPublishErrors]
+
+export type PostAppsByAppIdAgentPublishResponses = {
+  200: PublishRosterAgentResponse
+}
+
+export type PostAppsByAppIdAgentPublishResponse =
+  PostAppsByAppIdAgentPublishResponses[keyof PostAppsByAppIdAgentPublishResponses]
 
 export type PostAppsByAppIdAgentRunData = {
   body: ChatRunPayload
@@ -4923,6 +5032,59 @@ export type GetWorkspacesByWorkspaceIdResponses = {
 
 export type GetWorkspacesByWorkspaceIdResponse =
   GetWorkspacesByWorkspaceIdResponses[keyof GetWorkspacesByWorkspaceIdResponses]
+
+export type GetWorkspacesByWorkspaceIdAgentsData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    name?: string
+    page?: number
+    published?: boolean
+  }
+  url: '/workspaces/{workspace_id}/agents'
+}
+
+export type GetWorkspacesByWorkspaceIdAgentsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdAgentsError =
+  GetWorkspacesByWorkspaceIdAgentsErrors[keyof GetWorkspacesByWorkspaceIdAgentsErrors]
+
+export type GetWorkspacesByWorkspaceIdAgentsResponses = {
+  200: RosterAgentListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdAgentsResponse =
+  GetWorkspacesByWorkspaceIdAgentsResponses[keyof GetWorkspacesByWorkspaceIdAgentsResponses]
+
+export type PostWorkspacesByWorkspaceIdAgentsData = {
+  body: CreateRosterAgentPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/agents'
+}
+
+export type PostWorkspacesByWorkspaceIdAgentsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdAgentsError =
+  PostWorkspacesByWorkspaceIdAgentsErrors[keyof PostWorkspacesByWorkspaceIdAgentsErrors]
+
+export type PostWorkspacesByWorkspaceIdAgentsResponses = {
+  201: CreatedRosterAgentResponse
+}
+
+export type PostWorkspacesByWorkspaceIdAgentsResponse =
+  PostWorkspacesByWorkspaceIdAgentsResponses[keyof PostWorkspacesByWorkspaceIdAgentsResponses]
 
 export type GetWorkspacesByWorkspaceIdApiToolProvidersData = {
   body?: never
