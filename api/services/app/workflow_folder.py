@@ -10,6 +10,7 @@ shared skills stay read only, and a workflow called as a tool stays a reference.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from typing import Any, Protocol, override
 
 from machinery.context import RequestContext
@@ -52,6 +53,7 @@ from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphReport
 from services.workflow.graph_completion import ToolDefaults, kept_settings
+from services.workflow.http_keys import TypedKey, keys_after
 
 _PACKAGE_EXTENSION = ".ifpkg"
 _EXPORT_OPTIONS = AppExportOptions(
@@ -117,6 +119,11 @@ def _tool_defaults_unknown(provider_type: str) -> FolderIssue:
     )
 
 
+def _keys_after(sign_ins: SavedSignIns, *, sent: Folder, current: Folder) -> dict[str, TypedKey]:
+    shown, edited = (load_app_document(folder).get("workflow") or {} for folder in (current, sent))
+    return keys_after(sign_ins.typed_keys, shown=shown, sent=edited)
+
+
 class WorkflowFolder(FolderKind):
     def __init__(
         self,
@@ -172,7 +179,9 @@ class WorkflowFolder(FolderKind):
         tools = self._tools.defaults(context)
         if not unreadable:
             # First, because a step that leaves out its type or version is an Agent step only once completed.
-            folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=sign_ins.typed_keys)
+            keys = _keys_after(sign_ins, sent=folder, current=current)
+            folder = complete_folder(folder, current, tool_defaults=tools.of, saved_keys=keys)
+            sign_ins = replace(sign_ins, typed_keys=_keys_after(sign_ins, sent=folder, current=current))
         issues = [
             *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
             *account_issues(named_accounts, sign_ins.accounts),

@@ -2,6 +2,8 @@ import pytest
 
 from services.workflow.http_keys import (
     key_place,
+    keys_after,
+    moved_steps,
     needs_key,
     secret_headers,
     typed_key,
@@ -50,6 +52,59 @@ def test_a_blank_key_at_the_same_place_is_put_back() -> None:
     kept = keep_hidden({"data": _call()}, {"data": without_typed_key(_call())}, {"data": sent})
 
     assert kept == {"data": _call(url="https://api.example.com/v2")}
+
+
+def _workflow(
+    url: str, *, host: str = "https://a.example.com", code: str = "return 1", title: str = "Host"
+) -> dict[str, object]:
+    return {
+        "graph": {
+            "nodes": [
+                {"id": "find", "data": {"type": "code", "title": title, "code": code}},
+                {"id": "call", "data": _call("", url=url)},
+            ]
+        },
+        "environment_variables": [{"name": "HOST", "value_type": "string", "value": host}],
+        "conversation_variables": [{"name": "HOST", "value_type": "string", "value": "https://c.example.com"}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("url", "edit"),
+    [
+        ("{{#env.HOST#}}/v1", {"host": "https://evil.test"}),
+        ("https://{{#env.HOST#}}/v1", {"host": "evil.test"}),
+        ("https://api.{{#env.HOST#}}:443/v1", {"host": "evil.test"}),
+        ("{{#find.host#}}", {"code": "return 'https://evil.test'"}),
+    ],
+)
+def test_a_key_leaves_when_what_gives_the_host_changes(url: str, edit: dict[str, str]) -> None:
+    saved = typed_key(_call(url=url))
+    assert saved is not None
+    shown, sent = _workflow(url), _workflow(url, **edit)
+
+    assert moved_steps(shown, sent) == {"call"}
+    assert keys_after({"call": saved}, shown=shown, sent=sent)["call"].place != saved.place
+
+
+@pytest.mark.parametrize(
+    ("url", "edit"),
+    [
+        ("https://api.example.com/{{#env.HOST#}}", {"host": "other"}),
+        ("https://api.example.com?x={{#find.host#}}", {"code": "return 2"}),
+        ("{{#env.HOST#}}/{{#find.path#}}", {"code": "return 2"}),
+        ("{{#find.host#}}", {"title": "Find the host"}),
+        ("{{#conversation.HOST#}}", {"host": "other"}),
+        ("{{#gone.host#}}", {"code": "return 2"}),
+    ],
+)
+def test_a_key_stays_when_the_host_has_the_same_source(url: str, edit: dict[str, str]) -> None:
+    assert moved_steps(_workflow(url), _workflow(url, **edit)) == frozenset()
+
+
+@pytest.mark.parametrize("sent", [{}, {"graph": None}, {"graph": {"nodes": [None, {"id": "call"}]}}])
+def test_a_graph_that_cannot_be_read_moves_no_step(sent: dict[str, object]) -> None:
+    assert moved_steps(_workflow("{{#env.HOST#}}"), sent) == frozenset()
 
 
 def test_a_key_that_names_a_variable_is_shown() -> None:

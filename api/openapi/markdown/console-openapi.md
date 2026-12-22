@@ -5710,7 +5710,7 @@ Sync draft workflow configuration
 | 400 | Invalid workflow configuration | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 403 | Permission denied | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
-| 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [DraftWorkflowNotSyncError](#draftworkflownotsyncerror)<br>[DraftWorkflowReplacedError](#draftworkflowreplacederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /apps/{app_id}/workflows/draft/conversation-variables
@@ -30416,6 +30416,14 @@ Workflow graph might have been modified, please refresh and resubmit.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | DraftWorkflowNotSyncError |  | Workflow graph might have been modified, please refresh and resubmit. |  |
+
+#### DraftWorkflowReplacedError
+
+This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DraftWorkflowReplacedError |  | This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing. |  |
 
 #### DraftWorkflowRunPayload
 

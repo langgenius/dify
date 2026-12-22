@@ -201,6 +201,7 @@ SECRET_ROUTES: Final = {
     "api_keys": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys", HTTPStatus.OK),
     "dsl": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/dsl", HTTPStatus.OK),
     "dsl_with_secrets": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/dsl?include_secret=true", HTTPStatus.OK),
+    "folder": SecretRoute(f"/openapi/v1/apps/{WORKFLOW_APP}/package", HTTPStatus.NOT_FOUND),
     "run": SecretRoute(_RUN, HTTPStatus.NOT_FOUND),
     "run_nodes": SecretRoute(f"{_RUN}/nodes", HTTPStatus.NOT_FOUND),
     "run_events": SecretRoute(f"{_RUN}/events", HTTPStatus.NOT_FOUND),
@@ -301,7 +302,7 @@ def secret_ops(
     assert exported is not None
     exported.app_model_config_id = config.id
     sqlite_session.commit()
-    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs"):
+    for module in ("app_api_keys", "app_dsl", "app_package", "app_workflow", "jobs"):
         monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
     return member_of_two
 

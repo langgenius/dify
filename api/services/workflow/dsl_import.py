@@ -6,14 +6,18 @@ defaults the editor needs, and keep the secrets the draft already stores (an exp
 
 from __future__ import annotations
 
+import copy
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import yaml
 
 from constants import HIDDEN_VALUE
+from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
+from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from factories import variable_factory
 from graphon.variables import SecretVariable, SegmentType, VariableBase
 from graphon.variables.exc import VariableError
@@ -33,6 +37,11 @@ from services.workflow.graph_check import (
     inspect_graph,
 )
 from services.workflow.node_defaults import fill_graph
+
+_FEATURES: Final = {
+    AppMode.ADVANCED_CHAT: AdvancedChatAppConfigManager,
+    AppMode.WORKFLOW: WorkflowAppConfigManager,
+}
 
 
 class DslNotCheckableError(ValueError):
@@ -104,14 +113,30 @@ def _graph_mode(data: Mapping[str, Any], target: DslImportTarget | None) -> AppM
 def _variables(
     workflow: Mapping[str, Any], key: str, build: Callable[[Mapping[str, Any]], VariableBase]
 ) -> dict[str, VariableBase]:
-    items = workflow.get(key) or []
+    items = workflow.get(key, [])
     if not isinstance(items, list) or not all(isinstance(item, Mapping) for item in items):
         raise DslNotCheckableError(f"workflow.{key} must be a list of mappings")
     try:
         variables = [build(item) for item in items]
-    except VariableError as error:
+    except (VariableError, TypeError, ValueError) as error:
         raise DslNotCheckableError(f"workflow.{key}: {error}") from error
-    return {variable.name: variable for variable in variables}
+    named = {variable.name: variable for variable in variables}
+    if len(named) < len(variables):
+        repeated = [name for name, count in Counter(variable.name for variable in variables).items() if count > 1]
+        raise DslNotCheckableError(f"workflow.{key}: more than one variable is named {', '.join(repeated)}")
+    return named
+
+
+def _check_features(workflow: Mapping[str, Any], mode: AppMode, tenant_id: str) -> None:
+    features = workflow.get("features", {})
+    if not isinstance(features, Mapping):
+        raise DslNotCheckableError("workflow.features must be a mapping")
+    try:
+        _FEATURES[mode].config_validate(
+            tenant_id=tenant_id, config=copy.deepcopy(dict(features)), only_structure_validate=True
+        )
+    except (TypeError, ValueError) as error:
+        raise DslNotCheckableError(f"workflow.features: {error}") from error
 
 
 def _keep_stored_secrets(workflow: Mapping[str, Any], stored: frozenset[str]) -> None:
@@ -140,7 +165,7 @@ class DslImportService:
         """Every issue, errors and credential warnings alike, and the graph as the checks read it.
 
         Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment or
-        conversation variable, ConsoleAppNotFoundError for an `app_id` outside the workspace.
+        conversation variable or feature, ConsoleAppNotFoundError for an `app_id` outside the workspace.
         """
         data = _parse(yaml_content)
         workflow = _section(data, "workflow")
@@ -150,6 +175,7 @@ class DslImportService:
         )
         # The import builds these too, and refuses what cannot be built.
         _variables(workflow, "conversation_variables", variable_factory.build_conversation_variable_from_mapping)
+        _check_features(workflow, mode, context.active_workspace_id)
         with self._store.credential_check(context.active_workspace_id, environment) as resources:
             return inspect_graph(_graph(workflow), mode=mode, resources=resources)
 

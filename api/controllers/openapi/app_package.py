@@ -42,6 +42,8 @@ class AppPackageExportApi(Resource):
         context="workspace",
         op="export.console_app.package",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        # An HTTP header may hold a credential that is typed in, and the folder shows it.
+        grant_scope=Scope.OPENAPI_WRITE,
         kind=Kind.FILE,
         summary="Download a workflow or chatflow as an editable folder, zipped",
         examples=(Example(title="Export the draft as a folder", input={"app_id": "<app_id>"}),),

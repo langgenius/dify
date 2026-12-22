@@ -1,8 +1,9 @@
 """The API key typed into an HTTP step, which an app folder never shows.
 
 A key belongs to the place it is sent to: the sign-in type, the header and the address's origin. A save puts it back
-only while all of these stay the same, since an edited address could send it to someone else. A key that only names
-a variable is no secret and is shown.
+only while all of these stay the same, since an edited address could send it to someone else. A host that comes from
+a variable is followed one step back, to the value or the step that gives it. A key that only names a variable is no
+secret and is shown.
 """
 
 from __future__ import annotations
@@ -10,14 +11,15 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
+from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, ENVIRONMENT_VARIABLE_NODE_ID
 from graphon.enums import BuiltinNodeTypes
 from graphon.variables.template_resolution import VARIABLE_PATTERN
 from libs.helper import generate_text_hash
 
-_AUTHORIZATION: Final = "authorization"
+AUTHORIZATION_KEY: Final = "authorization"
 _CONFIG: Final = "config"
 _KEY: Final = "api_key"
 _SIGNS_IN: Final = "api-key"
@@ -25,6 +27,16 @@ _SIGNS_IN: Final = "api-key"
 _DEFAULT_HEADER: Final = "Authorization"
 # Only an address every reader splits the same way has a known origin; anything else is compared whole.
 _ORIGIN: Final = re.compile(r"(https?)://([a-z0-9.-]+)(?::(\d+))?(?=[/?#]|$)", re.IGNORECASE)
+# Everything before the path, with the variables in it.
+_BEFORE_PATH: Final = re.compile(
+    rf"(?:{VARIABLE_PATTERN.pattern}|[^/?#])*(?://(?:{VARIABLE_PATTERN.pattern}|[^/?#])*)?"
+)
+_VARIABLE_LISTS: Final = {
+    ENVIRONMENT_VARIABLE_NODE_ID: "environment_variables",
+    CONVERSATION_VARIABLE_NODE_ID: "conversation_variables",
+}
+_LABELS: Final = frozenset({"title", "desc", "selected"})
+_MOVED: Final = ("moved",)
 _DEFAULT_PORTS: Final = {"http": "80", "https": "443"}
 _SECRET_NAME: Final = re.compile(r"authorization|api[-_]?key|token|secret|cookie|password", re.IGNORECASE)
 _SCHEME_WORD: Final = re.compile(r"\s*(bearer|basic|token)?\s*", re.IGNORECASE)
@@ -39,14 +51,14 @@ class TypedKey:
 
 
 def _config(data: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    authorization = data.get(_AUTHORIZATION) if data.get("type") == BuiltinNodeTypes.HTTP_REQUEST else None
+    authorization = data.get(AUTHORIZATION_KEY) if data.get("type") == BuiltinNodeTypes.HTTP_REQUEST else None
     config = authorization.get(_CONFIG) if isinstance(authorization, Mapping) else None
     return config if isinstance(config, Mapping) else None
 
 
 def _with_key(data: Mapping[str, Any], key: str) -> dict[str, Any]:
-    authorization = data[_AUTHORIZATION]
-    return {**data, _AUTHORIZATION: {**authorization, _CONFIG: {**authorization[_CONFIG], _KEY: key}}}
+    authorization = data[AUTHORIZATION_KEY]
+    return {**data, AUTHORIZATION_KEY: {**authorization, _CONFIG: {**authorization[_CONFIG], _KEY: key}}}
 
 
 def _literal(text: str) -> str:
@@ -80,12 +92,60 @@ def key_place(data: Mapping[str, Any]) -> tuple[str, ...]:
     if config is None:
         return ()
     header = str(config.get("header") or _DEFAULT_HEADER).lower()
-    return str(data[_AUTHORIZATION].get("type")), str(config.get("type")), header, _origin(data.get("url"))
+    return str(data[AUTHORIZATION_KEY].get("type")), str(config.get("type")), header, _origin(data.get("url"))
 
 
 def typed_key(data: Mapping[str, Any]) -> TypedKey | None:
     key = _typed(data)
     return None if key is None else TypedKey(key_place(data), generate_text_hash(json.dumps(key, sort_keys=True)))
+
+
+def _mappings(items: object) -> list[Mapping[str, Any]]:
+    return [item for item in items if isinstance(item, Mapping)] if isinstance(items, list) else []
+
+
+def _step_data(workflow: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    graph = workflow.get("graph")
+    nodes = _mappings(graph.get("nodes")) if isinstance(graph, Mapping) else []
+    return {str(node.get("id")): data for node in nodes if isinstance(data := node.get("data"), Mapping)}
+
+
+def _source(workflow: Mapping[str, Any], selector: str) -> object:
+    """What gives the variable its value: a stored variable's type and value, or the settings of the step."""
+    owner, _, name = selector.partition(".")
+    if owner in _VARIABLE_LISTS:
+        variables = _mappings(workflow.get(_VARIABLE_LISTS[owner]))
+        return [(item.get("value_type"), item.get("value")) for item in variables if item.get("name") == name]
+    step = _step_data(workflow).get(owner, {})
+    return {key: value for key, value in step.items() if key not in _LABELS}
+
+
+def _host_sources(workflow: Mapping[str, Any], data: Mapping[str, Any]) -> str:
+    before_path = _BEFORE_PATH.match(str(data.get("url") or "").strip())
+    selectors = VARIABLE_PATTERN.findall(before_path.group()) if before_path is not None else []
+    return json.dumps([_source(workflow, selector) for selector in selectors], sort_keys=True, default=repr)
+
+
+def moved_steps(shown: Mapping[str, Any], sent: Mapping[str, Any]) -> frozenset[str]:
+    """The steps whose host comes from a variable that ``sent`` gives another value or another source.
+
+    Both are ``workflow`` sections as an export shows them. A change further back than the step that gives the
+    variable is not seen.
+    """
+    before = _step_data(shown)
+    return frozenset(
+        step_id
+        for step_id, data in _step_data(sent).items()
+        if step_id in before and key_place(data) and _host_sources(shown, before[step_id]) != _host_sources(sent, data)
+    )
+
+
+def keys_after(
+    keys: Mapping[str, TypedKey], *, shown: Mapping[str, Any], sent: Mapping[str, Any]
+) -> dict[str, TypedKey]:
+    """``keys``, where the key of a step in ``moved_steps`` belongs to no place any step has."""
+    moved = moved_steps(shown, sent)
+    return {step_id: replace(key, place=_MOVED) if step_id in moved else key for step_id, key in keys.items()}
 
 
 def without_typed_key(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -107,12 +167,12 @@ def without_saved_key(data: Mapping[str, Any], saved: TypedKey | None, *, shown:
     whole = {**shown, **data}
     if saved is None or typed_key(whole) != saved:
         return dict(data)
-    return {**data, _AUTHORIZATION: without_typed_key(whole)[_AUTHORIZATION]}
+    return {**data, AUTHORIZATION_KEY: without_typed_key(whole)[AUTHORIZATION_KEY]}
 
 
 def needs_key(data: Mapping[str, Any]) -> bool:
     """Whether the step signs in with a key and holds none."""
-    authorization = data.get(_AUTHORIZATION) if data.get("type") == BuiltinNodeTypes.HTTP_REQUEST else None
+    authorization = data.get(AUTHORIZATION_KEY) if data.get("type") == BuiltinNodeTypes.HTTP_REQUEST else None
     signs_in = isinstance(authorization, Mapping) and authorization.get("type") == _SIGNS_IN
     return signs_in and _is_blank((_config(data) or {}).get(_KEY))
 

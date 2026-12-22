@@ -35,6 +35,7 @@ from controllers.console.app.error import (
     ConversationCompletedError,
     DraftWorkflowNotExist,
     DraftWorkflowNotSync,
+    DraftWorkflowReplaced,
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
@@ -93,7 +94,12 @@ from models.workflow import Workflow, WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
-from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
+from services.errors.app import (
+    IsDraftWorkflowError,
+    WorkflowHashNotEqualError,
+    WorkflowNotFoundError,
+    WorkflowReplacedError,
+)
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -103,6 +109,7 @@ from services.errors.evaluation import (
 from services.errors.llm import InvokeRateLimitError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
+from services.workflow.draft_replacement import as_tracked, tracks_imports
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
@@ -495,7 +502,7 @@ class DraftWorkflowApi(Resource):
         )
         return response
 
-    @error_responses(DraftWorkflowNotSync)
+    @error_responses(DraftWorkflowNotSync, DraftWorkflowReplaced)
     @setup_required
     @login_required
     @account_initialization_required
@@ -558,7 +565,7 @@ class DraftWorkflowApi(Resource):
             ]
             workflow = workflow_service.sync_draft_workflow(
                 app_model=app_model,
-                graph=args_model.graph,
+                graph=as_tracked(args_model.graph),
                 features=args_model.features,
                 unique_hash=args_model.hash,
                 account=current_user,
@@ -572,6 +579,10 @@ class DraftWorkflowApi(Resource):
                 graph_only=True,
                 serialize_creation=True,
             )
+        except WorkflowReplacedError as caught_error:
+            # A page that tracks imports loads the new graph on a refresh. An older one would keep its drawing.
+            refused = DraftWorkflowNotSync if tracks_imports(args_model.graph) else DraftWorkflowReplaced
+            raise refused() from caught_error
         except WorkflowHashNotEqualError as caught_error:
             raise DraftWorkflowNotSync() from caught_error
         except WorkflowDraftInitializationBusyError as exc:

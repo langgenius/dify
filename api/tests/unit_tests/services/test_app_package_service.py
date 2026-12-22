@@ -23,7 +23,7 @@ from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_workspace_skill_reader
-from graphon.variables import SecretVariable
+from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.segments import StringSegment
 from libs.archive_writer import (
     ArchiveLimits,
@@ -2000,6 +2000,49 @@ class TestInPlaceUpdateCases:
             "type": "api-key",
             "config": {"type": "bearer", "api_key": ""},
         }
+
+    @staticmethod
+    def test_a_typed_key_is_not_sent_where_a_changed_variable_points(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        draft = _draft(sqlite_session, app_id)
+        graph = draft.graph_dict
+        [call] = [node["data"] for node in graph["nodes"] if node["id"] == "call"]
+        call["url"] = "{{#env.HOST#}}/v1"
+        draft.graph = json.dumps(graph)
+        draft.environment_variables = [
+            *draft.environment_variables,
+            StringVariable(id=str(uuid4()), name="HOST", value="https://api.example.com"),
+        ]
+        sqlite_session.commit()
+
+        def point_elsewhere(app: dict[str, object]) -> None:
+            workflow = app["workflow"]
+            assert isinstance(workflow, dict)
+            [host] = [item for item in workflow["environment_variables"] if item["name"] == "HOST"]
+            host["value"] = "https://elsewhere.example.com"
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), point_elsewhere)
+
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        assert _node(sqlite_session, app_id, "call")["authorization"]["config"]["api_key"] == ""
+
+    @staticmethod
+    def test_a_save_does_not_bring_back_an_older_app_name(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        exported_token = kept_values_token(sqlite_session, _draft(sqlite_session, app_id))
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), _set_prompt("Answer in French."))
+        sqlite_session.get_one(App, app_id).name = "Renamed meanwhile"
+        sqlite_session.commit()
+
+        with pytest.raises(DraftChangedError):
+            _save_in_place(sqlite_session, folder, app_id, kept_token=exported_token)
+        sqlite_session.rollback()
+
+        assert sqlite_session.get_one(App, app_id).name == "Renamed meanwhile"
 
     @staticmethod
     def test_a_save_over_another_draft_than_the_exported_one_is_refused_before_any_file_is_stored(

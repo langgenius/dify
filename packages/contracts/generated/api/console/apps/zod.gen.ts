@@ -1594,6 +1594,18 @@ export const zDraftWorkflowNotSyncError = zErrorResponse.and(
 )
 
 /**
+ * DraftWorkflowReplacedError
+ *
+ * This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing.
+ */
+export const zDraftWorkflowReplacedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('draft_workflow_replaced'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * ExternalWorkflowRebindPayload
  */
 export const zExternalWorkflowRebindPayload = z.object({

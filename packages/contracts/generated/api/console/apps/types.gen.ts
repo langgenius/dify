@@ -1569,6 +1569,11 @@ export type DraftWorkflowNotSyncError = ErrorResponse & {
   status: 409
 }
 
+export type DraftWorkflowReplacedError = ErrorResponse & {
+  code: 'draft_workflow_replaced'
+  status: 409
+}
+
 export type WorkflowDraftVariableListResponse = {
   items: Array<WorkflowDraftVariableResponse>
 }
@@ -9654,7 +9659,7 @@ export type PostAppsByAppIdWorkflowsDraftErrors = {
   400: ErrorResponse
   403: ErrorResponse
   404: AppNotFoundError | ErrorResponse
-  409: DraftWorkflowNotSyncError | ErrorResponse
+  409: DraftWorkflowNotSyncError | DraftWorkflowReplacedError | ErrorResponse
   default: ErrorResponse
 }
 

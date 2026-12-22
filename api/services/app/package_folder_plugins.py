@@ -115,11 +115,17 @@ def _of_agent(package: Mapping[str, Any], app: _App) -> list[str]:
 
 
 def _chosen_models(workflow: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
-    """The model of each environment variable that holds one, by the variable's name."""
+    """The model of each environment variable that holds one, by the variable's name.
+
+    Malformed variables are left out: the graph check reports them.
+    """
+    variables = workflow.get("environment_variables")
     return {
         str(variable.get("name")): variable["value"]
-        for variable in workflow.get("environment_variables") or []
-        if variable.get("value_type") == LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE and isinstance(variable["value"], Mapping)
+        for variable in (variables if isinstance(variables, list) else [])
+        if isinstance(variable, Mapping)
+        and variable.get("value_type") == LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
+        and isinstance(variable.get("value"), Mapping)
     }
 
 

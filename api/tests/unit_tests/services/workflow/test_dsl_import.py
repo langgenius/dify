@@ -172,6 +172,27 @@ def _padded(yaml_content: str) -> str:
     return yaml_content + "#" + "x" * DSL_MAX_SIZE + "\n"
 
 
+@pytest.mark.parametrize(
+    ("section", "value", "message"),
+    [
+        ("conversation_variables", None, "must be a list"),
+        ("environment_variables", None, "must be a list"),
+        ("environment_variables", [None], "must be a list"),
+        ("conversation_variables", [{"name": "a", "value_type": "string", "value": "", "description": None}], ""),
+        ("conversation_variables", [{"name": "a", "value_type": "string", "value": v} for v in "xy"], "named a"),
+        ("environment_variables", [{"name": "a", "value_type": "string", "value": v} for v in "xy"], "named a"),
+        ("features", None, "must be a mapping"),
+        ("features", {"opening_statement": 42}, "opening_statement"),
+    ],
+)
+def test_check_refuses_settings_the_import_cannot_save(section: str, value: object, message: str) -> None:
+    data = yaml.safe_load(_dsl("advanced-chat", _START))
+    data["workflow"][section] = value
+
+    with pytest.raises(DslNotCheckableError, match=f"workflow.{section}.*{message}"):
+        DslImportService(store=_Store()).check(_CONTEXT, yaml.safe_dump(data), None)
+
+
 def test_check_refuses_a_dsl_over_the_size_limit() -> None:
     with pytest.raises(DslNotCheckableError, match="10MB"):
         DslImportService(store=_Store()).check(_CONTEXT, _padded(_dsl("workflow", _START, _END)), None)

@@ -187,7 +187,9 @@ def _missing_keys(edit: _Edit) -> Iterable[FolderIssue]:
     for node in _readable(edit.graph):
         saved = edit.sign_ins.typed_keys.get(node.id)
         if needs_key(node.data) and (saved is None or saved.place != key_place(node.data)):
-            reason = "it has none" if saved is None else "its address, header or sign-in changed since it was saved"
+            reason = (
+                "it has none" if saved is None else "its address, what gives the address, its header or sign-in changed"
+            )
             yield _issue(
                 FolderIssueCode.KEY_MISSING,
                 f"Step {node.id!r} signs in with an API key, but {reason}; write the key, or better the name of a "

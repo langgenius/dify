@@ -106,6 +106,13 @@ def test_a_step_whose_plugin_is_not_certain_asks_nothing(data: dict[str, object]
     assert _missing(data) == ()
 
 
+@pytest.mark.parametrize("variables", [None, 3, [None], [{"name": "M", "value_type": "llm"}]])
+def test_malformed_variables_choose_no_model(variables: object) -> None:
+    app = {"workflow": {"graph": {"nodes": []}, "environment_variables": variables}}
+
+    assert plugin_report(_CONTEXT, app, _EmptyWorkspace()).missing == ()
+
+
 def test_a_canvas_note_needs_no_plugin() -> None:
     assert _missing(_TOOL, canvas_type="custom-note") == ()
 

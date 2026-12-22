@@ -838,7 +838,7 @@ class AppDslService:
             raise DraftChangedError()
         if draft_hash is not None and draft_token(draft) != draft_hash:
             raise DraftChangedError()
-        if kept_token is not None and kept_values_token(self._session, draft) != kept_token:
+        if kept_token is not None and kept_values_token(self._session, draft, lock_app=True) != kept_token:
             raise DraftChangedError()
         return draft
 

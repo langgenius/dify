@@ -28,6 +28,7 @@ from models.workflow import Workflow
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
 from services.agent.package_store import AgentPackageExportSource
 from services.workflow.agent_package_contracts import SavedWorkflowAgent
+from services.workflow.http_keys import AUTHORIZATION_KEY, moved_steps
 from services.workflow.kept_values import keep_hidden
 
 _AGENT_BINDING_KEY: Final = "agent_binding"
@@ -47,8 +48,22 @@ class SavedApp:
     token: str
 
     def workflow(self, sent: Mapping[str, Any]) -> dict[str, Any]:
-        """The sent ``workflow`` section with every stored value export hid and the editor left as shown."""
-        return keep_hidden(self.saved_workflow, self.shown_workflow, dict(sent))
+        """The sent ``workflow`` section with every stored value export hid and the editor left as shown.
+
+        An HTTP step in ``moved_steps`` keeps the sign-in it was sent with, so its saved key is gone.
+        """
+        kept = keep_hidden(self.saved_workflow, self.shown_workflow, dict(sent))
+        moved = moved_steps(self.shown_workflow, sent)
+        if not moved:
+            return kept
+        sent_data = {node["id"]: node["data"] for node in sent["graph"]["nodes"]}
+        nodes = [
+            {**node, "data": {**node["data"], AUTHORIZATION_KEY: sent_data[node["id"]][AUTHORIZATION_KEY]}}
+            if node["id"] in moved
+            else node
+            for node in kept["graph"]["nodes"]
+        ]
+        return {**kept, "graph": {**kept["graph"], "nodes": nodes}}
 
     def agents_by_package_ref(self, workflow: Mapping[str, Any]) -> dict[str, AgentPackageExportSource]:
         """The saved Agent of each package the sent ``workflow`` binds a known step to; the first step wins."""
@@ -79,9 +94,17 @@ def _package_refs(workflow: Mapping[str, Any]) -> list[tuple[str, str]]:
     return found
 
 
-def kept_values_token(session: Session, draft: Workflow) -> str:
-    """Changes when any value an in-place update keeps changes: the stored draft, secrets included, and each
-    Agent step's binding, version and job. ``draft_token`` leaves out secret values and private Agent edits."""
+def kept_values_token(session: Session, draft: Workflow, *, lock_app: bool = False) -> str:
+    """Changes when any value an in-place update keeps changes: the app's name, icon and description, the stored
+    draft, secrets included, and each Agent step's binding, version and job. ``draft_token`` leaves out all but the
+    draft, its secret values too.
+
+    ``lock_app`` holds the app's row until the transaction ends. Precondition: the caller has the draft's row lock.
+    """
+    settings = select(
+        App.name, App.description, App.icon_type, App.icon, App.icon_background, App.use_icon_as_answer_icon
+    ).where(App.id == draft.app_id, App.tenant_id == draft.tenant_id)
+    app = session.execute(settings.with_for_update() if lock_app else settings).one()
     bindings = session.scalars(
         select(WorkflowAgentNodeBinding)
         .where(
@@ -101,7 +124,9 @@ def kept_values_token(session: Session, draft: Workflow) -> str:
         ]
         for binding in bindings
     ]
-    return generate_text_hash(json.dumps([draft.to_dict(include_secret=True), agents], sort_keys=True, default=str))
+    return generate_text_hash(
+        json.dumps([list(app), draft.to_dict(include_secret=True), agents], sort_keys=True, default=str)
+    )
 
 
 def read_saved_app(session: Session, app: App) -> SavedApp:
