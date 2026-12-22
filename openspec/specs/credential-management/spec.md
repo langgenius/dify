@@ -147,6 +147,17 @@ An authenticated Enterprise service SHALL activate a saved model credential only
 - **WHEN** the Enterprise service requests activation in the target workspace
 - **THEN** the activation fails and the target workspace's configuration remains unchanged
 
+### Requirement: Preserve the selection during concurrent first activation
+
+When another request initializes the target first, Enterprise activation SHALL accept an equivalent active selection or report a retryable conflict while preserving the existing selection.
+
+#### Scenario: EE - Concurrent first activation preserves the selected credential
+
+- **GIVEN** a provider or custom model has an assigned credential and no active configuration
+- **WHEN** another request commits a configuration while the Enterprise service is activating the assigned credential
+- **THEN** the target has one active configuration, and the Enterprise request succeeds if it already uses the requested credential with the required configuration
+- **AND** a competing selection is preserved and the Enterprise request receives a retryable conflict
+
 ### Requirement: Refresh and resolve credentials when used
 
 When invoked, expired or expiring OAuth tool and datasource credentials SHALL refresh automatically without losing concurrent updates. Existing datasource documents bound to an explicit credential SHALL fail if that credential is missing or unusable rather than falling back to a default. Trigger runs SHALL resolve the bound subscription's credentials regardless of list visibility.
