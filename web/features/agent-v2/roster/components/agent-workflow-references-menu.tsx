@@ -1,6 +1,9 @@
 'use client'
 
-import type { AgentAppPublishedReferenceResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type {
+  AgentAppPublishedReferenceResponse,
+  AgentAppReferenceResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
 import {
   Menu,
   MenuContent,
@@ -12,17 +15,15 @@ import {
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import Link from '@/next/link'
-
-const getWorkflowReferenceHref = (reference: AgentAppPublishedReferenceResponse) =>
-  `/app/${reference.app_id}/workflow`
+import { getReferencedAppPath } from '../../agent-references'
 
 export function AgentWorkflowReferencesMenu({
   agentName,
-  publishedReferences,
+  references,
   referenceCount,
 }: {
   agentName: string
-  publishedReferences: AgentAppPublishedReferenceResponse[]
+  references: (AgentAppPublishedReferenceResponse | AgentAppReferenceResponse)[]
   referenceCount: number
 }) {
   const { t } = useTranslation(['agentRoster'])
@@ -44,13 +45,16 @@ export function AgentWorkflowReferencesMenu({
           <MenuGroupLabel className="flex w-full min-w-0 truncate ps-3 pe-4 pt-2 pb-1.5 system-xs-medium normal-case">
             {t(($) => $['roster.references.label'], { ns: 'agentRoster', name: agentName })}
           </MenuGroupLabel>
-          {publishedReferences.map((reference) => {
+          {references.map((reference) => {
             return (
               <MenuLinkItem
                 key={reference.app_id}
                 render={
                   <Link
-                    href={getWorkflowReferenceHref(reference)}
+                    href={getReferencedAppPath(
+                      reference.app_id,
+                      'agent_id' in reference ? reference.agent_id : null,
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                   />

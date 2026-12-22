@@ -40,6 +40,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'agent.byAgentId.copy.post': duplicateAgentMutationFn,
+      'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
       'tags.get': () => [],
     }),
   }
@@ -220,6 +221,34 @@ describe('AgentRosterList', () => {
     expect(workflowLink).toHaveAttribute('target', '_blank')
     expect(workflowLink).toHaveAttribute('rel', 'noopener noreferrer')
     expect(screen.getByText(/agentRoster\.roster\.references\.label/)).toBeInTheDocument()
+  })
+
+  // spec: agent-v2-access/count-direct-agent-app-callers-once
+  it('counts direct callers once, skips self and opens the Agent rather than its backing app', async () => {
+    const user = userEvent.setup()
+    const caller = { app_id: 'parent-app', agent_id: 'parent', app_name: 'Report Agent' }
+    renderList([
+      createAgent({
+        published_reference_count: 1,
+        published_references: [{ app_name: 'Report workflow', app_id: 'workflow' }],
+        agent_app_references: [
+          caller,
+          caller,
+          { ...caller, app_id: 'workflow', agent_id: 'overlap' },
+          { ...caller, app_id: 'app-1', agent_id: 'agent-1', app_name: 'Research Agent' },
+        ],
+      }),
+    ])
+    await user.click(screen.getByRole('button', { name: /agentRoster.*references.*2/ }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(2)
+    expect(screen.getByRole('menuitem', { name: /Report Agent/ })).toHaveAttribute(
+      'href',
+      '/agents/parent/configure',
+    )
+    expect(screen.getByRole('menuitem', { name: /Report workflow/ })).toHaveAttribute(
+      'href',
+      '/app/workflow/workflow',
+    )
   })
 
   it('announces zero workflow references without exposing an inactive button', () => {
