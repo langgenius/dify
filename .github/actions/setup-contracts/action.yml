@@ -1,0 +1,43 @@
+name: Setup API Contracts
+description: >-
+  Wait for this run's exported OpenAPI documents and render @dify/contracts from them, without
+  Python. The caller needs the `actions: read` permission.
+
+runs:
+  using: composite
+  steps:
+    - name: Download OpenAPI documents
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        directory="$RUNNER_TEMP/openapi-documents"
+        run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        deadline=$((SECONDS + 900))
+        # Every attempt of a run exports the same revision, so an artifact of an earlier one is valid.
+        until id=$(gh api "$run/artifacts?name=openapi-documents" --jq '[.artifacts[] | select(.expired | not)][0].id // empty') && [[ -n "$id" ]]; do
+          conclusion=$(gh api --paginate "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name == "Export OpenAPI Documents") | .conclusion // empty' || true)
+          if [[ -n "$conclusion" && "$conclusion" != success ]]; then
+            echo "::error::Export OpenAPI Documents finished with $conclusion."
+            exit 1
+          fi
+          if ((SECONDS > deadline)); then
+            echo "::error::Timed out waiting for the OpenAPI documents."
+            exit 1
+          fi
+          sleep 15
+        done
+        # A new artifact can take a moment to become readable.
+        for attempt in 1 2 3; do
+          rm -rf "$directory"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name openapi-documents --dir "$directory" && break
+          [[ "$attempt" == 3 ]] && exit 1
+          sleep 5
+        done
+        # The name identifies the content, so cached tasks run again when the schemas change.
+        checksum=$(sha256sum "$directory/openapi-documents.json" | cut -c1-16)
+        path="$directory/$checksum.json"
+        mv "$directory/openapi-documents.json" "$path"
+        echo "DIFY_OPENAPI_DOCUMENTS=$path" >> "$GITHUB_ENV"

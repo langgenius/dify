@@ -1,0 +1,32 @@
+name: Export OpenAPI Documents
+description: Export the schemas that @dify/contracts is rendered from, and use them in later steps
+
+outputs:
+  path:
+    description: The exported JSON file
+    value: ${{ steps.export.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup UV and Python
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      with:
+        enable-cache: true
+        cache-suffix: openapi-documents
+        python-version: '3.13'
+        cache-dependency-glob: api/uv.lock
+
+    - name: Install the backend
+      shell: bash
+      run: uv sync --project api --frozen --no-dev --group evaluation
+
+    - name: Export documents
+      id: export
+      shell: bash
+      run: |
+        path="$RUNNER_TEMP/openapi-documents/openapi-documents.json"
+        mkdir -p "$(dirname "$path")"
+        uv run --project api --frozen --no-sync python api/dev/export_contract_documents.py > "$path"
+        echo "path=$path" >> "$GITHUB_OUTPUT"
+        echo "DIFY_OPENAPI_DOCUMENTS=$path" >> "$GITHUB_ENV"
