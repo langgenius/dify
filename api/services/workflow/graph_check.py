@@ -15,13 +15,14 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
 from core.workflow.node_factory import DifyNodeFactory, resolve_workflow_node_class
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
+from domain.workflow.canvas import is_canvas_note
+from domain.workflow.containers import CONTAINERS, ContainerScopes, read_scopes
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
 from graphon.variables import VariableBase
 from models import AppMode
-from services.workflow.containers import CONTAINERS, ContainerScopes, read_scopes
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
@@ -31,7 +32,6 @@ logger = logging.getLogger(__name__)
 
 GRAPH_MODES: Final = frozenset({AppMode.WORKFLOW, AppMode.ADVANCED_CHAT})
 MESSAGE_MODES: Final = frozenset({AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION})
-_CANVAS_NOTE_TYPE: Final = "custom-note"
 
 
 class IssueSeverity(StrEnum):
@@ -73,11 +73,6 @@ class GraphIssue:
 
 
 ResourceCheck = Callable[[Mapping[str, Any]], str | None]
-
-
-def is_canvas_note(node: Mapping[str, Any]) -> bool:
-    """Canvas notes are persisted with the graph but have no executable data."""
-    return node.get("type") == _CANVAS_NOTE_TYPE
 
 
 def validate_runtime_node(node: Mapping[str, Any]) -> BaseNodeData:
@@ -382,15 +377,6 @@ def shape_issues(graph: Mapping[str, Any]) -> list[GraphIssue]:
     if not isinstance(edges, list | None):
         return [*_node_shape_issues(nodes), _malformed("graph.edges must be a list", "edges")]
     return [*_node_shape_issues(nodes), *_edge_shape_issues(edges or [])]
-
-
-def well_formed_parts(graph: Mapping[str, Any]) -> tuple[list[Any], list[Any]]:
-    """The nodes and edges of a saved graph that later code can read; an older draft may hold others."""
-    nodes, edges = graph.get("nodes"), graph.get("edges")
-    return (
-        [node for node in nodes if not any(_node_shape_issues([node]))] if isinstance(nodes, list) else [],
-        [edge for edge in edges if not any(_edge_shape_issues([edge]))] if isinstance(edges, list) else [],
-    )
 
 
 def _read_graph(graph: Mapping[str, Any]) -> tuple[GraphView, dict[str, Mapping[str, Any]]]:

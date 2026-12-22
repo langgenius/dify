@@ -15,7 +15,6 @@ from domain.app_folder.document import (
     METADATA_KEY,
     MODE_KEY,
     NAME_KEY,
-    PACKAGE_REF_KEY,
     SOUL_KEY,
     WORKSPACE_SKILLS_KEY,
     AppFolder,
@@ -24,6 +23,7 @@ from domain.app_folder.document import (
     mapping,
     package_ref,
 )
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY
 from libs.canonical_json import same_value
 
 AGENTS_DIR: Final = "agents"
@@ -74,7 +74,7 @@ class AppForm:
             FolderProblem(
                 APP_FILE,
                 f"steps {', '.join(steps)} share the Agent {ref!r}, but each step has its own: give each one a "
-                f"{PACKAGE_REF_KEY} and an entry in {AGENT_PACKAGES_KEY} of its own",
+                f"{AGENT_PACKAGE_REF_KEY} and an entry in {AGENT_PACKAGES_KEY} of its own",
             )
             for ref, steps in users.items()
             if len(steps) > 1 and ref not in known

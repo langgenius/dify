@@ -22,6 +22,7 @@ from core.workflow.nodes.human_input_v2.entities import (
     RecipientConfig,
 )
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HumanInputV2NodeData
+from domain.app_folder.steps import TOOL_NODE_VERSION
 from domain.workflow.agent_node import AGENT_NODE_VERSION
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
@@ -213,8 +214,6 @@ def editor_defaults(data: Mapping[str, Any]) -> dict[str, Any]:
     empty = _EDITOR_EMPTY_OF_VERSION.get(versioned) or EDITOR_EMPTY.get(node_type, {})
     return {**copy.deepcopy(dict(empty)), **data}
 
-
-TOOL_NODE_VERSION: Final = "2"
 
 # What a new step gets for settings its author left out. A choice only the author can make is never here, so that a
 # missing one is reported.

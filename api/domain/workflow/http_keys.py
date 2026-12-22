@@ -8,16 +8,15 @@ secret and is shown.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Final
 
-from core.workflow.variable_prefixes import CONVERSATION_VARIABLE_NODE_ID, ENVIRONMENT_VARIABLE_NODE_ID
 from graphon.enums import BuiltinNodeTypes
 from graphon.variables.template_resolution import VARIABLE_PATTERN
-from libs.helper import generate_text_hash
 
 AUTHORIZATION_KEY: Final = "authorization"
 _CONFIG: Final = "config"
@@ -31,10 +30,8 @@ _ORIGIN: Final = re.compile(r"(https?)://([a-z0-9.-]+)(?::(\d+))?(?=[/?#]|$)", r
 _BEFORE_PATH: Final = re.compile(
     rf"(?:{VARIABLE_PATTERN.pattern}|[^/?#])*(?://(?:{VARIABLE_PATTERN.pattern}|[^/?#])*)?"
 )
-_VARIABLE_LISTS: Final = {
-    ENVIRONMENT_VARIABLE_NODE_ID: "environment_variables",
-    CONVERSATION_VARIABLE_NODE_ID: "conversation_variables",
-}
+# The workflow section a variable is stored in, by the first part of a selector.
+_VARIABLE_LISTS: Final = {"env": "environment_variables", "conversation": "conversation_variables"}
 _LABELS: Final = frozenset({"title", "desc", "selected"})
 _MOVED: Final = ("moved",)
 _DEFAULT_PORTS: Final = {"http": "80", "https": "443"}
@@ -97,7 +94,9 @@ def key_place(data: Mapping[str, Any]) -> tuple[str, ...]:
 
 def typed_key(data: Mapping[str, Any]) -> TypedKey | None:
     key = _typed(data)
-    return None if key is None else TypedKey(key_place(data), generate_text_hash(json.dumps(key, sort_keys=True)))
+    if key is None:
+        return None
+    return TypedKey(key_place(data), hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest())
 
 
 def _mappings(items: object) -> list[Mapping[str, Any]]:

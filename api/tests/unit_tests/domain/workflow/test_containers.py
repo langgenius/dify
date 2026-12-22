@@ -1,6 +1,6 @@
 import pytest
 
-from services.workflow.containers import read_scopes
+from domain.workflow.containers import read_scopes
 
 
 def _node(node_id: str, node_type: str = "code", **more: object) -> dict[str, object]:

@@ -30,7 +30,12 @@ def test_a_section_of_another_shape_stays_to_be_reported() -> None:
 
 
 def test_changing_step_data_skips_what_is_no_step_and_leaves_the_folder_alone() -> None:
-    nodes = [{"id": "a", "data": {"title": "A"}}, {"id": ["b"], "data": {"title": "B"}}, {"id": "c", "data": None}, "note"]
+    nodes = [
+        {"id": "a", "data": {"title": "A"}},
+        {"id": ["b"], "data": {"title": "B"}},
+        {"id": "c", "data": None},
+        "note",
+    ]
     folder = _folder({"workflow": {"graph": {"nodes": nodes}}})
 
     changed = folder.with_step_data(lambda step_id, data: {**data, "seen": step_id})

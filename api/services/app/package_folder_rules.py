@@ -13,12 +13,12 @@ from typing import Any, Final, Protocol
 from pydantic import ValidationError
 
 from domain.app_folder.document import APP_FILE
+from domain.workflow.containers import CONTAINERS
+from domain.workflow.http_keys import TypedKey, key_place, needs_key, secret_headers
 from machinery.context import RequestContext
 from services.agent.dsl_entities import parse_agent_node_graph
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
-from services.workflow.containers import CONTAINERS
 from services.workflow.graph_check import GraphIssue, GraphNode, GraphView, IssueCode, shape_issues
-from services.workflow.http_keys import TypedKey, key_place, needs_key, secret_headers
 from services.workflow.kept_values import step_identity
 from services.workflow.reachability import ENTRY_NODE_TYPES, reached_from, successors_of
 from services.workflow.step_outputs import OutputStatus, output_status

@@ -14,12 +14,11 @@ from itertools import starmap
 from typing import Any, Final, Protocol, override
 
 from domain.app_folder.document import AppFolder
-from domain.workflow.agent_node import iter_agent_v2_nodes
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes
 from libs.uuid_utils import uuid_value
 from machinery.context import RequestContext
 from models.agent import WorkflowAgentBindingType
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
 from services.agent.roster_directory import RosterAgentSummary
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 

@@ -9,6 +9,8 @@ import yaml
 
 from domain.app_folder.comparison import ChangeKind, FolderChange
 from domain.app_folder.document import APP_FILE, FolderProblem
+from domain.app_folder.steps import ToolDefaults
+from domain.workflow.http_keys import TypedKey, typed_key, without_typed_key
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -32,9 +34,8 @@ from services.entities.app_entities import AppExportOptions
 from services.errors.app import DraftChangedError
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, IssueSeverity, inspect_graph
-from services.workflow.graph_completion import ToolDefaults
-from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
 from services.workflow.kept_values import step_identity
+from services.workflow.step_schema import NodeStepSchema
 from tests.helpers.unit.services.app_folders import (
     complete_folder,
     folder_changes,
@@ -255,6 +256,7 @@ def _service(
         saves=saves,
         graph=graph or _GraphCheck(),
         tools=tools or _Tools(),
+        schema=NodeStepSchema(),
         sign_ins=sign_ins or _SignIns(),
         references=FolderReferences(
             LinkedAgents(agents=RosterAgentsInMemory([_DESK, _TRAVEL])),

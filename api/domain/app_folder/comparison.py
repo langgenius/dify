@@ -18,11 +18,10 @@ from domain.app_folder.document import (
     mapping,
 )
 from domain.app_folder.forms import Subject, SubjectKey, form_of
+from domain.workflow.canvas import CANVAS_VIEW_KEY, SOURCE_HANDLE
 from libs.canonical_json import canonical, same_value
 
-_DEFAULT_SOURCE_HANDLE: Final = "source"
-# What a save never takes from a folder: where the canvas was left, and the list of plugins.
-CANVAS_VIEW_KEY: Final = "viewport"
+# What a save never takes from a folder, beside the canvas view: the list of plugins.
 _DEPENDENCIES_KEY: Final = "dependencies"
 _NAMED_LISTS: Final = (
     ("environment_variables", "environment variable"),
@@ -121,7 +120,7 @@ def _graph_subjects(folder: AppFolder) -> list[tuple[SubjectKey, Subject]]:
 def _connection(edge: Mapping[str, object], titles: Mapping[str, str]) -> tuple[SubjectKey, Subject]:
     source, target = str(edge.get("source")), str(edge.get("target"))
     handle, target_handle = edge.get("sourceHandle"), edge.get("targetHandle")
-    branch = f" ({handle})" if handle not in (None, _DEFAULT_SOURCE_HANDLE) else ""
+    branch = f" ({handle})" if handle not in (None, SOURCE_HANDLE) else ""
     label = f"connection {titles.get(source, source)} -> {titles.get(target, target)}{branch}"
     return ("connection", source, str(handle), target, str(target_handle)), Subject(label, edge)
 

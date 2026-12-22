@@ -20,6 +20,7 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY
 from enums.creator import CreatorUserRole
 from extensions.ext_redis import redis_client
 from extensions.storage.storage_type import StorageType
@@ -43,7 +44,7 @@ from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services import app_dsl_service
-from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY, make_portable_agent_package
+from services.agent.dsl_entities import make_portable_agent_package
 from services.app_creation_records import create_site_record
 from services.app_dsl_service import (
     CHECK_DEPENDENCIES_REDIS_KEY_PREFIX,

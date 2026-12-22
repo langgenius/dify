@@ -7,10 +7,10 @@ from typing import Any, Final, override
 
 from core.plugin.impl.exc import PluginDaemonError
 from core.tools.entities.api_entities import ToolProviderApiEntity
+from domain.app_folder.steps import ToolDefaults
 from machinery.context import RequestContext
 from services.app.workflow_folder import StepToolDefaults, StepTools
 from services.tools.workflow_tool_lookup import ToolSource, default_inputs, find_step_tool, list_tool_providers
-from services.workflow.graph_completion import ToolDefaults
 
 # The daemon client raises a plain ValueError when it cannot connect or cannot read the answer.
 DAEMON_UNAVAILABLE: Final = (PluginDaemonError, ValueError)

@@ -67,6 +67,7 @@ from services.trigger.app_trigger_store import AppTriggerStore
 from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow.dsl_import import DslImportService
+from services.workflow.step_schema import NodeStepSchema
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +163,7 @@ def build_app_services(
                 saves=transfers,
                 graph=dsl_imports,
                 tools=StepToolGateway(),
+                schema=NodeStepSchema(),
                 sign_ins=StepSignInRepository(session_factory=database_client),
                 references=FolderReferences(
                     LinkedAgents(

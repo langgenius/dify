@@ -6,15 +6,10 @@ needs both again, since the job is what runs.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
-from core.agent.workflow_references import (
-    extract_workflow_node_output_selectors,
-    workflow_previous_node_output_refs_from_selectors,
-)
-from domain.workflow.agent_node import is_dify_agent_node_data
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, is_dify_agent_node_data
 
 _PROMPT_KEY: Final = "workflow_prompt"
 _REFS_KEY: Final = "previous_node_output_refs"
@@ -49,24 +44,18 @@ def with_settings_once(data: Mapping[str, Any], shown: Mapping[str, Any] | None 
     return {key: value for key, value in step.items() if key != AGENT_NODE_JOB_DSL_KEY}
 
 
-def with_settings_in_job(data: Mapping[str, Any]) -> dict[str, Any]:
-    """An Agent step's ``data``, in the form of ``with_settings_once``, with its job complete; others as they are."""
+def with_settings_in_job(
+    data: Mapping[str, Any], outputs_read: Callable[[str], list[dict[str, Any]]]
+) -> dict[str, Any]:
+    """An Agent step's ``data``, in the form of ``with_settings_once``, with its job complete; others as they are.
+
+    ``outputs_read`` gives the outputs of other steps a task names, as a job lists them.
+    """
     job = data.get(AGENT_NODE_JOB_DSL_KEY, {})
     if not is_dify_agent_node_data(data) or not isinstance(job, Mapping):
         return dict(data)
     settings = {job_key: data[step_key] for step_key, job_key in _TWINS.items() if step_key in data}
     prompt = settings.get(_PROMPT_KEY)
-    refs = (
-        {
-            _REFS_KEY: [
-                ref.model_dump(mode="json", exclude_none=True)
-                for ref in workflow_previous_node_output_refs_from_selectors(
-                    extract_workflow_node_output_selectors(prompt)
-                )
-            ]
-        }
-        if isinstance(prompt, str) and prompt
-        else {}
-    )
+    refs = {_REFS_KEY: outputs_read(prompt)} if isinstance(prompt, str) and prompt else {}
     complete = {**job, **settings, **refs}
     return {**data, AGENT_NODE_JOB_DSL_KEY: complete} if complete else dict(data)

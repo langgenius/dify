@@ -16,8 +16,8 @@ import copy
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
+from domain.workflow.http_keys import key_place
 from libs.canonical_json import canonical, same_value
-from services.workflow.http_keys import key_place
 from services.workflow.tool_credentials import ToolCredentialSource
 
 _STEP_DATA: Final = "data"

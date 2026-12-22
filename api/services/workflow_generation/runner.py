@@ -80,6 +80,8 @@ from core.workflow.generator.types import (
     WorkflowGenerationMode,
     WorkflowGenerationModeRequest,
 )
+from domain.app_folder.steps import TOOL_NODE_VERSION
+from domain.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import SystemPromptMessage, UserPromptMessage
@@ -115,8 +117,6 @@ from services.dify_builder.native_http_output_contract import (
     native_http_variable_types,
     snapshot_http_plan_context,
 )
-from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES
-from services.workflow.node_defaults import TOOL_NODE_VERSION
 from services.workflow.step_outputs import STRUCTURED_OUTPUT, is_builtin_simple_code, is_native_api_tool
 from services.workflow_generation import graph_normalizers
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts

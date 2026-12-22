@@ -1,11 +1,11 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from domain.workflow.http_keys import TypedKey, typed_key
 from models.model import AppMode
 from services.app.package_folder_issues import FolderIssueCode
 from services.app.package_folder_rules import SavedSignIns, StepAccount, rule_issues
 from services.workflow.graph_check import inspect_graph
-from services.workflow.http_keys import TypedKey, typed_key
 from services.workflow.kept_values import step_identity
 
 _SEARCH: dict[str, object] = {"type": "tool", "provider_type": "builtin", "provider_id": "google", "tool_name": "find"}

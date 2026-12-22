@@ -31,6 +31,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from core.dify_builder.models import Graph, MutationIntent
+from domain.workflow.canvas import is_canvas_note
 from graphon.entities.base_node_data import BaseNodeData
 from services.dify_builder import credentials, graph_ops, trace_diagnostics
 
@@ -43,7 +44,7 @@ from services.dify_builder import credentials, graph_ops, trace_diagnostics
 from services.dify_builder.agent import graph_prompt
 from services.dify_builder.native_http_output_contract import native_http_condition_problems
 from services.dify_builder.node_policy import proposal_policy_rejections
-from services.workflow.graph_check import GraphIssue, is_canvas_note, new_graph_structure_issues, validate_runtime_node
+from services.workflow.graph_check import GraphIssue, new_graph_structure_issues, validate_runtime_node
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight
 
 # Stands in for a pydantic error location when validation did not raise a

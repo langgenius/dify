@@ -3,10 +3,13 @@
 from collections.abc import Mapping
 
 from domain.app_folder import agents, comparison, edit_rules
+from domain.app_folder.agent_job import with_settings_in_job
 from domain.app_folder.document import JsonMapping
+from domain.app_folder.graph import prepare_graph
 from services.agent.editing_view import refused_settings, unconnected_settings
 from services.app import package_folder
 from services.app.package_folder import Folder, PackedFolder, accepts_version, folder_files, read_folder
+from services.workflow.step_schema import NodeStepSchema
 
 
 def app_document(files: Folder) -> JsonMapping:
@@ -27,11 +30,14 @@ def unpacked_folder(package: bytes) -> dict[str, bytes]:
 
 
 def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
-    return folder_files(package_folder.complete_folder(read_folder(sent), read_folder(current)))
+    folder, shown = read_folder(sent), read_folder(current)
+    prepared = prepare_graph(folder.graph, shown=shown.graph, schema=NodeStepSchema(), saved_keys={})
+    return folder_files(folder.with_graph(prepared.completed({})))
 
 
 def with_complete_jobs(files: Folder) -> dict[str, bytes]:
-    return folder_files(package_folder.with_complete_jobs(read_folder(files)))
+    outputs_read = NodeStepSchema().outputs_read
+    return folder_files(read_folder(files).with_step_data(lambda _id, data: with_settings_in_job(data, outputs_read)))
 
 
 def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:

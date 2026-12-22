@@ -55,6 +55,7 @@ from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import environment_variable_value_type
+from domain.workflow.containers import CONTAINERS
 from extensions.ext_application_services import application_services
 from factories import variable_factory
 from fields.workflow_run_fields import (
@@ -79,7 +80,6 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.workflow.containers import CONTAINERS
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import GRAPH_MODES
 from services.workflow.graph_diff import draft_token

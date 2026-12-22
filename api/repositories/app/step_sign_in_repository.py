@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
+from domain.workflow.http_keys import typed_key
 from graphon.enums import BuiltinNodeTypes
 from machinery.context import RequestContext
 from models.provider_ids import GenericProviderID, ToolProviderID, TriggerProviderID
@@ -16,7 +17,6 @@ from models.tools import BuiltinToolProvider
 from models.trigger import TriggerSubscription
 from repositories.app.console_repository import require_console_app
 from services.app.package_folder_rules import SavedSignIns, StepAccount, StepSignIns
-from services.workflow.http_keys import typed_key
 from services.workflow.kept_values import step_identity
 from services.workflow.step_accounts import STEP_ACCOUNT_KEYS
 from services.workflow_service import WorkflowService

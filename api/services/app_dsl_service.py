@@ -34,6 +34,8 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY
+from domain.workflow.http_keys import without_typed_key
 from enums import DeploymentEdition
 from events.app_event import app_draft_workflow_was_synced, app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
@@ -62,12 +64,7 @@ from repositories.file.upload_file_repository import lock_and_validate_owned_upl
 from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from services.agent.dependency_service import extract_agent_soul_dependencies, extract_package_dependencies
-from services.agent.dsl_entities import (
-    AGENT_NODE_JOB_DSL_KEY,
-    AgentPackage,
-    make_agent_yaml_dsl,
-    parse_agent_node_graph,
-)
+from services.agent.dsl_entities import AgentPackage, make_agent_yaml_dsl, parse_agent_node_graph
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.package_resource import AgentPackageResourceExporter
 from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError, AgentsInPlace
@@ -127,7 +124,6 @@ from services.workflow.agent_package_import import (
 from services.workflow.draft_replacement import edited_graph, without_replacement_id
 from services.workflow.graph_check import refused_node_types
 from services.workflow.graph_diff import draft_token
-from services.workflow.http_keys import without_typed_key
 from services.workflow.step_accounts import without_accounts
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService

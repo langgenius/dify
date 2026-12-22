@@ -20,16 +20,15 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from domain.workflow.agent_node import iter_agent_v2_nodes
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, iter_agent_v2_nodes
+from domain.workflow.http_keys import AUTHORIZATION_KEY, moved_steps
 from libs.helper import generate_text_hash
 from models import App
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.workflow import Workflow
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
 from services.agent.package_store import AgentPackageExportSource
 from services.workflow.agent_package_contracts import SavedWorkflowAgent
-from services.workflow.http_keys import AUTHORIZATION_KEY, moved_steps
 from services.workflow.kept_values import keep_hidden
 
 _AGENT_BINDING_KEY: Final = "agent_binding"

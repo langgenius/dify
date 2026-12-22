@@ -13,10 +13,14 @@ from collections.abc import Collection, Mapping
 from dataclasses import replace
 from typing import Any, Protocol, override
 
+from domain.app_folder.agent_job import with_settings_in_job
 from domain.app_folder.agents import unconnected_agent_settings
 from domain.app_folder.comparison import folder_changes
-from domain.app_folder.document import APP_FILE, AppFolder
+from domain.app_folder.document import APP_FILE, AppFolder, JsonMapping
 from domain.app_folder.edit_rules import edit_problems
+from domain.app_folder.graph import kept_settings, prepare_graph
+from domain.app_folder.steps import StepSchema, ToolDefaults
+from domain.workflow.http_keys import TypedKey, keys_after
 from machinery.context import RequestContext
 from services.agent.editing_view import refused_settings, unconnected_settings
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -26,7 +30,6 @@ from services.app.package_folder import (
     FolderRefusedError,
     PackedFolder,
     accepts_version,
-    complete_folder,
     dump_yaml,
     folder_files,
     folder_of_package,
@@ -34,7 +37,6 @@ from services.app.package_folder import (
     read_folder,
     shown_folder,
     unpacked_folder,
-    with_complete_jobs,
     with_hidden_agent_settings,
 )
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
@@ -55,8 +57,6 @@ from services.entities.app_entities import AppExportOptions
 from services.workflow.draft_structure import draft_structure_issues
 from services.workflow.dsl_import import DslNotCheckableError
 from services.workflow.graph_check import GraphReport
-from services.workflow.graph_completion import ToolDefaults, kept_settings
-from services.workflow.http_keys import TypedKey, keys_after
 
 _PACKAGE_EXTENSION = ".ifpkg"
 _EXPORT_OPTIONS = AppExportOptions(
@@ -136,6 +136,7 @@ class WorkflowFolder(FolderKind):
         saves: AppPackageSaves,
         graph: GraphCheck,
         tools: StepTools,
+        schema: StepSchema,
         sign_ins: StepSignIns,
         references: FolderReferences,
         plugins: InstalledPlugins,
@@ -146,6 +147,7 @@ class WorkflowFolder(FolderKind):
         self._saves = saves
         self._graph = graph
         self._tools = tools
+        self._schema = schema
         self._sign_ins = sign_ins
         self._references = references
         self._plugins = plugins
@@ -186,9 +188,11 @@ class WorkflowFolder(FolderKind):
         if not unreadable:
             # First, because a step that leaves out its type or version is an Agent step only once completed.
             keys = _keys_after(sign_ins, sent=edited, current=current)
-            edited = complete_folder(edited, shown, tool_defaults=tools.of, saved_keys=keys)
+            prepared = prepare_graph(sent_graph, shown=shown.graph, schema=self._schema, saved_keys=keys)
+            defaults = {step_id: tools.of(data) for step_id, data in prepared.tool_steps.items()}
+            edited = edited.with_graph(prepared.completed(defaults))
             sign_ins = replace(sign_ins, typed_keys=_keys_after(sign_ins, sent=edited, current=current))
-            kept = kept_settings(sent_graph, completed=edited.graph, shown=shown.graph)
+            kept = kept_settings(sent_graph, completed=edited.graph, shown=shown.graph, schema=self._schema)
             edited, reference_issues = self._references.found(context, edited, saved=current, shown=shown)
             step_issues = [*kept_setting_issues(kept), *reference_issues]
         issues = [
@@ -206,7 +210,7 @@ class WorkflowFolder(FolderKind):
             issues.extend(unconnected_issues(unconnected))
             issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))
             issues.extend(step_issues)
-        with_jobs = edited if unreadable else with_complete_jobs(edited)
+        with_jobs = edited if unreadable else edited.with_step_data(self._with_whole_job)
         packed: PackedFolder | None
         try:
             packed = package_of_folder(with_jobs)
@@ -228,6 +232,10 @@ class WorkflowFolder(FolderKind):
         )
         check = FolderCheck(folder_changes(current, compared), issues, missing_plugins)
         return CheckedFolder(check, None if packed is None else packed.package, saved_token)
+
+    def _with_whole_job(self, _step_id: str, data: JsonMapping) -> JsonMapping:
+        """The settings of a step as a package has them: a folder shows those of an Agent's job only once."""
+        return with_settings_in_job(data, self._schema.outputs_read)
 
     def _package_issues(self, packed: PackedFolder) -> list[FolderIssue]:
         validation = self._validator.validate_package(packed.package)

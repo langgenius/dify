@@ -14,8 +14,6 @@ from services.entities.dsl_entities import AppDslHeader
 from services.entities.site_dsl import SiteDsl
 
 AGENT_PACKAGE_SCHEMA_VERSION = 1
-AGENT_PACKAGE_REF_KEY = "package_ref"
-AGENT_NODE_JOB_DSL_KEY = "agent_job"
 
 
 @with_config(ConfigDict(extra="allow"))

@@ -21,6 +21,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
 from core.tools.entities.tool_entities import ToolProviderType, emoji_icon_adapter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.agent import WorkflowAgentBindingType
@@ -32,7 +33,7 @@ from repositories.agent.agent_package_resources import (
     SQLAlchemyAgentPackageResourceRepository,
     read_package_upload_files,
 )
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
+from services.agent.dsl_entities import AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
 from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter, ReusableAssets
 from services.agent.package_store import AgentPackageResourceStore, AgentsInPlace, package_icon_ids

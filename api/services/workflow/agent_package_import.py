@@ -6,14 +6,14 @@ import copy
 from collections.abc import Mapping
 from typing import Any
 
-from domain.workflow.agent_node import is_dify_agent_node_data, iter_agent_v2_nodes
-from models.agent_config_entities import WorkflowNodeJobConfig
-from services.agent.dsl_entities import (
+from domain.workflow.agent_node import (
     AGENT_NODE_JOB_DSL_KEY,
     AGENT_PACKAGE_REF_KEY,
-    AgentNodeBindingDict,
-    AgentPackage,
+    is_dify_agent_node_data,
+    iter_agent_v2_nodes,
 )
+from models.agent_config_entities import WorkflowNodeJobConfig
+from services.agent.dsl_entities import AgentNodeBindingDict, AgentPackage
 from services.agent.package_soul import (
     keep_hidden_soul_values,
     resolve_package_soul,

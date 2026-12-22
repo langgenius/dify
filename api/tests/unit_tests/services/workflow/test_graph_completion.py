@@ -1,12 +1,32 @@
 import copy
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
 import yaml
 
 from core.workflow.node_factory import get_node_type_classes_mapping
-from services.workflow.graph_completion import complete_graph, kept_settings
+from domain.app_folder import graph
+from domain.app_folder.document import JsonMapping
+from domain.app_folder.steps import ToolDefaults
+from services.workflow.step_schema import NodeStepSchema
+
+_SCHEMA = NodeStepSchema()
+
+
+def _no_defaults(_data: JsonMapping) -> ToolDefaults:
+    return {}
+
+
+def complete_graph(
+    sent: JsonMapping, *, shown: JsonMapping, tool_defaults: Callable[[JsonMapping], ToolDefaults] = _no_defaults
+) -> JsonMapping:
+    prepared = graph.prepare_graph(sent, shown=shown, schema=_SCHEMA, saved_keys={})
+    return prepared.completed({step_id: tool_defaults(data) for step_id, data in prepared.tool_steps.items()})
+
+
+def kept_settings(sent: JsonMapping, *, completed: JsonMapping, shown: JsonMapping) -> dict[str, list[str]]:
+    return graph.kept_settings(sent, completed=completed, shown=shown, schema=_SCHEMA)
 
 
 def _step(step_id: str, step_type: str = "template-transform", **wrapper: object) -> dict[str, object]:
@@ -28,13 +48,13 @@ def _graph(nodes: list[dict[str, object]], *edges: dict[str, object]) -> dict[st
     return {"nodes": nodes, "edges": list(edges)}
 
 
-def _by_id(graph: dict[str, object]) -> dict[str, dict[str, object]]:
+def _by_id(graph: JsonMapping) -> dict[str, dict[str, object]]:
     nodes = graph["nodes"]
     assert isinstance(nodes, list)
     return {node["id"]: node for node in nodes}
 
 
-def _positions(graph: dict[str, object]) -> dict[str, tuple[float, float]]:
+def _positions(graph: JsonMapping) -> dict[str, tuple[float, float]]:
     found: dict[str, tuple[float, float]] = {}
     for step_id, node in _by_id(graph).items():
         position = node["position"]
@@ -43,7 +63,7 @@ def _positions(graph: dict[str, object]) -> dict[str, tuple[float, float]]:
     return found
 
 
-def _data(graph: dict[str, object], step_id: str) -> dict[str, object]:
+def _data(graph: JsonMapping, step_id: str) -> dict[str, object]:
     data = _by_id(graph)[step_id]["data"]
     assert isinstance(data, dict)
     return data
@@ -169,7 +189,7 @@ def test_a_loop_whose_first_step_is_unclear_is_left_for_the_check() -> None:
     assert complete_graph(sent, shown={})["edges"] == []
 
 
-def _links(graph: dict[str, object]) -> list[tuple[object, object]]:
+def _links(graph: JsonMapping) -> list[tuple[object, object]]:
     edges = graph["edges"]
     assert isinstance(edges, list)
     return [(edge["source"], edge["target"]) for edge in edges]
@@ -615,20 +635,6 @@ def test_a_connection_id_never_repeats() -> None:
     ids = [edge["id"] for edge in complete_graph(sent, shown={})["edges"]]
 
     assert ids == ["a-source-b-target-1", "a-source-b-target-2", "a-source-b-target"]
-
-
-def test_a_malformed_graph_comes_back_as_sent() -> None:
-    malformed: list[dict[str, object]] = [
-        {},
-        {"nodes": "x"},
-        {"nodes": [1]},
-        {"nodes": [{"id": "a"}]},
-        _graph([_step("a"), _step("a")]),
-        _graph([_step("a", parentId=[])]),
-        _graph([_step("a")], _link("a", "a", id=[1])),
-    ]
-    for sent in malformed:
-        assert complete_graph(sent, shown=_graph([_saved("a", 80.0)])) == sent
 
 
 def test_completing_changes_neither_argument() -> None:

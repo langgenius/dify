@@ -1,8 +1,22 @@
+import re
 from collections.abc import Mapping
 
 import pytest
 
-from services.workflow.agent_job_fields import with_settings_in_job, with_settings_once
+from domain.app_folder import agent_job
+from domain.app_folder.agent_job import with_settings_once
+
+
+def _outputs_read(prompt: str) -> list[dict[str, object]]:
+    return [
+        {"selector": [step_id, output], "node_id": step_id, "output": output}
+        for step_id, output in re.findall(r"{{#(\w+)\.(\w+)#}}", prompt)
+    ]
+
+
+def with_settings_in_job(data: Mapping[str, object]) -> dict[str, object]:
+    return agent_job.with_settings_in_job(data, _outputs_read)
+
 
 _ROUTES: Mapping[str, object] = {"enabled": True, "routes": [{"id": "yes", "name": "Yes"}, {"id": "no", "name": "No"}]}
 _SCORE: Mapping[str, object] = {"name": "score", "type": "number"}

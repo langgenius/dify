@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Final, Self
 
-from domain.workflow.agent_node import iter_agent_v2_nodes
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY, iter_agent_v2_nodes
 
 type JsonMapping = Mapping[str, Any]
 
@@ -29,12 +29,13 @@ WORKFLOW_KEY: Final = "workflow"
 GRAPH_KEY: Final = "graph"
 AGENT_KEY: Final = "agent"
 AGENT_PACKAGES_KEY: Final = "agent_packages"
-PACKAGE_REF_KEY: Final = "package_ref"
 METADATA_KEY: Final = "metadata"
 SOUL_KEY: Final = "soul"
 WORKSPACE_SKILLS_KEY: Final = "workspace_skills"
 _AGENT_BINDING_KEY: Final = "agent_binding"
 _NODES_KEY: Final = "nodes"
+_EDGES_KEY: Final = "edges"
+_EDGE_NAMES: Final = ("id", "source", "target", "sourceHandle", "targetHandle")
 _ID_KEY: Final = "id"
 _DATA_KEY: Final = "data"
 
@@ -55,9 +56,23 @@ def items(value: object) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+def readable_steps(graph: JsonMapping) -> list[dict[str, Any]]:
+    """The steps of a graph later code can read; an older draft may hold others."""
+    return [node for node in items(graph.get(_NODES_KEY)) if _is_step(node)]
+
+
+def readable_connections(graph: JsonMapping) -> list[dict[str, Any]]:
+    """The connections of a graph later code can read; an older draft may hold others."""
+    return [
+        edge
+        for edge in items(graph.get(_EDGES_KEY))
+        if isinstance(edge, dict) and all(isinstance(edge.get(key), str | None) for key in _EDGE_NAMES)
+    ]
+
+
 def package_ref(step_data: JsonMapping) -> str | None:
     """The Agent package a step uses; None for a step linked to a standalone Agent, or with none."""
-    reference = mapping(step_data.get(_AGENT_BINDING_KEY)).get(PACKAGE_REF_KEY)
+    reference = mapping(step_data.get(_AGENT_BINDING_KEY)).get(AGENT_PACKAGE_REF_KEY)
     return reference if isinstance(reference, str) else None
 
 
@@ -84,7 +99,7 @@ class AppFolder:
 
     def steps(self) -> Iterator[tuple[str, dict[str, Any]]]:
         """The id and data of every readable step, whatever its type."""
-        return ((node[_ID_KEY], node[_DATA_KEY]) for node in items(self.graph.get(_NODES_KEY)) if _is_step(node))
+        return ((node[_ID_KEY], node[_DATA_KEY]) for node in readable_steps(self.graph))
 
     def agent_steps(self) -> Iterator[tuple[str, dict[str, Any]]]:
         """The id and data of every native Agent step, with an Agent of its own or not."""
@@ -92,7 +107,7 @@ class AppFolder:
 
     def agent_users(self) -> dict[str | None, str]:
         """What uses each packaged Agent, with its name: every step by its id, a standalone Agent's app as None."""
-        of_app = mapping(self.app.get(AGENT_KEY)).get(PACKAGE_REF_KEY)
+        of_app = mapping(self.app.get(AGENT_KEY)).get(AGENT_PACKAGE_REF_KEY)
         users: dict[str | None, str] = {
             step_id: ref for step_id, data in self.agent_steps() if (ref := package_ref(data)) is not None
         }
@@ -138,4 +153,5 @@ def _is_step(node: object) -> bool:
         and isinstance(node.get(_ID_KEY), str)
         and bool(node[_ID_KEY])
         and isinstance(node.get(_DATA_KEY), dict)
+        and isinstance(node.get("parentId"), str | None)
     )

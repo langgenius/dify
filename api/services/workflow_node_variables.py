@@ -13,6 +13,7 @@ from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.entities import HUMAN_INPUT_V2_VERSION
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
+from domain.workflow.containers import CONTAINERS
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
@@ -21,7 +22,6 @@ from graphon.nodes.list_operator.entities import FilterOperator, ListOperatorNod
 from graphon.nodes.variable_aggregator.entities import VariableAggregatorNodeData
 from graphon.runtime import VariablePool
 from graphon.variable_loader import VariableLoader, load_into_variable_pool
-from services.workflow.containers import CONTAINERS
 
 
 def get_human_input_form_variable_mapping(node_id: str, node_data: HumanInputNodeData) -> Mapping[str, Sequence[str]]:

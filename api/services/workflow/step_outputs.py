@@ -24,10 +24,9 @@ from core.workflow.nodes.human_input.constants import (
     OUTPUT_FIELD_RENDERED_CONTENT,
 )
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
-from domain.workflow.agent_node import is_dify_agent_node_data
+from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, is_dify_agent_node_data
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from models.agent_config_entities import WorkflowNodeJobConfig, effective_declared_outputs
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY
 from services.workflow.node_defaults import current_shape
 
 type StepData = Mapping[str, Any]

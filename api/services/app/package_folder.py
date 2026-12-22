@@ -34,6 +34,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from domain.app_folder.agent_job import with_settings_once
 from domain.app_folder.agents import (
     with_agent_settings,
     with_new_cli_tool_ids,
@@ -47,7 +48,6 @@ from domain.app_folder.document import (
     APP_KEY,
     METADATA_KEY,
     NAME_KEY,
-    PACKAGE_REF_KEY,
     SOUL_KEY,
     WORKSPACE_SKILLS_KEY,
     AppFolder,
@@ -57,7 +57,7 @@ from domain.app_folder.document import (
     package_ref,
 )
 from domain.app_folder.forms import AGENTS_DIR, STANDALONE_AGENT_FORM, WORKFLOW_FORM, AppForm, form_of
-from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION
+from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION, AGENT_PACKAGE_REF_KEY
 from libs.archive_writer import ArchiveEntry, ArchivePathError, StrictPathPolicy
 from libs.canonical_json import canonical
 from services.agent.editing_view import shown_settings, with_hidden_settings
@@ -79,9 +79,6 @@ from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
-from services.workflow.agent_job_fields import with_settings_in_job, with_settings_once
-from services.workflow.graph_completion import ToolDefaultsOf, complete_graph, no_tool_defaults
-from services.workflow.http_keys import TypedKey, without_saved_key
 
 # A folder as it travels: every file by its path, ``app.yaml`` among them.
 type Folder = Mapping[str, bytes]
@@ -332,7 +329,7 @@ class _StandaloneAgentManifest(_ManifestFormat):
     @override
     def read(self, data: object, folder: AppFolder) -> _Contents:
         manifest = RosterAgentPackageManifest.model_validate(data)
-        return _Contents({folder.app[AGENT_KEY][PACKAGE_REF_KEY]: manifest}, manifest.icons)
+        return _Contents({folder.app[AGENT_KEY][AGENT_PACKAGE_REF_KEY]: manifest}, manifest.icons)
 
     @override
     def write(self, app_member: RosterAgentPackageApp, contents: _Contents) -> BaseModel:
@@ -379,38 +376,6 @@ def with_hidden_agent_settings(sent: AppFolder, saved: AppFolder) -> AppFolder:
 def _restored_settings(saved: Mapping[str, Any], sent: Mapping[str, Any]) -> Mapping[str, Any]:
     restored = with_hidden_settings(saved, with_saved_cli_tool_ids(sent, saved))
     return with_new_cli_tool_ids(restored, saved, (str(uuid4()) for _ in repeat(None)))
-
-
-def with_complete_jobs(folder: AppFolder) -> AppFolder:
-    """``folder`` with each Agent step's settings in its job too, as a package has them.
-
-    Precondition: ``complete_folder`` made it, so every Agent step is known as one and has each setting once.
-    """
-    return folder.with_step_data(lambda _id, data: with_settings_in_job(data))
-
-
-def complete_folder(
-    sent: AppFolder,
-    current: AppFolder,
-    *,
-    tool_defaults: ToolDefaultsOf = no_tool_defaults,
-    saved_keys: Mapping[str, TypedKey] | None = None,
-) -> AppFolder:
-    """``sent`` with the values Dify manages in its graph filled in (``services.workflow.graph_completion``).
-
-    ``saved_keys`` are the API keys the saved steps hold; a step that writes its saved key gets it blank, as
-    ``current`` has it. Precondition: both graphs are well formed.
-    """
-    if not sent.graph:
-        return sent
-    keys, shown = saved_keys or {}, dict(current.steps())
-
-    def written(step_id: str, data: Mapping[str, Any]) -> Mapping[str, Any]:
-        was = shown.get(step_id, {})
-        return with_settings_once(without_saved_key(data, keys.get(step_id), shown=was), was)
-
-    graph = sent.with_step_data(written).graph
-    return sent.with_graph(complete_graph(graph, shown=current.graph, tool_defaults=tool_defaults))
 
 
 def accepts_version(version: str) -> bool:
@@ -462,7 +427,7 @@ def unpacked_folder(package: bytes, *, like: AppFolder | None = None) -> AppFold
         _drop_session_generations(data)
         ref = package_ref(data)
         if ref is not None:
-            data[_AGENT_BINDING_KEY][PACKAGE_REF_KEY] = names[ref]
+            data[_AGENT_BINDING_KEY][AGENT_PACKAGE_REF_KEY] = names[ref]
     if packages:
         app[AGENT_PACKAGES_KEY] = {names[ref]: form.shown_package(value) for ref, value in packages.items()}
     for key in NOT_EDITED_KEYS:

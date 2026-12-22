@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.db.session_factory import session_factory
+from domain.workflow.canvas import CANVAS_STATE_KEYS
 from graphon.enums import BuiltinNodeTypes
 from graphon.variables import SecretVariable, VariableBase
 from libs import helper
@@ -18,7 +19,6 @@ from models.model import App
 from models.workflow import Workflow
 from services.workflow.node_defaults import fill_node_data
 
-DATA_UI_KEYS: Final = frozenset({"selected", "_connectedSourceHandleIds", "_connectedTargetHandleIds"})
 _ENTRY_TYPES: Final = frozenset({BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES})
 
 
@@ -57,7 +57,7 @@ def _data(node: Mapping[str, Any]) -> dict[str, Any]:
     data = node.get("data")
     if not isinstance(data, Mapping):
         return {}
-    return {k: v for k, v in fill_node_data(data).items() if k not in DATA_UI_KEYS}
+    return {k: v for k, v in fill_node_data(data).items() if k not in CANVAS_STATE_KEYS}
 
 
 def _change(node: Mapping[str, Any], fields: list[str] | None = None) -> NodeChange:

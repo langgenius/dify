@@ -19,12 +19,12 @@ from pydantic import BaseModel
 
 from core.tools.entities.tool_entities import ToolParameter, ToolProviderType
 from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping, resolve_workflow_node_class
+from domain.workflow.containers import CONTAINERS
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType
 from graphon.nodes.http_request.entities import HttpRequestNodeAuthorization, HttpRequestNodeAuthorizationConfig
 from services.app.package_folder_accounts import ACCOUNT_LINE_KEY
 from services.tools.workflow_tool_lookup import ToolInputPlace, ToolSource
-from services.workflow.containers import CONTAINERS
 from services.workflow.node_defaults import node_data_type
 from services.workflow.reachability import ENTRY_NODE_TYPES
 from services.workflow.tool_credentials import EndUserAuthConfig, ToolCredentialConfig

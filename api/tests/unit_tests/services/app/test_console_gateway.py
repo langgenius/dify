@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from domain.app_folder.document import APP_FILE
+from domain.workflow.agent_node import AGENT_PACKAGE_REF_KEY
 from enums import CloudPlan, DeploymentEdition
 from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
@@ -43,7 +44,6 @@ from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.export_repository import AppExportRepository
-from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway
 from services.app.console_gateway import (
