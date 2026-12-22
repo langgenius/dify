@@ -121,7 +121,7 @@ export function SuspensionNotice({
             href={`/app/${appId}/deploy`}
             className={cn(
               buttonVariants({
-                size: 'small',
+                size: 'sm',
                 variant: isAccessPoint ? 'primary' : 'secondary',
               }),
               !isAccessPoint && 'mt-1',

@@ -1238,7 +1238,7 @@ export type WorkflowTriggerResponse = {
   title: string
   trigger_type: string
   updated_at?: string | null
-  webhook_url?: string
+  webhook_url: string
 }
 
 export type AppTriggerNotFoundError = ErrorResponse & {

@@ -84,6 +84,7 @@ function createTrigger(
     provider_name: 'Webhook',
     icon: '',
     status,
+    webhook_url: '',
     created_at: '2026-08-04T00:00:00Z',
     updated_at: '2026-08-04T00:00:00Z',
     ...overrides,

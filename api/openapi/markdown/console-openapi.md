@@ -46670,7 +46670,7 @@ Workflow tool configuration
 | title | string |  | Yes |
 | trigger_type | string |  | Yes |
 | updated_at | string |  | No |
-| webhook_url | string |  | No |
+| webhook_url | string |  | Yes |
 
 #### WorkflowTriggerRunErrorResponse
 

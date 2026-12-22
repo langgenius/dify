@@ -51,7 +51,7 @@ class WorkflowTriggerResponse(ResponseModel):
     provider_name: str
     icon: str
     status: str
-    webhook_url: str = ""
+    webhook_url: str
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
