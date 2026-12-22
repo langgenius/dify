@@ -1,12 +1,12 @@
 from core.app.llm.model_key import canonical_model_key, canonical_model_key_for_instance
 from core.entities.provider_entities import (
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
     SystemConfiguration,
 )
 from core.model_manager import ModelInstance
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider import ProviderType
 from tests.helpers.unit.core.model_fixtures import make_model_config

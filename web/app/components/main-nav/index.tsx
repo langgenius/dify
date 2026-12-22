@@ -15,10 +15,10 @@ import { workspacePermissionKeysLoadingAtom } from '@/context/permission-state'
 import {
   currentWorkspaceLoadingAtom,
   isCurrentWorkspaceDatasetOperatorAtom,
-  isCurrentWorkspaceManagerAtom,
 } from '@/context/workspace-state'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { isContactsManagementEnabled } from '@/features/contacts/management/feature-flag'
+import { canViewContactsAtom } from '@/features/contacts/permissions'
 import { useMarketplace } from '@/features/marketplace/client'
 import { useCanViewSkills } from '@/features/skills/permissions'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -62,7 +62,7 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
   const { t } = useTranslation(['common', 'navigation', 'contacts'])
   const pathname = usePathname()
   const isCurrentWorkspaceDatasetOperator = useAtomValue(isCurrentWorkspaceDatasetOperatorAtom)
-  const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const canViewContacts = useAtomValue(canViewContactsAtom)
   const marketplaceEnabled = useMarketplace() !== null
   const agentV2Enabled = isAgentV2Enabled()
   const contactsEnabled = isContactsManagementEnabled()
@@ -76,10 +76,11 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
   )
 
   // Links from the first undecided one on would move when it appears, so they wait for it.
+  const isLoadingAccess = isLoadingWorkspace || isLoadingPermissions
   const undecidedKey =
-    contactsEnabled && isLoadingWorkspace
+    contactsEnabled && isLoadingAccess
       ? 'contacts'
-      : isLoadingWorkspace || isLoadingPermissions || isLoadingFeatures
+      : isLoadingAccess || isLoadingFeatures
         ? 'skills'
         : undefined
   const undecidedIndex = MAIN_NAV_ROUTES.findIndex((route) => route.key === undecidedKey)
@@ -91,7 +92,7 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
         .filter((route) =>
           isMainNavRouteVisible(route, {
             agentV2Enabled,
-            canViewContacts: isCurrentWorkspaceManager,
+            canViewContacts,
             contactsEnabled,
             canViewSkills,
             isCurrentWorkspaceDatasetOperator,
@@ -117,12 +118,12 @@ export function MainNavPanel({ headerAction }: { headerAction: ReactNode }) {
         }),
     [
       agentV2Enabled,
+      canViewContacts,
       contactsEnabled,
       canViewSkills,
       decidedCount,
       enableSkill,
       isCurrentWorkspaceDatasetOperator,
-      isCurrentWorkspaceManager,
       marketplaceEnabled,
       t,
     ],

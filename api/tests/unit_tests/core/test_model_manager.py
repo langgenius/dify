@@ -42,7 +42,6 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelLoadBalancingConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -77,6 +76,7 @@ from core.provider_manager import ProviderManager
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyPreparedLLM, DifyPreparedPollingLLM
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created
 from events.message_event import message_was_created
 from extensions.ext_redis import redis_client

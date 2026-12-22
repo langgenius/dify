@@ -572,7 +572,7 @@ imports `Schemas`, `Inputs` and `Outputs` from the live Console source descripto
 its sample values do not send requests. Check all repository examples with:
 
 ```sh
-pnpm --filter @dify/openapi-content-mapper exec tsc --runExternalCode --noEmit -p examples/repository/tsconfig.json
+pnpm --filter @dify/openapi-content-mapper exec tsrs --runExternalCode --noEmit -p examples/repository/tsconfig.json
 ```
 
 The package uses `vp pack` and builds through `prepare` during workspace installation,

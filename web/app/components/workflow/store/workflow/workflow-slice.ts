@@ -62,8 +62,6 @@ export type WorkflowSliceShape = {
   setShowConfirm: (showConfirm: WorkflowSliceShape['showConfirm']) => void
   controlPromptEditorRerenderKey: number
   setControlPromptEditorRerenderKey: (controlPromptEditorRerenderKey: number) => void
-  showImportDSLModal: boolean
-  setShowImportDSLModal: (showImportDSLModal: boolean) => void
   fileUploadConfig?: UploadConfig
   setFileUploadConfig: (fileUploadConfig: UploadConfig) => void
 }
@@ -130,8 +128,6 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   controlPromptEditorRerenderKey: 0,
   setControlPromptEditorRerenderKey: (controlPromptEditorRerenderKey) =>
     set(() => ({ controlPromptEditorRerenderKey })),
-  showImportDSLModal: false,
-  setShowImportDSLModal: (showImportDSLModal) => set(() => ({ showImportDSLModal })),
   fileUploadConfig: undefined,
   setFileUploadConfig: (fileUploadConfig) => set(() => ({ fileUploadConfig })),
 })

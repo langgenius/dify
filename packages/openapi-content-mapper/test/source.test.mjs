@@ -11,7 +11,7 @@ import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from './rpc.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 function fixture(t) {
   const directory = mkdtempSync(join(root, 'test/.source-'))
@@ -272,7 +272,8 @@ test('the language server refreshes command-source hover types after backend cha
   const uri = pathToFileURL(join(directory, 'index.ts')).href
   await rpc.request('initialize', {
     processId: process.pid,
-    rootUri: pathToFileURL(directory).href,
+    // TypeScript loads content mappers only from inside the editor's workspace folders.
+    rootUri: pathToFileURL(root).href,
     initializationOptions: { runExternalCode: true },
     capabilities: {
       general: { positionEncodings: ['utf-16'] },

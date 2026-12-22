@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import MailAndCodeAuth from '../mail-and-code-auth'
 
 const pushMock = vi.fn()
@@ -28,6 +29,11 @@ vi.mock('@/service/webapp', () => ({
   },
 }))
 
+function MailAndCodeAuthHost() {
+  const [email, setEmail] = useState('')
+  return <MailAndCodeAuth email={email} onEmailChange={setEmail} />
+}
+
 describe('MailAndCodeAuth', () => {
   beforeEach(() => {
     sendWebAppEMailLoginCodeMock
@@ -37,7 +43,7 @@ describe('MailAndCodeAuth', () => {
 
   it('submits from the email field through the native form', async () => {
     const user = userEvent.setup()
-    render(<MailAndCodeAuth />)
+    render(<MailAndCodeAuthHost />)
 
     const emailInput = screen.getByRole('textbox', { name: 'login.email' })
 

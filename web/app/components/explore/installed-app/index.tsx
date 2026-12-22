@@ -26,7 +26,7 @@ const InstalledAppFrame = ({ children, embedded }: { children: ReactNode; embedd
 )
 
 const installedAppSurfaceClassName =
-  'rounded-tr-none rounded-bl-none border-t-4 border-l-4 border-components-chat-input-border'
+  'rounded-se-none rounded-es-none border-t-4 border-s-4 border-components-chat-input-border'
 
 const InstalledTextGenerationSurface = ({
   children,

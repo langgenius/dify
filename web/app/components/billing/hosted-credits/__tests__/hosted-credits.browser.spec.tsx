@@ -8,7 +8,6 @@ import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import ModelProviderPage from '@/app/components/header/account-setting/model-provider-page'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import billing from '@/i18n/locales/en-US/billing.json'
 import common from '@/i18n/locales/en-US/common.json'
 import modelProvider from '@/i18n/locales/en-US/model-provider.json'
@@ -20,6 +19,7 @@ import { createMeteredBalanceFixture } from '@/test/console/current-workspace'
 import { createModelCreditsFixture, seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
+import { I18nClientProvider } from '@/test/i18n-provider'
 
 vi.unmock('react-i18next')
 

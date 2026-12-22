@@ -56,6 +56,10 @@ class ModelCurrentlyNotSupportError(ValueError):
     description = "Model Currently Not Support"
 
 
+class CredentialActivationConflictError(RuntimeError):
+    """The concurrent initialization did not establish the requested active selection."""
+
+
 class InvokeRateLimitError(ValueError):
     """Raised when the Invoke returns rate limit error."""
 

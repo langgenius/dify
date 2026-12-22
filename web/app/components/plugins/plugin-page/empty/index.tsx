@@ -24,7 +24,6 @@ import { usePluginInstallSources } from '../install-sources'
 import { PluginUpgradeBadge } from '../plugin-upgrade-badge'
 
 const sourceIcons = {
-  marketplace: 'i-custom-vender-solid-mediaAndDevices-magic-box',
   github: 'i-custom-vender-solid-general-github',
   local: 'i-custom-vender-solid-files-file-zip',
 }
@@ -33,14 +32,12 @@ type EmptyProps = {
   canInstall?: boolean
   contentInset?: PluginPageContentInset
   installContextCategory?: PluginCategoryEnum
-  onSwitchToMarketplace?: () => void
 }
 
 const Empty = ({
   canInstall = true,
   contentInset = 'default',
   installContextCategory,
-  onSwitchToMarketplace,
 }: EmptyProps) => {
   const { t } = useTranslation(['plugin'])
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -49,7 +46,6 @@ const Empty = ({
   const [retainedFile, setRetainedFile] = useState<File | null>(null)
   if (selectedFile && selectedFile !== retainedFile) setRetainedFile(selectedFile)
   const { sources, canInstallLocal, openPricing } = usePluginInstallSources()
-  const setActiveTab = usePluginPageContext((v) => v.setActiveTab)
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (!canInstall || !canInstallLocal) {
@@ -140,10 +136,6 @@ const Empty = ({
                           }
                           beginGitHubPluginIntent(queryClient)
                           if (action === 'local') fileInputRef.current?.click()
-                          else if (action === 'marketplace')
-                            onSwitchToMarketplace
-                              ? onSwitchToMarketplace()
-                              : setActiveTab('discover')
                         }}
                       >
                         <span

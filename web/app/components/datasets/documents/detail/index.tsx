@@ -372,7 +372,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           <DocumentTitle
             datasetId={datasetId}
             document={documentDetail}
-            wrapperCls="mr-2"
+            wrapperCls="me-2"
             parentMode={parentMode}
           />
           <div className="flex flex-wrap items-center">

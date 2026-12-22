@@ -6,7 +6,9 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langge
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 
 type AccessRuleRowMenuProps = {
@@ -18,6 +20,7 @@ type AccessRuleRowMenuProps = {
 
 const AccessRuleRowMenu = ({ rule, onView, onEdit, onDelete }: AccessRuleRowMenuProps) => {
   const { t } = useTranslation(['common', 'permission'])
+  const language = getAccessControlTemplateLanguage(useLocale())
 
   const { mutate: copyAccessRule } = useMutation(
     consoleQuery.workspaces.current.rbac.accessPolicies.byPolicyId.copy.post.mutationOptions(),
@@ -28,14 +31,14 @@ const AccessRuleRowMenu = ({ rule, onView, onEdit, onDelete }: AccessRuleRowMenu
 
   const handleCopyRules = useCallback(() => {
     copyAccessRule(
-      { params: { policy_id: rule.id } },
+      { params: { policy_id: rule.id }, query: { language } },
       {
         onSuccess: () => {
           toast.success(t(($) => $['accessRule.copied'], { ns: 'permission' }))
         },
       },
     )
-  }, [copyAccessRule, rule.id, t])
+  }, [copyAccessRule, language, rule.id, t])
 
   const isBuiltIn = rule.is_builtin
 

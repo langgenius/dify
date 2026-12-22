@@ -24,7 +24,6 @@ type ModelProviderPageBodyProps = {
   searchText: string
   pluginSummaryMap: Map<string, ModelProviderPluginSummary>
   onViewUsage?: () => void
-  onOpenMarketplace?: () => void
 }
 
 function ModelProviderCardSkeleton() {
@@ -177,7 +176,6 @@ const ModelProviderPageBody = ({
   marketplace,
   searchText,
   pluginSummaryMap,
-  onOpenMarketplace,
   onViewUsage,
 }: ModelProviderPageBodyProps) => {
   const { t } = useTranslation(['modelProvider'])
@@ -246,7 +244,6 @@ const ModelProviderPageBody = ({
             <InstallFromMarketplace
               marketplace={marketplace}
               searchText={searchText}
-              onOpenMarketplace={onOpenMarketplace}
               stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderInstall}
             />
           </div>

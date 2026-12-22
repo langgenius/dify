@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from functools import cached_property
 
 from configs import dify_config
-from core.entities.provider_entities import ProviderQuotaType
 from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
+from enums.provider import ProviderQuotaType
 from services.account_education_service import EDUCATION_EDITIONS
 from services.billing_client import billing
 from services.billing_service import BillingService

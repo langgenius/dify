@@ -24,7 +24,6 @@ from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCal
 from core.credit_usage import CreditUsageAppType
 from core.entities.provider_entities import (
     CustomProviderConfiguration,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -80,6 +79,7 @@ from core.workflow.node_runtime import (
 )
 from core.workflow.nodes.human_input.entities import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from core.workflow.system_variables import build_system_variables
+from enums.provider import ProviderQuotaType
 from extensions.ext_database import db
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType

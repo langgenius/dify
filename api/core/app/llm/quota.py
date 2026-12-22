@@ -36,10 +36,11 @@ from core.credit_usage import (
 )
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, current_quota_configuration
+from core.entities.provider_entities import QuotaUnit, current_quota_configuration
 from core.errors.error import InsufficientHostedCreditsError, QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
+from enums.provider import ProviderQuotaType
 from extensions.ext_database import db
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMUsage

@@ -326,7 +326,7 @@ export function AgentFileUploadDialog({
       }}
       disablePointerDismissal
     >
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <AgentFileUploadPanel uploadFiles={uploadFiles} />
       </DialogContent>
     </Dialog>

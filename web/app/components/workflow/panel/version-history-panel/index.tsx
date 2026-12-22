@@ -31,7 +31,6 @@ import {
 } from '@/service/workflow-queries'
 import { getErrorMessage } from '@/utils/error-message'
 import { useHooksStore } from '../../hooks-store/store'
-import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
 import { useStore, useWorkflowStore } from '../../store/workflow'
@@ -52,9 +51,10 @@ const HISTORY_PER_PAGE = 10
 
 export type VersionHistoryPanelProps = {
   latestVersionId?: string
+  onExportDSL?: (workflowId: string) => void
 }
 
-export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProps) => {
+export const VersionHistoryPanel = ({ latestVersionId, onExportDSL }: VersionHistoryPanelProps) => {
   const [filterValue, setFilterValue] = useState<WorkflowVersionFilterOptions>(
     WorkflowVersionFilterOptions.all,
   )
@@ -75,7 +75,6 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   const workflowStore = useWorkflowStore()
   const { handleRestoreFromPublishedWorkflow, handleLoadBackupDraft } = useWorkflowRun()
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
-  const { handleExportDSL } = useDSL()
   const setShowWorkflowVersionHistoryPanel = useStore((s) => s.setShowWorkflowVersionHistoryPanel)
   const currentVersion = useStore((s) => s.currentVersion)
   const setCurrentVersion = useStore((s) => s.setCurrentVersion)
@@ -193,7 +192,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             break
           }
           if (!canImportExportDSL) return
-          handleExportDSL?.(false, item.id)
+          onExportDSL?.(item.id)
           break
       }
     },
@@ -204,7 +203,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
       restoreUpgradeDialog,
       canImportExportDSL,
       t,
-      handleExportDSL,
+      onExportDSL,
     ],
   )
 
@@ -410,7 +409,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
                       latestVersionId={latestVersionId || ''}
                       onClick={handleVersionClick}
                       handleClickActionMenuItem={handleClickActionMenuItem.bind(null, item)}
-                      canImportExportDSL={canImportExportDSL}
+                      canImportExportDSL={canImportExportDSL && Boolean(onExportDSL)}
                       isLast={isLast}
                     />
                   )
