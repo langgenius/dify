@@ -23,6 +23,11 @@ from models import (
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
 from repositories.entities.workflow_execution import serialize_connection_context
+from repositories.workflow.execution_write_repository import (
+    lock_execution_write,
+    stale_execution_write,
+    sync_debug_lease_status,
+)
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.workflow.persistence import WorkflowExecutionRepository
 
@@ -237,17 +242,24 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
 
         # Create a new database session
         with self._session_factory() as session:
-            existing_model = session.get(WorkflowRun, db_model.id, with_for_update=True)
+            existing_model = lock_execution_write(
+                session,
+                tenant_id=db_model.tenant_id,
+                app_id=db_model.app_id,
+                workflow_id=db_model.workflow_id,
+                execution_id=db_model.id,
+            )
             if existing_model:
                 if existing_model.tenant_id != self._tenant_id or (
                     self._app_id is not None and existing_model.app_id != self._app_id
                 ):
                     raise ValueError("Unauthorized access to workflow run")
                 # A delayed persistence task must not resurrect a durably stopped run.
-                if (
-                    existing_model.stop_requested_at is not None
-                    and existing_model.status == WorkflowExecutionStatus.STOPPED
-                ):
+                if stale_execution_write(existing_model, db_model.status):
+                    if db_model.status == existing_model.status == WorkflowExecutionStatus.STOPPED:
+                        existing_model.total_tokens = db_model.total_tokens
+                        existing_model.total_steps = db_model.total_steps
+                        existing_model.exceptions_count = db_model.exceptions_count
                     result = callback(session, existing_model) if callback is not None else None
                     session.commit()
                     self._execution_cache[existing_model.id] = existing_model
@@ -289,6 +301,7 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
             # SQLAlchemy merge intelligently handles both insert and update operations
             # based on the presence of the primary key
             persisted_model = session.merge(db_model)
+            sync_debug_lease_status(session, persisted_model)
             result = callback(session, persisted_model) if callback is not None else None
             session.commit()
 

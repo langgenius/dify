@@ -10,7 +10,6 @@ import logging
 from typing import Any
 
 from celery import shared_task
-from sqlalchemy import select
 
 from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
@@ -19,6 +18,11 @@ from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models import WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecution, serialize_connection_context
+from repositories.workflow.execution_write_repository import (
+    lock_execution_write,
+    stale_execution_write,
+    sync_debug_lease_status,
+)
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 
 logger = logging.getLogger(__name__)
@@ -54,7 +58,13 @@ def save_workflow_execution_task(
             execution = WorkflowExecution.model_validate(execution_data)
 
             # Check if workflow run already exists
-            existing_run = session.scalar(select(WorkflowRun).where(WorkflowRun.id == execution.id_).with_for_update())
+            existing_run = lock_execution_write(
+                session,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                workflow_id=execution.workflow_id,
+                execution_id=execution.id_,
+            )
 
             if existing_run:
                 previous_payloads = (existing_run.graph, existing_run.inputs)
@@ -66,6 +76,13 @@ def save_workflow_execution_task(
                     or existing_run.created_by_role != CreatorUserRole(creator_user_role)
                 ):
                     raise ValueError("Connection context does not match the workflow execution identity.")
+                if stale_execution_write(existing_run, execution.status):
+                    if execution.status == existing_run.status == WorkflowExecutionStatus.STOPPED:
+                        existing_run.total_tokens = execution.total_tokens
+                        existing_run.total_steps = execution.total_steps
+                        existing_run.exceptions_count = execution.exceptions_count
+                        session.commit()
+                    return True
                 # Update existing workflow run
                 _update_workflow_run_from_execution(existing_run, execution)
                 lock_new_workflow_upload_file_references(
@@ -76,6 +93,7 @@ def save_workflow_execution_task(
                     previous_result_payloads=(previous_outputs,),
                     current_result_payloads=(existing_run.outputs,),
                 )
+                sync_debug_lease_status(session, existing_run)
                 logger.debug("Updated existing workflow run: %s", execution.id_)
             else:
                 # Create new workflow run
@@ -147,6 +165,7 @@ def _create_workflow_run_from_execution(
     workflow_run.elapsed_time = execution.elapsed_time
     workflow_run.total_tokens = execution.total_tokens
     workflow_run.total_steps = execution.total_steps
+    workflow_run.exceptions_count = execution.exceptions_count
     workflow_run.created_by_role = creator_user_role
     workflow_run.created_by = creator_user_id
     workflow_run.created_at = execution.started_at
@@ -184,4 +203,5 @@ def _update_workflow_run_from_execution(workflow_run: WorkflowRun, execution: Wo
     workflow_run.elapsed_time = execution.elapsed_time
     workflow_run.total_tokens = execution.total_tokens
     workflow_run.total_steps = execution.total_steps
+    workflow_run.exceptions_count = execution.exceptions_count
     workflow_run.finished_at = execution.finished_at
