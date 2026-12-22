@@ -4,7 +4,6 @@ import logging
 from collections.abc import Generator, Sequence
 from contextlib import closing
 from dataclasses import replace
-from typing import cast
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
@@ -37,7 +36,6 @@ from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormReq
 from core.workflow.nodes.human_input_v2.presentation import resolve_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, get_system_text
-from core.workflow.workflow_entry import WorkflowEntry
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from enums.human_input import HumanInputFormStatus
 from extensions.otel import WorkflowAppRunnerHandler, trace_span
@@ -232,7 +230,7 @@ class WorkflowRunAgg:
                 # Each entry is returned by the runner that receives it. The legacy
                 # runner requires the concrete entry behind the shared protocol.
                 runner.handle_event(
-                    cast(WorkflowEntry, prepared.entry),
+                    prepared.entry,
                     event,
                     node_run_index=aggregate.index.index_for(event.id) if isinstance(event, NodeRunStartedEvent) else 1,
                     node_execution_snapshots=aggregate.index.root_snapshots,
@@ -350,9 +348,7 @@ class WorkflowRunAgg:
                     inputs=form.definition.inputs, submitted_data=form.submitted_data or {}
                 )
                 forms[form_id] = replace(form, submitted_data=dict(restored))
-        self._runner.publish_human_input_results(
-            cast(WorkflowEntry, self._entry), pending, forms, self._published_form_ids
-        )
+        self._runner.publish_human_input_results(self._entry, pending, forms, self._published_form_ids)
 
     def _persist_pause(self, event: GraphRunPausedEvent) -> None:
         form_ids = tuple(
