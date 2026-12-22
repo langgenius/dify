@@ -107,7 +107,7 @@ def bind_agent_dependencies(monkeypatch: pytest.MonkeyPatch, sqlite_session: Ses
     """Reuse the test SQLite session for Agent App writes."""
 
     @contextmanager
-    def reuse_session():
+    def reuse_session() -> Generator[Session]:
         try:
             yield sqlite_session
         except Exception:
