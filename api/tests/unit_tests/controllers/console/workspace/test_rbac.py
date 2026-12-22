@@ -20,10 +20,13 @@ from unittest.mock import patch
 
 import pytest
 from flask import Flask
+from flask_restx.swagger import Swagger
 from pydantic import ValidationError
 from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
+from controllers.console import api as console_api
+from controllers.console import console_ns
 from controllers.console.workspace import rbac as rbac_mod
 from controllers.console.workspace.rbac import _RolesListQuery
 from enums import DeploymentEdition
@@ -411,6 +414,21 @@ class TestRoleCopy:
             inspect.unwrap(rbac_mod.RBACRoleCopyApi.post)(rbac_mod.RBACRoleCopyApi(), "role-1")
 
         mock_copy.assert_called_once_with("tenant-1", "acct-1", "role-1", copy_member=True)
+
+
+class TestAccessPolicyCopy:
+    def test_documents_optional_language(self):
+        resource = Swagger(console_api).serialize_resource(
+            console_ns,
+            rbac_mod.RBACAccessPolicyCopyApi,
+            "/workspaces/current/rbac/access-policies/<uuid:policy_id>/copy",
+        )
+        assert resource is not None
+        [documented] = [parameter for parameter in resource["post"]["parameters"] if parameter["in"] == "query"]
+
+        assert documented["name"] == "language"
+        assert not documented.get("required")
+        assert documented["schema"]["enum"] == ["en", "ja", "zh"]
 
 
 class TestWorkspaceRbacGuards:
