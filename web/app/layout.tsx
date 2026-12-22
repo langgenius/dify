@@ -25,6 +25,7 @@ import { ReactScanLoader } from './components/devtools/react-scan/loader'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import { getHotkeyPlatform } from './hotkey-platform'
 import { HotkeysProvider } from './hotkeys-provider'
+import { NavigationProgress } from './navigation-progress'
 import { AppToaster } from './notifications/app-toaster'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
@@ -172,6 +173,7 @@ export default function RootLayout() {
                             </TooltipProvider>
                           </HotkeysProvider>
                         </SystemFeaturesBootstrapBoundary>
+                        <NavigationProgress />
                       </Suspense>
                     </I18nServerProvider>
                   </TanStackQueryProvider>
