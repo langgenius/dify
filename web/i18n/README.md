@@ -111,12 +111,12 @@ Changes to `web/i18n/locales/en-US/*.json` on `main` trigger the scoped translat
 
 Use the `Translate i18n Files with Claude Code` workflow dispatch for a manual scoped sync. Full mode requires an explicit file list.
 
-## Console locale bundles
+## Locale bundles
 
-Console and account routes load every namespace of the current locale in their route `loader`, in
+Console, account and published app routes load every namespace of the current locale in their route `loader`, in
 parallel with the page code, through `loadLocaleBundle`. A component that suspends for a late
 namespace hides everything inside the nearest Suspense boundary, including content that is already
-visible, so the console must not load namespaces one by one. After the bundle has loaded,
+visible, so these routes must not load namespaces one by one. After the bundle has loaded,
 `changeLanguage` loads the bundle of the new locale before switching.
 
 `plugins/vite/i18n-locale-bundles.ts` generates one module per locale and fills messages the locale
@@ -124,7 +124,7 @@ has not translated yet with English, including its plural forms. A user therefor
 file and never needs the English bundle as well. If a bundle fails to load, components fall back to
 on-demand namespaces.
 
-Public pages, such as sign-in, chat and embedded apps, keep loading namespaces on demand to stay
+Other public pages, such as sign-in and human input forms, keep loading namespaces on demand to stay
 small.
 
 ## On-demand resources
@@ -161,8 +161,8 @@ a key prefix alone does not define a loading boundary.
 Agent roster pages, selectors, and metadata use `agentRoster`; agent detail copy
 stays in `agentV2`. Shared upload configuration uses `fileUpload`, and prompt/code
 generation uses `appGeneration`, without requesting the complete `appDebug`
-dictionary. Public pages load by namespace, so these boundaries decide what they
-download.
+dictionary. Pages without a locale bundle load by namespace, so these boundaries
+decide what they download.
 
 Declare resources at the component that renders them. A hidden feature should not
 request its dictionary just because its controller is mounted. The tour keeps its
