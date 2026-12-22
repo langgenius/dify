@@ -13,6 +13,7 @@ from models.account import Tenant, TenantStatus
 from models.dataset import Dataset
 from models.model import App
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
+from repositories.app.availability import available_app, is_app_available_in_session
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
 from services.auth.resource_access_token_contracts import (
     BoundResource,
@@ -238,14 +239,38 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                     raise ResourceAccessTokenForbiddenError("Knowledge base API access is not enabled.")
 
     @staticmethod
-    def _lock_resource_parent(session: Session, tenant_id: str, resource: ResourceAccessTokenResource) -> bool | None:
+    def _lock_app_row(session: Session, tenant_id: str, app_id: str) -> tuple[str, str, bool] | None:
+        """Acquire a ``FOR UPDATE`` row lock on an App without running subqueries under the lock.
+
+        Preconditions: ``session`` has an active transaction.
+        Postconditions: returns ``(status, mode, enable_api)`` for the locked App row, or
+        ``None`` when absent, without mutating state.
+        """
+        query = select(App.status, App.mode, App.enable_api).where(App.id == app_id, App.tenant_id == tenant_id)
+        row = session.execute(query.with_for_update().execution_options(populate_existing=True)).one_or_none()
+        if row is None:
+            return None
+        app_status, app_mode, enable_api = row
+        return app_status, app_mode, bool(enable_api)
+
+    @classmethod
+    def _lock_resource_parent(
+        cls, session: Session, tenant_id: str, resource: ResourceAccessTokenResource
+    ) -> bool | None:
         if resource.type == ResourceAccessTokenResourceType.APP:
-            query = select(App.status, App.enable_api).where(App.id == resource.id, App.tenant_id == tenant_id)
-            row = session.execute(query.with_for_update().execution_options(populate_existing=True)).one_or_none()
-            if row is None:
+            locked = cls._lock_app_row(session, tenant_id, resource.id)
+            if locked is None:
                 return None
-            app_status, enable_api = row
-            return bool(app_status == "normal" and enable_api)
+            app_status, app_mode, enable_api = locked
+            if not enable_api:
+                return False
+            return is_app_available_in_session(
+                session,
+                tenant_id=tenant_id,
+                app_id=resource.id,
+                status=app_status,
+                mode=app_mode,
+            )
         dataset = lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=resource.id)
         return bool(dataset.enable_api) if dataset is not None else None
 
@@ -304,7 +329,7 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 Tenant.status,
                 ResourceAccessTokenRelation,
                 App.id,
-                App.status,
+                available_app(),
                 App.enable_api,
                 Dataset.id,
                 Dataset.enable_api,
@@ -337,11 +362,11 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 exists=app_id is not None
                 if relation.resource_type == ResourceAccessTokenResourceType.APP
                 else dataset_id is not None,
-                enabled=bool(app_enabled and app_status == "normal")
+                enabled=bool(app_enabled and app_available)
                 if relation.resource_type == ResourceAccessTokenResourceType.APP
                 else bool(dataset_enabled),
             )
-            for _, _, relation, app_id, app_status, app_enabled, dataset_id, dataset_enabled in rows
+            for _, _, relation, app_id, app_available, app_enabled, dataset_id, dataset_enabled in rows
             if relation is not None
         )
         return ResourceAccessTokenAccess(token.id, token.tenant_id, tenant_status == TenantStatus.NORMAL, resources)
@@ -357,10 +382,12 @@ class ResourceAccessTokenCleanupRepository(ResourceAccessTokenCleanupStore):
     ) -> None:
         """Join a deletion transaction using parent -> token -> relation lock order."""
         session = self._session
-        resource = ResourceAccessTokenResource(type=resource_type, id=resource_id)
         # If the parent still exists, serialize its deletion with new bindings.
         # Cleanup tasks may replay after the parent is gone, so absence is valid.
-        ResourceAccessTokenRepository._lock_resource_parent(session, tenant_id, resource)
+        if resource_type == ResourceAccessTokenResourceType.APP:
+            ResourceAccessTokenRepository._lock_app_row(session, tenant_id, resource_id)
+        else:
+            lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=resource_id)
         field = (
             ResourceAccessTokenRelation.app_id
             if resource_type == ResourceAccessTokenResourceType.APP

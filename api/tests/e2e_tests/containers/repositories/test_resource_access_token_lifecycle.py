@@ -42,6 +42,7 @@ def lifecycle_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
         sa.Column("id", StringUUID, primary_key=True),
         sa.Column("tenant_id", StringUUID, nullable=False),
         sa.Column("name", sa.String(255), nullable=False),
+        sa.Column("mode", sa.String(255), nullable=False, server_default="chat"),
         sa.Column("status", sa.String(16), nullable=False),
         sa.Column("enable_api", sa.Boolean, nullable=False),
     )

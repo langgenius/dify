@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
+from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.dataset import Dataset
+from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from models.resource_access_token import (
     ResourceAccessToken,
@@ -44,21 +46,53 @@ def _workspace(session: Session) -> tuple[Tenant, Account]:
     return tenant, owner
 
 
-def _app(session: Session, tenant_id: str) -> App:
+def _app(
+    session: Session,
+    tenant_id: str,
+    *,
+    mode: AppMode = AppMode.CHAT,
+    status: AppStatus = AppStatus.NORMAL,
+    enable_api: bool = True,
+) -> App:
     app = App(
         id=str(uuid4()),
         tenant_id=tenant_id,
         name="Customer FAQ Bot",
-        mode=AppMode.CHAT,
+        mode=mode,
+        status=status,
         icon_type=IconType.EMOJI,
         icon="🤖",
         icon_background="#ffffff",
         enable_site=False,
-        enable_api=True,
+        enable_api=enable_api,
     )
     session.add(app)
     session.commit()
     return app
+
+
+def _roster_agent_app(
+    session: Session,
+    tenant_id: str,
+    *,
+    agent_status: AgentStatus = AgentStatus.ACTIVE,
+    via_backing_app: bool = False,
+) -> tuple[App, Agent]:
+    app = _app(session, tenant_id, mode=AppMode.AGENT, status=AppStatus.NORMAL, enable_api=True)
+    agent = Agent(
+        id=str(uuid4()),
+        tenant_id=tenant_id,
+        name="Support Agent",
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        agent_kind=AgentKind.DIFY_AGENT,
+        status=agent_status,
+        app_id=None if via_backing_app else app.id,
+        backing_app_id=app.id if via_backing_app else None,
+    )
+    session.add(agent)
+    session.commit()
+    return app, agent
 
 
 def _dataset(session: Session, tenant_id: str, created_by: str) -> Dataset:
@@ -423,3 +457,129 @@ def test_token_without_bindings_cannot_authorize_an_app(
     assert service.authenticate(token.token).resources == ()
     with pytest.raises(ResourceAccessTokenForbiddenError):
         service.authorize_openapi(token_id=token.id, workspace_id=tenant.id, app_id=None)
+
+
+@pytest.mark.parametrize("operation", ["create", "update"])
+@pytest.mark.parametrize("target_kind", ["disabled_app", "disabled_roster_agent", "disabled_roster_backing_app"])
+def test_create_and_update_reject_quota_disabled_apps_and_roster_agents(
+    sqlite_session: Session,
+    service: ResourceAccessTokenService,
+    operation: str,
+    target_kind: str,
+) -> None:
+    from services.auth.resource_access_token_contracts import ResourceAccessTokenForbiddenError
+
+    tenant, owner = _workspace(sqlite_session)
+    active_app = _app(sqlite_session, tenant.id)
+    if target_kind == "disabled_app":
+        blocked_app = _app(sqlite_session, tenant.id, status=AppStatus.DISABLED)
+    elif target_kind == "disabled_roster_agent":
+        blocked_app, _ = _roster_agent_app(sqlite_session, tenant.id, agent_status=AgentStatus.DISABLED)
+    else:
+        blocked_app, _ = _roster_agent_app(
+            sqlite_session, tenant.id, agent_status=AgentStatus.DISABLED, via_backing_app=True
+        )
+
+    context = RequestContext("test", None, owner.id, tenant.id)
+    active_resources = (ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, active_app.id),)
+    created = service.create(context, name="Original", resources=active_resources) if operation == "update" else None
+    blocked_resources = (
+        *active_resources,
+        ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, blocked_app.id),
+    )
+    invoke = (
+        partial(
+            service.update, context, token_id=created.token_id, name="Should roll back", resources=blocked_resources
+        )
+        if created
+        else partial(service.create, context, name="Should roll back", resources=blocked_resources)
+    )
+
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        invoke()
+
+    sqlite_session.expire_all()
+    tokens = sqlite_session.scalars(select(ResourceAccessToken)).all()
+    assert [token.name for token in tokens] == (["Original"] if created else [])
+    assert len(sqlite_session.scalars(select(ResourceAccessTokenRelation)).all()) == (1 if created else 0)
+
+
+def test_active_roster_agent_can_bind_and_authorize_openapi(
+    sqlite_session: Session, service: ResourceAccessTokenService
+) -> None:
+    tenant, owner = _workspace(sqlite_session)
+    agent_app, _ = _roster_agent_app(sqlite_session, tenant.id, agent_status=AgentStatus.ACTIVE)
+    context = RequestContext("test", None, owner.id, tenant.id)
+
+    created = service.create(
+        context,
+        name="Agent CLI",
+        resources=(ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, agent_app.id),),
+    )
+
+    grant = service.authorize_openapi(token_id=created.token_id, workspace_id=tenant.id, app_id=agent_app.id)
+    assert grant.app_ids == frozenset({agent_app.id})
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(ResourceAccessToken, created.token_id)
+    assert stored.last_used_at is not None
+
+
+@pytest.mark.parametrize("resource_kind", ["normal_app", "roster_agent"])
+def test_quota_disabled_resource_blocks_openapi_without_recording_usage_and_restores(
+    sqlite_session: Session,
+    service: ResourceAccessTokenService,
+    resource_kind: str,
+) -> None:
+    from services.auth.resource_access_token_contracts import ResourceAccessTokenForbiddenError
+
+    tenant, owner = _workspace(sqlite_session)
+    context = RequestContext("test", None, owner.id, tenant.id)
+    if resource_kind == "normal_app":
+        app = _app(sqlite_session, tenant.id)
+        agent: Agent | None = None
+    else:
+        app, agent = _roster_agent_app(sqlite_session, tenant.id, agent_status=AgentStatus.ACTIVE)
+
+    created = service.create(
+        context,
+        name="Integration",
+        resources=(ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, app.id),),
+    )
+
+    if agent is None:
+        app.status = AppStatus.DISABLED
+    else:
+        agent.status = AgentStatus.DISABLED
+    sqlite_session.commit()
+
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        service.authorize_openapi(token_id=created.token_id, workspace_id=tenant.id, app_id=app.id)
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(ResourceAccessToken, created.token_id)
+    assert stored.last_used_at is None
+    assert [row.token_id for row in service.list_rows(context, page=1, limit=20)] == [created.token_id]
+
+    renamed = service.update(context, token_id=created.token_id, name="Renamed", resources=None)
+    assert [row.name for row in renamed] == ["Renamed"]
+
+    if agent is None:
+        sqlite_session.get_one(App, app.id).status = AppStatus.NORMAL
+    else:
+        sqlite_session.get_one(Agent, agent.id).status = AgentStatus.ACTIVE
+    sqlite_session.commit()
+
+    grant = service.authorize_openapi(token_id=created.token_id, workspace_id=tenant.id, app_id=app.id)
+    assert grant.app_ids == frozenset({app.id})
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(ResourceAccessToken, created.token_id).last_used_at is not None
+
+    if agent is None:
+        sqlite_session.get_one(App, app.id).status = AppStatus.DISABLED
+    else:
+        sqlite_session.get_one(Agent, agent.id).status = AgentStatus.DISABLED
+    sqlite_session.commit()
+
+    service.delete_relation(context, token_id=created.token_id, relation_id=created.rows[0].relation_id)
+    sqlite_session.expire_all()
+    assert sqlite_session.get(ResourceAccessToken, created.token_id) is None
