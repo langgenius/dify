@@ -42,9 +42,23 @@ def _found(
 
 
 def test_a_link_is_shown_by_the_app_id_and_name_of_its_agent() -> None:
-    kind = LinkedAgents(agents=RosterAgentsInMemory([_DESK], unseen=[_DESK.app_id]))
+    kind = LinkedAgents(agents=RosterAgentsInMemory([_DESK]))
 
     assert kind.shown(_CONTEXT, _graph(_LINK)) == _graph(_written(app_id=_DESK.app_id, name="Desk"))
+
+
+def test_a_link_to_an_agent_the_caller_cannot_see_is_shown_as_stored_and_kept() -> None:
+    kind = LinkedAgents(agents=RosterAgentsInMemory([_DESK], unseen=[_DESK.app_id]))
+    stored = _graph(_LINK)
+
+    assert kind.shown(_CONTEXT, stored) == stored
+    assert kind.found(_CONTEXT, stored, saved=stored, shown=stored) == FoundReferences(stored)
+
+
+def test_a_step_that_names_two_agents_stops_the_save() -> None:
+    both = {"binding_type": "roster_agent", "package_ref": "desk", "agent": {"app_id": _TRAVEL.app_id}}
+
+    assert [(issue.code, issue.stops_save) for issue in _found(both).issues] == [(FolderIssueCode.AGENT_UNUSABLE, True)]
 
 
 def test_a_link_to_an_agent_that_is_gone_is_shown_as_stored_and_stops_the_save() -> None:
@@ -73,10 +87,8 @@ def test_the_app_id_links_a_step_whatever_it_used_before(app_id: str, saved: obj
         {"name": "Desk"},
     ],
 )
-def test_a_link_nobody_changed_keeps_its_stored_form_also_when_the_caller_cannot_see_the_agent(
-    agent: dict[str, object],
-) -> None:
-    assert _found(_written(**agent), unseen=[_DESK.app_id]) == FoundReferences(_graph(_LINK))
+def test_a_link_nobody_changed_keeps_its_stored_form(agent: dict[str, object]) -> None:
+    assert _found(_written(**agent)) == FoundReferences(_graph(_LINK))
 
 
 @pytest.mark.parametrize(

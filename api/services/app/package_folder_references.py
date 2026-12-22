@@ -84,17 +84,22 @@ class StandaloneAgents(Protocol):
         """The Agents the caller's own list shows among ``app_ids``, by app id."""
         ...
 
-    def linked(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
-        """The workspace's active Agents among ``agent_ids``, by Agent id, whoever may see them."""
+    def visible(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
+        """The Agents the caller's own list shows among ``agent_ids``, by Agent id."""
+        ...
+
+    def callable_ids(self, context: RequestContext, agent_ids: Collection[str]) -> Collection[str]:
+        """Those of ``agent_ids`` a workflow step can run now, whoever may see them."""
         ...
 
 
 class LinkedAgents(ReferenceKind):
     """The standalone Agent a step uses: ``agent: {app_id, name}`` in a folder, its Agent id in the app.
 
-    ``app_id`` decides; ``name`` is there to be read. A link nobody touched stays, also when the caller may not see
-    that Agent. A step that names no Agent is saved without one, as on the canvas. One that names an Agent which cannot
-    be linked stops the save, so a mistyped id never undoes a working link.
+    ``app_id`` decides; ``name`` is there to be read. A link to an Agent the caller may not see is shown as stored,
+    without its app id and name, and stays while nobody touches it. A step that names no Agent is saved without one, as
+    on the canvas. One that names an Agent which cannot be linked stops the save, so a mistyped id never
+    undoes a working link.
     """
 
     def __init__(self, *, agents: StandaloneAgents) -> None:
@@ -103,12 +108,14 @@ class LinkedAgents(ReferenceKind):
     @override
     def shown(self, context: RequestContext, graph: _Graph) -> _Graph:
         links = {step_id: agent_id for step_id, data in iter_agent_v2_nodes(graph) if (agent_id := _linked_id(data))}
+        visible = self._agents.visible(context, set(links.values())) if links else {}
         written = {
             step_id: {
                 _BINDING_TYPE_KEY: WorkflowAgentBindingType.ROSTER_AGENT.value,
                 _AGENT_KEY: {_APP_ID_KEY: agent.app_id, _NAME_KEY: agent.name},
             }
-            for step_id, agent in self._linked(context, links).items()
+            for step_id, agent_id in links.items()
+            if (agent := visible.get(agent_id)) is not None
         }
         if not written:
             return graph
@@ -130,29 +137,35 @@ class LinkedAgents(ReferenceKind):
             for step_id, binding in sent.items()
             if step_id in saved_links and _names_the_same(binding, shown_bindings[step_id])
         }
-        chosen = {step_id: app_id for step_id, binding in sent.items() if (app_id := _app_id(binding))}
-        agents = {
-            **self._usable(context, {step_id: app_id for step_id, app_id in chosen.items() if step_id not in kept}),
-            **self._linked(context, {step_id: binding[_AGENT_ID_KEY] for step_id, binding in kept.items()}),
+        kept_ids = {binding[_AGENT_ID_KEY] for binding in kept.values()}
+        callable_ids = self._agents.callable_ids(context, kept_ids) if kept_ids else ()
+        chosen = {
+            step_id: app_id
+            for step_id, binding in sent.items()
+            if step_id not in kept and (app_id := _app_id(binding)) is not None
         }
+        usable = self._agents.usable(context, set(chosen.values())) if chosen else {}
+        agents = {step_id: usable[app_id] for step_id, app_id in chosen.items() if app_id in usable}
         bindings = {step_id: kept.get(step_id) or _link_to(agents.get(step_id)) for step_id in sent}
-        problems = (_link_problem(step_id, binding, agents.get(step_id)) for step_id, binding in sent.items())
+        problems = [
+            *(_lost_agent(step_id) for step_id, binding in kept.items() if binding[_AGENT_ID_KEY] not in callable_ids),
+            *(
+                _link_problem(step_id, binding, agents.get(step_id))
+                for step_id, binding in sent.items()
+                if step_id not in kept
+            ),
+            *(
+                _two_agents(step_id)
+                for step_id, data in iter_agent_v2_nodes(graph)
+                if AGENT_PACKAGE_REF_KEY in _binding(data) and _AGENT_KEY in _binding(data)
+            ),
+        ]
         return FoundReferences(
             _with_step_data(
                 graph, lambda step_id, data: _bound(data, bindings[step_id]) if step_id in bindings else data
             ),
             tuple(problem for problem in problems if problem is not None),
         )
-
-    def _usable(self, context: RequestContext, app_ids: Mapping[str, str]) -> dict[str, RosterAgentSummary]:
-        """The Agent each step may link to, by step id."""
-        found = self._agents.usable(context, set(app_ids.values())) if app_ids else {}
-        return {step_id: found[app_id] for step_id, app_id in app_ids.items() if app_id in found}
-
-    def _linked(self, context: RequestContext, agent_ids: Mapping[str, str]) -> dict[str, RosterAgentSummary]:
-        """The Agent each step already links to, by step id."""
-        found = self._agents.linked(context, set(agent_ids.values())) if agent_ids else {}
-        return {step_id: found[agent_id] for step_id, agent_id in agent_ids.items() if agent_id in found}
 
 
 def _binding(data: _Data) -> Mapping[str, Any]:
@@ -203,6 +216,25 @@ def _bound(data: _Data, binding: Mapping[str, Any] | None) -> _Data:
     if binding is not None:
         return {**data, _BINDING_KEY: binding}
     return {key: value for key, value in data.items() if key not in (_BINDING_KEY, AGENT_NODE_JOB_DSL_KEY)}
+
+
+def _lost_agent(step_id: str) -> FolderIssue:
+    return FolderIssue.of_step(
+        FolderIssueCode.AGENT_UNUSABLE,
+        f"Step {step_id!r} is linked to a standalone Agent that is gone or has no published version; choose another "
+        "one that get.roster_agent lists, or publish it",
+        step_id,
+        _BINDING_KEY,
+    )
+
+
+def _two_agents(step_id: str) -> FolderIssue:
+    return FolderIssue.of_step(
+        FolderIssueCode.AGENT_UNUSABLE,
+        f"Step {step_id!r} names an Agent of its own (package_ref) and a standalone one (agent); keep one of them",
+        step_id,
+        _BINDING_KEY,
+    )
 
 
 def _link_problem(step_id: str, binding: Mapping[str, Any], agent: RosterAgentSummary | None) -> FolderIssue | None:

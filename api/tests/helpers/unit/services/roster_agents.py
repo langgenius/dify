@@ -36,6 +36,14 @@ class RosterAgentsInMemory:
             if agent.app_id in app_ids and agent.app_id not in self._unseen
         }
 
-    def linked(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
+    def visible(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
         assert agent_ids
-        return {agent.agent_id: agent for agent in self._agents if agent.agent_id in agent_ids}
+        return {
+            agent.agent_id: agent
+            for agent in self._agents
+            if agent.agent_id in agent_ids and agent.app_id not in self._unseen
+        }
+
+    def callable_ids(self, context: RequestContext, agent_ids: Collection[str]) -> Collection[str]:
+        assert agent_ids
+        return {agent.agent_id for agent in self._agents if agent.agent_id in agent_ids and agent.published}

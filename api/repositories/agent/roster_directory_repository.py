@@ -12,7 +12,7 @@ from libs.helper import escape_like_pattern
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
 from machinery.scope import UNRESTRICTED
-from models.agent import Agent
+from models.agent import Agent, AgentScope, AgentStatus
 from models.model import App
 from repositories.agent.agent_app_queries import roster_agent_apps_statement
 from services.agent.roster_directory import RosterAgentQuery, RosterAgentStore, RosterAgentSummary
@@ -59,6 +59,8 @@ class RosterDirectoryRepository(RosterAgentStore):
             statement = statement.where(published if query.published else ~published)
         if query.app_ids is not None:
             statement = statement.where(App.id.in_(sorted(query.app_ids)))
+        if query.agent_ids is not None:
+            statement = statement.where(Agent.id.in_(sorted(query.agent_ids)))
         page = (
             statement.order_by(App.created_at.desc(), App.id).limit(query.limit).offset((query.page - 1) * query.limit)
         )
@@ -76,7 +78,13 @@ class RosterDirectoryRepository(RosterAgentStore):
             return _summary(row) if row is not None else None
 
     @override
-    def find_roster_agents(self, *, tenant_id: str, agent_ids: Collection[str]) -> list[RosterAgentSummary]:
+    def callable_agent_ids(self, *, tenant_id: str, agent_ids: Collection[str]) -> set[str]:
+        statement = select(Agent.id).where(
+            Agent.tenant_id == tenant_id,
+            Agent.id.in_(sorted(agent_ids)),
+            Agent.scope == AgentScope.ROSTER,
+            Agent.status == AgentStatus.ACTIVE,
+            workflow_callable_active_snapshot_filter(),
+        )
         with self._session_factory() as session:
-            rows = session.execute(_summaries(tenant_id).where(Agent.id.in_(sorted(agent_ids)))).all()
-            return [_summary(row) for row in rows]
+            return set(session.scalars(statement))

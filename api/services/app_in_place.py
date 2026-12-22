@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from libs.helper import generate_text_hash
 from models import App
-from models.agent import WorkflowAgentNodeBinding
+from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.workflow import Workflow
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
@@ -171,7 +171,9 @@ def read_saved_app(session: Session, app: App) -> SavedApp:
         agents={
             binding.node_id: package
             for binding in source.bindings
-            if isinstance(package := source.packages[binding.source_key], AgentPackageExportSource)
+            # A standalone Agent is not the step's own: its secrets and accounts never go to an Agent that replaces it.
+            if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+            and isinstance(package := source.packages[binding.source_key], AgentPackageExportSource)
         },
         jobs={binding.node_id: binding.node_job for binding in source.bindings},
         token=kept_values_token(session, workflow),

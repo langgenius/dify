@@ -1251,6 +1251,10 @@ def test_a_step_is_linked_to_another_standalone_agent_by_its_app_id() -> None:
     assert binding == {"binding_type": "roster_agent", "agent": {"app_id": _DESK.app_id, "name": "Desk"}}
     assert service.check_folder(_CONTEXT, _APP_ID, folder).changes == []
 
+    without_graph = yaml.safe_load(folder[APP_FILE])
+    del without_graph["workflow"]["graph"]
+    assert service.check_folder(_CONTEXT, _APP_ID, {**folder, APP_FILE: dump_yaml(without_graph)}).changes == []
+
     # A step may leave out what it does not change; its type is then filled in before the Agent is looked up.
     linked = {"type": "agent", "title": "Desk", "agent_binding": {**binding, "agent": {"app_id": _TRAVEL.app_id}}}
     written["workflow"]["graph"]["nodes"][-1]["data"] = linked

@@ -39,6 +39,7 @@ agent_packages:
 
   - Take `app_id` from `difyctl get roster_agent --name <name> --json`, or from the answer that created the Agent. Never guess one. `app_id` decides; `name` is only there to read.
   - The step runs the Agent's published version. If it was never published, the check says `agent_unusable`: ask the human before you publish it.
+  - A link that shows an `agent_id` instead is to an Agent that is not shared with you. Leave it as it is.
   - Change that Agent in its own folder, never here. A change goes live, once published, in every app that uses it: tell the human.
   - If you don't know yet which Agent to use, write only `name`. The step is then saved without an Agent and can't run, and the check says `agent_not_chosen`. Ask the human which one they want.
   - Ask the human whether to share one Agent or give the step its own (`inline_agent`) when the plan doesn't say.

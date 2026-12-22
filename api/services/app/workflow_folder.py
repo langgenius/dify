@@ -173,7 +173,7 @@ class WorkflowFolder(FolderKind):
         current = shown_folder(saved_folder)
         shown = self._references.shown(context, current)
         sign_ins = self._sign_ins.saved(context, app_id)
-        folder, named_accounts = without_accounts_sent(with_kept_settings(folder, current), current)
+        folder, named_accounts = without_accounts_sent(with_kept_settings(folder, shown), current)
         sent_graph = folder_graph(folder)
         unreadable = unreadable_parts(sent_graph)
         tools = self._tools.defaults(context)

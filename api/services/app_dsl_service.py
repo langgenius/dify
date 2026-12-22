@@ -1086,7 +1086,7 @@ class AppDslService:
                             self._sync_copied_workflow_bindings(
                                 workflow=draft_workflow,
                                 account_id=account.id,
-                                saved_jobs=saved_app.jobs if saved_app is not None else {},
+                                saved_jobs=saved_app.jobs if saved_app is not None else None,
                             )
                         )
                     elif any(iter_external_nodes(graph)):
@@ -1185,8 +1185,32 @@ class AppDslService:
             )
         )
 
+    def _unbind_steps_without_agent(self, workflow: Workflow) -> set[str]:
+        """Drop the saved Agent of each step that now has none; return the private Agents that lost their step.
+
+        The canvas sync keeps such a row, since an older canvas may send a step without its binding.
+        """
+        unchosen = {
+            node_id
+            for node_id, data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(workflow.graph_dict)
+            if "agent_binding" not in data
+        }
+        dropped = [
+            binding
+            for binding in self._workflow_agent_bindings(workflow=workflow, session=self._session)
+            if binding.node_id in unchosen
+        ]
+        for binding in dropped:
+            self._session.delete(binding)
+        self._session.flush()
+        return {
+            binding.agent_id
+            for binding in dropped
+            if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id
+        }
+
     def _sync_copied_workflow_bindings(
-        self, *, workflow: Workflow, account_id: str, saved_jobs: Mapping[str, WorkflowNodeJobConfig]
+        self, *, workflow: Workflow, account_id: str, saved_jobs: Mapping[str, WorkflowNodeJobConfig] | None
     ) -> set[str]:
         """Retain copied jobs while assigning destination-owned session generations.
 
@@ -1195,9 +1219,12 @@ class AppDslService:
         source generation values are discarded, and graph session fields match
         the destination bindings. No source session resource is reused or changed.
         ``saved_jobs`` holds, for an in-place update, each step's job before the update: a step found there keeps
-        its session generation, so its chat history continues. It is empty for any other import.
+        its session generation, so its chat history continues; a step sent without an Agent loses the one it had;
+        and the step's own fields, such as its task, win over its exported job. It is None for any other import.
         """
-        retirement_candidates = WorkflowAgentPublishService.sync_agent_bindings_for_draft(
+        in_place = saved_jobs is not None
+        retirement_candidates = self._unbind_steps_without_agent(workflow) if in_place else set()
+        retirement_candidates |= WorkflowAgentPublishService.sync_agent_bindings_for_draft(
             session=self._session, draft_workflow=workflow, account_id=account_id
         )
         graph = workflow.graph_dict
@@ -1209,8 +1236,12 @@ class AppDslService:
             node_job = node_data.pop(AGENT_NODE_JOB_DSL_KEY, None)
             if node_job is not None:
                 imported_job = WorkflowNodeJobConfig.model_validate(node_job)
+                if in_place:
+                    imported_job = WorkflowAgentPublishService.parse_draft_node_job_config(
+                        node_data=node_data, previous=imported_job
+                    )
                 binding.node_job_config = merge_workflow_agent_session_policy(
-                    previous=saved_jobs.get(binding.node_id),
+                    previous=(saved_jobs or {}).get(binding.node_id),
                     node_job=imported_job,
                     requested_enabled=imported_job.continue_agent_session,
                 )

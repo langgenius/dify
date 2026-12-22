@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import gc
 import hashlib
 import io
@@ -1873,6 +1874,91 @@ class TestInPlaceUpdateCases:
         assert "agent_binding" not in _node_data(yaml.safe_load(again[APP_FILE]), "node-3")
         assert _save_in_place(sqlite_session, again, app_id).status == ImportStatus.COMPLETED
         assert _node(sqlite_session, app_id, "node-3")["agent_binding"] == {"binding_type": "inline_agent"}
+
+    @staticmethod
+    def test_a_new_agent_of_a_step_gets_nothing_hidden_from_the_standalone_agent_it_replaces(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, retired: list[set[str]]
+    ) -> None:
+        shared = sqlite_session.get_one(AgentConfigSnapshot, "roster-snapshot-1")
+        own_soul = _soul(sqlite_session, app_id)
+        assert own_soul.env.secret_refs[0].id
+        shared.config_snapshot = own_soul
+        sqlite_session.commit()
+
+        def edit(app: dict[str, object]) -> None:
+            packages = app["agent_packages"]
+            assert isinstance(packages, dict)
+            own = packages["inline-1"]
+            shown = ("prompt", "env", "tools", "model")
+            soul = {key: copy.deepcopy(value) for key, value in own["soul"].items() if key in shown}
+            packages["new-1"] = {"metadata": {"name": "New"}, "soul": soul}
+            _node_data(app, "node-3")["agent_binding"] = {"binding_type": "inline_agent", "package_ref": "new-1"}
+
+        result = _save_in_place(sqlite_session, _edited(_export_folder(sqlite_session, storage, app_id), edit), app_id)
+
+        assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, (result.error, result.warnings)
+        row = _bindings_by_node(sqlite_session, app_id)["node-3"]
+        assert (row.binding_type, row.agent_id != "roster-agent-1") == (WorkflowAgentBindingType.INLINE_AGENT, True)
+        new_soul = AgentSoulConfig.model_validate(
+            sqlite_session.get_one(AgentConfigSnapshot, row.current_snapshot_id).config_snapshot_dict
+        )
+        text = new_soul.model_dump_json()
+        assert [secret for secret in ("acct-1", "key-1", "sec-1") if secret in text] == []
+        assert retired == [set()]
+
+    @staticmethod
+    def test_the_only_agent_step_loses_its_agent_when_none_is_chosen(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, retired: list[set[str]]
+    ) -> None:
+        def only_the_link(app: dict[str, object]) -> None:
+            app["agent_packages"] = dict[str, object]()
+            for node_id in ("node-1", "node-2"):
+                _node_data(app, node_id).pop("agent_binding", None)
+                _node_data(app, node_id).pop("agent_job", None)
+
+        def no_agent(app: dict[str, object]) -> None:
+            for key in ("agent_binding", "agent_job"):
+                del _node_data(app, "node-3")[key]
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), only_the_link)
+        folder = {path: data for path, data in folder.items() if not path.startswith("agents/")}
+        assert _save_in_place(sqlite_session, folder, app_id).status == ImportStatus.COMPLETED
+        assert set(_bindings_by_node(sqlite_session, app_id)) == {"node-3"}
+        assert retired[0]
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), no_agent)
+        result = _save_in_place(sqlite_session, folder, app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        assert _bindings_by_node(sqlite_session, app_id) == {}
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
+    def test_an_edited_task_of_a_linked_step_wins_over_its_exported_job(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        def edit(app: dict[str, object]) -> None:
+            _node_data(app, "node-3")["agent_task"] = "Translate it"
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), edit)
+        assert _save_in_place(sqlite_session, folder, app_id).status == ImportStatus.COMPLETED
+
+        job = _binding_facts(sqlite_session, app_id)["node-3"].job
+        assert job["workflow_prompt"] == "Translate it"
+
+    @staticmethod
+    def test_a_job_that_overrides_agent_settings_is_refused_before_the_save(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        def edit(app: dict[str, object]) -> None:
+            _node_data(app, "node-3")["agent_job"] = {"metadata": {"agent_soul": {}}}
+
+        folder = _edited(_export_folder(sqlite_session, storage, app_id), edit)
+
+        with pytest.raises(InvalidRosterAgentPackageError, match="cannot override locked"):
+            AppPackageService().read_package(
+                io.BytesIO(package_of_folder(folder).package), accept_roster_references=True
+            )
 
     @staticmethod
     @pytest.mark.usefixtures("retired")

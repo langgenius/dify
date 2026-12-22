@@ -421,7 +421,11 @@ class AppPackageService(RosterAgentPackageReader):
             except ValidationError as exc:
                 raise invalid_part("App package agent_packages", exc) from exc
             references: set[str] = set()
-            for _, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
+            for node_id, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
+                WorkflowAgentNodeValidator.validate_locked_agent_soul_not_overridden(
+                    node_id=node_id,
+                    node_job=WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {}),
+                )
                 if accept_roster_references and "agent_binding" not in node_data:
                     # A draft may hold a step nobody chose an Agent for yet; publishing refuses it.
                     continue
@@ -429,7 +433,7 @@ class AppPackageService(RosterAgentPackageReader):
                 binding_type = WorkflowAgentBindingType(binding["binding_type"])
                 if accept_roster_references:
                     if cls._is_roster_reference(binding_type, binding):
-                        cls._validate_roster_reference(binding, node_data)
+                        cls._validate_roster_reference(binding)
                         continue
                     if binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
                         if binding.get(_AGENT_ID_KEY) is not None:
@@ -438,7 +442,6 @@ class AppPackageService(RosterAgentPackageReader):
                 if not isinstance(reference, str):
                     raise ValueError("Agent package reference must be a string")
                 references.add(reference)
-                WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {})
             if set(agents) != set(manifest.agent_resources) or references != set(agents):
                 raise ValueError("Agent resources must match workflow package references")
             for ref, group in manifest.agent_resources.items():
@@ -456,13 +459,12 @@ class AppPackageService(RosterAgentPackageReader):
         return AGENT_PACKAGE_REF_KEY not in binding
 
     @staticmethod
-    def _validate_roster_reference(binding: Mapping[str, Any], node_data: Mapping[str, Any]) -> None:
+    def _validate_roster_reference(binding: Mapping[str, Any]) -> None:
         agent_id = binding.get(_AGENT_ID_KEY)
         if not isinstance(agent_id, str):
             raise ValueError("Roster Agent reference requires an agent id")
         if not agent_id:
             raise ValueError("Roster Agent reference requires an agent id")
-        WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {})
 
     def export_app(
         self,

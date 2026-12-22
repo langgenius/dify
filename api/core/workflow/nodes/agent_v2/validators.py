@@ -287,7 +287,7 @@ class WorkflowAgentNodeValidator:
         node_job: WorkflowNodeJobConfig,
         topology: _WorkflowGraphTopology | None = None,
     ) -> None:
-        cls._validate_locked_agent_soul_not_overridden(binding=binding, node_job=node_job)
+        cls.validate_locked_agent_soul_not_overridden(node_id=binding.node_id, node_job=node_job)
 
         output_names: set[str] = set()
         for output in node_job.declared_outputs:
@@ -389,10 +389,10 @@ class WorkflowAgentNodeValidator:
             ) from exc
 
     @classmethod
-    def _validate_locked_agent_soul_not_overridden(
+    def validate_locked_agent_soul_not_overridden(
         cls,
         *,
-        binding: WorkflowAgentNodeBinding,
+        node_id: str,
         node_job: WorkflowNodeJobConfig,
     ) -> None:
         forbidden_paths = cls._find_locked_agent_soul_paths(
@@ -400,7 +400,7 @@ class WorkflowAgentNodeValidator:
         )
         if forbidden_paths:
             raise WorkflowAgentNodeValidationError(
-                f"Workflow Agent node {binding.node_id} cannot override locked Agent Soul fields: "
+                f"Workflow Agent node {node_id} cannot override locked Agent Soul fields: "
                 f"{', '.join(sorted(forbidden_paths))}."
             )
 

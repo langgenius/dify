@@ -36,6 +36,7 @@ class RosterAgentQuery:
     name: str | None = None
     published: bool | None = None
     app_ids: Collection[str] | None = None
+    agent_ids: Collection[str] | None = None
 
 
 class RosterAgentStore(Protocol):
@@ -50,8 +51,8 @@ class RosterAgentStore(Protocol):
 
     def find_roster_agent(self, *, tenant_id: str, app_id: str) -> RosterAgentSummary | None: ...
 
-    def find_roster_agents(self, *, tenant_id: str, agent_ids: Collection[str]) -> list[RosterAgentSummary]:
-        """The workspace's active standalone Agents among ``agent_ids``."""
+    def callable_agent_ids(self, *, tenant_id: str, agent_ids: Collection[str]) -> set[str]:
+        """The Agents among ``agent_ids`` that a workflow of the workspace can run now, also those without an App."""
         ...
 
 
@@ -71,10 +72,14 @@ class RosterAgentDirectory:
         listed = self.list_agents(context, RosterAgentQuery(page=1, limit=len(app_ids), app_ids=app_ids))
         return {agent.app_id: agent for agent in listed.items}
 
-    def linked(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
-        """The workspace's active Agents among ``agent_ids``, by Agent id, also those this caller cannot see."""
-        found = self._store.find_roster_agents(tenant_id=context.active_workspace_id, agent_ids=agent_ids)
-        return {agent.agent_id: agent for agent in found}
+    def visible(self, context: RequestContext, agent_ids: Collection[str]) -> Mapping[str, RosterAgentSummary]:
+        """The Agents ``list_agents`` shows this caller among ``agent_ids``, by Agent id."""
+        listed = self.list_agents(context, RosterAgentQuery(page=1, limit=len(agent_ids), agent_ids=agent_ids))
+        return {agent.agent_id: agent for agent in listed.items}
+
+    def callable_ids(self, context: RequestContext, agent_ids: Collection[str]) -> Collection[str]:
+        """Those of ``agent_ids`` a workflow step can run now, also ones this caller cannot see."""
+        return self._store.callable_agent_ids(tenant_id=context.active_workspace_id, agent_ids=agent_ids)
 
     def get(self, context: RequestContext, app_id: str) -> RosterAgentSummary:
         """The standalone Agent behind an App of the workspace. Raises AgentAppNotFoundError."""

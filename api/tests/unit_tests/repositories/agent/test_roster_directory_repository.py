@@ -184,15 +184,27 @@ class _Visibility:
         return self._visible
 
 
-def test_a_caller_uses_only_agents_they_see_and_reads_the_name_of_any_that_is_linked(roster: _Roster) -> None:
-    mine, hidden = roster.add("Mine", published=True), roster.add("Hidden")
-    elsewhere = roster.add("Elsewhere", tenant_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc")
-    agents = [mine, hidden, elsewhere]
+def test_a_caller_finds_only_agents_they_see_but_a_step_may_run_any_published_one(roster: _Roster) -> None:
+    mine, hidden, draft = roster.add("Mine", published=True), roster.add("Hidden", published=True), roster.add("Draft")
+    elsewhere = roster.add("Elsewhere", published=True, tenant_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+    agents = [mine, hidden, draft, elsewhere]
     app_ids = [agent.app_id for agent in agents if agent.app_id is not None]
+    agent_ids = [agent.id for agent in agents]
     directory = RosterAgentDirectory(store=roster.repository, visibility=_Visibility({mine.id}))
 
-    usable = directory.usable(_CONTEXT, app_ids)
-    linked = directory.linked(_CONTEXT, [agent.id for agent in agents])
+    assert {app_id: agent.name for app_id, agent in directory.usable(_CONTEXT, app_ids).items()} == {
+        mine.app_id: "Mine"
+    }
+    assert {agent_id: agent.name for agent_id, agent in directory.visible(_CONTEXT, agent_ids).items()} == {
+        mine.id: "Mine"
+    }
+    assert set(directory.callable_ids(_CONTEXT, agent_ids)) == {mine.id, hidden.id}
 
-    assert {app_id: (agent.name, agent.published) for app_id, agent in usable.items()} == {mine.app_id: ("Mine", True)}
-    assert {agent_id: agent.name for agent_id, agent in linked.items()} == {mine.id: "Mine", hidden.id: "Hidden"}
+
+def test_a_direct_agent_without_an_app_can_run_in_a_step(roster: _Roster) -> None:
+    agent = roster.add("Direct")
+    with roster.sessions.begin() as session:
+        stored = session.get_one(Agent, agent.id)
+        stored.source, stored.app_id = AgentSource.ROSTER, None
+
+    assert roster.repository.callable_agent_ids(tenant_id=_TENANT, agent_ids=[agent.id]) == {agent.id}
