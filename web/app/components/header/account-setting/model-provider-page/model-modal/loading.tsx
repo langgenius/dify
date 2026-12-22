@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useTranslation } from 'react-i18next'
+import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 
@@ -62,7 +63,7 @@ export function CredentialDialogLoading({
   const fieldCount =
     mode === ModelModalModeEnum.addCustomModelToModelList
       ? 1
-      : (schema?.credential_form_schemas?.length ?? 0) +
+      : (schema?.credential_form_schemas?.filter(({ show_on }) => !show_on?.length).length ?? 0) +
         (mode === ModelModalModeEnum.configCustomModel ? 3 : 1)
 
   return (
@@ -99,6 +100,13 @@ export function CredentialDialogLoading({
         <SkeletonRectangle className="my-0 h-8 w-16 rounded-lg" />
         <SkeletonRectangle className="my-0 h-8 w-16 rounded-lg" />
       </DialogFooter>
+      {(mode === ModelModalModeEnum.configCustomModel ||
+        mode === ModelModalModeEnum.configProviderCredential) && (
+        <EncryptedBottom
+          front={t(($) => $['modelProvider.encrypted.front'], { ns: 'modelProvider' })}
+          back={t(($) => $['modelProvider.encrypted.back'], { ns: 'modelProvider' })}
+        />
+      )}
     </>
   )
 }

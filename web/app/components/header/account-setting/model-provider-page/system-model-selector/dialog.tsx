@@ -1,8 +1,16 @@
 'use client'
 
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { useQueryClient } from '@tanstack/react-query'
-import { Suspense, useRef } from 'react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
+import { useIsMutating, useQueryClient } from '@tanstack/react-query'
+import { Suspense } from 'react'
+import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { systemModelDialog } from './handle'
 import { SystemModelSession } from './lazy-session'
@@ -13,9 +21,28 @@ const saveFilter = {
   exact: true,
 }
 
+function SystemModelHeader() {
+  const { t } = useTranslation(['common', 'modelProvider'])
+  const isSaving = useIsMutating(saveFilter) > 0
+
+  return (
+    <DialogHeader>
+      <DialogTitle>
+        {t(($) => $['modelProvider.systemModelSettingsTitle'], { ns: 'modelProvider' })}
+      </DialogTitle>
+      <DialogDescription>
+        {t(($) => $['modelProvider.systemModelSettingsDesc'], { ns: 'modelProvider' })}
+      </DialogDescription>
+      <DialogHeaderCloseButton
+        disabled={isSaving}
+        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+      />
+    </DialogHeader>
+  )
+}
+
 export function SystemModelDialog() {
   const queryClient = useQueryClient()
-  const popupRef = useRef<HTMLDivElement>(null)
 
   return (
     <Dialog
@@ -26,10 +53,8 @@ export function SystemModelDialog() {
           details.cancel()
       }}
     >
-      <DialogContent
-        ref={popupRef}
-        initialFocus={() => SystemModelSession.isLoaded() || popupRef.current}
-      >
+      <DialogContent>
+        <SystemModelHeader />
         <Suspense fallback={<SystemModelLoading />}>
           <SystemModelSession />
         </Suspense>

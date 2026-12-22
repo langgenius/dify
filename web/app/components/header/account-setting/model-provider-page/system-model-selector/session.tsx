@@ -21,7 +21,7 @@ import { canConfigureModelsAtom } from '../atoms'
 import { ModelTypeEnum } from '../declarations'
 import { ModelSelector } from '../model-selector'
 import { systemModelDialog } from './handle'
-import { SystemModelFieldsSkeleton, SystemModelHeader } from './loading'
+import { SystemModelFieldsSkeleton } from './loading'
 
 type SystemModelLabelKey =
   | 'modelProvider.systemReasoningModel.key'
@@ -53,7 +53,7 @@ type ClearConfirmation = {
 }
 
 export default function SystemModelSession() {
-  const { t } = useTranslation(['common', 'modelProvider'])
+  const { t } = useTranslation(['common', 'modelProvider', 'plugin'])
   const [defaultModels, setDefaultModels] = useState<DefaultModelDraft>()
   const saveMutation = useMutation(
     consoleQuery.workspaces.current.defaultModel.post.mutationOptions({
@@ -225,7 +225,6 @@ export default function SystemModelSession() {
         })
       }}
     >
-      <SystemModelHeader closeDisabled={isSaving} />
       <DialogBody>
         {failedDefaultModelQuery ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-3">

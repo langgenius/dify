@@ -275,13 +275,6 @@ const ModelModal = ({
     mode === ModelModalModeEnum.configCustomModel
       ? [...modelNameAndTypeFormSchemas, ...formSchemas]
       : formSchemas
-  // Keep the fields in place while the saved values load. Only the choices that decide which
-  // fields show are filled in, so a schema default is never mistaken for the saved value.
-  const loadingValues = Object.fromEntries(
-    fields
-      .filter(({ type }) => type === FormTypeEnum.radio || type === FormTypeEnum.select)
-      .map(({ variable }) => [variable, formValues[variable]]),
-  )
   const notAllowCustomCredential = provider.allow_custom_token === false
   const isOfficialOpenAIProvider =
     provider.provider === ModelProviderQuotaGetPaid.OPENAI || provider.provider === 'openai'
@@ -332,13 +325,14 @@ const ModelModal = ({
         )}
         {isLoading && showCredentialForm && (
           <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-            <div aria-hidden inert className="animate-pulse motion-reduce:animate-none">
-              <AuthForm
-                disabled
-                formSchemas={authFormSchemas}
-                defaultValues={loadingValues}
-                inputClassName="justify-start"
-              />
+            {/* Schema defaults decide which fields show, so their controls stay hidden until the saved
+                values load. */}
+            <div
+              aria-hidden
+              inert
+              className="**:data-form-field:rounded-lg **:data-form-field:bg-text-quaternary/20 **:data-form-field:*:invisible"
+            >
+              <AuthForm formSchemas={authFormSchemas} defaultValues={formValues} />
             </div>
           </div>
         )}
