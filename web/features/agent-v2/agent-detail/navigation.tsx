@@ -18,6 +18,7 @@ import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import NavLink from '@/app/components/app-sidebar/nav-link'
+import { NavLinkSkeleton } from '@/app/components/app-sidebar/nav-link/skeleton'
 import AppIcon from '@/app/components/base/app-icon'
 import { DetailSidebarToggleButton } from '@/app/components/detail-sidebar/toggle-button'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
@@ -251,6 +252,7 @@ export function AgentDetailSection({ expand = true }: AgentDetailSectionProps) {
         className={cn('flex flex-col gap-y-0.5 py-2', expand ? 'px-1' : 'px-3')}
         aria-label={t(($) => $['agentDetail.navigationLabel'])}
       >
+        {agentQuery.isPending && <NavLinkSkeleton expand={expand} />}
         {navigation.map((item) => (
           <NavLink
             key={item.href}
