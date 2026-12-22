@@ -1,16 +1,16 @@
-import { describe, expect, it } from 'vite-plus/test'
 import {
   deletionJobs,
   logicalDocuments,
   queryImages,
   researchTasks,
   sourceWorkflows,
-} from './generated/api/service/orpc.gen.ts'
+} from '@dify/contracts/api/service/orpc.gen'
 import {
   zKnowledgeFsDocumentReindexResponse,
   zKnowledgeFsQueryAdmissionResponse,
   zPostKnowledgeFsSpacesByControlSpaceIdDeletionJobsByJobIdRetryHeaders,
-} from './generated/api/service/zod.gen.ts'
+} from '@dify/contracts/api/service/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated KnowledgeFS Service recovery contract', () => {
   it('exposes resource discovery and durable recovery routes', () => {

@@ -1,11 +1,11 @@
+import { agent } from '@dify/contracts/api/console/agent/orpc.gen'
+import { apps } from '@dify/contracts/api/console/apps/orpc.gen'
 import { describe, expect, it } from 'vite-plus/test'
-import { sandbox as agentSandbox } from './generated/api/console/agent/orpc.gen.ts'
-import { sandbox as appSandbox } from './generated/api/console/apps/orpc.gen.ts'
 
 describe('generated sandbox contracts', () => {
   it.each([
-    ['Agent sandbox', agentSandbox],
-    ['App sandbox', appSandbox],
+    ['Agent sandbox', agent.byAgentId.sandbox],
+    ['App sandbox', apps.byAppId.workflowRuns.byWorkflowRunId.agentNodes.byNodeId.sandbox],
   ])('exposes the %s file operations', (_, sandbox) => {
     expect(sandbox.files.get).toBeDefined()
     expect(sandbox.files.read.get).toBeDefined()

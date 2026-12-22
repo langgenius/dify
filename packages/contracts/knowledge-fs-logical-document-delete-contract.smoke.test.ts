@@ -1,16 +1,18 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { logicalDocuments } from './generated/api/console/knowledge-fs/orpc.gen.ts'
+import { knowledgeFs } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
 import {
   zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdBody,
   zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdHeaders,
   zKnowledgeFsDocumentDeletePayload,
-} from './generated/api/console/knowledge-fs/zod.gen.ts'
-import { logicalDocuments as serviceLogicalDocuments } from './generated/api/service/orpc.gen.ts'
+} from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { logicalDocuments as serviceLogicalDocuments } from '@dify/contracts/api/service/orpc.gen'
 import {
   zDeleteKnowledgeFsSpacesByControlSpaceIdDocumentsByDocumentIdBody as zServiceAssetDeleteBody,
   zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdBody as zServiceLogicalDeleteBody,
   zDeleteKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdHeaders as zServiceLogicalDeleteHeaders,
-} from './generated/api/service/zod.gen.ts'
+} from '@dify/contracts/api/service/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
+
+const { logicalDocuments } = knowledgeFs.spaces.byControlSpaceId
 
 describe('generated KnowledgeFS logical document deletion contract', () => {
   it('exposes logical document deletion with revision and idempotency guards', () => {

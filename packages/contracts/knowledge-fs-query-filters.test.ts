@@ -1,12 +1,12 @@
-import { describe, expect, it } from 'vite-plus/test'
 import {
   zKnowledgeFsAdmittedQueryRequest as consoleStream,
   zKnowledgeFsQueryCreatePayload as consoleAdmission,
-} from './generated/api/console/knowledge-fs/zod.gen.ts'
+} from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import {
   zKnowledgeFsAdmittedQueryRequest as serviceStream,
   zKnowledgeFsQueryCreatePayload as serviceAdmission,
-} from './generated/api/service/zod.gen.ts'
+} from '@dify/contracts/api/service/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated KnowledgeFS metadata filters', () => {
   // spec: knowledge-retrieval/pass-filters-through-admission-and-streaming

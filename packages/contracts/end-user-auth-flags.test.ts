@@ -1,5 +1,5 @@
+import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.gen'
 import { describe, expect, it } from 'vite-plus/test'
-import { zGetFeaturesResponse } from './generated/api/console/features/zod.gen.ts'
 
 const workflowAgentFeatures = {
   workflow_agent_text_variable_character_limit: 4000,

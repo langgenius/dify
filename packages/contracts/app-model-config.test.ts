@@ -1,12 +1,12 @@
+import type { apps } from '@dify/contracts/api/console/apps/orpc.gen'
+import type { AppModelConfigPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { InferContractRouterInputs } from '@orpc/contract'
 import type { z } from 'zod'
-import type { apps } from './generated/api/console/apps/orpc.gen.ts'
-import type { AppModelConfigPayload } from './generated/api/console/apps/types.gen.ts'
-import { describe, expect, it } from 'vite-plus/test'
 import {
   zAppConfigJsonValueWritable,
   zAppModelConfigPayload,
-} from './generated/api/console/apps/zod.gen.ts'
+} from '@dify/contracts/api/console/apps/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 const model = {
   provider: 'langgenius/openai/openai',

@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vite-plus/test'
 import {
   zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse,
   zDeleteWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMemberBindingsResponse,
   zDeleteWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMemberBindingsResponse,
   zDeleteWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicyIdMemberBindingsResponse,
   zDeleteWorkspacesCurrentRbacRolesByRoleIdResponse,
-} from './generated/api/console/workspaces/zod.gen.ts'
+} from '@dify/contracts/api/console/workspaces/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated RBAC delete responses', () => {
   it.each([

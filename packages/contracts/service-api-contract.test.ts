@@ -1,5 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { zFileResponse } from './generated/api/console/files/zod.gen.ts'
+import { zFileResponse } from '@dify/contracts/api/console/files/zod.gen'
 import {
   zCompletionRequestPayloadWithUser,
   zHitTestingResponse,
@@ -9,7 +8,8 @@ import {
   zPostDatasetsByDatasetIdPipelineRunResponse,
   zPostWorkflowsByWorkflowIdRunResponse,
   zPostWorkflowsRunResponse,
-} from './generated/api/service/zod.gen.ts'
+} from '@dify/contracts/api/service/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated Service API schemas', () => {
   it('preserves external knowledge retrieval records', () => {
