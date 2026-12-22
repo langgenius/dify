@@ -421,12 +421,13 @@ def test_download_request_binds_frontend_url_only_when_requested(
     assert verify_tool_file_signature(targets.tool_file_id, query["timestamp"][0], query["nonce"][0], query["sign"][0])
 
 
-def test_download_request_resolves_owned_upload_for_end_user(targets: _FileTargets) -> None:
+@pytest.mark.parametrize("source", ["service-api", "mcp"])
+def test_download_request_resolves_owned_upload_for_end_user(targets: _FileTargets, source: str) -> None:
     payload = targets.download_payload(record_id=targets.upload_file_id, transfer_method="local_file")
     response = targets.client.post(
         _DOWNLOAD_ROUTE,
         headers=_HEADERS,
-        json={**payload, "user_id": targets.end_user_id, "user_from": "end-user", "invoke_from": "service-api"},
+        json={**payload, "user_id": targets.end_user_id, "user_from": "end-user", "invoke_from": source},
     )
     assert response.status_code == HTTPStatus.OK
     data = response.get_json()

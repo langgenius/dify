@@ -28,6 +28,7 @@ class AppTriggerRecord:
     status: str
     created_at: datetime
     updated_at: datetime
+    webhook_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

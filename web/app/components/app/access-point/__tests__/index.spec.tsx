@@ -1,6 +1,9 @@
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { AppEnvironment } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import type {
+  AppEnvironment,
+  BuiltInSuspension,
+} from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { ReactNode } from 'react'
 import { EnvironmentStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { screen, waitFor } from '@testing-library/react'
@@ -75,10 +78,12 @@ const appEnvironments: AppEnvironment[] = [
 ]
 
 const renderAccessPoint = ({
+  builtInSuspension,
   environments = appEnvironments,
   searchParams = '',
   edition = 'ENTERPRISE',
 }: {
+  builtInSuspension?: BuiltInSuspension
   environments?: AppEnvironment[]
   searchParams?: string
   edition?: DeploymentEdition
@@ -112,7 +117,10 @@ const renderAccessPoint = ({
         },
       },
     })
-  queryClient.setQueryData(queryOptions.queryKey, { data: environments })
+  queryClient.setQueryData(queryOptions.queryKey, {
+    data: environments,
+    built_in_suspension: builtInSuspension,
+  })
   const onUrlUpdate = vi.fn()
 
   const Wrapper = ({ children }: { children: ReactNode }) => (
@@ -234,11 +242,20 @@ describe('AccessPoint', () => {
     expect(screen.queryByText('https://canary.api.example.com/v1')).not.toBeInTheDocument()
   })
 
-  it('hides environment tabs for app types without multi-environment support', () => {
+  it('shows Built-in suspension without environment tabs for a chat app', async () => {
     appMode = 'chat'
+    appPermissionKeys = [AppACLPermission.ViewLayout]
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input)
+      expect(new URL(url).pathname).toBe(
+        '/console/api/enterprise/app-deploy/apps/app-1/built-in/suspension',
+      )
+      return Response.json({ suspension: { suspended: true } })
+    })
 
     renderAccessPoint()
 
+    expect(await screen.findByText('Service in this environment is paused')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'common.appMenus.accessPoint' })).toBeInTheDocument()
@@ -302,4 +319,41 @@ describe('AccessPoint', () => {
       ).toBe(true)
     },
   )
+
+  it('shows paused banner and PAUSED card status while keeping switches interactive for Built-in and deployed environments', () => {
+    appMode = 'workflow'
+    appPublished = true
+    appPermissionKeys = [
+      AppACLPermission.AccessPointView,
+      AppACLPermission.AccessPointManage,
+      AppACLPermission.Deploy,
+    ]
+
+    const { unmount } = renderAccessPoint({
+      builtInSuspension: { suspended: true, suspended_at: 1_710_000_000 },
+    })
+
+    expect(screen.getByText('Service in this environment is paused')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'None of the endpoints below are reachable. You can still change the configuration here, and it takes effect when you resume.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Paused').length).toBeGreaterThan(0)
+    for (const control of screen.getAllByRole('switch'))
+      expect(control).not.toHaveAttribute('aria-disabled', 'true')
+    unmount()
+
+    renderAccessPoint({
+      environments: appEnvironments.map((environment) =>
+        environment.id === 'canary' ? { ...environment, suspended_at: 1_710_000_000 } : environment,
+      ),
+      searchParams: '?environment=canary',
+    })
+
+    expect(screen.getByText('Service in this environment is paused')).toBeInTheDocument()
+    expect(screen.getAllByText('Paused').length).toBeGreaterThan(0)
+    for (const control of screen.getAllByRole('switch'))
+      expect(control).not.toHaveAttribute('aria-disabled', 'true')
+  })
 })

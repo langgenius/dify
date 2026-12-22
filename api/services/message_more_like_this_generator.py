@@ -28,6 +28,7 @@ from libs.orjson import orjson_dumps
 from libs.stream import close_stream
 from models.model import AppMode, AppModelConfigDict
 from models.utils.file_input_compat import build_file_from_stored_mapping
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 from services.entities.message_entities import MessageAccount, MessageActor
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.message_more_like_this_service import (
@@ -80,6 +81,7 @@ class MessageMoreLikeThisGenerator:
         streaming: bool,
     ) -> MoreLikeThisResponse:
         assert source.historical_model_config_id is not None
+        ensure_built_in_not_suspended(tenant_id=source.tenant_id, app_id=source.app_id)
         account = isinstance(actor, MessageAccount)
         user_id = actor.account_id if isinstance(actor, MessageAccount) else actor.end_user_id
         invoke_from = InvokeFrom.EXPLORE if account else InvokeFrom.WEB_APP

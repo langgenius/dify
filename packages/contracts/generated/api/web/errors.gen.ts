@@ -272,6 +272,14 @@ const zCurrentPasswordIncorrectError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zDeploymentSuspendedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('deployment_suspended'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zEmailAlreadyInUseError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -664,6 +672,14 @@ const zRepeatPasswordNotMatchError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zServiceUnavailableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('service_unavailable'),
+      status: z.literal(503),
+    }),
+  ))()
+
 const zSpeechToTextDisabledError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -814,6 +830,7 @@ export const post9Errors = {
   connection_required: { status: 400, data: zConnectionRequiredError },
   connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
   credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   end_user_busy: { status: 409, data: zEndUserBusyError },
   end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -821,6 +838,7 @@ export const post9Errors = {
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
   webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
 }
 
@@ -829,10 +847,12 @@ export const post10Errors = { not_completion_app: { status: 400, data: zNotCompl
 export const post11Errors = {
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   not_completion_app: { status: 400, data: zNotCompletionAppError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
 }
 
 export const get2Errors = {
@@ -1061,19 +1081,25 @@ export const post25Errors = {
   workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
 }
 
+export const post26Errors = {
+  already_submitted: { status: 409, data: zAlreadySubmittedError },
+  expired: { status: 410, data: zExpiredError },
+  invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+}
+
 export const get11Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
 }
 
-export const post26Errors = {
+export const post27Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
   invalid_input: { status: 400, data: zInvalidInputError },
   workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
 }
 
-export const post27Errors = {
+export const post28Errors = {
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
@@ -1085,31 +1111,11 @@ export const get12Errors = {
   web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
 }
 
-export const post28Errors = {
+export const post29Errors = {
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   invalid_form_data: { status: 400, data: zInvalidFormDataError },
   web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
-}
-
-export const post29Errors = {
-  file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
-  file_too_large: { status: 413, data: zFileTooLargeError },
-  filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
-  human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
-  human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
-  invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
-  malformed_upload_token: { status: 400, data: zMalformedUploadTokenError },
-  no_file_uploaded: { status: 400, data: zNoFileUploadedError },
-  remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
-  remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
-  remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
-  remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
-  remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
-  remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
-  too_many_files: { status: 400, data: zTooManyFilesError },
-  unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
-  upload_token_required: { status: 401, data: zUploadTokenRequiredError },
 }
 
 export const post30Errors = {
@@ -1117,7 +1123,6 @@ export const post30Errors = {
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
-  human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
   malformed_upload_token: { status: 400, data: zMalformedUploadTokenError },
@@ -1155,6 +1160,27 @@ export const post31Errors = {
 }
 
 export const post32Errors = {
+  file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
+  file_too_large: { status: 413, data: zFileTooLargeError },
+  filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
+  human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
+  human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
+  invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
+  malformed_upload_token: { status: 400, data: zMalformedUploadTokenError },
+  no_file_uploaded: { status: 400, data: zNoFileUploadedError },
+  remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
+  remote_file_invalid_response: { status: 502, data: zRemoteFileInvalidResponseError },
+  remote_file_invalid_url: { status: 400, data: zRemoteFileInvalidUrlError },
+  remote_file_not_found: { status: 404, data: zRemoteFileNotFoundError },
+  remote_file_unavailable: { status: 502, data: zRemoteFileUnavailableError },
+  remote_file_url_blocked: { status: 400, data: zRemoteFileUrlBlockedError },
+  too_many_files: { status: 400, data: zTooManyFilesError },
+  unsupported_file_type: { status: 415, data: zUnsupportedFileTypeError },
+  upload_token_required: { status: 401, data: zUploadTokenRequiredError },
+}
+
+export const post33Errors = {
   account_banned: { status: 400, data: zAccountBannedError },
   authentication_failed: { status: 401, data: zAuthenticationFailedError },
 }
@@ -1166,7 +1192,7 @@ export const delete5Errors = {
   connection_not_found: { status: 404, data: zConnectionNotFoundError },
 }
 
-export const post34Errors = {
+export const post35Errors = {
   app_unavailable: { status: 400, data: zAppUnavailableError },
   message_feedback_rating_required: { status: 400, data: zMessageFeedbackRatingRequiredError },
 }
@@ -1175,10 +1201,12 @@ export const get18Errors = {
   app_more_like_this_disabled: { status: 403, data: zAppMoreLikeThisDisabledError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   not_completion_app: { status: 400, data: zNotCompletionAppError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
 }
 
 export const get19Errors = {
@@ -1202,7 +1230,7 @@ export const get20Errors = {
 
 export const get21Errors = { app_unavailable: { status: 400, data: zAppUnavailableError } }
 
-export const post35Errors = {
+export const post36Errors = {
   connection_claim_preflight_failed: { status: 400, data: zConnectionClaimPreflightFailedError },
   connection_claim_unavailable: { status: 503, data: zConnectionClaimUnavailableError },
   end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
@@ -1217,12 +1245,12 @@ export const get23Errors = {
   end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
 }
 
-export const post37Errors = {
+export const post38Errors = {
   end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
   web_login_unavailable: { status: 503, data: zWebLoginUnavailableError },
 }
 
-export const post38Errors = {
+export const post39Errors = {
   file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
   file_too_large: { status: 413, data: zFileTooLargeError },
   remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
@@ -1247,9 +1275,9 @@ export const delete6Errors = { not_completion_app: { status: 400, data: zNotComp
 
 export const get25Errors = { not_completion_app: { status: 400, data: zNotCompletionAppError } }
 
-export const post39Errors = { not_completion_app: { status: 400, data: zNotCompletionAppError } }
+export const post40Errors = { not_completion_app: { status: 400, data: zNotCompletionAppError } }
 
-export const post40Errors = {
+export const post41Errors = {
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -1261,7 +1289,7 @@ export const get28Errors = { invalid_param: { status: 400, data: zInvalidParamEr
 
 export const get30Errors = { invalid_param: { status: 400, data: zInvalidParamError } }
 
-export const post41Errors = {
+export const post42Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
   connection_configuration_invalid: { status: 400, data: zConnectionConfigurationInvalidError },
   connection_conflict: { status: 409, data: zConnectionConflictError },
@@ -1275,6 +1303,7 @@ export const post41Errors = {
   connection_required: { status: 400, data: zConnectionRequiredError },
   connection_revision_changed: { status: 409, data: zConnectionRevisionChangedError },
   credential_check_unavailable: { status: 503, data: zCredentialCheckUnavailableError },
+  deployment_suspended: { status: 403, data: zDeploymentSuspendedError },
   end_user_busy: { status: 409, data: zEndUserBusyError },
   end_user_login_required: { status: 401, data: zEndUserLoginRequiredError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -1282,6 +1311,7 @@ export const post41Errors = {
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   rate_limit_error: { status: 429, data: zRateLimitError },
+  service_unavailable: { status: 503, data: zServiceUnavailableError },
   trigger_workflow_service_mode_unavailable: {
     status: 403,
     data: zTriggerWorkflowServiceModeUnavailableError,
@@ -1289,4 +1319,4 @@ export const post41Errors = {
   webapp_resources_changed: { status: 409, data: zWebappResourcesChangedError },
 }
 
-export const post42Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
+export const post43Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }

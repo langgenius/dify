@@ -167,6 +167,11 @@ const appEnvironmentsQueryAtom = atomWithQuery((get) => {
 
 const appEnvironmentsAtom = selectAtom(appEnvironmentsQueryAtom, (query) => query.data?.data)
 
+export const builtInSuspensionAtom = selectAtom(
+  appEnvironmentsQueryAtom,
+  (query) => query.data?.built_in_suspension,
+)
+
 export const appEnvironmentsIsErrorAtom = selectAtom(
   appEnvironmentsQueryAtom,
   (query) => query.isError,

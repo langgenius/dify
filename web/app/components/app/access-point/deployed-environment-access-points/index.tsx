@@ -1,100 +1,106 @@
 'use client'
 
 import type { AccessPoint } from '@/models/app-access-point'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'
-import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
+import { SuspensionNotice } from '@/app/components/app/deploy/shared/suspension-notice'
+import { useEnvironmentSuspended } from '@/app/components/app/deploy/shared/use-environment-suspended'
+import { useDocLink } from '@/context/i18n'
+import Link from '@/next/link'
+import { consoleQuery } from '@/service/console'
+import { EnvironmentMcpCard } from './environment-mcp-card'
 import { EnvironmentServiceApiCard } from './environment-service-api-card'
+import { EnvironmentTriggerCard } from './environment-trigger-card'
 import { EnvironmentWebAppCard } from './environment-web-app-card'
-
-const ACCESS_POINT_CONFIG: Record<
-  Exclude<AccessPoint, 'serviceApi' | 'webApp'>,
-  {
-    description: 'mcp' | 'trigger'
-    icon: string
-    title: 'mcp' | 'trigger'
-  }
-> = {
-  mcp: {
-    description: 'mcp',
-    icon: 'i-custom-vender-integrations-mcp',
-    title: 'mcp',
-  },
-  trigger: {
-    description: 'trigger',
-    icon: 'i-custom-vender-integrations-trigger',
-    title: 'trigger',
-  },
-}
-
-const UNSUPPORTED_ACCESS_POINTS = ['mcp', 'trigger'] as const
 
 type DeployedEnvironmentAccessPointsProps = {
   appId: string
   environmentId: string
+  environmentName?: string
   canManageAccessPoint: boolean
+  canDeploy?: boolean
   highlightedAccessPoint?: AccessPoint | null
 }
 
 export function DeployedEnvironmentAccessPoints({
   appId,
   environmentId,
+  environmentName,
   canManageAccessPoint,
+  canDeploy = false,
   highlightedAccessPoint,
 }: DeployedEnvironmentAccessPointsProps) {
-  const { t } = useTranslation(['deployments', 'tools', 'navigation'])
-  const unsupportedStatusLabel = useAccessPointStatusLabel('unsupported')
-
-  const title = (accessPoint: (typeof UNSUPPORTED_ACCESS_POINTS)[number]) => {
-    const key = ACCESS_POINT_CONFIG[accessPoint].title
-    if (key === 'mcp') return t(($) => $['mcp.server.title'], { ns: 'tools' })
-    return t(($) => $['settings.trigger'], { ns: 'navigation' })
-  }
-
-  const description = (accessPoint: (typeof UNSUPPORTED_ACCESS_POINTS)[number]) => {
-    const key = ACCESS_POINT_CONFIG[accessPoint].description
-    if (key === 'mcp')
-      return t(($) => $['studio.accessPoint.mcpDescription'], {
-        ns: 'deployments',
-      })
-    return t(($) => $['studio.accessPoint.triggerDescription'], {
-      ns: 'deployments',
-    })
-  }
+  const { t } = useTranslation(['common', 'deployments'])
+  const docLink = useDocLink()
+  // Whether the serving version starts from triggers; the MCP card reads the same query.
+  const { data: servesTriggers = false } = useQuery(
+    consoleQuery.enterprise.appDeploy.accessService.getEnvironmentMcpServer.queryOptions({
+      input: { params: { app_id: appId, environment_id: environmentId } },
+      select: (server) => Boolean(server.trigger_workflow),
+    }),
+  )
+  const paused = useEnvironmentSuspended(appId, environmentId)
 
   return (
-    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
-      <EnvironmentWebAppCard
+    <div className="flex flex-col gap-3">
+      <SuspensionNotice
         appId={appId}
         environmentId={environmentId}
-        canManageAccessPoint={canManageAccessPoint}
-        highlighted={highlightedAccessPoint === 'webApp'}
+        accessPoint
+        canDeploy={canDeploy}
       />
-      <EnvironmentServiceApiCard
-        appId={appId}
-        environmentId={environmentId}
-        canManageAccessPoint={canManageAccessPoint}
-        highlighted={highlightedAccessPoint === 'serviceApi'}
-      />
-      {UNSUPPORTED_ACCESS_POINTS.map((accessPoint) => {
-        return (
-          <AccessPointCard
-            key={accessPoint}
-            title={title(accessPoint)}
-            description={description(accessPoint)}
-            icon={ACCESS_POINT_CONFIG[accessPoint].icon}
-            status="unsupported"
-            statusLabel={unsupportedStatusLabel}
-            highlighted={highlightedAccessPoint === accessPoint}
-          >
-            <AccessPointEmptyContent>
-              {t(($) => $['studio.accessPoint.unsupportedInDeployedEnvironment'], {
-                ns: 'deployments',
-              })}
-            </AccessPointEmptyContent>
-          </AccessPointCard>
-        )
-      })}
+      <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
+        <EnvironmentWebAppCard
+          appId={appId}
+          environmentId={environmentId}
+          canManageAccessPoint={canManageAccessPoint}
+          highlighted={highlightedAccessPoint === 'webApp'}
+          paused={paused}
+          servesTriggers={servesTriggers}
+        />
+        <EnvironmentServiceApiCard
+          appId={appId}
+          environmentId={environmentId}
+          canManageAccessPoint={canManageAccessPoint}
+          highlighted={highlightedAccessPoint === 'serviceApi'}
+          paused={paused}
+          servesTriggers={servesTriggers}
+        />
+        <EnvironmentMcpCard
+          appId={appId}
+          environmentId={environmentId}
+          canManageAccessPoint={canManageAccessPoint}
+          highlighted={highlightedAccessPoint === 'mcp'}
+          paused={paused}
+        />
+        <EnvironmentTriggerCard
+          appId={appId}
+          environmentId={environmentId}
+          environmentName={environmentName}
+          canManageAccessPoint={canManageAccessPoint}
+          highlighted={highlightedAccessPoint === 'trigger'}
+          paused={paused}
+        />
+      </div>
+
+      {servesTriggers && (
+        <div className="mt-2 flex min-h-10 items-center gap-2 rounded-xl bg-background-section-burn px-3 py-2 system-xs-regular text-text-tertiary">
+          <span aria-hidden className="i-ri-information-line size-4 shrink-0" />
+          <span>
+            {t(($) => $['studio.accessPoint.triggerExclusiveNotice'], {
+              ns: 'deployments',
+            })}{' '}
+            <Link
+              href={docLink('/use-dify/nodes/start')}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-text-accent hover:underline"
+            >
+              {t(($) => $['operation.learnMore'], { ns: 'common' })}
+            </Link>
+          </span>
+        </div>
+      )}
     </div>
   )
 }

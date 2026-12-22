@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Self, override
+from typing import Literal, Self, override
 
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, Json, JsonValue, NaiveDatetime, TypeAdapter, model_validator
@@ -50,6 +50,9 @@ class _StoredForm(BaseModel):
     node_execution_id: str | None
     form_kind: HumanInputFormKind
     status: HumanInputFormStatus
+    run_gateway: Literal["dify", "enterprise"] = "dify"
+    form_version: Literal["1", "2"] = "2"
+    owner_ref: dict[str, str] | None = None
     resolved_form: ResolvedForm
     created_at: NaiveDatetime
     updated_at: NaiveDatetime
@@ -117,6 +120,9 @@ class _StoredForm(BaseModel):
             expiration_time=self.expiration_time,
             global_timeout_deadline=self.global_timeout_deadline,
             submission=submission,
+            run_gateway=self.run_gateway,
+            form_version=self.form_version,
+            owner_ref=self.owner_ref,
         )
 
 
@@ -143,6 +149,24 @@ class SQLAlchemyFormRepository(FormRepository):
         self._session = session
         self._tenant_id = tenant_id
         self._app_id = app_id
+
+    @staticmethod
+    def batch_enterprise_statuses(
+        session: Session, references: Sequence[tuple[str, str, str, str]]
+    ) -> dict[str, HumanInputFormStatus]:
+        """Read persisted statuses by (form, tenant, app, run); omit any unmatched reference."""
+        form = HumanInputForm
+        rows = session.execute(
+            sa.select(form.id, form.status)
+            .join(App, sa.and_(App.id == form.app_id, App.tenant_id == form.tenant_id))
+            .where(
+                sa.tuple_(form.id, form.tenant_id, form.app_id, form.workflow_run_id).in_(references),
+                form.run_gateway == "enterprise",
+                form.form_kind == HumanInputFormKind.RUNTIME,
+            )
+            .execution_options(autoflush=False)
+        )
+        return dict(iter(rows.tuples()))
 
     @staticmethod
     def find_app_id(session: Session, *, tenant_id: TenantId, form_id: str) -> str | None:
@@ -198,6 +222,52 @@ class SQLAlchemyFormRepository(FormRepository):
         record = self._session.scalar(self._query().where(HumanInputForm.id == form_id))
         return _form_from_record(record) if record is not None else None
 
+    def get_run_forms(self, workflow_run_id: str) -> tuple[Form, ...]:
+        """Read every form for the bound owner/run in stable ID order."""
+        return tuple(
+            _form_from_record(record)
+            for record in self._session.scalars(
+                self._query().where(HumanInputForm.workflow_run_id == workflow_run_id).order_by(HumanInputForm.id)
+            )
+        )
+
+    def get_run_gateway(self, workflow_run_id: str) -> str | None:
+        """Read the persisted runtime owner without decoding unrelated submissions."""
+        return self._session.scalar(
+            sa.select(HumanInputForm.run_gateway)
+            .where(
+                HumanInputForm.tenant_id == self._tenant_id,
+                HumanInputForm.app_id == self._app_id,
+                HumanInputForm.workflow_run_id == workflow_run_id,
+            )
+            .limit(1)
+        )
+
+    def cancel_form(self, form_id: str) -> Form | None:
+        """Expire a waiting form on explicit run stop; preserve accepted outcomes."""
+        record = self._lock_form(form_id)
+        if record is not None and record.status == HumanInputFormStatus.WAITING:
+            record.status = HumanInputFormStatus.EXPIRED
+            record.updated_at = self._database_now()
+            self._session.flush([record])
+        return _form_from_record(record) if record is not None else None
+
+    def expire_stopped_enterprise_form(self, form_id: str) -> Form | None:
+        """Expire an owner-scoped Enterprise form after its run stopped.
+
+        The caller supplies a locally committed Enterprise stop. A row lock
+        serializes expiration with submissions; accepted outcomes stay intact.
+        Repeated calls are no-ops, and no reverse run effect is scheduled.
+        Missing or non-Enterprise forms remain unchanged. Errors roll back with
+        the caller's transaction.
+        """
+        record = self._lock_form(form_id)
+        if record is not None and record.run_gateway == "enterprise" and record.status == HumanInputFormStatus.WAITING:
+            record.status = HumanInputFormStatus.EXPIRED
+            record.updated_at = self._database_now()
+            self._session.flush([record])
+        return _form_from_record(record) if record is not None else None
+
     @override
     def get_forms_by_ids(self, *, workflow_run_id: str, form_ids: Sequence[str]) -> tuple[Form, ...]:
         if not form_ids:
@@ -232,7 +302,7 @@ class SQLAlchemyFormRepository(FormRepository):
             raise ValueError("Delivery-test forms must not have execution IDs")
 
         form_id = str(uuidv7())
-        now = naive_utc_now()
+        now = params.created_at if params.created_at is not None else naive_utc_now()
         values = {
             "id": form_id,
             "tenant_id": self._tenant_id,
@@ -240,6 +310,9 @@ class SQLAlchemyFormRepository(FormRepository):
             "workflow_run_id": params.workflow_run_id,
             "node_execution_id": params.node_execution_id,
             "form_kind": params.form_kind,
+            "run_gateway": params.run_gateway,
+            "form_version": params.form_version,
+            "owner_ref": dict(params.owner_ref) if params.owner_ref is not None else None,
             "status": HumanInputFormStatus.WAITING,
             "resolved_form": params.resolved_form,
             "expiration_time": params.expiration_time,

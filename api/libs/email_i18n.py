@@ -12,7 +12,7 @@ from enum import StrEnum, auto
 from pathlib import Path
 from typing import Any, Protocol
 
-from flask import render_template
+from flask import current_app
 from pydantic import TypeAdapter
 
 from extensions.ext_mail import Mail, mail
@@ -106,8 +106,9 @@ class FlaskEmailRenderer:
     """Flask-based email template renderer."""
 
     def render_template(self, template_path: str, **context: Any) -> str:
-        """Render email template using Flask's render_template."""
-        return render_template(template_path, **context)
+        # Email templates receive their own context and must not run web context
+        # processors, which can require a logged-in user even for an OTP email.
+        return current_app.jinja_env.get_template(template_path).render(context)
 
 
 class BrandingService(Protocol):

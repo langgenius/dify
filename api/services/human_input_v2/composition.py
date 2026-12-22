@@ -20,8 +20,10 @@ from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from libs.datetime_utils import ensure_naive_utc
 from models.workflow import WorkflowRun
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
+from services.feature_service import FeatureService
 
 from .delivery_service import HumanInputDeliveryService
+from .deployment_im_adapter import build_deployment_im_adapter
 from .email_client import build_email_client
 from .form_service import AccountInitiator, EndUserInitiator, FormExecutionContext, HumanInputFormService
 from .node_data_migration import HumanInputNodeDataMigrationService
@@ -34,6 +36,7 @@ def build_human_input_delivery_service(
     return HumanInputDeliveryService(
         session_factory=session_factory,
         email_client=build_email_client(tenant_id=tenant_id, session_factory=session_factory),
+        im_adapter_factory=build_deployment_im_adapter if FeatureService.is_im_centrally_managed() else None,
     )
 
 
@@ -86,6 +89,7 @@ class WorkflowHumanInputRuntime(HumanInputRuntime):
         elif self._context.user_from == UserFrom.END_USER and self._context.invoke_from in (
             InvokeFrom.WEB_APP,
             InvokeFrom.SERVICE_API,
+            InvokeFrom.MCP,
             InvokeFrom.OPENAPI,
         ):
             initiator = EndUserInitiator(self._context.user_id)

@@ -5,6 +5,114 @@
     "version": "1"
   },
   "paths": {
+    "/enterprise/app-deploy/apps/{app_id}/built-in/suspension": {
+      "get": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_GetBuiltInSuspension",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.GetBuiltInSuspensionResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "getBuiltInSuspension"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/built-in:resume": {
+      "post": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_ResumeBuiltInApp",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.ResumeBuiltInAppResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "resumeBuiltInApp"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/built-in:suspend": {
+      "post": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_SuspendBuiltInApp",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.SuspendBuiltInAppResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "suspendBuiltInApp"
+        ]
+      }
+    },
     "/enterprise/app-deploy/apps/{app_id}/environments": {
       "get": {
         "tags": [
@@ -317,6 +425,144 @@
           "accessService",
           "getEnvironmentMcpServer"
         ]
+      },
+      "put": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_UpdateEnvironmentMCPServer",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentMCPServerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentMCPServer"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "updateEnvironmentMcpServer"
+        ]
+      },
+      "post": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_CreateEnvironmentMCPServer",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentMCPServer"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "createEnvironmentMcpServer"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/server/refresh": {
+      "post": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_RefreshEnvironmentMCPServer",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentMCPServer"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "refreshEnvironmentMcpServer"
+        ]
       }
     },
     "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/site": {
@@ -459,6 +705,258 @@
         ]
       }
     },
+    "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger": {
+      "get": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_GetEnvironmentTrigger",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "getEnvironmentTrigger"
+        ]
+      },
+      "patch": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_UpdateEnvironmentTrigger",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "updateEnvironmentTrigger"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs": {
+      "get": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_ListTriggerLogs",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "trigger_type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.ListTriggerLogsResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "listTriggerLogs"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs/{log_id}/rerun": {
+      "post": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_RerunTriggerLog",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "log_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.RerunTriggerLogRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.RerunTriggerLogResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "rerunTriggerLog"
+        ]
+      }
+    },
     "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/triggers": {
       "get": {
         "tags": [
@@ -500,6 +998,68 @@
           "appDeploy",
           "accessService",
           "listEnvironmentTriggers"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/triggers/{node_id}": {
+      "patch": {
+        "tags": [
+          "ConsoleAccessService"
+        ],
+        "operationId": "ConsoleAccessService_UpdateEnvironmentTriggerNode",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerNodeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.UpdateEnvironmentTriggerNodeResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "accessService",
+          "updateEnvironmentTriggerNode"
         ]
       }
     },
@@ -795,6 +1355,110 @@
         ]
       }
     },
+    "/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:resume": {
+      "post": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_ResumeDeployment",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.ResumeDeploymentResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "resumeDeployment"
+        ]
+      }
+    },
+    "/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:suspend": {
+      "post": {
+        "tags": [
+          "ConsoleDeploymentService"
+        ],
+        "operationId": "ConsoleDeploymentService_SuspendDeployment",
+        "parameters": [
+          {
+            "name": "app_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.SuspendDeploymentResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-client-path": [
+          "enterprise",
+          "appDeploy",
+          "deploymentService",
+          "suspendDeployment"
+        ]
+      }
+    },
     "/enterprise/app-deploy/apps/{app_id}/workflows/{workflow_id}/environments/{environment_id}/deployment:undeploy": {
       "post": {
         "tags": [
@@ -894,6 +1558,88 @@
   },
   "components": {
     "schemas": {
+      "dify.enterprise.api.appdeploy.v1.GetBuiltInSuspensionResponse": {
+        "required": [
+          "suspension"
+        ],
+        "type": "object",
+        "properties": {
+          "suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.BuiltInSuspension": {
+        "required": [
+          "suspended"
+        ],
+        "type": "object",
+        "properties": {
+          "suspended": {
+            "type": "boolean"
+          },
+          "suspended_at": {
+            "type": "number",
+            "format": "double"
+          },
+          "suspended_by": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.Operator"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.Operator": {
+        "required": [
+          "type",
+          "id",
+          "display_name"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/OperatorType"
+          },
+          "id": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          }
+        }
+      },
+      "OperatorType": {
+        "format": "enum",
+        "enum": [
+          "OPERATOR_TYPE_UNSPECIFIED",
+          "OPERATOR_TYPE_END_USER",
+          "OPERATOR_TYPE_ACCOUNT",
+          "OPERATOR_TYPE_SERVICE_ACCOUNT",
+          "OPERATOR_TYPE_SYSTEM",
+          "OPERATOR_TYPE_DASHBOARD_ACCOUNT"
+        ],
+        "type": "string"
+      },
+      "dify.enterprise.api.appdeploy.v1.ResumeBuiltInAppResponse": {
+        "required": [
+          "suspension"
+        ],
+        "type": "object",
+        "properties": {
+          "suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.SuspendBuiltInAppResponse": {
+        "required": [
+          "suspension"
+        ],
+        "type": "object",
+        "properties": {
+          "suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
+          }
+        }
+      },
       "dify.enterprise.api.appdeploy.v1.ListAppEnvironmentsResponse": {
         "required": [
           "data"
@@ -905,6 +1651,9 @@
             "items": {
               "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.AppEnvironment"
             }
+          },
+          "built_in_suspension": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.BuiltInSuspension"
           }
         }
       },
@@ -932,6 +1681,13 @@
           },
           "in_use": {
             "type": "boolean"
+          },
+          "suspended_at": {
+            "type": "number",
+            "format": "double"
+          },
+          "suspended_by": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.Operator"
           }
         }
       },
@@ -1025,7 +1781,68 @@
       },
       "dify.enterprise.api.appdeploy.v1.EnvironmentMCPServer": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "server_code": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentMCPServerInput"
+            },
+            "description": "Start variables of the serving revision that the MCP tool exposes; parameters describe them."
+          },
+          "trigger_workflow": {
+            "type": "boolean",
+            "description": "MCP does not serve workflows with trigger nodes, so the server is unreachable while this is true."
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.EnvironmentMCPServerInput": {
+        "type": "object",
+        "properties": {
+          "variable": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.EnvironmentMCPServerUpdate": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
       },
       "dify.enterprise.api.appdeploy.v1.EnvironmentSite": {
         "required": [
@@ -1061,9 +1878,113 @@
           }
         }
       },
+      "dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting": {
+        "required": [
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.ListTriggerLogsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.TriggerLogEntry"
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.TriggerLogEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          },
+          "trigger_type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "failure_reason": {
+            "type": "string"
+          },
+          "workflow_run_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.TriggerRunResult"
+          },
+          "rerun_of": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.TriggerRunResult": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number",
+            "format": "double"
+          },
+          "tokens": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.RerunTriggerLogRequest": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "log_id": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.RerunTriggerLogResponse": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string"
+          }
+        }
+      },
       "dify.enterprise.api.appdeploy.v1.ListEnvironmentTriggersResponse": {
         "required": [
-          "data"
+          "data",
+          "enabled"
         ],
         "type": "object",
         "properties": {
@@ -1072,10 +1993,51 @@
             "items": {
               "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTrigger"
             }
+          },
+          "enabled": {
+            "type": "boolean"
           }
         }
       },
       "dify.enterprise.api.appdeploy.v1.EnvironmentTrigger": {
+        "type": "object",
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "trigger_type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "webhook_url": {
+            "type": "string"
+          },
+          "next_run_at": {
+            "type": "string"
+          },
+          "native_enabled": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "description": "The node's title and provider_name in the serving revision, as Dify lists its own triggers."
+          },
+          "provider_name": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.EnvironmentTriggerNodeUpdate": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.UpdateEnvironmentTriggerNodeResponse": {
         "type": "object",
         "properties": {}
       },
@@ -1191,7 +2153,8 @@
             "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentAccess"
           },
           "deployment_id": {
-            "type": "string"
+            "type": "string",
+            "description": "Stable app/environment deployment identity, independent of published revisions."
           }
         }
       },
@@ -1243,6 +2206,13 @@
           },
           "latest_operation": {
             "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentDeploymentOperation"
+          },
+          "suspended_at": {
+            "type": "number",
+            "format": "double"
+          },
+          "suspended_by": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.Operator"
           }
         }
       },
@@ -1312,37 +2282,6 @@
         },
         "description": "SimpleAccount mirrors the account shape Dify's console API returns, so a\n client can render an account the same way whichever API it came from."
       },
-      "dify.enterprise.api.appdeploy.v1.Operator": {
-        "required": [
-          "type",
-          "id",
-          "display_name"
-        ],
-        "type": "object",
-        "properties": {
-          "type": {
-            "$ref": "#/components/schemas/OperatorType"
-          },
-          "id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          }
-        }
-      },
-      "OperatorType": {
-        "format": "enum",
-        "enum": [
-          "OPERATOR_TYPE_UNSPECIFIED",
-          "OPERATOR_TYPE_END_USER",
-          "OPERATOR_TYPE_ACCOUNT",
-          "OPERATOR_TYPE_SERVICE_ACCOUNT",
-          "OPERATOR_TYPE_SYSTEM",
-          "OPERATOR_TYPE_DASHBOARD_ACCOUNT"
-        ],
-        "type": "string"
-      },
       "dify.enterprise.api.appdeploy.v1.EnvironmentDeploymentOperation": {
         "required": [
           "id",
@@ -1379,7 +2318,9 @@
         "enum": [
           "DEPLOYMENT_OPERATION_TYPE_UNSPECIFIED",
           "DEPLOYMENT_OPERATION_TYPE_DEPLOY",
-          "DEPLOYMENT_OPERATION_TYPE_UNDEPLOY"
+          "DEPLOYMENT_OPERATION_TYPE_UNDEPLOY",
+          "DEPLOYMENT_OPERATION_TYPE_SUSPEND",
+          "DEPLOYMENT_OPERATION_TYPE_RESUME"
         ],
         "type": "string"
       },
@@ -1396,7 +2337,9 @@
       "dify.enterprise.api.appdeploy.v1.EnvironmentAccess": {
         "required": [
           "enable_site",
-          "enable_api"
+          "enable_api",
+          "enable_mcp",
+          "enable_trigger"
         ],
         "type": "object",
         "properties": {
@@ -1404,6 +2347,12 @@
             "type": "boolean"
           },
           "enable_api": {
+            "type": "boolean"
+          },
+          "enable_mcp": {
+            "type": "boolean"
+          },
+          "enable_trigger": {
             "type": "boolean"
           }
         }
@@ -1612,7 +2561,9 @@
         "enum": [
           "PLUGIN_CATEGORY_UNSPECIFIED",
           "PLUGIN_CATEGORY_MODEL",
-          "PLUGIN_CATEGORY_TOOL"
+          "PLUGIN_CATEGORY_TOOL",
+          "PLUGIN_CATEGORY_MCP",
+          "PLUGIN_CATEGORY_API"
         ],
         "type": "string"
       },
@@ -1769,6 +2720,22 @@
           },
           "status": {
             "$ref": "#/components/schemas/DeploymentOperationStatus"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.ResumeDeploymentResponse": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.DeploymentOperationReceipt"
+          }
+        }
+      },
+      "dify.enterprise.api.appdeploy.v1.SuspendDeploymentResponse": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.DeploymentOperationReceipt"
           }
         }
       },

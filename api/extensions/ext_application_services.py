@@ -218,6 +218,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -229,7 +230,6 @@ from services.end_user_connections.selections import ConnectionSelectionService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.enterprise.rbac_service import RBACService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
-from services.entities.file_grant_entities import FileGrantLimits
 from services.errors.enterprise import EnterpriseServiceError
 from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
@@ -628,7 +628,6 @@ def _build_file_grant_service(*, repository: FileGrantRepository, files: FileSer
         repository=repository,
         files=FileGrantFileGateway(
             load_end_user=repository.get_end_user,
-            subject_exists=repository.subject_exists,
             file_service=files,
             tool_files=ToolFileManager(),
             storage=storage,
@@ -641,15 +640,6 @@ def _build_file_grant_service(*, repository: FileGrantRepository, files: FileSer
             content_token_ttl_seconds=dify_config.FILES_ACCESS_TIMEOUT,
             now=lambda: int(time.time()),
         ),
-        limits=FileGrantLimits(
-            file_size_limit=dify_config.UPLOAD_FILE_SIZE_LIMIT,
-            image_file_size_limit=dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT,
-            audio_file_size_limit=dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT,
-            video_file_size_limit=dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT,
-            workflow_file_upload_limit=dify_config.WORKFLOW_FILE_UPLOAD_LIMIT,
-            batch_count_limit=dify_config.UPLOAD_FILE_BATCH_LIMIT,
-        ),
-        now=lambda: int(time.time()),
     )
 
 
@@ -1208,6 +1198,7 @@ def build_application_services(
                 workspaces=workspace_services.provisioning,
                 installation=installation_state,
                 telemetry=InstallationTelemetryGateway(session_factory=database_client),
+                credential_keys=build_deployment_credential_service(session_maker=database_client),
             ),
             lock=RedisSetupLock(client=redis),
             setup_required=deployment_edition != DeploymentEdition.CLOUD,

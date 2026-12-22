@@ -85,7 +85,7 @@ export function ServiceApiCardView({
           ns: 'appOverview',
         })}
         value={apiUrl}
-        enabled={status === 'inService'}
+        enabled={status === 'inService' || status === 'paused'}
         loading={status === 'loading'}
         unavailable={status === 'unavailable'}
         unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
