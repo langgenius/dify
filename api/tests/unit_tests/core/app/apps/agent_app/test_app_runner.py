@@ -1521,7 +1521,7 @@ class _RecordingSession:
     def __init__(
         self,
         *,
-        get_result: Any = None,
+        get_result: Message | None = None,
         get_error: Exception | None = None,
         commit_error: Exception | None = None,
     ) -> None:
@@ -1531,8 +1531,15 @@ class _RecordingSession:
         self.commit_calls = 0
         self.rollback_calls = 0
 
-    def get(self, *args: Any, **kwargs: Any) -> Any:
-        del args, kwargs
+    def get(
+        self,
+        entity: type[Message],
+        ident: str,
+        *,
+        populate_existing: bool = False,
+        with_for_update: bool = False,
+    ) -> Message | None:
+        del entity, ident, populate_existing, with_for_update
         if self._get_error is not None:
             raise self._get_error
         return self._get_result
