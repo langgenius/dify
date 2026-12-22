@@ -1,13 +1,10 @@
 // @vitest-environment node
 
-import fs from 'node:fs'
-import path from 'node:path'
-import { resolveStartupShell } from '../startup-shell'
+import { getStartupAttributes, resolveStartupShell } from '../startup-shell'
 
 const env = vi.hoisted((): Record<string, unknown> => ({ NEXT_PUBLIC_ENABLE_AGENT_V2: true }))
 vi.mock('@/env', () => ({ env }))
 
-const webRoot = path.resolve(import.meta.dirname, '../..')
 const cookies = (cookie: string) => new Headers({ cookie })
 
 describe('resolveStartupShell', () => {
@@ -48,19 +45,21 @@ describe('resolveStartupShell', () => {
   })
 })
 
-it.each(['light', 'dark'])('index.html uses the %s theme colors', (theme) => {
-  const html = fs.readFileSync(path.join(webRoot, 'index.html'), 'utf8')
-  const tokens = fs.readFileSync(
-    path.join(webRoot, `../packages/dify-ui/src/themes/${theme}.css`),
-    'utf8',
-  )
-  const token = (name: string) => new RegExp(`--color-${name}: ([^;]+);`).exec(tokens)?.[1]
-  const selector =
-    theme === 'dark' ? "\\[data-theme='dark'\\] #app-loading" : '\\n      #app-loading'
-  const rule = new RegExp(`${selector} {([^}]*)}`).exec(html)?.[1]
+it.each([
+  ['/app/1/logs', true],
+  ['/app/1/configuration', true],
+  ['/app/1/workflow', false],
+  ['/datasets/1/documents', true],
+  ['/datasets/1/documents/2', true],
+  ['/datasets/1/settings', true],
+  ['/datasets/1/documents/create-from-pipeline', false],
+  ['/datasets/1/pipeline', false],
+  ['/datasets/1/hitTesting', false],
+  ['/datasets/new/1/documents', false],
+  ['/datasets/create', false],
+  ['/apps', false],
+])('draws a content panel for %s: %s', (pathname, expected) => {
+  const attributes = getStartupAttributes(pathname, cookies('refresh_token=token'))
 
-  expect(rule).toContain(`background: ${token('background-body')};`)
-  expect(rule).toContain(`--panel: ${token('components-panel-bg')};`)
-  expect(rule).toContain(`--auth-page: ${token('background-default-burn')};`)
-  expect(rule).toContain(`--auth-card: ${token('background-default-subtle')};`)
+  expect(attributes['data-startup-panel'] !== undefined).toBe(expected)
 })

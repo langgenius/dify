@@ -47,7 +47,7 @@ export function CanonicalPathGuard() {
   return <Outlet />
 }
 
-/** `index.html` shows its loading indicator while this is on screen. */
+/** `index.html` shows its `StartupScreen` while this is on screen. */
 export function RootHydrateFallback() {
   return <div data-app-loading className="min-h-dvh flex-1 bg-background-body" />
 }

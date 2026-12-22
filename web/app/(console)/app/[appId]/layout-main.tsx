@@ -128,7 +128,12 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   const isWorkflowPage = pathname.endsWith('/workflow')
   const content =
     !appDetail || !isPermissionContextReady ? (
-      <BlankLoadingPlaceholder className="min-w-0 grow" />
+      <BlankLoadingPlaceholder
+        className={cn(
+          'min-w-0 grow',
+          !isWorkflowPage && 'my-1 me-1 h-auto w-auto rounded-lg bg-components-panel-bg',
+        )}
+      />
     ) : (
       <div
         className={cn(

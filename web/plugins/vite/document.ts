@@ -124,7 +124,7 @@ export function documentPlugin(appDir: string): Plugin {
       order: 'post',
       handler(source, { bundle }) {
         if (!bundle) return
-        // A stylesheet in the head would keep the loading indicator of `index.html` off the screen.
+        // A stylesheet in the head would keep the startup screen of `index.html` off the screen.
         // The app still waits for it: browsers run module scripts after pending stylesheets.
         const styles: string[] = []
         const html = source
