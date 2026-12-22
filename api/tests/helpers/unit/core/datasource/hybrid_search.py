@@ -1,6 +1,7 @@
 """Shared provider stubs for saved Hybrid Search regression tests."""
 
-from unittest.mock import Mock, PropertyMock, create_autospec
+from collections.abc import Callable
+from unittest.mock import ANY, create_autospec
 
 import pytest
 from sqlalchemy.engine import Engine
@@ -9,6 +10,7 @@ from core.model_manager import ModelManager
 from core.rag.datasource import retrieval_service
 from core.rag.models.document import Document
 from core.rag.rerank import weight_rerank
+from graphon.model_runtime.entities.model_entities import ModelType
 
 QUERY = "vacation policy"
 DATASET_EMBEDDING_PROVIDER = "langgenius/openai/openai"
@@ -32,9 +34,13 @@ def ui_hybrid_model() -> dict[str, object]:
     }
 
 
-def stub_hybrid_providers(monkeypatch: pytest.MonkeyPatch, engine: Engine, document_id: str) -> Mock:
-    """Wire retrieval to SQLite, with one scored semantic hit and one unscored full-text hit."""
-    monkeypatch.setattr(type(retrieval_service.db), "engine", PropertyMock(return_value=engine))
+def stub_hybrid_providers(monkeypatch: pytest.MonkeyPatch, engine: Engine, document_id: str) -> Callable[[str], None]:
+    """Use the test SQLite engine and real tenant manager, returning a tenant-specific lookup assertion.
+
+    Supply a document ID for the scored semantic hit and unscored full-text hit.
+    The patched provider calls last only for the current test.
+    """
+    monkeypatch.setattr(type(retrieval_service.db), "engine", property(lambda _: engine))
     vector = create_autospec(retrieval_service.Vector, spec_set=True)
     vector.return_value.search_by_vector.return_value = [
         Document(
@@ -52,10 +58,21 @@ def stub_hybrid_providers(monkeypatch: pytest.MonkeyPatch, engine: Engine, docum
     ]
     monkeypatch.setattr(retrieval_service, "Vector", vector)
 
-    model_manager = create_autospec(ModelManager, instance=True, spec_set=True)
-    monkeypatch.setattr(ModelManager, "for_tenant", Mock(return_value=model_manager))
+    model_lookup = create_autospec(ModelManager.get_model_instance, spec_set=True)
+    monkeypatch.setattr(ModelManager, "get_model_instance", model_lookup)
     cache = create_autospec(weight_rerank.CacheEmbedding, spec_set=True)
     cache.get_cached_query_embedding.return_value = None
     cache.return_value.embed_query.return_value = [0.0, 1.0, 0.0, 0.0]
     monkeypatch.setattr(weight_rerank, "CacheEmbedding", cache)
-    return model_manager.get_model_instance
+
+    def assert_embedding_lookup(tenant_id: str) -> None:
+        """Verify that the tenant requested the dataset embedding exactly once."""
+        model_lookup.assert_called_once_with(
+            ANY,
+            tenant_id=tenant_id,
+            provider=DATASET_EMBEDDING_PROVIDER,
+            model_type=ModelType.TEXT_EMBEDDING,
+            model=DATASET_EMBEDDING_MODEL,
+        )
+
+    return assert_embedding_lookup

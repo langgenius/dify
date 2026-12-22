@@ -11,7 +11,6 @@ from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict, Ret
 from core.rag.models.document import Document as RetrievalDocument
 from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetQuery, Document, DocumentSegment
@@ -637,20 +636,15 @@ def test_recall_test_uses_dataset_embedding_for_unscored_hybrid_hit(
                     status=SegmentStatus.COMPLETED,
                 )
             )
-    model_lookup = stub_hybrid_providers(monkeypatch, sqlite_engine, document.id)
+    assert_embedding_lookup = stub_hybrid_providers(monkeypatch, sqlite_engine, document.id)
 
     result = service.retrieve(CONTEXT, dataset_id=REF.dataset_id, request=HitTestingRequest(QUERY, None, None, None))
 
-    model_lookup.assert_called_once_with(
-        tenant_id=REF.tenant_id,
-        provider=DATASET_EMBEDDING_PROVIDER,
-        model_type=ModelType.TEXT_EMBEDDING,
-        model=DATASET_EMBEDDING_MODEL,
-    )
-    assert [record["segment"]["content"] for record in result["records"] if "segment" in record] == [
-        KEYWORD_HIT,
-        SEMANTIC_HIT,
-    ]
+    assert_embedding_lookup(REF.tenant_id)
+    for record, expected in zip(result["records"], [KEYWORD_HIT, SEMANTIC_HIT], strict=True):
+        segment = record.get("segment")
+        assert isinstance(segment, dict)
+        assert segment["content"] == expected
 
 
 @pytest.mark.parametrize(

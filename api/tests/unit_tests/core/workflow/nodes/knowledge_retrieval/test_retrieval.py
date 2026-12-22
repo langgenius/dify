@@ -18,7 +18,7 @@ from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.models.document import Document
 from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
 from models.dataset import Dataset
@@ -282,7 +282,49 @@ def test_candidate_search_dispatches_saved_reranking_settings(
     )
 
 
-@pytest.mark.parametrize("mode", [RetrievalMode.DIRECT, RetrievalMode.MULTIPLE])
+@pytest.mark.parametrize(
+    ("method", "enabled"),
+    [
+        pytest.param(RetrievalMethod.HYBRID_SEARCH, False, id="disabled-model-no-weights"),
+        pytest.param(RetrievalMethod.HYBRID_SEARCH, True, id="enabled-model-no-weights"),
+        pytest.param(RetrievalMethod.SEMANTIC_SEARCH, False, id="plain-semantic"),
+        pytest.param(RetrievalMethod.FULL_TEXT_SEARCH, False, id="plain-full-text"),
+    ],
+)
+def test_candidate_search_without_weights(
+    retrieval_dataset: RetrievalDatasetSnapshot,
+    dataset_candidate_search: CandidateSearch,
+    monkeypatch: pytest.MonkeyPatch,
+    method: RetrievalMethod,
+    enabled: bool,
+) -> None:
+    """Given a stored model without weights, dispatch only the enabled reranker."""
+    dataset = replace(
+        retrieval_dataset,
+        retrieval_model={
+            "search_method": method,
+            "reranking_enable": enabled,
+            "reranking_mode": RerankMode.RERANKING_MODEL,
+            "reranking_model": _RERANKING_MODEL,
+        },
+    )
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    request = _request(dataset).model_copy(update={"retrieval_mode": RetrievalMode.DIRECT, "top_k": 4})
+
+    dataset_candidate_search.search_direct(
+        request=request, dataset=dataset, document_filter=None, metadata_condition=None
+    )
+
+    retrieval.assert_called_once()
+    options = retrieval.call_args.kwargs
+    assert options["retrieval_method"] == method
+    assert options["reranking_mode"] == RerankMode.RERANKING_MODEL
+    assert options["reranking_model"] == (_RERANKING_MODEL if enabled else None)
+    assert options["weights"] is None
+
+
+@pytest.mark.parametrize("mode", list(RetrievalMode))
 def test_candidate_search_uses_dataset_embedding_for_unscored_hybrid_hit(
     retrieval_dataset: RetrievalDatasetSnapshot,
     dataset_candidate_search: CandidateSearch,
@@ -310,24 +352,27 @@ def test_candidate_search_uses_dataset_embedding_for_unscored_hybrid_hit(
                 retrieval_model=dataset.retrieval_model,
             )
         )
-    model_lookup = stub_hybrid_providers(monkeypatch, sqlite_engine, "document")
+    assert_embedding_lookup = stub_hybrid_providers(monkeypatch, sqlite_engine, "document")
     request = _request(dataset).model_copy(update={"retrieval_mode": mode, "top_k": 4, "query": QUERY})
 
     if mode == RetrievalMode.DIRECT:
         result = dataset_candidate_search.search_direct(
             request=request, dataset=dataset, document_filter=None, metadata_condition=None
         )
+    elif mode == RetrievalMode.SINGLE:
+        result = dataset_candidate_search.search_selected(
+            request=request,
+            dataset=dataset,
+            document_filter=None,
+            metadata_condition=None,
+            routing_usage=LLMUsage.empty_usage(),
+        )
     else:
         result = dataset_candidate_search.search_multiple(
             request=request, datasets=[dataset], document_filters={}, metadata_condition=None
         )
 
-    model_lookup.assert_called_once_with(
-        tenant_id=dataset.tenant_id,
-        provider=DATASET_EMBEDDING_PROVIDER,
-        model_type=ModelType.TEXT_EMBEDDING,
-        model=DATASET_EMBEDDING_MODEL,
-    )
+    assert_embedding_lookup(dataset.tenant_id)
     assert [candidate.page_content for candidate in result.candidates] == [KEYWORD_HIT, SEMANTIC_HIT]
 
 
