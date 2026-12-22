@@ -191,8 +191,11 @@ passport contract, payload shape, or schema relation breaks workspace attributio
 MCP call before full body receipt defeats pre-execution gating; and mismatched CORS or error
 handling breaks clients when the proxy rejects a request.
 
-**Test case.** Gap: no automated guard in this repository pins the inventory of backend
-app-invocation routes, OpenAPI MCP execution operations, and attribution/credential contracts
-against the SaaS proxy. Proposed: a controller route-inventory test in `api/tests/` covering the
-listed surfaces so adding, renaming, or changing an invocation entry point fails locally until the
-inventory and corresponding SaaS component(s) are updated together.
+**Test case.** `api/tests/unit_tests/controllers/test_proxied_app_invocation_contracts.py` ›
+`test_all_proxied_app_invocation_routes_are_registered`,
+`test_no_unreviewed_app_invocation_route_is_added_on_proxied_surfaces`,
+`test_openapi_mcp_app_execution_operations_and_envelope_stay_pinned`,
+`test_credential_prefixes_and_attribution_contracts_stay_pinned`,
+`test_service_api_resource_token_uses_x_dify_app_id_selector_header`,
+`test_attribution_schema_tables_and_columns_exist`,
+`test_app_mcp_server_rejects_truncated_body_before_dispatch`.

@@ -68,9 +68,6 @@ General backend gaps that no rule's check covers yet; each is referenced from th
 - **Generated contract drift is repaired, not blocked.** `autofix.yml` pushes regenerated
   OpenAPI markdown and contract files; no job fails when the committed output is stale
   (DIFY-EXT-05).
-- **No route-inventory guard for proxied app-invocation entry points.** Adding, renaming, or
-  changing a backend app-invocation route, OpenAPI MCP run operation, or its attribution contract
-  is not automatically checked for coordinated updates to the SaaS proxy (DIFY-EXT-08).
 - **No single local command runs every backend guard**; `make lint` runs six of ten and stops at
   the first failure (DIFY-TEST-01).
 - **No audit rule for delegated access in general.** Per-call audit records exist for one
