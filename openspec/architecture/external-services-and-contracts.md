@@ -167,8 +167,9 @@ request/attribution contracts the proxy inspects are a shared cross-service boun
 | Plugin inner API   | `POST /inner/api/invoke/app`                                                                                                                                                                                                             | Top-level JSON body `app_id` (within bounded JSON inspection)                                                                                                                                                                                                                                                                                                                                                                                        |
 
 `POST /openapi/v1/one-shot-calls/<call_id>` runs one operation, with its local files, that a `dify_write`
-call prepared. It is not proxied: the preparing call is, and a run prepared once runs at most once. A run
-with a local file takes two such calls, and the first only asks for the file's sha256 and runs nothing.
+call prepared. It is not proxied: the preparing call is. The preparing call runs nothing itself. The run starts when
+the prepared command is used, within five minutes, at most once, or never. A run with a local file takes one
+preparing call when the caller already sends the file's sha256, and two when it first asks how to get it.
 
 Non-invocation endpoints (management, task stop and event reconnect, file uploads, node-only
 debugging, human-input submission, and non-`tools/call` MCP metadata methods) are outside App Runs
