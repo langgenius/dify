@@ -10,6 +10,7 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import RosterPage from '../page'
 import { prefetchRosterQueries } from '../queries'
 
+// boundary: build-time flag that is off in the test environment
 vi.mock('../../feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
 const analyst = createAgentFixture({ id: '00000000-0000-4000-8000-000000000001', name: 'Analyst' })
