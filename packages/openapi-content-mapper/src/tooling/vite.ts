@@ -91,9 +91,6 @@ export function openapi(
           await readFile(fileName, 'utf8'),
           fileName,
           options.runtime?.(fileName),
-          fileName,
-          undefined,
-          fileName,
           await loadOperationConfigs(fileName, async (specifier, importer) => {
             const resolved = await this.resolve(specifier, importer, { skipSelf: true })
             if (!resolved || resolved.external)

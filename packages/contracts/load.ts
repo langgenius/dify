@@ -13,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const contractsRoot = import.meta.dirname
@@ -73,7 +73,7 @@ export function surfaceInputs(surface: Surface): string[] {
 }
 
 /** Identifies the rendered result by the content of its inputs. */
-export function surfaceRevision(surface: Surface) {
+function surfaceRevision(surface: Surface) {
   const hash = createHash('sha256')
   for (const file of surfaceInputs(surface)) {
     hash.update(`${file.replace(repo, '')}\0`)
@@ -176,7 +176,7 @@ export function loadSurface(surface: Surface): RenderedSurface {
 const specifierPattern =
   /^@dify\/contracts\/(?:api\/(console|web|service|openapi)|(enterprise(?:-app-deploy)?))\/((?:[a-z\d-]+\/)?[a-z]+\.gen)$/
 
-export type ContractModule = { surface: Surface; module: string }
+type ContractModule = { surface: Surface; module: string }
 
 /** The rendered module a public specifier such as `@dify/contracts/api/web/zod.gen` names. */
 export function parseContractSpecifier(specifier: string): ContractModule | undefined {
@@ -184,10 +184,27 @@ export function parseContractSpecifier(specifier: string): ContractModule | unde
   return module ? { surface: (api ?? enterprise) as Surface, module } : undefined
 }
 
-export const siblingModule = ({ surface, module }: ContractModule, specifier: string) => ({
-  surface,
-  module: join(dirname(module), specifier),
-})
+// Virtual files live inside the package, so their `zod` and `@orpc/contract` imports resolve there.
+const virtualRoot = join(contractsRoot, 'virtual') + sep
+
+/** The rendered module at a virtual file path. */
+export function parseContractFile(file: string): ContractModule | undefined {
+  if (!file.startsWith(virtualRoot)) return undefined
+  const [surface, ...module] = file
+    .slice(virtualRoot.length)
+    .replace(/\.ts(?:\?.*)?$/, '')
+    .split(sep)
+  return { surface: surface as Surface, module: module.join('/') }
+}
+
+/** The virtual file of a public specifier, or of a relative import between rendered modules. */
+export function resolveContract(specifier: string, importer: string | undefined) {
+  const parent = importer && specifier.startsWith('./') ? parseContractFile(importer) : undefined
+  const requested =
+    parseContractSpecifier(specifier) ??
+    (parent && { ...parent, module: join(dirname(parent.module), specifier) })
+  return requested && join(virtualRoot, requested.surface, `${requested.module}.ts`)
+}
 
 export function contractSource({ surface, module }: ContractModule): string {
   const source = loadSurface(surface).modules[module]

@@ -103,7 +103,6 @@ export function routerModule(
     queries: ReturnType<typeof operationConfig>
     errors: ReturnType<typeof operationConfig>
   },
-  resolveModule: (file: string) => string = (file) => file,
 ): string {
   let node = root
   let member: string | undefined
@@ -138,7 +137,7 @@ export function routerModule(
   const queries = configs?.queries
   if (query === 'errors') {
     if (!errors?.file) throw new Error('Unknown operation error module')
-    return `export { ${JSON.stringify(key)} as errors } from ${JSON.stringify(resolveModule(errors.file))};\n`
+    return `export { ${JSON.stringify(key)} as errors } from ${JSON.stringify(errors.file)};\n`
   }
   let text = query
     ? 'import { createQueryOperation } from "@dify/openapi-content-mapper/query-runtime";\n'
@@ -153,7 +152,7 @@ export function routerModule(
   }
   if (query && queries?.file && queries.names.has(key)) {
     defaults = 'defaults'
-    text += `import { ${JSON.stringify(key)} as defaults } from ${JSON.stringify(resolveModule(queries.file))};\n`
+    text += `import { ${JSON.stringify(key)} as defaults } from ${JSON.stringify(queries.file)};\n`
   }
   const descriptor = JSON.stringify(operation)
   return `${text}export const member = ${

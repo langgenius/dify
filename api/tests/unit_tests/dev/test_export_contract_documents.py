@@ -15,8 +15,8 @@ def _keep_import_machinery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cached_console_openapi, "source_imports", lambda: None)
 
 
-def test_exports_every_surface_and_adds_fastopenapi_console_on_request() -> None:
-    documents = export_documents(console=True)
+def test_exports_every_surface() -> None:
+    documents = export_documents()
 
     assert {
         "console-openapi.json",
@@ -37,22 +37,17 @@ def test_exports_every_surface_and_adds_fastopenapi_console_on_request() -> None
     assert all(operation["x-source-location"]["file"].endswith(".py") for operation in operations)
 
 
-def test_omits_fastopenapi_console_by_default() -> None:
-    assert "fastopenapi-console-openapi.json" not in export_documents(console=False)
-
-
-@pytest.mark.parametrize(("argv", "console"), [([], False), (["--console"], True)])
 def test_writes_only_the_documents_to_stdout(
-    argv: list[str], console: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def export(*, console: bool) -> dict[str, bool]:
+    def export() -> dict[str, bool]:
         sys.stdout.write("backend log\n")
-        return {"console": console}
+        return {"documents": True}
 
     monkeypatch.setattr(export_contract_documents, "export_documents", export)
 
-    main(argv)
+    main()
 
     output = capsys.readouterr()
-    assert json.loads(output.out) == {"console": console}
+    assert json.loads(output.out) == {"documents": True}
     assert "backend log" in output.err

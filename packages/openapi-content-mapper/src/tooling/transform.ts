@@ -248,32 +248,19 @@ export function compileRuntime(
   content: string,
   fileName: string,
   runtimeModule = runtimeConfigFile(fileName),
-  namespaceFileName = fileName,
-  resolveModule: (file: string) => string = (file) => file,
-  sidecarFileName = fileName,
   configs: OperationConfigs = {
-    queries: operationConfig(sidecarFileName, 'queries'),
-    errors: operationConfig(sidecarFileName, 'errors'),
+    queries: operationConfig(fileName, 'queries'),
+    errors: operationConfig(fileName, 'errors'),
   },
 ) {
   const source = resolveDocument(content, fileName)
   const { router } = parseSpec(source.content, fileName)
   const text =
-    `export * as api from ${JSON.stringify(routerModuleId(namespaceFileName, []))};\n` +
-    `export * as query from ${JSON.stringify(routerModuleId(namespaceFileName, [], true))};\n`
+    `export * as api from ${JSON.stringify(routerModuleId(fileName, []))};\n` +
+    `export * as query from ${JSON.stringify(routerModuleId(fileName, [], true))};\n`
   return Object.assign(
     (routerPath?: string[], query?: boolean | 'errors') =>
-      routerPath
-        ? routerModule(
-            router,
-            namespaceFileName,
-            routerPath,
-            query,
-            runtimeModule,
-            configs,
-            resolveModule,
-          )
-        : text,
+      routerPath ? routerModule(router, fileName, routerPath, query, runtimeModule, configs) : text,
     {
       singleModule: () => singleModule(router, runtimeModule, configs),
       dependencies: [

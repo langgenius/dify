@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { generatedOperationId, getTypedEventStreamOperations } from './event-streams.ts'
+import { typedEventStreamOperationIds } from './event-streams.ts'
 
 describe('API streaming contract generation', () => {
-  it('detects typed pure SSE operations using the generated operation id', () => {
+  it('detects typed pure SSE operations', () => {
     expect(
-      getTypedEventStreamOperations({
+      typedEventStreamOperationIds({
         paths: {
           '/dify-builder/sessions/{session_id}': {
             get: {
+              operationId: 'getSession',
               'x-dify-typed-event-stream-response': 'DifyBuilderStreamEventResponse',
               responses: {
                 200: { content: { 'text/event-stream': { schema: { $ref: '#/events' } } } },
@@ -17,27 +18,22 @@ describe('API streaming contract generation', () => {
           },
         },
       }),
-    ).toEqual([
-      {
-        method: 'get',
-        operationId: 'getDifyBuilderSessionsBySessionId',
-        path: '/dify-builder/sessions/{session_id}',
-      },
-    ])
-    expect(generatedOperationId('post', '/dify-builder/sessions/{session_id}/messages')).toBe(
-      'postDifyBuilderSessionsBySessionIdMessages',
-    )
+    ).toEqual(['getSession'])
   })
 
   it('does not rewrite untyped or mixed JSON/SSE operations', () => {
     expect(
-      getTypedEventStreamOperations({
+      typedEventStreamOperationIds({
         paths: {
           '/untyped': {
-            get: { responses: { 200: { content: { 'text/event-stream': {} } } } },
+            get: {
+              operationId: 'getUntyped',
+              responses: { 200: { content: { 'text/event-stream': {} } } },
+            },
           },
           '/mixed': {
             post: {
+              operationId: 'postMixed',
               'x-dify-typed-event-stream-response': 'Event',
               responses: {
                 200: { content: { 'application/json': {}, 'text/event-stream': {} } },

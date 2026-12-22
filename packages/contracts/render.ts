@@ -16,7 +16,7 @@ import {
 } from './api-documents.ts'
 import { createApiConfig, orpcErrorMaps } from './api-generation.ts'
 import { createEnterpriseConfig } from './enterprise-generation.ts'
-import { getTypedEventStreamOperations } from './event-streams.ts'
+import { typedEventStreamOperationIds } from './event-streams.ts'
 
 export type Surface =
   | 'console'
@@ -149,7 +149,6 @@ function errorSchemas(zod: string, names: Iterable<string>) {
 function completeContract(
   source: { orpc: string; zod: string },
   document: SwaggerDocument,
-  streams: { operationId: string }[],
 ): Pick<Generated, 'orpc' | 'errors'> {
   const errorMaps = orpcErrorMaps(document)
   const zodName = zodNames(source.zod)
@@ -159,7 +158,7 @@ function completeContract(
       const id = (operation as { operationId?: unknown } | null)?.operationId
       if (typeof id === 'string') routes.set(id, `${method.toUpperCase()} ${route}`)
     }
-  const streamIds = new Set(streams.map(({ operationId }) => operationId))
+  const streamIds = new Set(typedEventStreamOperationIds(document))
   const patchedStreams = new Set<string>()
   const imports = new Set<string>()
   const edits: { at: number; end: number; text: string }[] = []
@@ -192,7 +191,7 @@ function completeContract(
       if (!entries) continue
       const map = renderErrors(entries)
       edits.push({ at: initializer.end, end: initializer.end, text: `.errors(${map})` })
-      errors.push(`export const ${id}Errors = ${map}`)
+      errors.push(`const ${id}Errors = ${map}`)
       errors.push(`export { ${id}Errors as ${JSON.stringify(routes.get(id))} }`)
     }
   }
@@ -291,9 +290,9 @@ const runtimeModules = (generated: Generated, prefix = '') => ({
   [`${prefix}errors.gen`]: generated.errors,
 })
 
-async function renderDocument(document: SwaggerDocument, streams: { operationId: string }[]) {
+async function renderDocument(document: SwaggerDocument) {
   const { links, ...files } = await generate(createApiConfig(document), document)
-  return { links, generated: { ...files, ...completeContract(files, document, streams) } }
+  return { links, generated: { ...files, ...completeContract(files, document) } }
 }
 
 export async function renderConsole(
@@ -303,7 +302,6 @@ export async function renderConsole(
   const document = normalizeApiSwagger(
     mergeFastOpenApiConsoleSwagger(structuredClone(consoleDocument), structuredClone(fastDocument)),
   )
-  const streams = getTypedEventStreamOperations(consoleDocument)
   const modules: Record<string, string> = {}
   const parts: Parameters<typeof renderTypescript>[0] = []
   const segments = [...groupConsolePaths(document)]
@@ -314,10 +312,7 @@ export async function renderConsole(
       paths,
     }))
   for (const { directory, name, paths } of segments) {
-    const { links, generated } = await renderDocument(
-      cloneDocumentWithPaths(document, paths),
-      streams.filter(({ path }) => Object.hasOwn(paths, path)),
-    )
+    const { links, generated } = await renderDocument(cloneDocumentWithPaths(document, paths))
     Object.assign(modules, runtimeModules(generated, `${directory}/`))
     parts.push({ generated, links, exports: [name] })
   }
@@ -352,10 +347,7 @@ export async function renderConsole(
 }
 
 export async function renderApi(source: SwaggerDocument): Promise<RenderedSurface> {
-  const { links, generated } = await renderDocument(
-    normalizeApiSwagger(structuredClone(source)),
-    getTypedEventStreamOperations(source),
-  )
+  const { links, generated } = await renderDocument(normalizeApiSwagger(structuredClone(source)))
   return renderSingle(generated, links)
 }
 
