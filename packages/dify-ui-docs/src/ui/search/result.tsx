@@ -36,7 +36,7 @@ function SearchResultItem({ item, query, variant = 'desktop', onNavigate }: Sear
         />
       }
       className={cn(
-        'group/item scroll-my-2 gap-3',
+        'group/item gap-3',
         'forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-[Highlight] forced-colors:data-highlighted:outline-solid',
         mobile ? 'min-h-11' : 'min-h-10',
       )}

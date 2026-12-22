@@ -151,7 +151,10 @@ function MobileNavPanel({
         <ScrollArea className="h-full min-h-0 flex-1">
           <ScrollAreaViewport
             ref={scrollViewportRef}
-            className="docs-scroll-fade relative touch-pan-y scroll-pt-2 scroll-pb-[calc(var(--drawer-keyboard-inset,0px)+env(safe-area-inset-bottom,0px)+1.5rem)] overflow-x-hidden overflow-y-auto overscroll-y-contain"
+            className={cn(
+              'docs-scroll-fade relative touch-pan-y scroll-pb-[calc(var(--drawer-keyboard-inset,0px)+env(safe-area-inset-bottom,0px)+1.5rem)] overflow-x-hidden overflow-y-auto overscroll-y-contain',
+              hasQuery ? 'scroll-pt-7.5' : 'scroll-pt-2',
+            )}
           >
             <ScrollAreaContent
               style={{ minWidth: 0 }}

@@ -121,7 +121,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           <span className="sm:hidden">Cancel</span>
         </DialogClose>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div className="flex min-h-0 flex-1 scroll-pt-7.5 scroll-pb-2 flex-col overflow-y-auto overscroll-contain">
         <AutocompleteStatus className="sr-only">{status}</AutocompleteStatus>
         {isLoadingSlow && (
           <StateMessage
