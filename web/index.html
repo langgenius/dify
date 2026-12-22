@@ -24,9 +24,79 @@
         d.style.colorScheme = t
       })()
     </script>
+    <style>
+      #app-loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #0033ff;
+        pointer-events: none;
+        /* Fast starts never show it. */
+        animation: app-loading-appear 0s 200ms backwards;
+      }
+      [data-theme='dark'] #app-loading {
+        color: #6694ff;
+      }
+      body:not(:has(#root:empty, [data-app-loading])) > #app-loading {
+        display: none;
+      }
+      #app-loading svg {
+        width: 16px;
+        height: 16px;
+      }
+      /* The same motion as the Dify UI spinner, whose styles arrive with the app. */
+      #app-loading rect {
+        animation: app-loading-blink 0.8s linear infinite;
+      }
+      #app-loading rect:nth-child(2) {
+        animation-delay: -0.6s;
+      }
+      #app-loading rect:nth-child(3) {
+        animation-delay: -0.4s;
+      }
+      #app-loading rect:nth-child(4) {
+        animation-delay: -0.2s;
+      }
+      @keyframes app-loading-appear {
+        from {
+          visibility: hidden;
+        }
+      }
+      @keyframes app-loading-blink {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        25% {
+          opacity: 0.5;
+        }
+        50% {
+          opacity: 0.25;
+        }
+        75% {
+          opacity: 0.15;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #app-loading rect {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body class="bg-background-body">
     <div id="root"></div>
+    <!-- Shown while the app has nothing to show: before it starts, and for `data-app-loading`. -->
+    <div id="app-loading" aria-hidden="true">
+      <svg viewBox="0 0 16 16" fill="currentColor">
+        <rect x="9" width="7" height="7" rx="1" />
+        <rect x="9" y="9" width="7" height="7" rx="1" />
+        <rect y="9" width="7" height="7" rx="1" />
+        <rect width="7" height="7" rx="1" />
+      </svg>
+    </div>
     <script type="module" src="/app/entry-client.tsx"></script>
   </body>
 </html>
