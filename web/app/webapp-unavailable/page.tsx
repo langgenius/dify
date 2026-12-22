@@ -32,9 +32,6 @@ export default function UnavailableWebAppDocument() {
     }
   }, [])
 
-  const clientIp =
-    typeof document !== 'undefined'
-      ? document.documentElement.dataset.appUnavailableIp || undefined
-      : undefined
+  const clientIp = document.documentElement.dataset.appUnavailableIp || undefined
   return <AppNotAccessible account={account} syncDocument clientIp={clientIp} />
 }

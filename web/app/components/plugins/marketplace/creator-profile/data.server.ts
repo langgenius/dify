@@ -1,5 +1,5 @@
 import type { MarketplaceCreator, MarketplaceOrganization } from '@dify/contracts/marketplace'
-import type { CreatorSortField, CreatorSortOrder, LoadedCreatorProfile } from './model'
+import type { LoadedCreatorProfile } from './model'
 import { ORPCError } from '@orpc/client'
 import { getMarketplaceApiUrl } from '@/features/marketplace/api'
 import { marketplaceClient } from '@/service/marketplace'
@@ -65,13 +65,21 @@ const getPublisher = async (uniqueHandle: string, publisherType?: string) => {
   }
 }
 
-async function loadCreatorProfileImpl(
-  uniqueHandle: string,
-  publisherType: string | undefined,
-  locale: string,
-  sortField: CreatorSortField,
-  sortOrder: CreatorSortOrder,
-): Promise<LoadedCreatorProfile | null> {
+export async function loadCreatorProfile({
+  uniqueHandle,
+  publisherType,
+  locale,
+  sortBy,
+  sortOrder: sortOrderParam,
+}: {
+  uniqueHandle: string
+  publisherType?: string
+  locale: string
+  sortBy?: string
+  sortOrder?: string
+}): Promise<LoadedCreatorProfile | null> {
+  const sortField = parseCreatorSortField(sortBy)
+  const sortOrder = parseCreatorSortOrder(sortOrderParam)
   const [creatorResult, pluginsResult, templatesResult] = await Promise.allSettled([
     getPublisher(uniqueHandle, publisherType),
     fetchPublisherPluginPage({ uniqueHandle, page: 1, sortField, sortOrder }),
@@ -127,24 +135,3 @@ async function loadCreatorProfileImpl(
     },
   }
 }
-
-export const loadCreatorProfile = ({
-  uniqueHandle,
-  publisherType,
-  locale,
-  sortBy,
-  sortOrder,
-}: {
-  uniqueHandle: string
-  publisherType?: string
-  locale: string
-  sortBy?: string
-  sortOrder?: string
-}) =>
-  loadCreatorProfileImpl(
-    uniqueHandle,
-    publisherType,
-    locale,
-    parseCreatorSortField(sortBy),
-    parseCreatorSortOrder(sortOrder),
-  )

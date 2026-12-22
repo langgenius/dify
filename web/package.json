@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "vp build && node ./scripts/build-server.ts",
-    "build:cloudflare": "VITE_PLATFORM=cloudflare vp build --config vite.cloudflare.config.ts",
+    "build:cloudflare": "vp build --config vite.cloudflare.config.ts",
     "deploy:cloudflare": "cf deploy --prebuilt",
     "dev": "vp dev",
     "dev:proxy": "vp run --cache @langgenius/dev-proxy#build && dev-proxy --config ./dev-proxy.config.ts --env-file ./.env.local",
@@ -25,7 +25,7 @@
     "prebuild": "pnpm --filter @dify/openapi-content-mapper build",
     "prebuild:cloudflare": "pnpm --filter @dify/openapi-content-mapper build",
     "preinstall": "npx only-allow pnpm",
-    "preview:cloudflare": "VITE_PLATFORM=cloudflare vp preview --config vite.cloudflare.config.ts",
+    "preview:cloudflare": "vp preview --config vite.cloudflare.config.ts",
     "start": "node ./dist/server/index.mjs",
     "test": "vp test --project unit",
     "test:browser": "vp test --project browser",

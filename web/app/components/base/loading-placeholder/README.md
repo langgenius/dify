@@ -13,7 +13,7 @@ caption stacks, buttons, or infinite-scroll footers (`isFetchingNextPage`), use 
 `SpinnerIcon` directly instead of `LoadingPlaceholder`.
 
 `BlankLoadingPlaceholder` fills the region with the page background and announces loading only to
-assistive technology. Use it for content that loads right after the startup outline in `index.html`,
+assistive technology. Use it for content that loads right after the startup screen in `index.html`,
 where a spinner or another background would flash.
 
 The placeholder does not own queries, Suspense boundaries, content persistence, `aria-busy`, or

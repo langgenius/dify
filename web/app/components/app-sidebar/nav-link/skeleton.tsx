@@ -1,9 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 
-/**
- * Stands in for sidebar links until it is known which ones to show, so that no link moves. It
- * continues the bars of the startup outline in `index.html`.
- */
+/** Stands in for sidebar links until it is known which ones to show, so that no link moves. */
 export function NavLinkSkeleton({
   count = 5,
   expand = true,

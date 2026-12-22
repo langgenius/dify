@@ -2,7 +2,6 @@ import { MARKETPLACE_CONTAINER_ID } from '@/app/components/plugins/marketplace/c
 import { EmbeddedMarketplace } from '@/app/components/plugins/marketplace/embedded'
 import MarketplaceInstallPermissionProvider from '@/app/components/plugins/marketplace/marketplace-install-permission-provider'
 
-// Sync route: async pages under this client shell Flight-double-resolve.
 const MarketplacePage = () => {
   return (
     <div
