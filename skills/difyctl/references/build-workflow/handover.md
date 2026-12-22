@@ -1,6 +1,6 @@
 # Hand-over phase
 
-Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanced_chat`.
+Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanced_chat`. For a standalone Agent, go through the same steps with the differences at the end.
 
 1. Run every acceptance case in the spec on the draft. Report pass or fail per requirement and per case, with your reasoning for each `judged` case.
 2. Check the release, after the acceptance run so `tested` covers the current draft:
@@ -32,7 +32,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
      difyctl set service_api --app-id <app_id> --enabled --json
      ```
 
-   - Who may open the web app (Enterprise): `public`, `private_all` or `sso_verified`. Picking members or groups (`private`) is done in the Dify console. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
+   - Who may open the web app (Enterprise). A new app starts `private`: only people picked in the Dify console can open it. Tell the human before you change it, because difyctl can't set it back to `private`. The other modes are `public`, `private_all` and `sso_verified`. `difyctl run` obeys this too, so the logged-in account must be allowed for the smoke test. `public` exits 4 with `webapp_public_access_disabled` when the server disables public web apps; offer the human `private_all` or `sso_verified`.
 
      ```bash
      difyctl set webapp_access --app-id <app_id> --access-mode <access_mode> --json
@@ -47,3 +47,15 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
    Then, if the human chose to turn the Service API off in step 5, turn it off now with `--enabled=false`.
 
 7. Close. Mark `plan.md` as published with the `version_id`, the date and the url. Give the human a short summary that lists every change from the spec and plan, and when the human approved it.
+
+## Standalone Agent
+
+- Step 2: there is no release check. Check the folder once more: `valid` must be true, `changes` empty, and no `not_publishable` issue.
+- Step 4: publish with a note. The first time, this also turns on its web page and its Service API: tell the human before the yes.
+
+  ```bash
+  difyctl publish roster_agent --app-id <app_id> --version-note "<what changed>" --json
+  ```
+
+- Step 5: use `difyctl set webapp agent`, `difyctl set service_api agent` and `difyctl set webapp_access agent` with the same flags.
+- Step 6: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`. To continue the conversation, pass its `conversation_id`.

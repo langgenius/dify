@@ -1,0 +1,70 @@
+# An Agent's settings
+
+The same settings are used in both places:
+
+- **Standalone Agent:** `app.yaml` holds one Agent under `agent_packages`. Edit its `soul`. Its name, icon and description are under `app`.
+- **Agent step in a Workflow or Chatflow:** the step names its Agent, and the Agent's settings are under `agent_packages`.
+
+## An Agent step
+
+```yaml
+# workflow.graph.nodes
+- id: writer
+  data:
+    type: agent
+    version: '2'
+    agent_node_kind: dify_agent
+    title: Writer
+    agent_task: 'Answer {{#sys.query#}} from {{#search_web.text#}}'
+    agent_binding: { binding_type: inline_agent, package_ref: writer }
+
+# top level of app.yaml
+agent_packages:
+  writer:
+    metadata: { name: Writer }
+    soul: { ... }
+```
+
+- `package_ref` is the name under `agent_packages`, and the folder name under `agents/`. Never rename it.
+- `agent_task` says what to do in this run. `soul.prompt.system_prompt` says who the Agent is.
+- Later steps read its reply as `{{#writer.text#}}`.
+- A step with `binding_type: roster_agent` uses a standalone Agent. Leave the binding as it is, and change that Agent in its own folder.
+
+## Settings under `soul`
+
+Write only the ones you need.
+
+```yaml
+prompt:
+  system_prompt: You answer questions about returns. Be brief.
+model:
+  plugin_id: langgenius/openai
+  model_provider: langgenius/openai/openai
+  model: <model>
+tools:
+  dify_tools:
+    - { provider_type: plugin, provider_id: langgenius/tavily/tavily, tool_name: tavily_search }
+knowledge:
+  sets:
+    - id: returns
+      name: Returns
+      datasets: [{ id: <knowledge base id> }]
+      query: { mode: generated_query }
+      retrieval: { mode: multiple, top_k: 4, reranking_enable: false }
+config_skills: [{ name: refunds }]
+config_files: [{ name: prices.csv }]
+```
+
+- **Model:** from a row of `difyctl get model --model-type llm`. `model_provider` is its `provider`, and `plugin_id` is the first two parts of that.
+- **Tool:** `provider_id` and `tool_name` are the `provider` and `name` from `difyctl get tool`. Use `provider_type: plugin` for a plugin's tool (its provider has two `/`), and the row's own `provider_type` otherwise.
+- **Knowledge base:** ids come from `difyctl get knowledge_base`.
+- **Skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both.
+- **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both.
+- **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills.
+- A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.
+
+## Testing
+
+`difyctl test roster_agent --app-id <app_id> --query "<message>" --json` runs the draft of a standalone Agent. It replaces the human's own preview chat in Dify; to continue a test, pass the answer's `conversation_id`.
+
+`agent_preview_unavailable` means this Dify edition can't test a standalone Agent's draft. Then the first real test is after publishing. Tell the human before you ask for the yes to publish.
