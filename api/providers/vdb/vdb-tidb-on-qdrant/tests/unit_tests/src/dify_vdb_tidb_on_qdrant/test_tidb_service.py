@@ -1,6 +1,5 @@
 import time
 from dataclasses import dataclass
-from types import SimpleNamespace
 
 import dify_vdb_tidb_on_qdrant.tidb_service as tidb_service_module
 import httpx
@@ -70,6 +69,17 @@ class FakeRedis:
         return self._cached.get(name)
 
 
+class SleepRecorder:
+    """Record requested sleep durations without waiting."""
+
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        """Append the requested duration to this recorder's delays."""
+        self.delays.append(seconds)
+
+
 @pytest.fixture
 def cloud_client(monkeypatch: pytest.MonkeyPatch) -> FakeTidbCloudClient:
     client = FakeTidbCloudClient()
@@ -81,9 +91,9 @@ def cloud_client(monkeypatch: pytest.MonkeyPatch) -> FakeTidbCloudClient:
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Record TiDB retry delays without patching the process-wide sleep function."""
-    recorded: list[float] = []
-    monkeypatch.setattr(tidb_service_module, "time", SimpleNamespace(sleep=recorded.append))
-    return recorded
+    recorder = SleepRecorder()
+    monkeypatch.setattr(tidb_service_module, "time", recorder)
+    return recorder.delays
 
 
 KEYS = ApiKeys("pub", "priv")
