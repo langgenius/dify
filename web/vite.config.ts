@@ -61,6 +61,8 @@ export default defineConfig(({ mode }) => {
     base: basePath ? `${basePath}/` : '/',
     build: {
       outDir: 'dist/client',
+      // The CSP allows fonts from the same origin only, so they must not become data URIs.
+      assetsInlineLimit: (filePath) => (/\.(?:woff2?|ttf|otf)$/.test(filePath) ? false : undefined),
       // Match package.json's browserslist; these targets support native top-level await.
       target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
     },
