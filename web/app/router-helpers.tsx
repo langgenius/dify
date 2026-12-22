@@ -7,7 +7,7 @@ import { LoadingPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
 import { TanStackQueryProvider } from './query-provider'
-import { normalizeRouteError, useRouteErrorRetry } from './route-error'
+import { useRouteErrorRecovery } from './route-error'
 
 /** Remounts the page when its route params change, so local state never leaks between resources. */
 export function RoutePage({ component: Page }: { component: ComponentType }) {
@@ -57,20 +57,22 @@ export function ExploreAppsRedirect() {
 }
 
 export function AppRouteErrorBoundary() {
-  const error = useRouteError()
-  const handleRetry = useRouteErrorRetry()
-  return <AppError error={normalizeRouteError(error)} retry={handleRetry} />
+  const { error, isReloading, retry } = useRouteErrorRecovery(useRouteError())
+  if (isReloading) return <RootHydrateFallback />
+  return <AppError error={error} retry={retry} />
 }
 
 export function RootErrorBoundary() {
-  const error = useRouteError()
-  const handleRetry = useRouteErrorRetry({ resetGlobalQueries: true })
+  const { error, isReloading, retry } = useRouteErrorRecovery(useRouteError(), {
+    resetGlobalQueries: true,
+  })
+  if (isReloading) return <RootHydrateFallback />
 
   return (
     <TanStackQueryProvider>
       <I18nServerProvider>
         <Suspense fallback={<RootHydrateFallback />}>
-          <AppError error={normalizeRouteError(error)} retry={handleRetry} />
+          <AppError error={error} retry={retry} />
         </Suspense>
       </I18nServerProvider>
     </TanStackQueryProvider>
