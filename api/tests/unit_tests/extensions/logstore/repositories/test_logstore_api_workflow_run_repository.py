@@ -69,8 +69,12 @@ def test_dict_to_workflow_run_defaults_missing_started_at_to_naive_utc_now() -> 
 type _Row = LogStoreAppStatusCountRow | LogStoreAppLastStartedRow
 
 
-class _FakeLogStore(LogStoreQueryClient):
-    """In-memory LogStore client that records the SQL the repository sends."""
+class _FakeLogStore:
+    """In-memory LogStore client that records the SQL the repository sends.
+
+    It implements LogStoreQueryClient structurally; pyrefly checks it against the protocol where
+    the test hands it to the repository.
+    """
 
     supports_pg_protocol = False
 
@@ -78,18 +82,16 @@ class _FakeLogStore(LogStoreQueryClient):
         self.rows = rows
         self.sql: list[str] = []
 
-    @override
     def execute_sql(self, *, sql: str, logstore: str | None = None, **_options: object) -> list[dict[str, object]]:
         assert logstore == AliyunLogStore.workflow_execution_logstore
         self.sql.append(sql)
         return [dict(row) for row in self.rows]
 
-    @override
     def get_logs(self, **_options: object) -> list[dict[str, object]]:
         raise AssertionError("these tests only read through SQL")
 
 
-def _repository(client: _FakeLogStore) -> LogstoreAPIWorkflowRunRepository:
+def _repository(client: LogStoreQueryClient) -> LogstoreAPIWorkflowRunRepository:
     return LogstoreAPIWorkflowRunRepository(sessionmaker(), logstore_client=client)  # pyrefly: ignore[bad-instantiation]
 
 
