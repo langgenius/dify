@@ -1,7 +1,6 @@
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { ConsoleClient } from './index'
 import type { ConsolePolicies } from './policies/types'
-import { createPolicyQueryUtils } from '@/service/mutation-policies'
 import { accountPolicies, authPolicies } from './policies/account'
 import { agentPolicies } from './policies/agents'
 import { apiBasedExtensionPolicies } from './policies/api-based-extensions'
@@ -55,18 +54,4 @@ export function createConsolePolicies(query: RouterUtils<ConsoleClient>) {
     freshnessPolicies,
     invalidationPolicies,
   )
-}
-
-export function createConsoleQuery(consoleClient: ConsoleClient) {
-  // Policies build keys from the router they configure; their callbacks read it lazily.
-  const router: { current?: RouterUtils<ConsoleClient> } = {}
-  const query = new Proxy({} as RouterUtils<ConsoleClient>, {
-    get: (_target, property) => Reflect.get(router.current!, property),
-  })
-  const consoleQuery = createPolicyQueryUtils(consoleClient, {
-    path: ['console'],
-    experimental_defaults: createConsolePolicies(query),
-  })
-  router.current = consoleQuery
-  return consoleQuery
 }

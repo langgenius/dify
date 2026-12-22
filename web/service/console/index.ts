@@ -3,9 +3,6 @@ import type { ContractRouterClient } from '@orpc/contract'
 import type { JsonifiedClient } from '@orpc/openapi-client'
 import type { TanstackQueryOperationContext } from '@orpc/tanstack-query'
 import type { OnUploadProgress } from '@/service/xhr-fetch'
-import { createORPCClient } from '@orpc/client'
-import { consoleBrowserLink } from './browser'
-import { createConsoleQuery } from './query-policies'
 
 export type ConsoleClientContext = TanstackQueryOperationContext & {
   keepalive?: boolean
@@ -24,5 +21,6 @@ export type ConsoleClient = JsonifiedClient<
   ContractRouterClient<typeof consoleRouterContract, ConsoleClientContext>
 >
 
-export const consoleClient: ConsoleClient = createORPCClient(consoleBrowserLink)
-export const consoleQuery = createConsoleQuery(consoleClient)
+// A direct re-export lets the build drop unused operations; assigning these to variables would not.
+// oxlint-disable-next-line no-barrel-files/no-barrel-files -- This is the public entry of the compiled client.
+export { api as consoleClient, query as consoleQuery } from '#console-client'

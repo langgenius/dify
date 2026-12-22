@@ -16,6 +16,22 @@ transport for the Python Console API.
 - Routes/layouts own prefetching and hydration. Use the existing
   [QueryClient factory].
 
+## Compiled operations
+
+`#console-client` resolves to [routes.openapi-source], which exports the contract's methods and
+paths at build time. The OpenAPI Vite plugin compiles each operation into its own module, so a page
+downloads only the operations it uses and no contract schemas. An operation's documented errors load
+only after a request fails with one of their codes. Types still come from `@dify/contracts`.
+
+A whole client or a large namespace kept as a value keeps all of its operations in the bundle:
+
+- Call `consoleQuery.workspaces.current.summary.get.queryOptions()` directly instead of assigning
+  `consoleQuery.workspaces` to a variable.
+- Pass `consoleQueryKeys` from [query-keys.ts] to helpers that only need query keys. Policies
+  receive it too.
+- To load the client on demand, import a small module that calls the operation, not
+  `import('@/service/console')`.
+
 ## Policy ownership
 
 Shared operation defaults belong in the domain file under `policies/`. Call sites own inputs,
@@ -136,3 +152,5 @@ consume this adapter and retain their own configuration and submission behavior.
 
 [Browser transport]: ./browser.ts
 [Cache updates after writes]: #cache-updates-after-writes
+[query-keys.ts]: query-keys.ts
+[routes.openapi-source]: routes.openapi-source

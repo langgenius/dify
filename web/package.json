@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "imports": {
+    "#console-client": {
+      "types": "./service/console/compiled-client.ts",
+      "default": "./service/console/routes.openapi-source"
+    },
     "#i18n": "./i18n/lib.client.ts"
   },
   "scripts": {
