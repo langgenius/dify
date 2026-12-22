@@ -919,12 +919,12 @@ class ProviderConfiguration(BaseModel):
             provider_load_balancing_configs=load_balancing_configs_changed,
         )
 
-    def switch_active_provider_credential(self, credential_id: str):
-        """
-        Switch active provider credential (copy the selected one into current active snapshot).
+    def switch_active_provider_credential(self, credential_id: str, *, initialize_if_missing: bool = False):
+        """Select a credential owned by this workspace and provider.
 
-        :param credential_id: credential id
-        :return:
+        Enterprise assignment can save a credential before a custom provider
+        record exists. Allow the trusted activation path to initialize it.
+        An unknown credential fails before any provider state is written.
         """
         preferred_model_providers_changed = False
         with Session(db.engine) as session:
@@ -938,28 +938,40 @@ class ProviderConfiguration(BaseModel):
                 raise ValueError("Credential record not found.")
 
             provider_record = self._get_provider_record(session)
-            if not provider_record:
-                raise ValueError("Provider record not found.")
+            if provider_record is None:
+                if not initialize_if_missing:
+                    raise ValueError("Provider record not found.")
+                provider_record = Provider(
+                    tenant_id=self.tenant_id,
+                    provider_name=self.provider.provider,
+                    provider_type=ProviderType.CUSTOM,
+                    is_valid=True,
+                )
+                session.add(provider_record)
 
             try:
                 provider_record.credential_id = credential_record.id
                 provider_record.updated_at = naive_utc_now()
-                session.commit()
-
-                provider_model_credentials_cache = ProviderCredentialsCache(
-                    tenant_id=self.tenant_id,
-                    identity_id=provider_record.id,
-                    cache_type=ProviderCredentialsCacheType.PROVIDER,
-                )
-                provider_model_credentials_cache.delete()
+                if initialize_if_missing:
+                    provider_record.is_valid = True
                 preferred_model_providers_changed = self.switch_preferred_provider_type(
                     ProviderType.CUSTOM, session=session
                 )
+                session.commit()
+                provider_record_id = provider_record.id
             except Exception:
                 session.rollback()
                 raise
-        if preferred_model_providers_changed:
-            self._invalidate_provider_configuration_cache(preferred_model_providers=True)
+
+        ProviderCredentialsCache(
+            tenant_id=self.tenant_id,
+            identity_id=provider_record_id,
+            cache_type=ProviderCredentialsCacheType.PROVIDER,
+        ).delete()
+        if preferred_model_providers_changed or initialize_if_missing:
+            self._invalidate_provider_configuration_cache(
+                preferred_model_providers=True, provider_credentials=initialize_if_missing
+            )
 
     def _get_custom_model_record(
         self,
@@ -1455,7 +1467,9 @@ class ProviderConfiguration(BaseModel):
             session.commit()
         self._invalidate_provider_configuration_cache(provider_models=True)
 
-    def switch_custom_model_credential(self, model_type: ModelType, model: str, credential_id: str):
+    def switch_custom_model_credential(
+        self, model_type: ModelType, model: str, credential_id: str, *, initialize_if_missing: bool = False
+    ):
         """
         switch the custom model credential.
 
@@ -1478,9 +1492,19 @@ class ProviderConfiguration(BaseModel):
 
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
             if not provider_model_record:
-                raise ValueError("The custom model record not found.")
+                if not initialize_if_missing:
+                    raise ValueError("The custom model record not found.")
+                provider_model_record = ProviderModel(
+                    tenant_id=self.tenant_id,
+                    provider_name=self.provider.provider,
+                    model_name=model,
+                    model_type=model_type,
+                    is_valid=True,
+                )
 
             provider_model_record.credential_id = credential_record.id
+            if initialize_if_missing:
+                provider_model_record.is_valid = True
             provider_model_record.updated_at = naive_utc_now()
             session.add(provider_model_record)
             session.commit()
