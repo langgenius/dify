@@ -4,7 +4,6 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { SelectLabel } from '@langgenius/dify-ui/select'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import DocLearnMoreLink from './doc-learn-more-link'
 
 /**
  * The Evaluation Framework select header: label, required marker, and help. Render it inside the
@@ -27,8 +26,7 @@ const EvaluationFrameworkLabel = () => {
       <Infotip>
         <InfotipTrigger aria-labelledby={titleId} />
         <InfotipContent aria-labelledby={titleId} className="max-w-72">
-          {t(($) => $['judgeFramework.description'])}{' '}
-          <DocLearnMoreLink path="/use-dify/evaluate/metrics#choose-a-framework" />
+          {t(($) => $['judgeFramework.description'])}
         </InfotipContent>
       </Infotip>
     </div>

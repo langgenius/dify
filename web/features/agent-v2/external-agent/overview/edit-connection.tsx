@@ -26,15 +26,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -183,10 +175,9 @@ function EditConnectionSession({
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
-  const [baseDetail, setBaseDetail] = useState(recovery?.baseDetail)
-  const base = baseDetail && toExternalAgentOverview(baseDetail)
+  const [draftBase, setDraftBase] = useState(recovery?.baseDetail)
   const [review, setReview] = useState(recovery?.review)
-  const [settings, setSettings] = useState(recovery?.settings)
+  const [editedSettings, setEditedSettings] = useState(recovery?.settings)
   const saveUnknown = Boolean(recovery)
   const [rejectedError, setRejectedError] = useState<string>()
   const saveError = saveUnknown ? t(($) => $['external.api.saveUnknown']) : rejectedError
@@ -199,10 +190,20 @@ function EditConnectionSession({
   const detail = useQuery(
     consoleQuery.externalAgents.byAgentId.get.queryOptions({
       input: { params: { agent_id: overview.asset.id } },
-      enabled: false,
-      retry: false,
+      enabled: !draftBase,
+      meta: { errorToast: false },
     }),
   )
+  // Use the overview cache until the first edit, then keep that revision for conflict checks.
+  const baseDetail = draftBase ?? (detail.isSuccess && !detail.isFetching ? detail.data : undefined)
+  const base = baseDetail && toExternalAgentOverview(baseDetail)
+  const settings =
+    editedSettings ??
+    (base && {
+      endpoint: base.endpoint,
+      authentication: base.authentication,
+      token: '',
+    })
   const capabilities = useQuery(consoleQuery.externalAgents.capabilities.get.queryOptions())
   const verification = useExternalConnectionVerification(
     onVerification,
@@ -235,31 +236,11 @@ function EditConnectionSession({
     scopeRef.current = verification.scope
   }, [verification.scope])
 
-  const { refetch } = detail
-  const loadInitialSettings = useCallback(() => {
-    const scope = scopeRef.current
-    const epoch = ++loadEpochRef.current
-    void refetch().then((result) => {
-      if (
-        loadEpochRef.current !== epoch ||
-        scopeRef.current !== scope ||
-        !result.data ||
-        result.error
-      )
-        return
-      const loaded = toExternalAgentOverview(result.data)
-      setBaseDetail(result.data)
-      setSettings({ endpoint: loaded.endpoint, authentication: loaded.authentication, token: '' })
-    })
-  }, [refetch])
-
-  const initialRecoveryRef = useRef(recovery)
   useEffect(() => {
-    if (!initialRecoveryRef.current) loadInitialSettings()
     return () => {
       loadEpochRef.current += 1
     }
-  }, [loadInitialSettings])
+  }, [])
 
   function savedAudit(connection: ExternalAgentOverview) {
     const name =
@@ -288,12 +269,12 @@ function EditConnectionSession({
         connectionComparisonChanges(draft, result.data.connection).length === 0
       ) {
         // Rebase identical public configuration, but require a fresh proof for the latest revision.
-        setBaseDetail(result.data)
+        setDraftBase(result.data)
         setConflictDraft(undefined)
         setAllowVerificationWithoutEdits(true)
       } else {
         setConflictDraft(draft)
-        setSettings((current) => current && { ...current, token: '' })
+        setEditedSettings((current) => current && { ...current, token: '' })
       }
     })
   }
@@ -316,8 +297,8 @@ function EditConnectionSession({
       )
         return
       const loaded = toExternalAgentOverview(result.data)
-      setBaseDetail(result.data)
-      setSettings(
+      setDraftBase(result.data)
+      setEditedSettings(
         keepEdits && settings
           ? { ...settings, token: '' }
           : { endpoint: loaded.endpoint, authentication: loaded.authentication, token: '' },
@@ -369,7 +350,8 @@ function EditConnectionSession({
   }
   function updateSettings(next: ExternalConnectionSettings) {
     if (pending || saveUnknown) return
-    setSettings(next)
+    setDraftBase(baseDetail)
+    setEditedSettings(next)
     setReview(undefined)
     setRejectedError(undefined)
     verification.invalidate()
@@ -385,7 +367,7 @@ function EditConnectionSession({
       authentication: settings.authentication,
       token: settings.authentication === 'bearer' ? (values.token ?? '') : '',
     }
-    setSettings(draft)
+    setEditedSettings(draft)
     setReview(undefined)
     setRejectedError(undefined)
     verification.verify(draft, setReview, () => showConflict(undefined, draft))
@@ -411,7 +393,7 @@ function EditConnectionSession({
               className={overview.authentication === 'bearer' ? 'h-80' : 'h-54'}
             />
           ) : (
-            <ExternalAgentRequestState error={detail.error} retry={loadInitialSettings} />
+            <ExternalAgentRequestState error={detail.error} retry={() => void detail.refetch()} />
           )}
         </DialogBody>
       ) : conflictDraft ? (

@@ -4,9 +4,9 @@ import type { useToolMarketplace } from './hooks'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
@@ -118,7 +118,7 @@ const Marketplace = ({
       <div className="-mt-3.5 shrink-0 grow bg-background-default-subtle pb-2">
         {isLoading && page === 1 && (
           <div className="absolute top-1/2 left-1/2 -translate-1/2">
-            <LoadingPlaceholder />
+            <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
           </div>
         )}
         {(!isLoading || page > 1) && (

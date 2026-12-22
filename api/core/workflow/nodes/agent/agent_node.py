@@ -50,7 +50,7 @@ def _release_scoped_read_transaction() -> None:
     """
     from extensions.ext_database import db
 
-    session = db.session()
+    session = db.session()  # guard-ignore: no-new-global-db-session -- releases idle read transaction before streaming
     if session.new or session.dirty or session.deleted:
         return
     if session.in_transaction():

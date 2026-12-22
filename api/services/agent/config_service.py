@@ -2,10 +2,9 @@
 
 This service is the single API-side control plane for Agent config assets. It
 resolves the requested config version (published snapshot, shared draft, or
-per-user build draft), reads only from ``AgentSoulConfig.config_skills``,
-``config_files``, ``env.variables``, ``config_note``, and ``prompt.system_prompt``,
-and mutates only the target Soul JSON. Source file refs are tenant-scoped rather
-than user-scoped: config writes can be owned by a build-draft Account while the uploaded
+per-user build draft), reads workspace Skill bindings for that version alongside
+the attached assets and mutates only the target Soul JSON. Source file refs are
+tenant-scoped because a build-draft Account can own a config write while the uploaded
 ``ToolFile`` came from an end-user execution context. It intentionally does not
 manage object-storage lifecycle: removing or replacing a config asset drops the
 Soul reference only.
@@ -51,11 +50,12 @@ from services.agent.config_assets_store import (
     AgentConfigTarget,
     AgentConfigTargetError,
     AgentConfigTargetErrorCode,
+    WorkspaceSkillSelection,
 )
 from services.agent.config_skill_normalize_service import ConfigSkillNormalizeService
 from services.agent.skill_package_service import SkillPackageError
-from services.entities.file_grant_entities import FileKind
-from services.skill_management_service import SkillManagementService, SkillManagementServiceError
+from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError
+from services.entities.file_grant_entities import FileContentRecord, FileKind
 
 
 class AgentConfigMutationSurface(StrEnum):
@@ -149,11 +149,13 @@ class AgentConfigService:
         *,
         configs: AgentConfigStore,
         files: AgentConfigFileReader,
+        workspace_skills: WorkspaceSkillReader,
         skill_normalize_service: ConfigSkillNormalizeService | None = None,
     ) -> None:
         """Use detached readers and a store that owns configuration edit transactions."""
         self._configs = configs
         self._files = files
+        self._skills = workspace_skills
         self._skill_normalizer = skill_normalize_service or ConfigSkillNormalizeService()
 
     def resolve_target(
@@ -245,6 +247,7 @@ class AgentConfigService:
         name: str,
         user_id: str | None = None,
     ) -> ConfigDownloadRequest:
+        """Sign an asset from the authorized version. Only a missing attachment permits workspace lookup."""
         target = self.resolve_target(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -268,28 +271,16 @@ class AgentConfigService:
                 if exc.code != "config_skill_not_found":
                     raise
 
-            runtime_skill = next(
-                (
-                    item
-                    for item in SkillManagementService().list_runtime_agent_skills(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                        include_draft=config_version_kind != AgentConfigVersionKind.SNAPSHOT,
-                    )
-                    if item["name"] == name
-                ),
-                None,
-            )
+            skills = self._skills.list_skills(WorkspaceSkillSelection.for_config(target))
+            runtime_skill = next((item for item in skills if item.identity.name == name), None)
             if runtime_skill is None:
                 raise AgentConfigServiceError("config_skill_not_found", "config skill not found", status_code=404)
-            return self._resolve_download_request(
-                tenant_id=tenant_id,
-                file_kind="tool_file",
-                file_id=str(runtime_skill["file_id"]),
-                filename=f"{runtime_skill['name']}.zip",
+            return self._sign_download(
+                metadata=runtime_skill.source.archive,
+                kind=FileKind.TOOL,
+                file_id=runtime_skill.source.tool_file_id,
+                filename=f"{runtime_skill.identity.name}.zip",
                 default_mime_type="application/zip",
-                missing_code="config_skill_not_found",
-                missing_message="config skill payload is missing",
             )
 
         file_ref = self._require_file(target.agent_soul, name=name)
@@ -334,6 +325,7 @@ class AgentConfigService:
         name: str,
         user_id: str | None = None,
     ) -> dict[str, object]:
+        """Inspect the selected Skill's files and matching metadata, raising a config error if unavailable."""
         target = self.resolve_target(
             tenant_id=tenant_id,
             agent_id=agent_id,
@@ -350,37 +342,16 @@ class AgentConfigService:
             if exc.code != "config_skill_not_found":
                 raise
             try:
-                workspace_archive = SkillManagementService().pull_runtime_agent_skill(
-                    tenant_id=tenant_id,
-                    agent_id=agent_id,
-                    name=name,
-                    include_draft=config_version_kind != AgentConfigVersionKind.SNAPSHOT,
+                workspace_skill, archive_bytes = self._skills.pull(
+                    WorkspaceSkillSelection.for_config(target), name=name
                 )
-            except SkillManagementServiceError as skill_exc:
+            except WorkspaceSkillUnavailableError as skill_exc:
                 raise AgentConfigServiceError(
                     "config_skill_not_found",
                     "config skill not found",
                     status_code=404,
                 ) from skill_exc
-            archive_bytes = workspace_archive.payload
-            skill_item = next(
-                (
-                    item
-                    for item in SkillManagementService().list_runtime_agent_skills(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                    )
-                    if item["name"] == name
-                ),
-                {
-                    "id": name,
-                    "name": name,
-                    "description": "",
-                    "size": None,
-                    "hash": None,
-                    "mime_type": "application/zip",
-                },
-            )
+            skill_item = workspace_skill.as_config_item()
         try:
             archive_items, skill_md = self._inspect_skill_archive(archive_bytes)
         except (OSError, ValueError, zipfile.BadZipFile) as exc:
@@ -1102,41 +1073,30 @@ class AgentConfigService:
         if any(not (ch.isalnum() or ch == "_") for ch in normalized[1:]):
             raise AgentConfigServiceError("invalid_env_file", f"invalid env key {normalized!r}", status_code=400)
 
-    @staticmethod
-    def _manifest_for_target(target: AgentConfigTarget) -> dict[str, object]:
+    def _manifest_for_target(self, target: AgentConfigTarget) -> dict[str, object]:
+        """Combine an admitted configuration with its published workspace assets after the edit closes."""
         return {
             "agent_id": target.agent_id,
-            "config_version": AgentConfigService._config_version_payload(target),
-            "skills": {
-                "items": AgentConfigService._skill_items_for_target(target, include_runtime_workspace_skills=True)
-            },
-            "files": {
-                "items": [
-                    AgentConfigService._serialize_file_item(file_ref) for file_ref in target.agent_soul.config_files
-                ]
-            },
-            "env_keys": AgentConfigService._env_keys(target.agent_soul),
+            "config_version": self._config_version_payload(target),
+            "skills": {"items": self._skill_items_for_target(target, include_runtime_workspace_skills=True)},
+            "files": {"items": [self._serialize_file_item(file_ref) for file_ref in target.agent_soul.config_files]},
+            "env_keys": self._env_keys(target.agent_soul),
             "note": target.agent_soul.config_note,
         }
 
-    @staticmethod
     def _skill_items_for_target(
-        target: AgentConfigTarget, *, include_runtime_workspace_skills: bool
+        self, target: AgentConfigTarget, *, include_runtime_workspace_skills: bool
     ) -> list[dict[str, object]]:
-        items = [AgentConfigService._serialize_skill_item(skill) for skill in target.agent_soul.config_skills]
+        """Preserve attached entries first, adding unseen workspace names only to the runtime manifest."""
+        items = [self._serialize_skill_item(skill) for skill in target.agent_soul.config_skills]
         if not include_runtime_workspace_skills:
             return items
 
         seen_names = {str(item["name"]) for item in items}
-        for item in SkillManagementService().list_runtime_agent_skills(
-            tenant_id=target.tenant_id,
-            agent_id=target.agent_id,
-            include_draft=target.kind != AgentConfigVersionKind.SNAPSHOT,
-        ):
-            if item["name"] in seen_names:
-                continue
-            seen_names.add(str(item["name"]))
-            items.append(item)
+        for skill in self._skills.list_skills(WorkspaceSkillSelection.for_config(target)):
+            if skill.identity.name not in seen_names:
+                seen_names.add(skill.identity.name)
+                items.append(skill.as_config_item())
         return items
 
     @staticmethod
@@ -1370,7 +1330,25 @@ class AgentConfigService:
         if metadata is None:
             raise AgentConfigServiceError(missing_code, missing_message, status_code=404)
 
-        if file_kind == "tool_file":
+        return self._sign_download(
+            metadata=metadata,
+            kind=kind,
+            file_id=file_id,
+            filename=filename,
+            default_mime_type=default_mime_type,
+        )
+
+    @staticmethod
+    def _sign_download(
+        *,
+        metadata: FileContentRecord,
+        kind: FileKind,
+        file_id: str,
+        filename: str,
+        default_mime_type: str,
+    ) -> ConfigDownloadRequest:
+        """Sign the exact file selected and authorized by the workspace metadata query."""
+        if kind == FileKind.TOOL:
             extension = (
                 os.path.splitext(metadata.name)[1].lower()
                 or (mimetypes.guess_extension(metadata.mime_type) if metadata.mime_type else None)

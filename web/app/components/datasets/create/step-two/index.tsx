@@ -33,6 +33,9 @@ import { usePreviewState } from './hooks/use-preview-state'
 import { MAXIMUM_CHUNK_TOKEN_LENGTH, useSegmentationState } from './hooks/use-segmentation-state'
 import { isProcessMode, toSegmentationRules } from './process-rule'
 
+const EMPTY_NOTION_PAGES: StepTwoProps['notionPages'] = []
+const EMPTY_WEBSITE_PAGES: StepTwoProps['websitePages'] = []
+
 const StepTwo = ({
   isSetting,
   documentDetail,
@@ -41,9 +44,9 @@ const StepTwo = ({
   indexingType: propsIndexingType,
   dataSourceType: inCreatePageDataSourceType,
   files,
-  notionPages = [],
+  notionPages = EMPTY_NOTION_PAGES,
   notionCredentialId,
-  websitePages = [],
+  websitePages = EMPTY_WEBSITE_PAGES,
   crawlOptions,
   websiteCrawlProvider = DataSourceProvider.jinaReader,
   websiteCrawlJobId = '',

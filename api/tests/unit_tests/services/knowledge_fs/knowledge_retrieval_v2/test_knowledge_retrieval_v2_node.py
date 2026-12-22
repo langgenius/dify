@@ -790,6 +790,7 @@ def test_workflow_query_attachment_selector_is_part_of_the_variable_mapping() ->
     }
 
 
+# spec: knowledge-retrieval/nothing-to-ask
 def test_node_data_requires_a_query_text_or_a_query_image_variable() -> None:
     image_only = KnowledgeRetrievalV2NodeData.model_validate(
         {
@@ -1295,6 +1296,7 @@ def test_automatic_metadata_catalog_follows_pagination_cursors() -> None:
     assert extractor.calls[0]["field_names"] == ["department", "year"]
 
 
+# spec: knowledge-quality/an-empty-workflow-retrieval-is-reported-for-classification
 def test_empty_retrieval_is_successful_and_dispatches_quality_capture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

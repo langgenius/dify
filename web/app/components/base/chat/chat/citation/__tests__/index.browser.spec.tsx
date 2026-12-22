@@ -18,7 +18,7 @@ const sources = ['Alpha reference', 'Beta reference', 'Gamma reference'].map((na
 function References({ data = sources, width = 600 }: { data?: CitationItem[]; width?: number }) {
   return (
     <>
-      <button>Before references</button>
+      <button type="button">Before references</button>
       <section aria-label="Answer references" className="chat-answer-container" style={{ width }}>
         <Citation data={data} />
       </section>

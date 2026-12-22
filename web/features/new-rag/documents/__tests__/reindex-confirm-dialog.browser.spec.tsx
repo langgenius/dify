@@ -1,16 +1,31 @@
-import { useState } from 'react'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { useRef, useState } from 'react'
 import { render } from 'vitest-browser-react'
-import { ReindexConfirmDialog } from '../reindex-confirm-dialog'
+import { ReindexConfirmDialogContent } from '../reindex-confirm-dialog'
 
 // With its animations on, the popup is still on screen (and clickable) after it was closed.
 beforeEach(() => vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false))
 afterEach(() => vi.unstubAllGlobals())
 
+// spec: knowledge-documents/confirm-pressed-twice
 it('starts one reindex when confirm is pressed again while the dialog closes', async () => {
   const onConfirm = vi.fn()
   function Harness() {
     const [open, setOpen] = useState(true)
-    return <ReindexConfirmDialog open={open} onOpenChange={setOpen} onConfirm={onConfirm} />
+    const actionsRef = useRef<DialogActions>(null)
+    return (
+      <Dialog actionsRef={actionsRef} open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <ReindexConfirmDialogContent
+            onConfirm={() => {
+              actionsRef.current?.close()
+              onConfirm()
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    )
   }
   const screen = await render(<Harness />)
   const confirm = screen.getByRole('button', { name: 'knowledgeDocuments.reindexDocument' })

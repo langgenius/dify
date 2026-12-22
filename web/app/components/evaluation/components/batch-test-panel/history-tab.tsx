@@ -219,7 +219,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                       <button
                         type="button"
                         aria-label={`${t(($) => $['results.title'])} ${formatCreatedAt(record.created_at, formatTime)}`}
-                        className="max-w-full truncate rounded-sm text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-accent"
+                        className="max-w-full truncate rounded-sm text-start outline-offset-2 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                         onClick={(event) => {
                           event.stopPropagation()
                           handleSelectRun(record.id, event.currentTarget)
@@ -244,7 +244,7 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
                             <button
                               type="button"
                               aria-label={getStatusDescription(record)}
-                              className="inline-flex rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-text-accent"
+                              className="inline-flex rounded-sm outline-offset-0 outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-solid"
                               onClick={(event) => event.stopPropagation()}
                             >
                               <span

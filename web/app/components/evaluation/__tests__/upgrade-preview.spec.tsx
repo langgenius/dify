@@ -41,17 +41,13 @@ describe('EvaluationUpgradePreview', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shares its read-only layout without the upgrade card, keeping the docs link usable', () => {
+  it('shares its read-only layout without the upgrade card', () => {
     renderWithConsoleQuery(<EvaluationPreviewLayout resourceType="snippets" />, {
       systemFeatures: { deployment_edition: 'CLOUD' },
     })
 
     expect(screen.queryByText('evaluation.upgradePreview.title')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Upgrade from/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
-      'href',
-      expect.stringContaining('/use-dify/evaluate/run-evaluations'),
-    )
     expect(screen.getByRole('button', { name: /evaluation\.metrics\.add/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /evaluation\.batch\.uploadAndRun/ })).toBeDisabled()
   })
@@ -69,11 +65,6 @@ describe('EvaluationUpgradePreview', () => {
 
     await user.click(screen.getByRole('button', { name: 'evaluation.judgeFramework.title' }))
 
-    expect(await screen.findByText(/evaluation\.judgeFramework\.description/)).toBeInTheDocument()
-    expect(
-      screen
-        .getAllByRole('link', { name: /common\.operation\.learnMore/ })
-        .map((link) => link.getAttribute('href')),
-    ).toContain('https://docs.dify.ai/en/cloud/use-dify/evaluate/metrics#choose-a-framework')
+    expect(await screen.findByText('evaluation.judgeFramework.description')).toBeInTheDocument()
   })
 })

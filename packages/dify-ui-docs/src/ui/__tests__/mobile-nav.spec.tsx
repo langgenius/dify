@@ -205,6 +205,20 @@ describe('MobileNav bottom sheet', () => {
     await expect.element(navigation()).toBeVisible()
   })
 
+  it('leaves the search input unfocused when the field is pressed beside it, so the sheet can be dragged', async () => {
+    await renderMobileShell()
+    await openSheet()
+    const visibleHeight = () =>
+      document.documentElement.clientHeight - sheet().element().getBoundingClientRect().top
+    await expect.poll(visibleHeight).toBeCloseTo(480, 0)
+    await expect.element(searchInput()).not.toHaveFocus()
+
+    const field = sheet().getByRole('group').filter({ has: searchInput() })
+    await userEvent.click(field, { position: { x: 16, y: 22 } })
+    await expect.element(searchInput()).not.toHaveFocus()
+    expect(visibleHeight()).toBeCloseTo(480, 0)
+  })
+
   it('opens a heading result in a new tab with the modifier key and navigates on Enter', async () => {
     const { router } = await renderMobileShell()
     await openSheet()

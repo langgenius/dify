@@ -9,7 +9,7 @@ const Configuration = () => {
   const viewModel = useConfiguration()
   return (
     <>
-      <AppToaster manager={appConfigurationToastManager} offset={{ top: 60 }} />
+      <AppToaster toastManager={appConfigurationToastManager} offset={{ top: 60 }} />
       <ConfigurationView {...viewModel} />
     </>
   )

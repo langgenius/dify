@@ -114,7 +114,7 @@ export function KnowledgeBasePicker({
         {hasMore && (
           <div className="flex justify-center p-2">
             <Button
-              size="small"
+              size="sm"
               variant="ghost"
               disabled={disabled}
               loading={loadingMore}

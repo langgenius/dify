@@ -20,13 +20,15 @@ export type AddApiKeyButtonProps = {
    */
   onClick?: () => void
 }
+const EMPTY_FORM_SCHEMAS: FormSchema[] = []
+
 const AddApiKeyButton = ({
   pluginPayload,
   buttonVariant = 'secondary-accent',
   buttonText = 'Use Api Key',
   disabled,
   onUpdate,
-  formSchemas = [],
+  formSchemas = EMPTY_FORM_SCHEMAS,
   onClick,
 }: AddApiKeyButtonProps) => {
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false)

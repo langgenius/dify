@@ -2,6 +2,7 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -42,11 +43,9 @@ const VarReferencePicker = ({ readonly, className, value, onChange }: Props) => 
           if (type) onChange(type)
         }}
       >
-        <SelectTrigger
-          className="h-8 w-30 rounded-lg px-2.5 text-[13px] text-text-primary"
-          title={value}
-        >
+        <SelectTrigger className="w-30 px-2.5 text-[13px] text-text-primary" title={value}>
           <SelectValue className="capitalize" />
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>

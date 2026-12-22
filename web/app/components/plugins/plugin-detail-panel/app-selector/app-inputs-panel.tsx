@@ -39,7 +39,7 @@ const AppInputsPanel = ({ inputs, appDetail, onFormChange }: AppInputsPanelProps
           role="alert"
         >
           <span>{t(($) => $['errorBoundary.title'], { ns: 'common' })}</span>
-          <Button size="small" variant="secondary" onClick={retry}>
+          <Button size="sm" variant="secondary" onClick={retry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

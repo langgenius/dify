@@ -239,7 +239,8 @@ export function Banner({ banners }: BannerProps) {
     return {
       subscribe: (onStoreChange: () => void) => {
         const handlePlay = () => {
-          playing = isRotationEnabledRef.current && !isPointerInsideRef.current
+          if (isRotationEnabledRef.current && !isPointerInsideRef.current) playing = true
+          else playing = false
           onStoreChange()
         }
         const handleStop = () => {

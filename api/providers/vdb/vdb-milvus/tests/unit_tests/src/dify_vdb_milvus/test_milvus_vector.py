@@ -123,6 +123,11 @@ def _config(module, **overrides):
     return module.MilvusConfig.model_validate(values)
 
 
+def _vector(module, collection_name="collection_1", **config_overrides):
+    """Build a MilvusVector through its initializer, backed by the fake pymilvus client."""
+    return module.MilvusVector(collection_name, _config(module, **config_overrides))
+
+
 def test_config_validation_and_defaults(milvus_module):
     valid_config = {"uri": "http://localhost:19530", "user": "root", "password": "Milvus"}
 
@@ -153,21 +158,21 @@ def test_config_to_milvus_params(milvus_module):
 
 
 def test_init_client_supports_token_and_user_password(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    token_client = vector._init_client(
-        milvus_module.MilvusConfig.model_validate({"uri": "http://localhost:19530", "token": "abc", "database": "db"})
+    token_vector = milvus_module.MilvusVector(
+        "collection_1",
+        milvus_module.MilvusConfig.model_validate({"uri": "http://localhost:19530", "token": "abc", "database": "db"}),
     )
-    assert token_client.init_kwargs == {"uri": "http://localhost:19530", "token": "abc", "db_name": "db"}
+    assert token_vector._client.init_kwargs == {"uri": "http://localhost:19530", "token": "abc", "db_name": "db"}
 
-    user_client = vector._init_client(_config(milvus_module))
+    user_client = _vector(milvus_module)._client
     assert user_client.init_kwargs["uri"] == "http://localhost:19530"
     assert user_client.init_kwargs["user"] == "root"
     assert user_client.init_kwargs["password"] == "Milvus"
 
 
 def test_init_client_passes_tls_kwargs_when_secure(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    client = vector._init_client(
+    vector = milvus_module.MilvusVector(
+        "collection_1",
         milvus_module.MilvusConfig.model_validate(
             {
                 "uri": "https://milvus.example.com:19530",
@@ -177,18 +182,20 @@ def test_init_client_passes_tls_kwargs_when_secure(milvus_module):
                 "server_pem_path": "/etc/milvus/certs/server.pem",
                 "server_name": "milvus.example.com",
             }
-        )
+        ),
     )
+    client = vector._client
     assert client.init_kwargs["secure"] is True
     assert client.init_kwargs["server_pem_path"] == "/etc/milvus/certs/server.pem"
     assert client.init_kwargs["server_name"] == "milvus.example.com"
 
 
 def test_init_client_omits_tls_kwargs_when_not_secure(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    client = vector._init_client(
-        milvus_module.MilvusConfig.model_validate({"uri": "http://localhost:19530", "token": "abc", "database": "db"})
+    vector = milvus_module.MilvusVector(
+        "collection_1",
+        milvus_module.MilvusConfig.model_validate({"uri": "http://localhost:19530", "token": "abc", "database": "db"}),
     )
+    client = vector._client
     assert "secure" not in client.init_kwargs
     assert "server_pem_path" not in client.init_kwargs
     assert "server_name" not in client.init_kwargs
@@ -210,9 +217,7 @@ def test_init_loads_fields_when_collection_exists(milvus_module):
 
 
 def test_load_collection_fields_from_argument_and_remote(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._client = MagicMock()
-    vector._collection_name = "collection_1"
+    vector = _vector(milvus_module)
     vector._client.describe_collection.return_value = {"fields": [{"name": "id"}, {"name": "content"}]}
 
     vector._load_collection_fields(["id", "metadata"])
@@ -223,13 +228,14 @@ def test_load_collection_fields_from_argument_and_remote(milvus_module):
 
 
 def test_check_hybrid_search_support_branches(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._client = MagicMock()
+    disabled = _vector(milvus_module)
+    assert disabled._hybrid_search_enabled is False
+    assert disabled._check_hybrid_search_support() is False
+    disabled._client.get_server_version.assert_not_called()
 
-    vector._client_config = SimpleNamespace(enable_hybrid_search=False)
-    assert vector._check_hybrid_search_support() is False
+    vector = _vector(milvus_module, enable_hybrid_search=True)
+    assert vector._hybrid_search_enabled is True
 
-    vector._client_config = SimpleNamespace(enable_hybrid_search=True)
     vector._client.get_server_version.return_value = "Zilliz Cloud 2.4"
     assert vector._check_hybrid_search_support() is True
 
@@ -244,7 +250,7 @@ def test_check_hybrid_search_support_branches(milvus_module):
 
 
 def test_get_type_and_create_delegate(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
+    vector = _vector(milvus_module)
     vector.create_collection = MagicMock()
     vector.add_texts = MagicMock()
     docs = [SimpleNamespace(page_content="hello", metadata=None)]
@@ -260,9 +266,7 @@ def test_get_type_and_create_delegate(milvus_module):
 
 
 def test_add_texts_batches_and_raises_milvus_exception(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._collection_name = "collection_1"
-    vector._client = MagicMock()
+    vector = _vector(milvus_module)
     vector._client.insert.side_effect = [
         {"insert_count": 1000, "ids": ["id-1"], "cost": 0},
         {"insert_count": 1, "ids": ["id-2"], "cost": 0},
@@ -280,9 +284,7 @@ def test_add_texts_batches_and_raises_milvus_exception(milvus_module):
 
 
 def test_get_ids_and_delete_methods(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._collection_name = "collection_1"
-    vector._client = MagicMock()
+    vector = _vector(milvus_module)
     vector._client.query.return_value = [{"id": 1}, {"id": 2}]
 
     assert vector.get_ids_by_metadata_field("document_id", "doc-1") == [1, 2]
@@ -305,10 +307,8 @@ def test_get_ids_and_delete_methods(milvus_module):
 
 
 def test_text_exists_and_field_exists(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._collection_name = "collection_1"
-    vector._fields = ["content", "metadata"]
-    vector._client = MagicMock()
+    vector = _vector(milvus_module)
+    vector._load_collection_fields(["content", "metadata"])
     vector._client.has_collection.return_value = False
     assert vector.text_exists("doc-1") is False
 
@@ -322,10 +322,8 @@ def test_text_exists_and_field_exists(milvus_module):
 
 
 def test_process_search_results_and_search_methods(milvus_module):
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._collection_name = "collection_1"
-    vector._client = MagicMock()
-    vector._fields = ["content", "metadata", "sparse_vector"]
+    vector = _vector(milvus_module)
+    vector._load_collection_fields(["content", "metadata", "sparse_vector"])
 
     processed = vector._process_search_results(
         [
@@ -347,18 +345,19 @@ def test_process_search_results_and_search_methods(milvus_module):
     assert docs == ["doc"]
     assert vector._client.search.call_args.kwargs["filter"] == 'metadata["document_id"] in ["a", "b"]'
 
-    vector._hybrid_search_enabled = False
+    assert vector._hybrid_search_enabled is False
     assert vector.search_by_full_text("query") == []
 
-    vector._hybrid_search_enabled = True
-    vector._fields = []
-    assert vector.search_by_full_text("query") == []
+    hybrid = _vector(milvus_module, enable_hybrid_search=True)
+    hybrid._load_collection_fields([])
+    assert hybrid.search_by_full_text("query") == []
+    hybrid._client.search.assert_not_called()
 
-    vector._fields = [milvus_module.Field.SPARSE_VECTOR]
-    vector._process_search_results = MagicMock(return_value=["full-text-doc"])
-    full_text_docs = vector.search_by_full_text("query", top_k=2, document_ids_filter=["d-1"], score_threshold=0.2)
+    hybrid._load_collection_fields([milvus_module.Field.SPARSE_VECTOR])
+    hybrid._process_search_results = MagicMock(return_value=["full-text-doc"])
+    full_text_docs = hybrid.search_by_full_text("query", top_k=2, document_ids_filter=["d-1"], score_threshold=0.2)
     assert full_text_docs == ["full-text-doc"]
-    assert "document_id" in vector._client.search.call_args.kwargs["filter"]
+    assert "document_id" in hybrid._client.search.call_args.kwargs["filter"]
 
 
 def test_create_collection_cache_and_existing_collection(milvus_module, monkeypatch: pytest.MonkeyPatch):
@@ -368,12 +367,7 @@ def test_create_collection_cache_and_existing_collection(milvus_module, monkeypa
     monkeypatch.setattr(milvus_module.redis_client, "lock", MagicMock(return_value=lock))
     monkeypatch.setattr(milvus_module.redis_client, "set", MagicMock())
 
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._collection_name = "collection_1"
-    vector._consistency_level = "Session"
-    vector._client_config = _config(milvus_module)
-    vector._hybrid_search_enabled = False
-    vector._client = MagicMock()
+    vector = _vector(milvus_module)
 
     monkeypatch.setattr(milvus_module.redis_client, "get", MagicMock(return_value=1))
     vector.create_collection([[0.1, 0.2]], metadatas=[{"doc_id": "1"}], index_params={"index_type": "HNSW"})
@@ -393,15 +387,8 @@ def test_create_collection_builds_schema_and_indexes(milvus_module, monkeypatch:
     monkeypatch.setattr(milvus_module.redis_client, "get", MagicMock(return_value=None))
     monkeypatch.setattr(milvus_module.redis_client, "set", MagicMock())
 
-    vector = milvus_module.MilvusVector.__new__(milvus_module.MilvusVector)
-    vector._collection_name = "collection_1"
-    vector._consistency_level = "Session"
-    vector._client = MagicMock()
-    vector._client.has_collection.return_value = False
-    vector._load_collection_fields = MagicMock()
-
-    vector._client_config = _config(milvus_module, analyzer_params='{"tokenizer":"standard"}')
-    vector._hybrid_search_enabled = True
+    vector = _vector(milvus_module, enable_hybrid_search=True, analyzer_params='{"tokenizer":"standard"}')
+    assert vector._hybrid_search_enabled is True
     vector.create_collection(
         embeddings=[[0.1, 0.2]],
         metadatas=[{"doc_id": "1"}],
@@ -417,6 +404,7 @@ def test_create_collection_builds_schema_and_indexes(milvus_module, monkeypatch:
     assert len(schema.functions) == 1
     assert len(index_params_obj.indexes) == 2
     assert call_kwargs["consistency_level"] == "Session"
+    assert vector.field_exists(milvus_module.Field.SPARSE_VECTOR)
 
 
 def test_factory_initializes_milvus_vector(milvus_module, monkeypatch: pytest.MonkeyPatch):

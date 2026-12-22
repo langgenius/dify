@@ -1,18 +1,17 @@
 from collections.abc import Callable
 from functools import wraps
-from uuid import UUID
 
 from flask import current_app, request
 from flask_login import user_logged_in
 from pydantic import BaseModel
-from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from libs.login import current_user
 from models.account import Tenant
-from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
+from models.enums import DEFAULT_END_USER_SESSION_ID
 from models.model import EndUser
+from repositories.plugin_end_user_repository import resolve_plugin_end_user_in_session
 
 
 class TenantUserPayload(BaseModel):
@@ -20,98 +19,31 @@ class TenantUserPayload(BaseModel):
     user_id: str
 
 
-def get_user(tenant_id: str, user_id: str | None) -> EndUser:
-    """
-    Get current user.
+def get_user(
+    tenant_id: str,
+    user_id: str | None,
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> EndUser:
+    """Resolve an untrusted plugin user id within the caller's tenant.
 
-    NOTE: user_id is not trusted, it could be maliciously set to any value.
-    As a result, it could only be considered as an end user id. Even when a
-    concrete end-user ID is supplied, lookups must stay tenant-scoped so one
-    tenant cannot bind another tenant's user record into the plugin request
-    context.
+    The legacy plugin wrapper requires a committed, detached EndUser model.
+    Shared persistence resolution treats the id only as an end user; failures
+    continue to surface as ValueError("user not found").
     """
-    if not user_id:
-        user_id = DEFAULT_END_USER_SESSION_ID
-    is_anonymous = user_id == DEFAULT_END_USER_SESSION_ID
+    maker = session_maker or session_factory.get_session_maker()
     try:
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            user_model = None
-
-            if is_anonymous:
-                user_model = session.scalar(
-                    select(EndUser)
-                    .where(
-                        EndUser.session_id == user_id,
-                        EndUser.tenant_id == tenant_id,
-                    )
-                    .limit(1)
-                )
-            else:
-                # Try id first (preserves the original "explicit end-user
-                # id → that specific user" semantics for callers that pass
-                # a known EndUser.id). Fall back to session_id so daemon-
-                # supplied session UUIDs dedup against the row created on
-                # the first Reverse Invocation call — without this, an
-                # id-only lookup never matched (create writes user_id to
-                # session_id, id is auto-generated) and a fresh EndUser
-                # was created per call, breaking multi-turn chat
-                # continuation (see #36736).
-                if _is_uuid(user_id):
-                    user_model = session.scalar(
-                        select(EndUser)
-                        .where(
-                            EndUser.id == user_id,
-                            EndUser.tenant_id == tenant_id,
-                        )
-                        .limit(1)
-                    )
-                if user_model is None:
-                    user_model = session.scalar(
-                        select(EndUser)
-                        .where(
-                            EndUser.session_id == user_id,
-                            EndUser.tenant_id == tenant_id,
-                        )
-                        .limit(1)
-                    )
-
-            if not user_model:
-                user_model = EndUser(
-                    tenant_id=tenant_id,
-                    type=EndUserType.SERVICE_API,
-                    _is_anonymous=is_anonymous,
-                    session_id=user_id,
-                )
-                session.add(user_model)
-                session.flush()
-                session.refresh(user_model)
-
-    except Exception as e:
-        raise ValueError("user not found") from e
-
-    return user_model
+        with maker.begin() as session:
+            return resolve_plugin_end_user_in_session(session, tenant_id=tenant_id, user_id=user_id)
+    except Exception as exc:
+        raise ValueError("user not found") from exc
 
 
-def _is_uuid(value: str) -> bool:
-    try:
-        UUID(value)
-    except ValueError:
-        return False
-    return True
-
-
-def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
-    """Inject the request's tenant and end user into the wrapped plugin view.
-
-    Precondition: the request JSON carries ``tenant_id`` and optionally ``user_id``.
-    Postcondition: the view receives ``tenant_model`` (detached, fully loaded) and
-    ``user_model``. Both lookups use short sessions that are closed before the view
-    runs, so the view starts with no open transaction from this decorator; plugin
-    views may stream for a long time.
-    Failure: raises ``pydantic.ValidationError`` for a malformed payload, and
-    ``ValueError`` when ``tenant_id`` is empty or the tenant does not exist.
-    """
-
+def get_user_tenant[**P, R](
+    view_func: Callable[P, R],
+    *,
+    session_maker: sessionmaker[Session] | None = None,
+) -> Callable[P, R]:
     @wraps(view_func)
     def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
         payload = TenantUserPayload.model_validate(request.get_json(silent=True) or {})
@@ -125,7 +57,8 @@ def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
         if not user_id:
             user_id = DEFAULT_END_USER_SESSION_ID
 
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
+        maker = session_maker or session_factory.get_session_maker()
+        with maker() as session:
             tenant_model = session.get(Tenant, tenant_id)
 
         if not tenant_model:
@@ -133,7 +66,7 @@ def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
 
         kwargs["tenant_model"] = tenant_model
 
-        user = get_user(tenant_id, user_id)
+        user = get_user(tenant_id, user_id, session_maker=maker)
         kwargs["user_model"] = user
 
         current_app.login_manager._update_request_context_with_user(user)  # type: ignore

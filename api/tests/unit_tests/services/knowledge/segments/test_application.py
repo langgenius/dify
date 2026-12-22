@@ -10,8 +10,10 @@ from machinery.context import RequestContext
 from services.knowledge.dataset_access import (
     AccessibleDataset,
     DatasetAccess,
+    DatasetAccessDeniedError,
     DatasetAccessRecord,
     DatasetAccessSnapshot,
+    DatasetNotFoundError,
 )
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.entities.segments import SegmentFileAccess, SegmentReadSnapshot, SegmentUpdateArgs
@@ -24,9 +26,11 @@ from services.knowledge.segments.application import (
     SegmentDocumentDisabledError,
     SegmentDocumentIndexingError,
     SegmentDocumentNotCompletedError,
+    SegmentImportExecutionError,
     SegmentIndex,
     SegmentIndexingState,
     SegmentMutationService,
+    SegmentPermissionDeniedError,
     SegmentPresenter,
     SegmentScopeReader,
     SegmentStore,
@@ -35,6 +39,7 @@ from services.knowledge.segments.application import (
 from services.knowledge.segments.contracts import (
     ChildChunkListFilter,
     ChildChunkPage,
+    SegmentBatchImport,
     SegmentDatasetRecord,
     SegmentDetail,
     SegmentDocumentMutationBusyError,
@@ -386,7 +391,7 @@ def test_batch_import_uses_scoped_upload_and_current_dispatch_contract(fixture: 
         actor_id="account-1",
     )
     fixture.access.check_access.assert_called_once_with(_context(), _access_snapshot())
-    fixture.indexing_state.set_batch_waiting.assert_called_once_with("job-1")
+    fixture.indexing_state.set_batch_waiting.assert_called_once_with("job-1", _document().ref.dataset)
     fixture.dispatcher.dispatch.assert_called_once_with(
         job_id="job-1",
         upload_file_id="file-1",
@@ -397,11 +402,35 @@ def test_batch_import_uses_scoped_upload_and_current_dispatch_contract(fixture: 
     )
 
 
-def test_unknown_batch_import_status_is_distinct(fixture: _Fixture) -> None:
+@pytest.mark.parametrize("dataset_id", [None, "dataset-1"], ids=["no-owner-in-workspace", "expired-status"])
+def test_unknown_batch_import_status_is_distinct(fixture: _Fixture, dataset_id: str | None) -> None:
+    fixture.indexing_state.get_batch_dataset_id.return_value = dataset_id
     fixture.indexing_state.get_batch_status.return_value = None
 
     with pytest.raises(SegmentBatchImportNotFoundError):
-        fixture.service.get_batch_import_status("missing")
+        fixture.service.get_batch_import_status(_context(), "missing")
+
+    fixture.indexing_state.get_batch_dataset_id.assert_called_once_with("workspace-1", "missing")
+    if dataset_id is None:
+        fixture.indexing_state.get_batch_status.assert_not_called()
+
+
+def test_batch_import_status_rechecks_read_access_on_each_poll(fixture: _Fixture) -> None:
+    context = _context()
+    fixture.indexing_state.get_batch_dataset_id.return_value = "dataset-1"
+    report = SegmentBatchImport("job-1", "completed")
+    fixture.indexing_state.get_batch_status.return_value = report
+    assert fixture.service.get_batch_import_status(context, "job-1") == report
+    fixture.access.require_accessible.assert_called_once_with(context, "dataset-1")
+
+    fixture.access.require_accessible.side_effect = DatasetAccessDeniedError()
+    with pytest.raises(SegmentPermissionDeniedError):
+        fixture.service.get_batch_import_status(context, "job-1")
+
+    fixture.access.require_accessible.side_effect = DatasetNotFoundError()
+    with pytest.raises(SegmentBatchImportNotFoundError):
+        fixture.service.get_batch_import_status(context, "job-1")
+    fixture.indexing_state.get_batch_status.assert_called_once_with("job-1")
 
 
 def test_list_child_chunks_uses_owner_scope_without_actor(fixture: _Fixture) -> None:
@@ -653,12 +682,47 @@ def test_lock_busy_raised_inside_a_held_lock_is_not_mistaken_for_acquisition(fix
 
 
 def test_batch_import_keeps_the_long_background_wait_for_the_document_lock(fixture: _Fixture) -> None:
-    fixture.service.import_segments(_document().ref, actor_id="account-1", values=[{"content": "imported"}])
+    fixture.service.import_segments(_document().ref, actor_id="account-1", lines=["content\n", "imported\n"])
 
     fixture.indexing_state.lock.assert_called_once_with(
         document_index_lock_name("document-1"), timeout=600, blocking_timeout=600
     )
     fixture.store.create_segments.assert_called_once()
+
+
+def test_csv_import_reports_missing_qa_columns_and_answers(fixture: _Fixture) -> None:
+    document = replace(_document(), doc_form="qa_model")
+    fixture.scopes.get_segment_scope.return_value = _scope(document=document)
+    missing = fixture.service.import_segments(document.ref, actor_id="account-1", lines=["question\n", "Hello?\n"])
+    assert (missing.success_count, missing.failed_count) == (0, 1)
+    assert missing.errors[0].row == 1
+    assert "answer" in missing.errors[0].message
+    fixture.store.create_segments.assert_not_called()
+
+    mixed = fixture.service.import_segments(
+        document.ref,
+        actor_id="account-1",
+        lines=[" \t\n", "问题,答案\n", "Hello?,Hi\n", "\n", "Missing?\n", "NUL?,a\x00b\n"],
+    )
+    assert (mixed.success_count, mixed.failed_count) == (1, 2)
+    assert [issue.row for issue in mixed.errors] == [5, 6]
+    assert "NUL" in mixed.errors[1].message
+    assert "Answer" in mixed.errors[0].message
+    records = fixture.store.create_segments.call_args.args[1]
+    assert [(record.content, record.answer) for record in records] == [("Hello?", "Hi")]
+
+
+def test_csv_import_reports_rows_saved_before_an_indexing_failure(fixture: _Fixture) -> None:
+    fixture.index.create_many.side_effect = RuntimeError("provider internal error")
+    with pytest.raises(SegmentImportExecutionError) as raised:
+        fixture.service.import_segments(_document().ref, actor_id="account-1", lines=["content\n", "valid\n", '""\n'])
+
+    result = raised.value.result
+    assert (result.success_count, result.failed_count) == (0, 2)
+    assert result.errors[0].row == 3
+    assert result.errors[-1].message == "Valid rows were saved but could not be indexed (1)."
+    fixture.store.create_segments.assert_called_once()
+    fixture.store.set_segments.assert_called_once()
 
 
 def test_recording_a_segment_index_failure_bypasses_the_document_state_gate(fixture: _Fixture) -> None:
