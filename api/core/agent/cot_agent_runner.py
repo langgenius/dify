@@ -350,22 +350,28 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             return answer, ToolInvokeMeta.error_instance(answer)
 
         if isinstance(tool_call_args, str):
-            with contextlib.suppress(json.JSONDecodeError):
-                tool_call_args = json.loads(tool_call_args)
+            with contextlib.suppress(json.JSONDecodeError, RecursionError):
+                parsed_args = json.loads(tool_call_args)
+                if isinstance(parsed_args, dict):
+                    tool_call_args = parsed_args
 
         # invoke tool
-        with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
-            tool_invoke_response, message_files, tool_invoke_meta = ToolEngine.agent_invoke(
-                session=session,
-                tool=tool_instance,
-                tool_parameters=tool_call_args,
-                user_id=self.user_id,
-                tenant_id=self.tenant_id,
-                message=self.message,
-                invoke_from=self.application_generate_entity.invoke_from,
-                agent_tool_callback=self.agent_callback,
-                trace_scope=trace_scope,
-            )
+        try:
+            with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
+                tool_invoke_response, message_files, tool_invoke_meta = ToolEngine.agent_invoke(
+                    session=session,
+                    tool=tool_instance,
+                    tool_parameters=tool_call_args,
+                    user_id=self.user_id,
+                    tenant_id=self.tenant_id,
+                    message=self.message,
+                    invoke_from=self.application_generate_entity.invoke_from,
+                    agent_tool_callback=self.agent_callback,
+                    trace_scope=trace_scope,
+                )
+        except ValueError as e:
+            answer = str(e)
+            return answer, ToolInvokeMeta.error_instance(answer)
         session.commit()
         session.close()
 
