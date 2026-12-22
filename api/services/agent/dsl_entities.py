@@ -216,11 +216,17 @@ _SECRET_NAMES: Final = (
     "credential", "secret", "password", "apikey", "authorization",
     "accesstoken", "refreshtoken", "authtoken", "bearertoken",
 )  # fmt: skip
+# Model and paging settings named after a token that is no secret.
+_PLAIN_TOKENS: Final = frozenset({
+    "bostoken", "eostoken", "maxtoken", "mintoken", "nextpagetoken", "padtoken", "pagetoken", "stoptoken", "unktoken",
+})  # fmt: skip
 
 
 def is_sensitive_name(key: str) -> bool:
     name = key.lower().replace("-", "").replace("_", "")
-    # Every "..._token" is taken for a secret; a count is "..._tokens".
+    if name in _PLAIN_TOKENS:
+        return False
+    # Every other "..._token" is taken for a secret; a count is "..._tokens".
     return name.endswith("token") or any(part in name for part in _SECRET_NAMES) or key.lower().endswith("file_id")
 
 

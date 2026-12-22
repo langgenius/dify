@@ -20,7 +20,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, Protocol, override
 
-from services.agent.dsl_entities import is_sensitive_name, strip_sensitive_values
+from services.agent.dsl_entities import strip_sensitive_values
 from services.workflow.kept_values import keep_hidden, match_items
 
 type Settings = Mapping[str, Any]
@@ -82,21 +82,18 @@ class _Parameters(_Rule):
 
     @override
     def unconnected(self, saved: Any, sent: Any, path: str) -> Iterator[str]:
-        """The parameters with a secret of an edited list: its entries have no name to give the secret back by."""
-        if not isinstance(saved, Mapping) or not isinstance(sent, Mapping):
-            return
-        for name in saved.keys() & sent.keys():
-            had_secret = self.show(saved[name]) != saved[name]
-            if had_secret and sent[name] != saved[name] and _has_blank_secret(sent[name]):
-                yield f"{path}.{name}"
+        """The parameters with an edited list that held a secret: its entries have no name to give it back by."""
+        if isinstance(saved, Mapping) and isinstance(sent, Mapping):
+            names = sorted(saved.keys() & sent.keys())
+            yield from (f"{path}.{name}" for name in names if _loses_secret(saved[name], sent[name]))
 
 
-def _has_blank_secret(value: Any) -> bool:
-    if isinstance(value, list):
-        return any(_has_blank_secret(item) for item in value)
-    if not isinstance(value, Mapping):
+def _loses_secret(saved: Any, sent: Any) -> bool:
+    if isinstance(saved, Mapping) and isinstance(sent, Mapping):
+        return any(_loses_secret(saved[name], sent[name]) for name in saved.keys() & sent.keys())
+    if not isinstance(saved, list) or not isinstance(sent, list) or not sent:
         return False
-    return any((is_sensitive_name(key) and item is None) or _has_blank_secret(item) for key, item in value.items())
+    return sent != saved and strip_sensitive_values(saved) != saved
 
 
 def _with_blanks(saved: Any, shown: Any, sent: Any) -> Any:

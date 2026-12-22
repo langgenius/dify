@@ -26,7 +26,7 @@ Use this path when the app already exists. It reuses the four phases.
    difyctl restore console_app version --app-id <app_id> --version-id <version_id> --json
    ```
 
-   For an Agent, read `draft_is_live` in `difyctl describe roster_agent --app-id <app_id>`. When it is false, the draft has changes that are not live: tell the human. Its versions can only be compared and restored in Dify.
+   For an Agent, read `draft_is_live` in `difyctl describe roster_agent --app-id <app_id>`. When it is false, the draft may have changes that are not live: tell the human. Its versions can only be compared and restored in Dify.
 
 3. Export the draft twice: `before/` stays untouched, so you can go back to it, and `app/` is the one you edit. If you already have `app/` from building it, export only `before/` and check `app/`: with `valid: true` and an empty `changes` it is up to date; otherwise export into a new folder.
 
@@ -41,4 +41,4 @@ Use this path when the app already exists. It reuses the four phases.
 7. Plan only what changes, in slices as usual, and build as in [build.md](build.md).
 8. At the end, run every old case again, and prove that nothing else changed: export into a new `after/` and run `diff -r before after`. Don't compare with `app/`: an export writes out every default. Then hand over as usual.
 
-To undo the change before publishing, import `before/`. It holds no accounts, secret values or approvals: what your change took from a tool or an Agent does not come back with it. Read the warnings, and tell the human what to connect again. To undo it after publishing a Workflow or Chatflow, restore the old live version and publish again, with the human's yes. For an Agent, import `before/` and publish that, if `draft_is_live` was true when you exported it.
+To undo the change before publishing, import `before/`. It holds no accounts, secret values or approvals: what your change took from a tool or an Agent does not come back with it. Read the warnings, and tell the human what to connect again. To undo it after publishing a Workflow or Chatflow, restore the old live version and publish again, with the human's yes. For an Agent, import `before/`, have the human connect again what it lost, test it, and publish that, if `draft_is_live` was true when you exported it.

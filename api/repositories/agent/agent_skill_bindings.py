@@ -5,7 +5,8 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from models.agent import Agent
+from models.agent import Agent, AgentConfigSnapshot
+from models.agent_config_entities import AgentSoulConfig
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection, WorkspaceSkillSource
@@ -72,6 +73,19 @@ def read_workspace_skill_sources(
         )
         for skill, version, file, priority in session.execute(statement)
     )
+
+
+def exported_shared_skill_names(session: Session, *, agent: Agent, snapshot: AgentConfigSnapshot) -> list[str]:
+    """The shared skills an export of ``snapshot`` shows, in order: published ones, by published name, without those
+    that share a name with a skill of the Agent's own."""
+    selection = WorkspaceSkillSelection(
+        tenant_id=agent.tenant_id, agent_id=agent.id, include_draft=False, config_snapshot_id=snapshot.id
+    )
+    soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+    own = {skill.name for skill in soul.config_skills if not skill.is_missing}
+    sources = sorted(read_workspace_skill_sources(session, selection), key=lambda source: source.priority)
+    names = [(source.published or source.current).name for source in sources]
+    return [name for name in names if name not in own]
 
 
 def agent_bindings_are_published(session: Session, *, agent: Agent, snapshot_id: str) -> bool:

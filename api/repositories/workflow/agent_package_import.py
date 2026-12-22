@@ -38,7 +38,8 @@ from repositories.agent.agent_package_resources import load_package_soul_facts
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import (
-    read_package_workspace_skills,
+    copy_agent_bindings,
+    exported_shared_skill_names,
     restore_package_workspace_skill_bindings,
 )
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -216,8 +217,9 @@ def _update_workflow_only_agent(
     Preconditions: ``agent`` is the step's active workflow-only Agent, locked in ``session``; ``binding`` is the
     step's draft binding. Postconditions: the Agent keeps its id, binding, home and history. Changed metadata is
     written onto it. Unchanged settings and shared skills make no new version and return the current snapshot;
-    otherwise a new version is staged, the Agent's normal draft moves onto it and its shared skills are bound
-    again. Returns the snapshot the step uses and the shared skills the workspace no longer has.
+    otherwise a new version is staged and the Agent's normal draft moves onto it. Unchanged shared skills stay bound
+    by id, whatever they are called now; other ones are bound by name. Returns the snapshot the step uses and the
+    shared skills the workspace no longer has.
     """
     tenant_id = agent.tenant_id
     current = find_agent_snapshot(
@@ -229,11 +231,8 @@ def _update_workflow_only_agent(
         agent.name, agent.description, agent.role = item.metadata.name, item.metadata.description, item.metadata.role
         agent.icon_type = _agent_icon_type(item.metadata.icon_type)
         agent.icon, agent.icon_background = item.metadata.icon, item.metadata.icon_background
-    shared = read_package_workspace_skills(
-        session, tenant_id=tenant_id, agent_id=agent.id, snapshot_id=current.id, include_draft=False
-    )
-    sent_shared = sorted(item.workspace_skills, key=lambda skill: skill.priority)
-    same_shared = [skill.name for skill in shared] == [skill.name for skill in sent_shared]
+    sent_shared = [skill.name for skill in sorted(item.workspace_skills, key=lambda skill: skill.priority)]
+    same_shared = sent_shared == exported_shared_skill_names(session, agent=agent, snapshot=current)
     if same_shared and AgentSoulConfig.model_validate(current.config_snapshot_dict) == item.soul:
         return current, ()
     version = save_agent_version(
@@ -257,6 +256,17 @@ def _update_workflow_only_agent(
         rebase_workflow_only_normal_draft(
             session=session, tenant_id=tenant_id, agent=agent, draft=draft, snapshot=version, updated_by=account_id
         )
+    if same_shared:
+        copy_agent_bindings(
+            session,
+            tenant_id=tenant_id,
+            source_agent_id=agent.id,
+            source_snapshot_id=current.id,
+            target_agent_id=agent.id,
+            target_snapshot_id=version.id,
+            user_id=account_id,
+        )
+        return version, ()
     session.execute(
         delete(AgentSkillBinding).where(
             AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.agent_id == agent.id

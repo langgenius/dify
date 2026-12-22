@@ -224,6 +224,12 @@ def test_a_renamed_agent_keeps_the_folder_name_the_sent_folder_used() -> None:
     renamed = folder_of_package(zip_folder(members), like=_document(sent[APP_FILE]))
     fresh = folder_of_package(zip_folder(members))
 
+    unfinished = _document(sent[APP_FILE])
+    workflow = unfinished["workflow"]
+    assert isinstance(workflow, dict)
+    for node in workflow["graph"]["nodes"]:
+        node["data"].pop("version", None)
+    assert folder_of_package(zip_folder(members), like=unfinished) == renamed
     assert "agents/helper/files/guide.txt" in renamed
     assert "agents/refund-desk/files/guide.txt" in fresh
 

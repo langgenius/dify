@@ -1828,6 +1828,43 @@ class TestInPlaceUpdateCases:
 
     @staticmethod
     @pytest.mark.usefixtures("retired")
+    def test_a_shared_skill_renamed_since_it_was_published_stays_with_its_agent(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    ) -> None:
+        binding = _bindings_by_node(sqlite_session, app_id)["node-1"]
+        skill = sqlite_session.scalars(select(Skill).where(Skill.name == "workspace")).one()
+        version = sqlite_session.get_one(SkillVersion, skill.latest_published_version_id)
+        version.manifest = version.manifest.model_copy(update={"name": "tone"})
+        archive = _tool_file(sqlite_session, storage, "tools/tone.zip", _skill("tone", "Tone"))
+        sqlite_session.flush()
+        version.archive_tool_file_id = archive.id
+        sqlite_session.add(
+            AgentSkillBindingSnapshot(
+                tenant_id="tenant-1",
+                agent_id=binding.agent_id,
+                config_snapshot_id=binding.current_snapshot_id,
+                skill_id=skill.id,
+                priority=0,
+                created_by="account-1",
+            )
+        )
+        sqlite_session.commit()
+        folder = _export_folder(sqlite_session, storage, app_id)
+        assert "agents/inline-1/workspace_skills/tone/SKILL.md" in folder
+        skill.name = "renamed"
+        binding_before = binding.current_snapshot_id
+        sqlite_session.commit()
+
+        result = _save_in_place(sqlite_session, _edited(folder, _set_prompt("Answer in French.")), app_id)
+
+        assert result.status == ImportStatus.COMPLETED, (result.error, result.warnings)
+        saved = _bindings_by_node(sqlite_session, app_id)["node-1"].current_snapshot_id
+        now = select(AgentSkillBindingSnapshot.skill_id).where(AgentSkillBindingSnapshot.config_snapshot_id == saved)
+        assert saved != binding_before
+        assert sqlite_session.scalars(now).all() == [skill.id]
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
     def test_an_unchanged_folder_stores_nothing_and_makes_no_version(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str
     ) -> None:

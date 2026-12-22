@@ -1,4 +1,5 @@
 import io
+import json
 import zipfile
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from services.app.package_folder import (
     ChangeKind,
     FolderChange,
     FolderProblem,
+    FolderRefusedError,
     complete_folder,
     dump_yaml,
     folder_changes,
@@ -1260,3 +1262,59 @@ def test_shared_skills_left_out_are_kept_with_their_files_and_an_empty_list_drop
     assert yaml.safe_load(completed[APP_FILE])["agent_packages"]["helper"]["workspace_skills"] == (
         listed if kept else []
     )
+
+
+def _shared(name: str, priority: int) -> dict[str, object]:
+    return {"name": name, "display_name": name, "description": "Shared", "priority": priority}
+
+
+@pytest.mark.parametrize(
+    ("own_skill", "priorities", "reason"),
+    [
+        ("house-style", (0, 1), "'house-style' is also the name of a skill shared with this Agent; use another"),
+        ("research", (0, 0), "each entry in workspace_skills needs a priority of its own"),
+    ],
+)
+def test_shared_skills_that_cannot_be_saved_are_a_problem_of_the_check(
+    own_skill: str, priorities: tuple[int, int], reason: str
+) -> None:
+    document = yaml.safe_load(_app_yaml())
+    package = document["agent_packages"]["helper"]
+    package["workspace_skills"] = [_shared("house-style", priorities[0]), _shared("tone", priorities[1])]
+    package["soul"]["config_skills"] = [{"name": own_skill}]
+    folder = {
+        APP_FILE: dump_yaml(document),
+        f"agents/helper/skills/{own_skill}/SKILL.md": _SKILL_MD,
+        "agents/helper/workspace_skills/house-style/SKILL.md": _SKILL_MD,
+        "agents/helper/workspace_skills/tone/SKILL.md": _SKILL_MD,
+    }
+
+    with pytest.raises(FolderRefusedError) as refused:
+        package_of_folder(folder)
+
+    assert any(reason in problem.message for problem in refused.value.problems)
+
+
+def test_steps_that_shared_an_agent_both_keep_its_shared_skill_files_when_split() -> None:
+    document = yaml.safe_load(_app_yaml())
+    nodes = document["workflow"]["graph"]["nodes"]
+    nodes.append({**nodes[-1], "id": "step-2"})
+    package = document["agent_packages"]["helper"]
+    package["workspace_skills"] = [_shared("tone", 0)]
+    saved = {APP_FILE: dump_yaml(document), "agents/helper/workspace_skills/tone/SKILL.md": b"Be brief"}
+    del package["workspace_skills"]
+    document["agent_packages"] = {"one": package, "two": package}
+    for node, ref in zip(nodes[-2:], ("one", "two"), strict=True):
+        node["data"] = {**node["data"], "agent_binding": {"binding_type": "inline_agent", "package_ref": ref}}
+
+    completed = with_hidden_agent_settings({APP_FILE: _plain_yaml(document)}, saved)
+
+    assert {path for path in completed if path != APP_FILE} == {
+        "agents/one/workspace_skills/tone/SKILL.md",
+        "agents/two/workspace_skills/tone/SKILL.md",
+    }
+
+
+def _plain_yaml(document: object) -> bytes:
+    """Without YAML aliases for a value used twice."""
+    return dump_yaml(yaml.safe_load(json.dumps(document)))

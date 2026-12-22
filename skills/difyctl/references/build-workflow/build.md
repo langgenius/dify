@@ -30,7 +30,7 @@ Build this one app; never make copies.
    difyctl import console_app package --app-id <app_id> --files difyctl/<app-slug>/app --json
    ```
 
-   Go on when `saved` is true. Keep editing the same folder; you don't need to export again. When the answer is lost (a timeout, a broken connection), check first: `valid: true` with an empty `changes` means the draft matches your folder.
+   Go on when `saved` is true and you have read its `issues`. It is false when nothing had changed; with `valid: true` you can go on then too. Keep editing the same folder; you don't need to export again. When the answer is lost (a timeout, a broken connection), check first: `valid: true` with an empty `changes` means the draft matches your folder.
 
 For a standalone Agent, test as [agent.md](agent.md) says, then go to step 6.
 

@@ -378,7 +378,10 @@ class _FolderForm:
 
     def names(self, app: Mapping[str, Any], like: Mapping[str, Any] | None) -> dict[str, str]:
         """The folder name of each Agent package; ``like`` keeps those of a folder already sent."""
-        sent = _agent_users(like) if like is not None else {}
+        # A sent step may leave out what makes it an Agent step, so any step that names a package counts.
+        steps = _items(_graph(like).get("nodes")) if like is not None else []
+        named = {_mapping(step).get("id"): _package_ref(_mapping(_mapping(step).get("data"))) for step in steps}
+        sent = {user: ref for user, ref in named.items() if ref is not None}
         keep = {ref: sent[user] for user, ref in _agent_users(app).items() if user in sent}
         return _agent_folder_names(_mapping(app.get(_AGENT_PACKAGES_KEY)), keep=keep)
 
@@ -559,14 +562,14 @@ def _kept_shared_skills(
 ) -> dict[str, bytes]:
     """The saved shared skill files of each Agent that leaves its list of them out, where the Agent has them now."""
     shared = f"{PackageSkillScope.WORKSPACE.folder}/"
-    homes = {
-        f"{form.home(saved_refs[ref])}{shared}": f"{form.home(ref)}{shared}"
+    homes = [
+        (f"{form.home(saved_refs[ref])}{shared}", f"{form.home(ref)}{shared}")
         for ref, package in packages.items()
         if ref in saved_refs and _WORKSPACE_SKILLS_KEY not in _mapping(package)
-    }
+    ]
     return {
         f"{home}{path.removeprefix(saved_home)}": data
-        for saved_home, home in homes.items()
+        for saved_home, home in homes
         for path, data in saved.items()
         if path.startswith(saved_home)
     }
@@ -868,6 +871,14 @@ def _pack_agent(packing: _Packing, *, home: str, where: str, package: dict[str, 
             server_fields=(),
         ),
     }
+    own = {entry.name for entry in listed[PackageSkillScope.AGENT_CONFIG] if entry.present}
+    shared = listed[PackageSkillScope.WORKSPACE]
+    for name in sorted(own & {entry.name for entry in shared}):
+        packing.refuse(APP_FILE, f"{where}: {name!r} is also the name of a skill shared with this Agent; use another")
+    priorities = [canonical(entry.data.get("priority")) for entry in shared]
+    if len(priorities) != len(set(priorities)):
+        packing.refuse(APP_FILE, f"{where}: each entry in {_WORKSPACE_SKILLS_KEY} needs a priority of its own")
+    listed[PackageSkillScope.WORKSPACE] = [entry for entry in shared if entry.name not in own]
     skills: list[RosterAgentPackageSkill] = []
     for scope, entries in listed.items():
         present = packing.children(f"{home}{scope.folder}")

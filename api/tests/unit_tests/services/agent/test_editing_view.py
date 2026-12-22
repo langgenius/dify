@@ -257,6 +257,25 @@ def test_a_secret_parameter_is_hidden_however_it_is_spelled(name: str) -> None:
     assert shown_settings(saved)["model"]["model_settings"] == {name: None}
 
 
+def test_a_kept_secret_beside_an_edited_value_is_not_named() -> None:
+    model = {"plugin_id": "p", "model_provider": "m", "model": "x"}
+    headers = {"authorization": "s3cr3t", "api_key": None, "timeout": 10}
+    saved = {"model": {**model, "model_settings": {"headers": headers}}}
+    edited = {"headers": {"authorization": None, "api_key": None, "timeout": 20}}
+
+    sent = with_hidden_settings(saved, {"model": {**model, "model_settings": edited}})
+
+    assert sent["model"]["model_settings"]["headers"]["authorization"] == "s3cr3t"
+    assert unconnected_settings(saved, sent) == []
+
+
+@pytest.mark.parametrize("name", ["eos_token", "stop_token", "max_token", "next_page_token"])
+def test_a_setting_named_after_a_plain_token_is_shown(name: str) -> None:
+    model = {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {name: "</s>"}}
+
+    assert shown_settings({"model": model})["model"]["model_settings"] == {name: "</s>"}
+
+
 def test_a_count_of_tokens_is_no_secret() -> None:
     saved = {"model": {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {"max_tokens": 9}}}
 
@@ -278,6 +297,7 @@ def test_a_secret_inside_an_edited_parameter_is_kept_and_other_things_left_out_g
     [
         ([{"name": "a", "token": None, "timeout": 10}], []),
         ([{"name": "a", "token": None, "timeout": 20}], ["model.model_settings.endpoints"]),
+        ([{"name": "a", "timeout": 20}], ["model.model_settings.endpoints"]),
         ([], []),
     ],
 )
