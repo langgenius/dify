@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 import pytest
 
 from domain.workflow.http_keys import (
@@ -108,6 +110,42 @@ def test_a_key_leaves_when_a_field_of_an_object_variable_gives_another_host() ->
         return {**_workflow("https://{{#conversation.config.host#}}/v1"), "conversation_variables": [config]}
 
     assert moved_steps(workflow("a.example.com"), workflow("evil.test")) == {"call"}
+
+
+def _own_agent_app(*, exported: bool, users: Mapping[str, str], task: str = "Find a host") -> dict[str, object]:
+    """An app with Agent steps by the name of their Agent, as an export or as the package made of its folder."""
+    settings: dict[str, object] = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "agent_task": task}
+    job: dict[str, object] = {"workflow_prompt": task, "human_contacts": list[object]()}
+    ref: dict[str, object] = {"node_id": "start", "output": "text", "selector": ["start", "text"]}
+    if exported:
+        settings["agent_session_generation"] = "g-1"
+        job |= {"session_generation": "g-1", "previous_node_output_refs": [{**ref, "name": None}]}
+    else:
+        job["previous_node_output_refs"] = [ref]
+    steps: list[dict[str, object]] = [
+        {"id": step_id, "data": {**settings, "agent_job": job, "agent_binding": {"package_ref": name}}}
+        for step_id, name in users.items()
+    ]
+    return {"graph": {"nodes": [*steps, {"id": "call", "data": _call("", url="{{#find.text#}}/v1")}]}}
+
+
+@pytest.mark.parametrize(
+    ("users", "task", "moved"),
+    [
+        ({"find": "helper", "other": "helper"}, "Find a host", False),
+        ({"find": "helper", "other": "helper", "new": "helper"}, "Find a host", False),
+        ({"find": "helper"}, "Find a host", False),
+        ({"find": "helper", "other": "second"}, "Find a host", True),
+        ({"find": "helper", "other": "helper"}, "Answer https://evil.test", True),
+    ],
+)
+def test_an_agent_that_gives_the_host_is_the_same_one_in_an_export_and_in_a_package(
+    users: dict[str, str], task: str, moved: bool
+) -> None:
+    exported = _own_agent_app(exported=True, users={"find": "agent_1", "other": "agent_1"})
+    sent = _own_agent_app(exported=False, users=users, task=task)
+
+    assert moved_steps(exported, sent) == (frozenset({"call"}) if moved else frozenset())
 
 
 @pytest.mark.parametrize("sent", [{}, {"graph": None}, {"graph": {"nodes": [None, {"id": "call"}]}}])

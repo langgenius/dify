@@ -47,6 +47,8 @@ class PreparedGraph:
 
     sent: JsonMapping
     shown: JsonMapping
+    saved: "_Drawing"
+    owners: Mapping[str, str | None]
     steps: Sequence[PreparedStep]
     schema: StepSchema
 
@@ -57,14 +59,13 @@ class PreparedGraph:
 
     def completed(self, tool_defaults: Mapping[str, ToolDefaults]) -> dict[str, Any]:
         """The whole graph. ``tool_defaults`` has the defaults of the tools ``tool_steps`` call, by step id."""
-        saved = _saved_drawing(self.shown)
-        owners = read_scopes(self.sent["nodes"]).owners
+        saved = self.saved
         nodes = [copy.deepcopy(step.with_tool_defaults(tool_defaults.get(step.node["id"], {}))) for step in self.steps]
         kinds = {node["id"]: kind for node in nodes if (kind := CONTAINERS.get(_type_of(node)))}
         nodes = [
             node
             if same_value(node, saved.nodes.get(node["id"]))
-            else _marked_inside(node, owners.get(node["id"]), kinds)
+            else _marked_inside(node, self.owners.get(node["id"]), kinds)
             for node in nodes
         ]
         drawing = _with_container_starts(_Drawing.of(nodes, copy.deepcopy(self.sent.get("edges") or [])), saved)
@@ -88,7 +89,8 @@ def prepare_graph(
 
     ``saved_keys`` are the API keys the saved steps hold, by step id. Precondition: ``sent`` is well formed.
     """
-    saved, owners = _saved_drawing(shown), read_scopes(sent["nodes"]).owners
+    saved = _Drawing.of(readable_steps(shown), readable_connections(shown))
+    owners = read_scopes(sent["nodes"]).owners
     edits = (
         StepEdit(
             node,
@@ -98,7 +100,7 @@ def prepare_graph(
         )
         for node in sent["nodes"]
     )
-    return PreparedGraph(sent, shown, [edit.prepare(schema) for edit in edits], schema)
+    return PreparedGraph(sent, shown, saved, owners, [edit.prepare(schema) for edit in edits], schema)
 
 
 def kept_settings(
@@ -165,10 +167,6 @@ class _Drawing:
     def is_entry_of(self, step_id: str, container_id: str, kind: Container) -> bool:
         node = self.nodes.get(step_id)
         return node is not None and _type_of(node) == kind.start_type and self.owners.get(step_id) == container_id
-
-
-def _saved_drawing(shown: JsonMapping) -> _Drawing:
-    return _Drawing.of(readable_steps(shown), readable_connections(shown))
 
 
 def _type_of(node: Mapping[str, Any]) -> str:

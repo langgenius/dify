@@ -33,7 +33,6 @@ from uuid import uuid4
 import yaml
 from pydantic import BaseModel, ValidationError
 
-from domain.app_folder.agent_job import with_settings_once
 from domain.app_folder.agents import (
     with_agent_settings,
     with_new_cli_tool_ids,
@@ -56,6 +55,7 @@ from domain.app_folder.document import (
     package_ref,
 )
 from domain.app_folder.forms import AGENTS_DIR, STANDALONE_AGENT_FORM, WORKFLOW_FORM, AppForm, form_of
+from domain.workflow.agent_job import session_generations, with_settings_once, without_session_generations
 from domain.workflow.agent_node import AGENT_NODE_KIND, AGENT_NODE_VERSION, AGENT_PACKAGE_REF_KEY
 from libs.archive_writer import ArchiveEntry, ArchivePathError, StrictPathPolicy
 from libs.canonical_json import canonical
@@ -101,8 +101,6 @@ _USES_AN_AGENT: Final = (
     f"a step uses one with type agent, version {AGENT_NODE_VERSION!r}, agent_node_kind {AGENT_NODE_KIND} "
     "and the Agent's name in agent_binding.package_ref"
 )
-_NODE_SESSION_GENERATION_KEY: Final = "agent_session_generation"
-_JOB_SESSION_GENERATION_KEY: Final = "session_generation"
 _IS_MISSING_KEY: Final = "is_missing"
 _FILE_ID_KEY: Final = "file_id"
 _ICON_KEY: Final = "icon"
@@ -210,24 +208,6 @@ def _segment(name: object) -> str | None:
     if any(char in "/\\" or ord(char) < 0x20 for char in name):
         return None
     return unicodedata.normalize("NFC", name)
-
-
-def _session_generations(data: Mapping[str, Any]) -> list[str]:
-    """The server-made session generation fields a step carries."""
-    on_node = [_NODE_SESSION_GENERATION_KEY] if _NODE_SESSION_GENERATION_KEY in data else []
-    on_job = (
-        [f"{_AGENT_JOB_KEY}.{_JOB_SESSION_GENERATION_KEY}"]
-        if _JOB_SESSION_GENERATION_KEY in mapping(data.get(_AGENT_JOB_KEY))
-        else []
-    )
-    return [*on_node, *on_job]
-
-
-def _drop_session_generations(data: dict[str, Any]) -> None:
-    data.pop(_NODE_SESSION_GENERATION_KEY, None)
-    job = data.get(_AGENT_JOB_KEY)
-    if isinstance(job, dict):
-        job.pop(_JOB_SESSION_GENERATION_KEY, None)
 
 
 def _implied_file_fields(name: str) -> dict[str, str]:
@@ -415,7 +395,9 @@ def unpacked_folder(package: bytes, *, like: AppFolder | None = None) -> AppFold
             if icon.id in icon_ids
         }
     for _, data in packed.agent_steps():
-        _drop_session_generations(data)
+        shown = without_session_generations(data)
+        data.clear()
+        data.update(shown)
         ref = package_ref(data)
         if ref is not None:
             data[_AGENT_BINDING_KEY][AGENT_PACKAGE_REF_KEY] = names[ref]
@@ -676,7 +658,7 @@ def _app_problems(folder: AppFolder) -> list[FolderProblem]:
         *(
             FolderProblem(APP_FILE, f"step {node_id!r} sets {name}, which the server makes")
             for node_id, data in folder.agent_steps()
-            for name in _session_generations(data)
+            for name in session_generations(data)
         ),
     ]
 

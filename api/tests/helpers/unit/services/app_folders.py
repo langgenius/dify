@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 
 from domain.app_folder import agents, comparison
-from domain.app_folder.agent_job import with_settings_in_job
 from domain.app_folder.document import FolderProblem, JsonMapping
 from domain.app_folder.graph import prepare_graph
+from domain.workflow.agent_job import with_settings_in_job
 from services.agent.editing_view import unconnected_settings
 from services.app import package_folder
 from services.app.package_folder import Folder, PackedFolder, folder_files, read_folder
@@ -56,7 +56,3 @@ def folder_changes(before: Folder, after: Folder) -> list[comparison.FolderChang
 def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
     issues = edit_issues(read_folder(current), read_folder(sent))
     return [FolderProblem(issue.path or "", issue.message) for issue in issues]
-
-
-def with_kept_settings(sent: Folder, current: Folder) -> dict[str, bytes]:
-    return folder_files(read_folder(sent).with_kept_settings(read_folder(current)))

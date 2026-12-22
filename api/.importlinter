@@ -1187,7 +1187,9 @@ name = App package folder service and folder translation are framework and persi
 type = forbidden
 source_modules =
     services.app.package_folder
+    services.app.package_folder_accounts
     services.app.package_folder_issues
+    services.app.package_folder_references
     services.app.package_folder_rules
     services.app.package_folder_service
     services.app.roster_agent_folder

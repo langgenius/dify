@@ -13,6 +13,9 @@ from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, is_dify_agent_nod
 
 _PROMPT_KEY: Final = "workflow_prompt"
 _REFS_KEY: Final = "previous_node_output_refs"
+# Made by the server for each chat history an Agent step starts, on the step and in its job.
+_STEP_GENERATION_KEY: Final = "agent_session_generation"
+_JOB_GENERATION_KEY: Final = "session_generation"
 # Step setting to job setting.
 _TWINS: Final[Mapping[str, str]] = {
     "agent_task": _PROMPT_KEY,
@@ -59,3 +62,19 @@ def with_settings_in_job(
     refs = {_REFS_KEY: outputs_read(prompt)} if isinstance(prompt, str) and prompt else {}
     complete = {**job, **settings, **refs}
     return {**data, AGENT_NODE_JOB_DSL_KEY: complete} if complete else dict(data)
+
+
+def session_generations(data: Mapping[str, Any]) -> list[str]:
+    """The paths of the session generations a step carries."""
+    job = data.get(AGENT_NODE_JOB_DSL_KEY)
+    on_step = [_STEP_GENERATION_KEY] if _STEP_GENERATION_KEY in data else []
+    in_job = isinstance(job, Mapping) and _JOB_GENERATION_KEY in job
+    return [*on_step, *([f"{AGENT_NODE_JOB_DSL_KEY}.{_JOB_GENERATION_KEY}"] if in_job else [])]
+
+
+def without_session_generations(data: Mapping[str, Any]) -> dict[str, Any]:
+    step = {key: value for key, value in data.items() if key != _STEP_GENERATION_KEY}
+    job = step.get(AGENT_NODE_JOB_DSL_KEY)
+    if not isinstance(job, Mapping):
+        return step
+    return {**step, AGENT_NODE_JOB_DSL_KEY: {key: value for key, value in job.items() if key != _JOB_GENERATION_KEY}}

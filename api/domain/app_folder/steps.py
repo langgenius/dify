@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Final, Protocol
 
-from domain.app_folder.agent_job import with_settings_once
 from domain.app_folder.document import JsonMapping
+from domain.workflow.agent_job import with_settings_once
 from domain.workflow.canvas import is_canvas_note
 from domain.workflow.containers import INSIDE_MARKS, START_CANVAS_TYPES
 from domain.workflow.http_keys import TypedKey, with_blank_key, without_saved_key

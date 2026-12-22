@@ -57,8 +57,10 @@ def items(value: object) -> list[Any]:
 
 
 def readable_steps(graph: JsonMapping) -> list[dict[str, Any]]:
-    """The steps of a graph later code can read; an older draft may hold others."""
-    return [node for node in items(graph.get(_NODES_KEY)) if _is_step(node)]
+    """The steps of a graph that can be drawn; an older draft may hold others."""
+    return [
+        node for node in items(graph.get(_NODES_KEY)) if _is_step(node) and isinstance(node.get("parentId"), str | None)
+    ]
 
 
 def readable_connections(graph: JsonMapping) -> list[dict[str, Any]]:
@@ -99,7 +101,7 @@ class AppFolder:
 
     def steps(self) -> Iterator[tuple[str, dict[str, Any]]]:
         """The id and data of every readable step, whatever its type."""
-        return ((node[_ID_KEY], node[_DATA_KEY]) for node in readable_steps(self.graph))
+        return ((node[_ID_KEY], node[_DATA_KEY]) for node in items(self.graph.get(_NODES_KEY)) if _is_step(node))
 
     def agent_steps(self) -> Iterator[tuple[str, dict[str, Any]]]:
         """The id and data of every native Agent step, with an Agent of its own or not."""
@@ -153,5 +155,4 @@ def _is_step(node: object) -> bool:
         and isinstance(node.get(_ID_KEY), str)
         and bool(node[_ID_KEY])
         and isinstance(node.get(_DATA_KEY), dict)
-        and isinstance(node.get("parentId"), str | None)
     )

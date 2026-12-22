@@ -13,12 +13,12 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Protocol, override
 
-from domain.app_folder.agent_job import with_settings_in_job
 from domain.app_folder.agents import unconnected_agent_settings
 from domain.app_folder.comparison import folder_changes
 from domain.app_folder.document import APP_FILE, AppFolder, JsonMapping
 from domain.app_folder.edit import AppEdit
 from domain.app_folder.steps import StepSchema, ToolDefaults
+from domain.workflow.agent_job import with_settings_in_job
 from machinery.context import RequestContext
 from services.agent.editing_view import unconnected_settings
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -189,7 +189,7 @@ class WorkflowFolder(FolderKind):
         shown = self._references.shown(context, current)
         sign_ins = self._sign_ins.saved(context, app_id)
         written, named_accounts = without_accounts_sent(sent.with_kept_settings(shown), current)
-        edit = AppEdit(saved=saved, current=current, shown=shown, sent=written, typed_keys=sign_ins.typed_keys)
+        edit = AppEdit(current=current, shown=shown, sent=written, typed_keys=sign_ins.typed_keys)
         accounts = account_issues(named_accounts, sign_ins.accounts)
         unreadable = unreadable_parts(written.graph)
         if unreadable:
@@ -218,7 +218,8 @@ class WorkflowFolder(FolderKind):
         """Precondition: the graph of ``edit.sent`` is readable."""
         tools = self._tools.defaults(context)
         prepared = edit.prepare(self._schema)
-        completed = edit.completed(prepared, {step_id: tools.of(data) for step_id, data in prepared.tool_steps.items()})
+        defaults = {step_id: tools.of(data) for step_id, data in prepared.tool_steps.items()}
+        completed = edit.sent.with_graph(prepared.completed(defaults))
         stored, reference_issues = self._references.found(context, completed, saved=edit.current, shown=edit.shown)
         return _Completed(
             stored,

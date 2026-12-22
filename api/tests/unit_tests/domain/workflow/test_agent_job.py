@@ -3,8 +3,8 @@ from collections.abc import Mapping
 
 import pytest
 
-from domain.app_folder import agent_job
-from domain.app_folder.agent_job import with_settings_once
+from domain.workflow import agent_job
+from domain.workflow.agent_job import with_settings_once
 
 
 def _outputs_read(prompt: str) -> list[dict[str, object]]:

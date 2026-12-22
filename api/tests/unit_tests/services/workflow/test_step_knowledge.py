@@ -203,7 +203,7 @@ def _new_kinds(step_types: Sequence[_StepType]) -> list[str]:
         *_unplaced(
             _of_kind(step_types, NodeExecutionType.CONTAINER),
             CONTAINERS,
-            "add its row to services/workflow/containers.py",
+            "add its row to domain/workflow/containers.py",
         ),
         *_unplaced(
             _of_kind(step_types, NodeExecutionType.ROOT),
@@ -282,7 +282,7 @@ def test_a_new_step_type_fails_these_guards_and_says_where_to_look() -> None:
         "llm@9 is new",
     ]
     assert kinds == [
-        "'future-container': add its row to services/workflow/containers.py",
+        "'future-container': add its row to domain/workflow/containers.py",
         "'future-start': does a run start here? Then add it to TRIGGER_NODE_TYPES in constants/trigger.py",
         "'future-branch': add its handles to services/workflow_variable_reference_validator.py",
     ]
