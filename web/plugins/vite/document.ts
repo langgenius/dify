@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { camelCase } from 'es-toolkit/string'
 import { BUILD_ID_META_NAME, ROUTE_PRELOADS_TYPE } from '../../utils/document-markers.ts'
+import { getBundledLocale } from './i18n-locale-bundles.ts'
 
 type Bundle = Record<string, Rolldown.OutputAsset | Rolldown.OutputChunk>
 type Chunk = Rolldown.OutputChunk
@@ -46,7 +47,8 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
   const chunkByFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
   const routeChunks = new Map<string, Chunk>()
   const contractChunks = new Map<string, Chunk>()
-  const localeChunks = new Map<string, Chunk>()
+  const namespaceChunks = new Map<string, Chunk>()
+  const localeBundleChunks = new Map<string, Chunk>()
   for (const chunk of chunks) {
     const module = chunk.facadeModuleId
     if (!module) continue
@@ -54,7 +56,9 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
     const contract = CONTRACT_MODULE_RE.exec(module)?.[1]
     if (contract) contractChunks.set(camelCase(contract), chunk)
     const locale = LOCALE_RESOURCES_RE.exec(module)?.[1]
-    if (locale) localeChunks.set(locale, chunk)
+    if (locale) namespaceChunks.set(locale, chunk)
+    const bundledLocale = getBundledLocale(module)
+    if (bundledLocale) localeBundleChunks.set(bundledLocale, chunk)
   }
 
   const apisByChunk = new Map<Chunk, string[]>()
@@ -81,6 +85,7 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
   }
   const routes: RoutePreloads['routes'] = []
   const namespaceRoutes: string[] = []
+  const localeBundleRoutes: string[] = []
   for (const [module, page] of routeChunks) {
     if (path.basename(module) !== 'page.tsx' || module.startsWith('..')) continue
     const directory = path.dirname(module)
@@ -100,15 +105,21 @@ export function collectRoutePreloads(bundle: Bundle, appDir: string, base = '/')
     const routePath = toRoutePath(directory)
     routes.push([routePath, Array.from(files, getIndex)])
     if (segments[0] === '(auth)') namespaceRoutes.push(routePath)
+    // The route loaders wait for the whole bundle but only request it once the entry runs.
+    if (SIGNED_IN_DIRECTORIES.has(segments[0]!)) localeBundleRoutes.push(routePath)
   }
-  const namespaceFiles = Object.fromEntries(
-    Array.from(localeChunks, ([locale, chunk]) => [locale, getIndex(chunk.fileName)]),
-  )
+  const getFilesByLocale = (chunksByLocale: Map<string, Chunk>) =>
+    Object.fromEntries(
+      Array.from(chunksByLocale, ([locale, chunk]) => [locale, getIndex(chunk.fileName)]),
+    )
+  const translations = [
+    { routes: namespaceRoutes, files: getFilesByLocale(namespaceChunks) },
+    { routes: localeBundleRoutes, files: getFilesByLocale(localeBundleChunks) },
+  ]
   return {
     files: Array.from(fileIndexes.keys(), (file) => base + file),
     routes,
-    namespaceRoutes,
-    namespaceFiles,
+    translations,
   }
 }
 

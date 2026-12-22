@@ -1,8 +1,8 @@
-import { AgentDetailPage } from '@/features/agent-v2/agent-detail/page'
+import { AgentConfigurePage } from '@/features/agent-v2/agent-editor/roster-page'
 import { useParams } from '@/next/navigation'
 
 export default function Page() {
   const { agentId = '' } = useParams<{ agentId: string }>()
 
-  return <AgentDetailPage agentId={agentId} section="configure" />
+  return <AgentConfigurePage agentId={agentId} />
 }

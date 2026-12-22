@@ -9,6 +9,19 @@ import { collectRoutePreloads } from '../document'
 const root = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-document-'))
 const appDir = path.join(root, 'app')
 
+/** Vite marks generated modules with a leading null byte; they have no file. */
+function localeBundleChunk(fileName: string, locale: string) {
+  const id = `\0virtual:i18n-locale-bundle/${locale}`
+  return {
+    type: 'chunk',
+    fileName,
+    facadeModuleId: id,
+    moduleIds: [id],
+    imports: [] as string[],
+    isEntry: false,
+  } as unknown as Rolldown.OutputChunk
+}
+
 /** Writes a module and returns the chunk it is built into, named after the last path segments. */
 function chunk(fileName: string, module: string, { source = '', imports = [] as string[] } = {}) {
   const id = path.join(root, module)
@@ -26,7 +39,7 @@ function chunk(fileName: string, module: string, { source = '', imports = [] as 
 
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
 
-it('lists the layouts, shared files and API contracts of each route', () => {
+it('lists the layouts, shared files, API contracts and translations of each route', () => {
   const contract = (name: string) =>
     chunk(`${name}.js`, `contracts/generated/api/console/${name}/orpc.gen.ts`)
   const callsTags = { source: 'consoleQuery.tags.get.queryOptions()' }
@@ -41,9 +54,10 @@ it('lists the layouts, shared files and API contracts of each route', () => {
     chunk('logs.js', 'app/(console)/app/[appId]/logs/page.tsx', { imports: ['shared.js'] }),
     chunk('signin.js', 'app/(auth)/signin/page.tsx', callsTags),
     chunk('de.js', 'i18n/locale-resources/de-DE.ts'),
+    localeBundleChunk('de-bundle.js', 'de-DE'),
   ]
 
-  const { files, routes, namespaceRoutes, namespaceFiles } = collectRoutePreloads(
+  const { files, routes, translations } = collectRoutePreloads(
     Object.fromEntries(chunks.map((item) => [item.fileName, item])),
     appDir,
     '/base/',
@@ -66,6 +80,10 @@ it('lists the layouts, shared files and API contracts of each route', () => {
     ]),
     '/signin': new Set([...entry, '/base/signin.js']),
   })
-  expect(namespaceRoutes).toEqual(['/signin'])
-  expect(files[namespaceFiles['de-DE']!]).toBe('/base/de.js')
+  expect(
+    translations.map((group) => ({ routes: group.routes, file: files[group.files['de-DE']!] })),
+  ).toEqual([
+    { routes: ['/signin'], file: '/base/de.js' },
+    { routes: ['/app/:appId/logs'], file: '/base/de-bundle.js' },
+  ])
 })
