@@ -11,9 +11,6 @@ vi.mock('@/config', async (importOriginal) => ({
 }))
 vi.mock('@/next/navigation', () => ({
   useParams: () => ({ formToken: 'token' }),
-  notFound: () => {
-    throw new Error('NEXT_NOT_FOUND')
-  },
 }))
 vi.mock('../form-v2/[token]/form', () => ({
   default: () => {
@@ -33,11 +30,13 @@ beforeEach(() => {
 })
 
 it('blocks the public V2 route before mounting its form when disabled', () => {
-  expect(() => render(<PublicV2Page />)).toThrow('NEXT_NOT_FOUND')
+  render(<PublicV2Page />)
+  expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument()
   expect(config.publicForm).not.toHaveBeenCalled()
 })
 it('blocks the Console V2 route before mounting its form when disabled', () => {
-  expect(() => render(<ConsolePage />)).toThrow('NEXT_NOT_FOUND')
+  render(<ConsolePage />)
+  expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument()
   expect(config.consoleForm).not.toHaveBeenCalled()
 })
 it('allows both V2 route owners when enabled', () => {

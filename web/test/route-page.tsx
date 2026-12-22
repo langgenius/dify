@@ -8,7 +8,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 export function renderRoutePage(Page: ComponentType, { path, url }: { path: string; url: string }) {
   const router = createMemoryRouter(
     [
-      { path, Component: Page, errorElement: <div role="alert">Route error</div> },
+      { path, Component: Page },
       { path: '*', element: null },
     ],
     { initialEntries: [url] },

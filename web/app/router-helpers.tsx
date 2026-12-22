@@ -3,11 +3,10 @@ import type { RouteHandle } from '@/next/navigation'
 import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useRouteError } from 'react-router'
 import { ExternalAgentDetailSidebar } from '@/features/agent-v2/external-agent/detail-sidebar'
-import { isNotFoundError, useParams } from '@/next/navigation'
+import { useParams } from '@/next/navigation'
 import { normalizePathname } from '@/utils/url-path'
 import ConsoleError from './(console)/error'
 import ConsoleLayout from './(console)/layout'
-import ConsoleNotFound from './(console)/not-found'
 import { LoadingPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
@@ -38,13 +37,6 @@ export function RouteLayout({
 function normalizeRouteError(error: unknown): Error {
   if (error instanceof Error) return error
   return new Error(typeof error === 'string' ? error : 'Unexpected route error')
-}
-
-function renderRouteControlError(error: unknown): ReactNode | null {
-  if (isNotFoundError(error)) {
-    return <ConsoleNotFound />
-  }
-  return null
 }
 
 function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {}) {
@@ -93,18 +85,12 @@ export function ExploreAppsRedirect() {
 export function AppRouteErrorBoundary() {
   const error = useRouteError()
   const handleRetry = useRouteErrorRetry()
-  return (
-    renderRouteControlError(error) ?? (
-      <AppError error={normalizeRouteError(error)} retry={handleRetry} />
-    )
-  )
+  return <AppError error={normalizeRouteError(error)} retry={handleRetry} />
 }
 
 export function RootErrorBoundary() {
   const error = useRouteError()
   const handleRetry = useRouteErrorRetry({ resetGlobalQueries: true })
-  const controlResponse = renderRouteControlError(error)
-  if (controlResponse) return controlResponse
 
   return (
     <TanStackQueryProvider>
@@ -120,11 +106,7 @@ export function RootErrorBoundary() {
 export function ConsoleErrorBoundary() {
   const error = useRouteError()
   const handleRetry = useRouteErrorRetry()
-  return (
-    renderRouteControlError(error) ?? (
-      <ConsoleError error={normalizeRouteError(error)} retry={handleRetry} />
-    )
-  )
+  return <ConsoleError error={normalizeRouteError(error)} retry={handleRetry} />
 }
 
 export function ExternalAgentDetailSidebarSlot() {

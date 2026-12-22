@@ -16,13 +16,12 @@ import {
   withBasePath,
 } from '@/utils/url-path'
 import {
-  NotFoundError,
   ReadonlyURLSearchParams,
   StandaloneRouterContext,
 } from './navigation-context'
 
 export type { AppRouterInstance }
-export { isNotFoundError, ReadonlyURLSearchParams } from './navigation-context'
+export { ReadonlyURLSearchParams } from './navigation-context'
 
 export type RouteHandle = {
   routeGroup?: string
@@ -302,8 +301,4 @@ export function useSelectedLayoutSegment(): string | null {
     return withoutGroup[2] ?? null
   }
   return withoutGroup[0] ?? null
-}
-
-export function notFound(): never {
-  throw new NotFoundError()
 }

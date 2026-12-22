@@ -44,13 +44,8 @@ describe('integrations route segment', () => {
     expect(mocks.getFeatures).not.toHaveBeenCalled()
   })
 
-  it('rejects an unknown section', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    try {
-      visit('missing')
-      expect(await screen.findByRole('alert')).toBeInTheDocument()
-    } finally {
-      consoleError.mockRestore()
-    }
+  it('shows the not-found page for an unknown section', () => {
+    visit('missing')
+    expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument()
   })
 })

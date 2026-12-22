@@ -33,14 +33,3 @@ export class ReadonlyURLSearchParams extends URLSearchParams {
 }
 
 export const StandaloneRouterContext = createContext<Partial<AppRouterInstance> | null>(null)
-
-export class NotFoundError extends Error {
-  constructor() {
-    super('NEXT_NOT_FOUND')
-    this.name = 'NotFoundError'
-  }
-}
-
-export function isNotFoundError(error: unknown): error is NotFoundError {
-  return error instanceof NotFoundError
-}
