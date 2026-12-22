@@ -9,7 +9,7 @@ import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate } from 'react-router'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import {
   workspacePermissionKeysAtom,
   workspacePermissionKeysLoadingAtom,
@@ -128,9 +128,7 @@ const AppDetailLayout = (props: IAppDetailLayoutProps) => {
   const isWorkflowPage = pathname.endsWith('/workflow')
   const content =
     !appDetail || !isPermissionContextReady ? (
-      <div className="flex min-w-0 grow items-center justify-center bg-background-body">
-        <LoadingPlaceholder />
-      </div>
+      <BlankLoadingPlaceholder className="min-w-0 grow" />
     ) : (
       <div
         className={cn(
