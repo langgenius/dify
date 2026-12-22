@@ -100,3 +100,18 @@ it.each([true, false])(
       .not.toBeInTheDocument()
   },
 )
+
+it.each([0, false, ''])('reveals falsey JSON tool payload %j', async (payload) => {
+  const { screen } = await renderAgentLog(
+    <ToolCallItem
+      toolCall={{ ...toolCall, tool_input: payload, tool_output: payload }}
+      isLLM={false}
+    />,
+  )
+
+  await screen.getByText('Test Tool Label').click()
+
+  const values = screen.getByText(JSON.stringify(payload), { exact: true })
+  await expect.poll(() => values.all().length).toBe(2)
+  for (const value of values.all()) await expect.element(value).toBeVisible()
+})
