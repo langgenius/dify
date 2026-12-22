@@ -1,42 +1,39 @@
 import type { ReactNode } from 'react'
+import type { Navigator, To } from 'react-router'
 import type { Mock } from 'vite-plus/test'
-import type { AppRouterInstance } from '@/next/navigation-context'
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import type { NavigateOptions } from '@/next/navigation-context'
+import { useSyncExternalStore } from 'react'
+import { createPath, Route, Router, Routes } from 'react-router'
 import { vi } from 'vite-plus/test'
-import { ReadonlyURLSearchParams, TestNavigationContext } from '@/next/navigation-context'
 
 type RouteParams = Record<string, string | string[]>
 
 type TestNavigationOptions = {
   /** The current URL, such as `/apps?tag=workflow`. Defaults to `/`. */
   url?: string
-  /** Dynamic route params returned by `useParams`. */
-  params?: RouteParams
   /**
-   * Active child segments below the rendering layout, read by `useSelectedLayoutSegment(s)`,
-   * such as `['logs']` for a link inside the app detail layout at `/app/app-1/logs`.
+   * Dynamic route params returned by `useParams`. Every value has to appear in the URL, as it does
+   * in the app: `{ token: 'abc' }` for `/chat/abc`, or an array for a trailing catch-all.
    */
-  segments?: string[]
+  params?: RouteParams
 }
 
-type NavigateSpy = Mock<AppRouterInstance['push']>
-
-type TestRouter = Omit<AppRouterInstance, 'push' | 'replace'> & {
-  push: NavigateSpy
-  replace: NavigateSpy
-  back: Mock<() => void>
-  forward: Mock<() => void>
-  prefetch: Mock<AppRouterInstance['prefetch']>
-}
+type Navigate = (href: string, options?: NavigateOptions) => void
+type NavigateSpy = Mock<Navigate>
 
 export type TestNavigation = {
   /**
-   * Records every navigation. A navigation within the current pathname updates the URL, as the
-   * mounted page stays active; one to another pathname does not replace the isolated test component.
+   * Records every navigation from `useRouter`, `<Link>` and `<Navigate>` with its resolved URL. A
+   * navigation within the current pathname updates the URL, as the mounted page stays active; one to
+   * another pathname does not replace the isolated test component.
    */
-  router: TestRouter
-  /** Provides real React Router and `@/next/navigation` contexts without module mocking. */
+  router: {
+    push: NavigateSpy
+    replace: NavigateSpy
+    back: Mock<() => void>
+    forward: Mock<() => void>
+  }
+  /** Runs the real `@/next/navigation` hooks and `<Link>` on React Router. */
   NavigationProvider: (props: { children: ReactNode }) => ReactNode
   /** The current URL, as `pathname + search`. */
   url: () => string
@@ -49,6 +46,23 @@ export type TestNavigation = {
 
 const ORIGIN = 'http://test.local'
 
+let locationCount = 0
+
+/** Derives the route pattern, such as `/chat/:token`, that yields `params` for `pathname`. */
+function getRoutePath(pathname: string, params: RouteParams) {
+  const segments = pathname.split('/')
+  for (const [name, value] of Object.entries(params)) {
+    if (Array.isArray(value)) {
+      segments.splice(segments.length - value.length, value.length, '*')
+      continue
+    }
+    const index = segments.findIndex((segment) => decodeURIComponent(segment) === value)
+    if (index === -1) throw new Error(`Route param ${name}=${value} is missing from ${pathname}`)
+    segments[index] = `:${name}`
+  }
+  return segments.join('/')
+}
+
 /**
  * Real `useRouter`, `usePathname`, `useSearchParams` and `useParams` for component tests.
  * Each call returns an isolated router; render the component inside its `NavigationProvider`.
@@ -56,36 +70,49 @@ const ORIGIN = 'http://test.local'
 export function createTestNavigation({
   url: initialUrl = '/',
   params: initialParams = {},
-  segments: initialSegments = [],
 }: TestNavigationOptions = {}): TestNavigation {
-  let current = new URL(initialUrl, ORIGIN)
-  let externalRevision = 0
-  let snapshot = {
-    pathname: current.pathname,
-    search: current.search,
-    searchParams: new ReadonlyURLSearchParams(current.search),
-    params: initialParams,
-    segments: initialSegments,
-    externalRevision,
-  }
+  const createSnapshot = (url: URL, params: RouteParams) => ({
+    url,
+    params,
+    path: getRoutePath(url.pathname, params),
+    location: {
+      pathname: url.pathname,
+      search: url.search,
+      hash: url.hash,
+      key: `test-${(locationCount += 1)}`,
+    },
+  })
+  let snapshot = createSnapshot(new URL(initialUrl, ORIGIN), initialParams)
   const listeners = new Set<() => void>()
 
   const navigate: TestNavigation['navigate'] = (href, options) => {
-    current = new URL(href, current)
-    externalRevision += 1
-    snapshot = {
-      pathname: current.pathname,
-      search: current.search,
-      searchParams: new ReadonlyURLSearchParams(current.search),
-      params: options?.params ?? snapshot.params,
-      segments: snapshot.segments,
-      externalRevision,
-    }
+    snapshot = createSnapshot(new URL(href, snapshot.url), options?.params ?? snapshot.params)
     listeners.forEach((listener) => listener())
   }
 
   const followSameRoute = (href: string) => {
-    if (new URL(href, current).pathname === current.pathname) navigate(href)
+    if (new URL(href, snapshot.url).pathname === snapshot.url.pathname) navigate(href)
+  }
+
+  const router: TestNavigation['router'] = {
+    push: vi.fn<Navigate>(followSameRoute),
+    replace: vi.fn<Navigate>(followSameRoute),
+    back: vi.fn(),
+    forward: vi.fn(),
+  }
+
+  const toHref = (to: To) => (typeof to === 'string' ? to : createPath(to))
+  const record =
+    (spy: NavigateSpy): Navigator['push'] =>
+    (to, _state, options) => {
+      if (options?.preventScrollReset) spy(toHref(to), { scroll: false })
+      else spy(toHref(to))
+    }
+  const navigator: Navigator = {
+    createHref: toHref,
+    push: record(router.push),
+    replace: record(router.replace),
+    go: (delta) => (delta < 0 ? router.back() : router.forward()),
   }
 
   const subscribe = (listener: () => void) => {
@@ -93,93 +120,25 @@ export function createTestNavigation({
     return () => listeners.delete(listener)
   }
 
-  const router: TestRouter = {
-    push: vi.fn<AppRouterInstance['push']>(followSameRoute),
-    replace: vi.fn<AppRouterInstance['replace']>(followSameRoute),
-    back: vi.fn(),
-    forward: vi.fn(),
-    prefetch: vi.fn<AppRouterInstance['prefetch']>(),
-  }
-
-  function RouterSync({ children }: { children: ReactNode }) {
-    const state = useSyncExternalStore(
+  function NavigationProvider({ children }: { children: ReactNode }) {
+    const { location, path } = useSyncExternalStore(
       subscribe,
       () => snapshot,
       () => snapshot,
     )
-    const rrLocation = useLocation()
-    const rrNavigate = useNavigate()
-
-    const syncedExternalRevisionRef = useRef(state.externalRevision)
-    const pendingRouterTargetRef = useRef<string | null>(null)
-
-    // Keep MemoryRouter synchronized when `navigation.navigate(...)` or `router.push(...)` runs.
-    useEffect(() => {
-      if (syncedExternalRevisionRef.current === state.externalRevision) return
-      syncedExternalRevisionRef.current = state.externalRevision
-      const target = `${state.pathname}${state.search}`
-      const actual = `${rrLocation.pathname}${rrLocation.search}`
-      if (target !== actual) {
-        pendingRouterTargetRef.current = target
-        void rrNavigate(target, { replace: true })
-      }
-    }, [
-      rrLocation.pathname,
-      rrLocation.search,
-      rrNavigate,
-      state.externalRevision,
-      state.pathname,
-      state.search,
-    ])
-
-    // Keep snapshot synchronized when `nuqs` or `<Link>` updates MemoryRouter via `useNavigate`.
-    useEffect(() => {
-      const actualUrl = `${rrLocation.pathname}${rrLocation.search}`
-      if (pendingRouterTargetRef.current !== null) {
-        if (actualUrl === pendingRouterTargetRef.current) {
-          pendingRouterTargetRef.current = null
-        }
-        return
-      }
-      const expectedUrl = `${current.pathname}${current.search}`
-      if (actualUrl !== expectedUrl) {
-        current = new URL(actualUrl, ORIGIN)
-        snapshot = {
-          ...snapshot,
-          pathname: current.pathname,
-          search: current.search,
-          searchParams: new ReadonlyURLSearchParams(current.search),
-        }
-        listeners.forEach((listener) => listener())
-      }
-    }, [rrLocation.pathname, rrLocation.search])
-
-    const ctxValue = useMemo(
-      () => ({
-        router,
-        pathname: state.pathname,
-        searchParams: state.searchParams,
-        params: state.params,
-        segments: state.segments,
-      }),
-      [state.params, state.pathname, state.searchParams, state.segments],
-    )
-
-    return <TestNavigationContext value={ctxValue}>{children}</TestNavigationContext>
-  }
-
-  function NavigationProvider({ children }: { children: ReactNode }) {
     return (
-      <MemoryRouter initialEntries={[`${current.pathname}${current.search}`]}>
-        <RouterSync>{children}</RouterSync>
-      </MemoryRouter>
+      <Router location={location} navigator={navigator}>
+        <Routes>
+          <Route path={path} element={children} />
+        </Routes>
+      </Router>
     )
   }
 
   return {
     router,
     NavigationProvider,
-    url: () => `${current.pathname}${current.search}`,
+    url: () => `${snapshot.url.pathname}${snapshot.url.search}`,
     navigate,
   }
 }

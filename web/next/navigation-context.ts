@@ -32,15 +32,6 @@ export class ReadonlyURLSearchParams extends URLSearchParams {
   }
 }
 
-export type TestNavigationContextValue = {
-  router: AppRouterInstance
-  pathname: string
-  searchParams: ReadonlyURLSearchParams
-  params: RouteParams
-  segments: string[]
-}
-
-export const TestNavigationContext = createContext<TestNavigationContextValue | null>(null)
 export const StandaloneRouterContext = createContext<Partial<AppRouterInstance> | null>(null)
 
 export class NotFoundError extends Error {

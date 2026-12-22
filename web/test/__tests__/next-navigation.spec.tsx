@@ -1,79 +1,43 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
-import { useQueryState } from 'nuqs'
-import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
-import { useLocation, useNavigate } from 'react-router'
-import { usePathname, useSearchParams } from '@/next/navigation'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import Link from '@/next/link'
+import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { createTestNavigation } from '../next-navigation'
 
-describe('createTestNavigation bidirectional sync', () => {
-  it('synchronizes router-originated updates (useNavigate and nuqs shallow: false) without ping-pong looping', async () => {
-    let renderCount = 0
+function Probe() {
+  const router = useRouter()
+  const { token } = useParams<{ token: string }>()
+  return (
+    <div>
+      <output>{`${usePathname()}?${useSearchParams()} token=${token}`}</output>
+      <Link href="/chat/abc?tab=link">Same page</Link>
+      <button type="button" onClick={() => router.replace('/apps', { scroll: false })}>
+        Leave
+      </button>
+    </div>
+  )
+}
 
-    function Probe() {
-      renderCount += 1
-      const rrNavigate = useNavigate()
-      const rrLocation = useLocation()
-      const pathname = usePathname()
-      const searchParams = useSearchParams()
-      const [tab, setTab] = useQueryState('tab', { shallow: false })
+describe('createTestNavigation', () => {
+  it('follows navigation within the page and only records navigation away from it', () => {
+    const navigation = createTestNavigation({ url: '/chat/abc?tab=one', params: { token: 'abc' } })
+    render(<Probe />, { wrapper: navigation.NavigationProvider })
+    expect(screen.getByRole('status')).toHaveTextContent('/chat/abc?tab=one token=abc')
 
-      return (
-        <div>
-          <span data-testid="rr-url">{`${rrLocation.pathname}${rrLocation.search}`}</span>
-          <span data-testid="next-url">{`${pathname}?${searchParams.toString()}`}</span>
-          <span data-testid="nuqs-tab">{tab ?? 'none'}</span>
-          <button type="button" onClick={() => void rrNavigate('/apps?tab=router')}>
-            RouterNav
-          </button>
-          <button type="button" onClick={() => void setTab('nuqs-deep')}>
-            NuqsDeep
-          </button>
-        </div>
-      )
-    }
+    fireEvent.click(screen.getByRole('link', { name: 'Same page' }))
+    expect(navigation.router.push).toHaveBeenCalledExactlyOnceWith('/chat/abc?tab=link')
+    expect(screen.getByRole('status')).toHaveTextContent('/chat/abc?tab=link token=abc')
 
-    window.history.replaceState(null, '', '/apps?tab=initial')
-    const navigation = createTestNavigation({ url: '/apps?tab=initial' })
-    render(
-      <navigation.NavigationProvider>
-        <NuqsAdapter>
-          <Probe />
-        </NuqsAdapter>
-      </navigation.NavigationProvider>,
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    expect(navigation.router.replace).toHaveBeenCalledExactlyOnceWith('/apps', { scroll: false })
+    expect(navigation.url()).toBe('/chat/abc?tab=link')
+
+    act(() => navigation.navigate('/chat/xyz', { params: { token: 'xyz' } }))
+    expect(screen.getByRole('status')).toHaveTextContent('/chat/xyz? token=xyz')
+  })
+
+  it('rejects params that the URL does not carry', () => {
+    expect(() => createTestNavigation({ url: '/chat', params: { token: 'abc' } })).toThrow(
+      'Route param token=abc is missing from /chat',
     )
-
-    expect(screen.getByTestId('rr-url')).toHaveTextContent('/apps?tab=initial')
-    expect(screen.getByTestId('nuqs-tab')).toHaveTextContent('initial')
-
-    const beforeRouterNav = renderCount
-    await act(async () => {
-      screen.getByRole('button', { name: 'RouterNav' }).click()
-    })
-
-    expect(navigation.url()).toBe('/apps?tab=router')
-    expect(screen.getByTestId('rr-url')).toHaveTextContent('/apps?tab=router')
-    expect(screen.getByTestId('next-url')).toHaveTextContent('/apps?tab=router')
-    expect(renderCount - beforeRouterNav).toBeLessThan(10)
-
-    const beforeNuqsNav = renderCount
-    await act(async () => {
-      screen.getByRole('button', { name: 'NuqsDeep' }).click()
-    })
-
-    await waitFor(() => {
-      expect(navigation.url()).toBe('/apps?tab=nuqs-deep')
-    })
-    expect(screen.getByTestId('rr-url')).toHaveTextContent('/apps?tab=nuqs-deep')
-    expect(screen.getByTestId('next-url')).toHaveTextContent('/apps?tab=nuqs-deep')
-    expect(screen.getByTestId('nuqs-tab')).toHaveTextContent('nuqs-deep')
-    expect(renderCount - beforeNuqsNav).toBeLessThan(10)
-
-    await act(async () => {
-      navigation.navigate('/apps?tab=external')
-    })
-
-    expect(navigation.url()).toBe('/apps?tab=external')
-    expect(screen.getByTestId('rr-url')).toHaveTextContent('/apps?tab=external')
-    expect(screen.getByTestId('next-url')).toHaveTextContent('/apps?tab=external')
   })
 })

@@ -19,7 +19,6 @@ import {
   NotFoundError,
   ReadonlyURLSearchParams,
   StandaloneRouterContext,
-  TestNavigationContext,
 } from './navigation-context'
 
 export type { AppRouterInstance }
@@ -209,28 +208,24 @@ function useActiveRouterHooks(): AppRouterInstance {
 }
 
 export function useRouter(): AppRouterInstance {
-  const testCtx = useContext(TestNavigationContext)
   const standaloneRouter = useContext(StandaloneRouterContext)
   const inRouter = useInRouterContext()
   const fallbackRouter = useMemo(
     () => createFallbackRouter(standaloneRouter),
     [standaloneRouter],
   )
-  if (testCtx) return testCtx.router
   if (!inRouter) return fallbackRouter
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   return useActiveRouterHooks()
 }
 
 export function usePathname(): string {
-  const testCtx = useContext(TestNavigationContext)
   const inRouter = useInRouterContext()
   const revision = useSyncExternalStore(
     subscribeHistory,
     getHistoryRevision,
     getServerHistoryRevision,
   )
-  if (testCtx) return testCtx.pathname
   if (!inRouter) {
     return typeof window !== 'undefined'
       ? normalizePathname(stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH))
@@ -244,14 +239,12 @@ export function usePathname(): string {
 const emptySearchParams = new ReadonlyURLSearchParams()
 
 export function useSearchParams(): ReadonlyURLSearchParams {
-  const testCtx = useContext(TestNavigationContext)
   const inRouter = useInRouterContext()
   const revision = useSyncExternalStore(
     subscribeHistory,
     getHistoryRevision,
     getServerHistoryRevision,
   )
-  if (testCtx) return testCtx.searchParams
   if (!inRouter) {
     return typeof window !== 'undefined'
       ? new ReadonlyURLSearchParams(window.location.search)
@@ -268,9 +261,7 @@ export function useSearchParams(): ReadonlyURLSearchParams {
 const emptyParams: RouteParams = {}
 
 export function useParams<T extends RouteParams = RouteParams>(): T {
-  const testCtx = useContext(TestNavigationContext)
   const inRouter = useInRouterContext()
-  if (testCtx) return testCtx.params as T
   if (!inRouter) return emptyParams as T
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   const rawParams = useReactRouterParams()
@@ -289,10 +280,8 @@ export function useParams<T extends RouteParams = RouteParams>(): T {
 }
 
 export function useSelectedLayoutSegments(): string[] {
-  const testCtx = useContext(TestNavigationContext)
   const dataRouterState = useContext(UNSAFE_DataRouterStateContext)
   const inRouter = useInRouterContext()
-  if (testCtx) return testCtx.segments
   if (!inRouter) return []
   // eslint-disable-next-line react-hooks/rules-of-hooks -- Router presence is invariant for a mounted component tree.
   const location = useLocation()
@@ -305,9 +294,6 @@ export function useSelectedLayoutSegments(): string[] {
 }
 
 export function useSelectedLayoutSegment(): string | null {
-  const testCtx = useContext(TestNavigationContext)
-  if (testCtx) return testCtx.segments[0] ?? null
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- TestNavigationContext branch above is invariant per tree.
   const segments = useSelectedLayoutSegments()
   // For nested detail layouts like `/app/:appId/logs` or `/datasets/:datasetId/documents`,
   // the leaf layout segment below `[appId]` / `[datasetId]` is at index 2 (or 3 when routeGroup is prepended).
