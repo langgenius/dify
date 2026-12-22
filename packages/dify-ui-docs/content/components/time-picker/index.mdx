@@ -17,9 +17,9 @@ import { TimePickerStep24HourDemo } from './demos/step-24-hour'
 - Use `TimePicker` for a wall time stored as 24-hour `HH:mm`, such as a daily schedule. Use [`DatePicker`](/components/date-picker) for a civil date `YYYY-MM-DD` and [`DateTimePicker`](/components/date-time-picker) for an instant (`Date`) shown in an IANA time zone. The pickers do not accept typed text.
 - `timeZone` only sets the current time that Now and an empty picker start from. It never converts the stored time, so convert API values outside the picker.
 - Edits in the popup, including Now, stay in a draft until OK. Closing the popup any other way discards the draft.
-- `hourCycle` switches between 12-hour (default) and 24-hour display; the stored value stays 24-hour. `minuteStep` limits the minute column, and Now rounds down to that step.
+- `hourCycle` switches between 12-hour (default) and 24-hour display; the stored value stays 24-hour. `minuteStep` limits the minute column, and Now rounds down to that step. A value off the step is invalid.
 - `isTimeUnavailable` checks the complete time. Users can move through an unavailable time, but OK is disabled and the reason is announced.
-- Naming, Clear, small screens, translation and form submission work as in [`DatePicker`](/components/date-picker#usage-guidelines), with the matching `TimePicker` parts. `locale` takes an Intl locale identifier here.
+- Naming, Clear, change details, small screens, translation and form submission work as in [`DatePicker`](/components/date-picker#usage-guidelines), with the matching `TimePicker` parts. `locale` takes an Intl locale identifier here.
 
 ## Anatomy
 

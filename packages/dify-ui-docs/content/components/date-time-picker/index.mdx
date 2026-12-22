@@ -15,12 +15,12 @@ import { DateTimePickerTimeZoneDemo } from './demos/time-zone'
 ## Usage guidelines
 
 - Use `DateTimePicker` for an instant (`Date`) shown in an IANA time zone, such as a scheduled publish time. Use [`DatePicker`](/components/date-picker) for a civil date `YYYY-MM-DD` and [`TimePicker`](/components/time-picker) for a wall time `HH:mm`. The pickers do not accept typed text.
-- `timeZone` is required and controls display, editing and Now. The value stays an instant and submits as an ISO 8601 UTC string.
+- `timeZone` is required and controls display, editing and Now. The value stays an instant and submits as an ISO 8601 UTC string, while `validate` on a `Field` receives the `Date`.
 - Edits in the popup, including Now, stay in a draft until OK, also when switching between the date and time views. Closing the popup any other way discards the draft, and so does changing the controlled value or `timeZone`.
-- Restrict the date with `minDate`, `maxDate` (both `YYYY-MM-DD` in `timeZone`) and `isDateUnavailable`, and the time with `isTimeUnavailable`, which receives the wall date and time. Users can move through an unavailable time, but OK is disabled and the reason is announced.
+- Restrict the date with `minDate`, `maxDate` (both `YYYY-MM-DD` in `timeZone`) and `isDateUnavailable`, and the time with `isTimeUnavailable`, which receives the wall date and time. OK is disabled while the chosen date or time is unavailable.
 - The picker edits whole minutes. It rejects a time skipped by daylight saving and picks the earlier instant when an edited time occurs twice.
 - `hourCycle` switches between 12-hour (default) and 24-hour display.
-- Naming, Clear, small screens, translation and form submission work as in [`DatePicker`](/components/date-picker#usage-guidelines), with the matching `DateTimePicker` parts.
+- Naming, Clear, change details, small screens, translation and form submission work as in [`DatePicker`](/components/date-picker#usage-guidelines), with the matching `DateTimePicker` parts.
 
 ## Anatomy
 
