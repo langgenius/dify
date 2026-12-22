@@ -3,11 +3,20 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
-import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { lazy, Suspense, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 
 const OpeningSettingModal = lazy(() => import('./modal'))
 
@@ -26,7 +35,7 @@ const ConversationOpener = ({
   workflowVariables,
   onAutoAddPromptVariable,
 }: Props) => {
-  const { t } = useTranslation(['appDebug'])
+  const { t } = useTranslation(['appDebug', 'common'])
   const actionsRef = useRef<DialogActions>(null)
   const opening = useFeatures((s) => s.features.opening)
   const featuresStore = useFeaturesStore()
@@ -79,8 +88,20 @@ const ConversationOpener = ({
           )}
         </>
       </FeatureCard>
-      <Suspense fallback={null}>
-        <DialogContent className="w-160">
+      <DialogContent className="w-160">
+        <DialogHeader>
+          <DialogTitle>
+            {t(($) => $['feature.conversationOpener.title'], { ns: 'appDebug' })}
+          </DialogTitle>
+          <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+        </DialogHeader>
+        <Suspense
+          fallback={
+            <DialogBody>
+              <LoadingPlaceholder className="min-h-48" />
+            </DialogBody>
+          }
+        >
           <OpeningSettingModal
             data={opening ?? {}}
             promptVariables={promptVariables}
@@ -93,8 +114,8 @@ const ConversationOpener = ({
               actionsRef.current?.close()
             }}
           />
-        </DialogContent>
-      </Suspense>
+        </Suspense>
+      </DialogContent>
     </Dialog>
   )
 }

@@ -1,8 +1,9 @@
 'use client'
 
 import type { ComponentRef } from 'react'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogBody, DialogContent } from '@langgenius/dify-ui/dialog'
 import { lazy, Suspense, useRef, useState } from 'react'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { modelCredentialDialog } from './handle'
 
 const CredentialForm = lazy(() => import('./index'))
@@ -25,8 +26,14 @@ export function ModelCredentialDialog() {
       }}
     >
       {({ payload }) => (
-        <Suspense fallback={null}>
-          <DialogContent className="w-160">
+        <DialogContent className="w-160">
+          <Suspense
+            fallback={
+              <DialogBody>
+                <LoadingPlaceholder className="min-h-48" />
+              </DialogBody>
+            }
+          >
             {payload && (
               <CredentialForm
                 key={session}
@@ -39,8 +46,8 @@ export function ModelCredentialDialog() {
                 }}
               />
             )}
-          </DialogContent>
-        </Suspense>
+          </Suspense>
+        </DialogContent>
       )}
     </Dialog>
   )

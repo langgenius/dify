@@ -1,8 +1,9 @@
 'use client'
 
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Dialog, DialogBody, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { systemModelDialog } from './handle'
 
@@ -25,11 +26,17 @@ export function SystemModelDialog() {
           details.cancel()
       }}
     >
-      <Suspense fallback={null}>
-        <DialogContent>
+      <DialogContent>
+        <Suspense
+          fallback={
+            <DialogBody>
+              <LoadingPlaceholder className="min-h-48" />
+            </DialogBody>
+          }
+        >
           <SystemModelSession />
-        </DialogContent>
-      </Suspense>
+        </Suspense>
+      </DialogContent>
     </Dialog>
   )
 }

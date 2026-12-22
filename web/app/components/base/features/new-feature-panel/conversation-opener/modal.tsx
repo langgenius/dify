@@ -3,14 +3,7 @@ import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DialogBody,
-  DialogClose,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -269,12 +262,6 @@ const OpeningSettingModal = ({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>
-          {t(($) => $['feature.conversationOpener.title'], { ns: 'appDebug' })}
-        </DialogTitle>
-        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-      </DialogHeader>
       <DialogBody className="space-y-4">
         <div data-testid="opener-input-section" className="py-2">
           <div className="mb-3 text-sm font-medium text-text-primary">

@@ -39,7 +39,7 @@ const dismissVariableCheck = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getAllByRole('button', { name: 'common.operation.cancel' }).at(-1)!)
 
 describe('OpeningSettingModal', () => {
-  it.each(['cancel', 'close', 'Escape'] as const)(
+  it.each(['cancel', 'Escape'] as const)(
     'dismisses through %s without saving the draft',
     async (action) => {
       const user = userEvent.setup()
