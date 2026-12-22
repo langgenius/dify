@@ -44,6 +44,7 @@ def _validate_workflow_tool(provider: WorkflowToolProvider, workflow: Workflow) 
             plugin_id=None,
         ),
         provider_id=provider.id,
+        session_maker=sessionmaker(),
     )
     # This controller is only used for validation and labels, which do not consume the author.
     controller.tools = [WorkflowToolProviderController.build_tool(provider, workflow, author="")]
