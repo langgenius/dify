@@ -9,13 +9,12 @@ import { TextLink } from '@/app/components/base/text-link'
 import { UpdateSettingDialog } from '@/app/components/header/account-setting/update-setting-dialog'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useDocLink } from '@/context/i18n'
-import { useMarketplace } from '@/features/marketplace/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
 import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { useIntegrationSection } from './hooks/use-integration-section'
 import { IntegrationsNavigation } from './integrations-nav'
-import { buildMarketplaceUrlPathByIntegrationSection, toolCategoryBySection } from './routes'
+import { toolCategoryBySection } from './routes'
 import IntegrationSectionRenderer from './section-renderer'
 
 type IntegrationsPageProps = {
@@ -112,8 +111,6 @@ export default function IntegrationsPage({
         <UpdateSettingDialog category={pluginSettingCategory} />
       </div>
     ) : undefined
-  const marketplace = useMarketplace()
-  const marketplaceUrlPath = buildMarketplaceUrlPathByIntegrationSection(section)
   const headerDescription =
     integrationHeader?.description ??
     (section === 'provider'
@@ -131,15 +128,6 @@ export default function IntegrationsPage({
     ) : (
       headerDescription
     )
-  const handleSwitchToMarketplace = () => {
-    if (!marketplace) return
-
-    window.open(
-      marketplace.page(marketplaceUrlPath, undefined, window.location.origin),
-      '_blank',
-      'noopener,noreferrer',
-    )
-  }
 
   return (
     <div
@@ -149,11 +137,7 @@ export default function IntegrationsPage({
       {syncDocumentTitle && (
         <IntegrationsDocumentTitle title={`${sectionTitle} · ${integrationsTitle}`} />
       )}
-      <IntegrationsNavigation
-        onSectionChange={onSectionChange}
-        onSwitchToMarketplace={handleSwitchToMarketplace}
-        section={section}
-      />
+      <IntegrationsNavigation onSectionChange={onSectionChange} section={section} />
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
         {useFillLayout ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
@@ -165,7 +149,6 @@ export default function IntegrationsPage({
                 scrollAreaLabel={scrollAreaLabel}
                 providerSearchText={providerSearchText}
                 onProviderSearchTextChange={setProviderSearchText}
-                onSwitchToMarketplace={handleSwitchToMarketplace}
                 canInstallPlugin={canInstallPlugin}
                 canDeletePlugin={canDeletePlugin}
                 isInstallPermissionLoading={isReferenceSettingLoading}
@@ -187,7 +170,6 @@ export default function IntegrationsPage({
                 description={headerDescriptionWithLink}
                 providerSearchText={providerSearchText}
                 onProviderSearchTextChange={setProviderSearchText}
-                onSwitchToMarketplace={handleSwitchToMarketplace}
                 canInstallPlugin={canInstallPlugin}
                 canDeletePlugin={canDeletePlugin}
                 isInstallPermissionLoading={isReferenceSettingLoading}

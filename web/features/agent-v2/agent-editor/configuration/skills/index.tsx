@@ -12,7 +12,14 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLinkItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import {
   createPopoverHandle,
   Popover,
@@ -358,9 +365,6 @@ function WorkspaceAgentSkillItem({
   const readOnly = useAgentOrchestrateReadOnly()
   const [isRemoveHighlighted, setIsRemoveHighlighted] = useState(false)
   const displayName = skill.display_name || skill.name
-  const handleOpenInLibrary = useCallback(() => {
-    window.open(`/skills/${skill.id}`, '_blank', 'noopener,noreferrer')
-  }, [skill.id])
 
   return (
     <div
@@ -419,13 +423,16 @@ function WorkspaceAgentSkillItem({
           <span aria-hidden className="i-ri-more-fill size-4" />
         </MenuTrigger>
         <MenuContent align="end" className="w-48">
-          <MenuItem className="gap-2" onClick={handleOpenInLibrary}>
+          <MenuLinkItem
+            className="gap-2"
+            render={<Link href={`/skills/${skill.id}`} target="_blank" rel="noreferrer" />}
+          >
             <span
               aria-hidden
               className="i-ri-arrow-right-up-line size-4 shrink-0 text-text-tertiary"
             />
             <span>{t(($) => $['agentDetail.configure.skills.openInLibrary'])}</span>
-          </MenuItem>
+          </MenuLinkItem>
           {canRemove && (
             <>
               <MenuSeparator />

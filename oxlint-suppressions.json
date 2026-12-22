@@ -3055,11 +3055,6 @@
       "count": 2
     }
   },
-  "web/app/components/plugins/plugin-page/context-provider.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-page/filter-management/__tests__/category-filter.browser.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
