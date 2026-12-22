@@ -26,6 +26,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
 from models.external_agent import (
@@ -38,7 +39,7 @@ from models.external_agent import (
     ExternalWorkflowBudget,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone, ExternalAgentTraceUsageSummary
-from models.model import App, AppMode, Conversation, EndUser
+from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
@@ -157,6 +158,10 @@ def domain() -> Iterator[Domain]:
         ExternalWorkflowBudget,
         ExternalAgentDataTombstone,
         ExternalAgentTraceUsageSummary,
+        AgentCall,
+        AgentCallParentRun,
+        Message,
+        WorkflowRun,
     )
     TypeBase.metadata.create_all(engine, tables=[TypeBase.metadata.tables[model.__tablename__] for model in models])
     sessions = sessionmaker(engine, expire_on_commit=False)

@@ -8,6 +8,22 @@ For standalone backend behavior, see [Backend Run](../agent-v2-backend-run/spec.
 
 ## Requirements
 
+### Requirement: Count production calls in External Agent Monitoring
+
+External Agent Monitoring SHALL count a delegated dispatch only when the originating Agent App, Workflow or Chatflow run is a confirmed production run. Every level of delegation inherits that classification. Calls, average duration, reported tokens and reporting coverage SHALL use the same eligible dispatches for totals and daily trends. This classification SHALL NOT affect logs or billing.
+
+#### Scenario: Count external delegations by root run
+
+- **WHEN** an External Agent receives calls through Agent Preview, Builder, node tests, workflow debugging and published applications
+- **THEN** only the production dispatches count, even when an intermediate Agent is published or multiple nodes share a workflow run
+- **AND** each eligible dispatch contributes once within the viewer's permitted application scope
+
+#### Scenario: Omit unverified external delegations
+
+- **WHEN** the originating execution of a delegated call cannot be verified
+- **THEN** that call contributes to none of the production metrics
+- **AND** directly dispatched production calls remain eligible
+
 ### Requirement: Select Published Configuration for Public Conversations
 
 The Web App and Service API SHALL require a published Agent configuration for public generation. A new conversation SHALL use the active published snapshot, not unpublished shared or personal draft edits. When an existing conversation already owns a workspace binding, generation SHALL use the immutable snapshot associated with that binding and SHALL NOT substitute the latest active snapshot if the binding or its generation is unavailable or invalid.
