@@ -1,16 +1,17 @@
-import type { ClientLink } from '@orpc/client'
+import type { ClientLink, ClientOptions, HTTPMethod, HTTPPath } from '@orpc/client'
 import type { AnyContractRouter } from '@orpc/contract'
 import type { ConsoleClientContext } from './index'
 import type { OnUploadProgress } from '@/service/xhr-fetch'
 import { onError } from '@orpc/client'
+import { oc } from '@orpc/contract'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
 import { API_PREFIX } from '@/config'
 // oxlint-disable-next-line no-restricted-imports -- The Console HTTP adapter must preserve existing auth refresh, CSRF, and error handling.
 import { request } from '@/service/base'
 import { reportClientError } from '@/service/client-error'
-import { createConsoleContractLink } from './contract-loader'
-import { validateDefinedErrors } from './defined-errors'
+import { loadConsoleErrorMap, validateDefinedErrors } from './defined-errors'
 import { normalizeConsoleOpenAPIURL } from './openapi-url'
+import { operationRoute } from './operation-routes'
 
 type ConsoleTransportOptions = {
   handleUnauthorizedLocally?: boolean
@@ -33,7 +34,10 @@ export function fetchWithConsoleSession(
   })
 }
 
-export function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClientContext> {
+export function createBrowserLink(
+  contract: AnyContractRouter,
+  errors: Parameters<typeof validateDefinedErrors>[0] = contract,
+): ClientLink<ConsoleClientContext> {
   return new OpenAPILink<ConsoleClientContext>(contract, {
     url: () => new URL(API_PREFIX, window.location.origin),
     fetch: async (input, init, options) => {
@@ -53,8 +57,34 @@ export function createBrowserLink(contract: AnyContractRouter): ClientLink<Conso
       }
       return response
     },
-    interceptors: [validateDefinedErrors(contract), onError((error) => reportClientError(error))],
+    interceptors: [validateDefinedErrors(errors), onError((error) => reportClientError(error))],
   })
 }
 
-export const consoleBrowserLink = createConsoleContractLink(createBrowserLink)
+/**
+ * Calls one compiled operation. Only its method and path are needed to build the request, and its
+ * documented errors load only after a request fails.
+ */
+export const consoleBrowserLink: ClientLink<ConsoleClientContext> = {
+  call(
+    path: readonly string[],
+    input: unknown,
+    options: ClientOptions<ConsoleClientContext>,
+  ): Promise<unknown> {
+    const route = operationRoute(path)
+    const procedure = oc.route({
+      method: route.method.toUpperCase() as HTTPMethod,
+      path: route.path as HTTPPath,
+      inputStructure: 'detailed',
+    })
+    const contract = path.reduceRight<AnyContractRouter>(
+      (child, member) => ({ [member]: child }),
+      procedure,
+    )
+    return createBrowserLink(contract, () => loadConsoleErrorMap(path[0]!, route)).call(
+      path,
+      input,
+      options,
+    )
+  },
+}

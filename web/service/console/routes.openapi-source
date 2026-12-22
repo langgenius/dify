@@ -1,0 +1,9 @@
+{
+  "extends": "../../../packages/contracts/surfaces/community.source.json",
+  "command": [
+    "node",
+    "--import",
+    "./register.ts",
+    "scripts/export-console-routes.ts"
+  ]
+}
