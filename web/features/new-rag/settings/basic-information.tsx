@@ -109,7 +109,7 @@ export function BasicInformationSection() {
             <IconPickerTrigger
               aria-label={tSettings(($) => $['form.nameAndIcon'])}
               disabled={fieldsDisabled}
-              className="shrink-0 rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed"
+              className="shrink-0 rounded-lg outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed"
             >
               <KnowledgeSpaceIcon
                 background={current.iconBackground}

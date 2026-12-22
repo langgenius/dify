@@ -22,6 +22,29 @@ from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.build_session_store import AgentDraftSummary
 
 
+def unique_roster_name(session: Session, *, tenant_id: str, requested: str) -> str:
+    """Choose the first unused import name within the caller's transaction.
+
+    Only active roster Agents in the target workspace reserve names. The write
+    transaction must still enforce the unique-name constraint at commit.
+    """
+    candidates = [requested]
+    for index in range(1, 100):
+        suffix = " import" if index == 1 else f" import {index}"
+        candidates.append(f"{requested[: 255 - len(suffix)]}{suffix}")
+    existing = set(
+        session.scalars(
+            select(Agent.name).where(
+                Agent.tenant_id == tenant_id,
+                Agent.scope == AgentScope.ROSTER,
+                Agent.status == AgentStatus.ACTIVE,
+                Agent.name.in_(candidates),
+            )
+        ).all()
+    )
+    return next(candidate for candidate in candidates if candidate not in existing)
+
+
 def find_agent_draft(
     session: Session,
     *,
@@ -41,6 +64,20 @@ def find_agent_draft(
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
     return session.scalar(stmt.order_by(AgentConfigDraft.updated_at.desc()).limit(1))
+
+
+def find_roster_package_draft(session: Session, *, tenant_id: str, agent_id: str) -> AgentConfigDraft | None:
+    """Load the package's normal draft by its shared owner key, without changing it."""
+    return session.scalar(
+        select(AgentConfigDraft)
+        .where(
+            AgentConfigDraft.tenant_id == tenant_id,
+            AgentConfigDraft.agent_id == agent_id,
+            AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
+            AgentConfigDraft.draft_owner_key == "",
+        )
+        .limit(1)
+    )
 
 
 def project_agent_draft_summary(draft: AgentConfigDraft) -> AgentDraftSummary:

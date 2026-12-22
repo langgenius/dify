@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
+
+from core.tools.entities.tool_entities import EmojiIconDict
 
 
 class MigrationDataError(ValueError):
@@ -41,6 +43,26 @@ class DependencyKind(StrEnum):
     MCP_TOOL = "mcp_tool"
     BUILTIN_OR_PLUGIN_TOOL = "builtin_or_plugin_tool"
     UNRESOLVED = "unresolved"
+
+
+class ExportedApiTool(TypedDict):
+    """One custom API tool provider in a migration package's ``tools`` section.
+
+    ``credentials`` is present only when the export includes secrets, and then holds
+    the decrypted, unmasked values. ``privacy_policy`` is ``None`` when the provider
+    has none. ``source_tenant_id`` is the workspace the provider was exported from.
+    """
+
+    schema_type: str
+    schema: str
+    icon: EmojiIconDict
+    description: str
+    privacy_policy: str | None
+    custom_disclaimer: str
+    labels: list[str]
+    provider_name: str
+    source_tenant_id: str
+    credentials: NotRequired[dict[str, Any]]
 
 
 class TargetTenantSelector(TypedDict, total=False):

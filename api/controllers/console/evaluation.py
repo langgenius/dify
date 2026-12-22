@@ -13,7 +13,6 @@ from pydantic import AliasChoices, AliasPath, BaseModel, Field, RootModel, field
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
-import services
 from configs import dify_config
 from constants.languages import get_valid_language, languages
 from controllers.common.fields import BinaryFileResponse
@@ -52,6 +51,7 @@ from core.evaluation.entities.evaluation_entity import (
 )
 from core.evaluation.entities.judgment_entity import JudgmentConfig
 from core.evaluation.exceptions import safe_evaluation_error_text
+from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from fields.base import ResponseModel
 from fields.member_fields import SimpleAccount
@@ -60,7 +60,8 @@ from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response, to_timestamp
 from libs.login import current_account_with_tenant, login_required
-from models import Account, App, Dataset
+from machinery.context import RequestContext
+from models import Account, App
 from models.agent import Agent
 from models.evaluation import EvaluationConfiguration, EvaluationRun, EvaluationTargetType
 from models.model import AppMode
@@ -74,7 +75,7 @@ from services.errors.evaluation import (
     EvaluationNotFoundError,
 )
 from services.evaluation_service import EvaluationService
-from services.knowledge.dataset_service import DatasetService
+from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessDeniedError, DatasetNotFoundError
 from services.workflow_service import WorkflowService
 
 P = ParamSpec("P")
@@ -97,6 +98,10 @@ class EvaluationRunPayload(EvaluationRunRequest):
 
 class EvaluationFrameworkQuery(BaseModel):
     evaluation_framework: SelectableEvaluationFramework = EvaluationFrameworkEnum.RAGAS
+
+
+class EvaluationTemplateDownloadQuery(BaseModel):
+    locale: str | None = Field(default=None, description="Console display locale for the template help row.")
 
 
 class EvaluationNodeInfoPayload(BaseModel):
@@ -429,16 +434,21 @@ def _get_accessible_dataset(
     dataset_id: UUID,
     current_user: Account,
     tenant_id: str,
-) -> Dataset:
-    dataset = DatasetService.get_dataset_for_tenant(str(dataset_id), tenant_id, session=session)
-    if dataset is None:
-        raise NotFound("Dataset not found.")
-    if not dify_config.RBAC_ENABLED:
-        try:
-            DatasetService.check_dataset_permission(dataset, current_user, session)
-        except services.errors.base.NoPermissionError as exc:
-            raise Forbidden(str(exc)) from exc
-    return dataset
+) -> AccessibleDataset:
+    """Authorize the admitted account and return a tenant-scoped dataset identity.
+
+    The existing evaluation transaction stays caller-owned. Knowledge admission
+    uses its configured application service and raises the native HTTP errors.
+    """
+    try:
+        ref = application_services().knowledge.datasets.require_accessible(
+            RequestContext("", None, current_user.id, tenant_id), str(dataset_id)
+        )
+    except DatasetNotFoundError as exc:
+        raise NotFound("Dataset not found.") from exc
+    except DatasetAccessDeniedError as exc:
+        raise Forbidden(str(exc)) from exc
+    return AccessibleDataset(ref.dataset_id, ref.tenant_id)
 
 
 def _config_response(config: EvaluationConfiguration | None, *, target_type: str) -> dict[str, Any]:
@@ -681,15 +691,23 @@ def _xlsx_response(content: bytes, filename: str) -> Response:
 
 
 def _evaluation_template_language(account: Account) -> str:
-    """Use the current UI locale when valid, then the saved account language."""
-    cookie_locale = request.cookies.get("locale")
-    return cookie_locale if cookie_locale in languages else get_valid_language(account.interface_language)
+    """Resolve a supported language for the active request and its authenticated account.
+
+    Prefer a supported locale from the page, then a supported cookie locale, and
+    finally the account language or its default.
+    """
+    query = EvaluationTemplateDownloadQuery.model_validate(request.args.to_dict(flat=True))
+    for locale in (query.locale, request.cookies.get("locale")):
+        if locale and locale in languages:
+            return locale
+    return get_valid_language(account.interface_language)
 
 
 @console_ns.route("/<string:evaluate_target_type>/<uuid:evaluate_target_id>/dataset-template/download")
 class EvaluationDatasetTemplateDownloadApi(EvaluationEditionResource):
     @console_ns.expect(console_ns.models[EvaluationConfigPayload.__name__])
     @console_ns.doc(
+        params=query_params_from_model(EvaluationTemplateDownloadQuery),
         produces=[XLSX_MIME_TYPE],
         vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: [XLSX_MIME_TYPE]},
     )
@@ -1155,6 +1173,7 @@ class EvaluationWorkflowAssociatedTargetsApi(EvaluationEditionResource):
 @console_ns.route("/datasets/<uuid:dataset_id>/evaluation/template/download")
 class DatasetEvaluationTemplateDownloadApi(EvaluationEditionResource):
     @console_ns.doc(
+        params=query_params_from_model(EvaluationTemplateDownloadQuery),
         produces=[XLSX_MIME_TYPE],
         vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: [XLSX_MIME_TYPE]},
     )

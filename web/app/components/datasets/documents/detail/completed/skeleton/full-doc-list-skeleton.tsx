@@ -1,6 +1,6 @@
-import * as React from 'react'
+import { memo } from 'react'
 
-const Slice = React.memo(() => {
+const Slice = memo(() => {
   return (
     <div className="flex flex-col gap-y-1">
       <div className="flex h-5 w-full items-center bg-state-base-hover">
@@ -24,4 +24,4 @@ const FullDocListSkeleton = () => {
   )
 }
 
-export default React.memo(FullDocListSkeleton)
+export default memo(FullDocListSkeleton)

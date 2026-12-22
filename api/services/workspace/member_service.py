@@ -1,11 +1,13 @@
 """Workspace membership, invitation and ownership use cases with application-owned ports."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from typing import Protocol
 
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
+from services.account_email import normalize_email
 from services.account_errors import AccountNotFoundError
 from services.account_ports import AccountSnapshotQuery
 from services.entities.account_activation_entities import InvitationToken, PendingWorkspaceInvitation
@@ -34,6 +36,7 @@ from services.workspace.contracts import (
     WorkspaceMemberPage,
     WorkspaceMemberRecord,
     WorkspaceMemberRemoval,
+    WorkspaceMemberRemovalRequest,
     WorkspaceMemberRole,
     WorkspaceMemberRoleSubject,
     WorkspaceMembership,
@@ -47,6 +50,8 @@ class WorkspaceMemberQuery(Protocol):
     def list_for_workspace(
         self, workspace_id: str, *, role: TenantAccountRole | None = None
     ) -> Sequence[WorkspaceMemberRecord]: ...
+
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage: ...
 
 
 class WorkspaceMemberRoleResolver(Protocol):
@@ -84,9 +89,21 @@ class WorkspaceMemberQueryService:
     def list_current(
         self, context: RequestContext, *, language: str | None = None
     ) -> tuple[WorkspaceMemberSummary, ...]:
-        workspace_id = context.active_workspace_id
+        """Read the full roster for existing callers and attach each member's roles."""
+        return self._with_roles(context, self._members.list_for_workspace(context.active_workspace_id), language)
 
-        records = tuple(self._members.list_for_workspace(workspace_id))
+    def list_current_page(
+        self, context: RequestContext, *, page: int, limit: int, keyword: str, language: str | None
+    ) -> tuple[tuple[WorkspaceMemberSummary, ...], int, int]:
+        """For a positive page and limit, resolve only matching page members' roles and return the full match count."""
+        result = self._members.member_page(context.active_workspace_id, page=page, limit=limit, keyword=keyword)
+        return self._with_roles(context, result.members, language), result.total, result.pending_total
+
+    def _with_roles(
+        self, context: RequestContext, records: Sequence[WorkspaceMemberRecord], language: str | None
+    ) -> tuple[WorkspaceMemberSummary, ...]:
+        """Attach localized roles for the supplied workspace records after the repository session closes."""
+        workspace_id = context.active_workspace_id
         role_subjects = tuple(
             WorkspaceMemberRoleSubject(account_id=record.id, legacy_role=record.legacy_role) for record in records
         )
@@ -117,6 +134,8 @@ class WorkspaceMemberStore(Protocol):
 
     def member_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None: ...
 
+    def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None: ...
+
     def owner_id(self, workspace_id: str) -> str | None: ...
 
     def upsert_member(
@@ -128,24 +147,36 @@ class WorkspaceMemberStore(Protocol):
         actor_account_id: str | None = None,
     ) -> WorkspaceMemberWrite: ...
 
+    def update_member_role(
+        self,
+        *,
+        workspace_id: str,
+        actor_account_id: str,
+        account_id: str,
+        role: TenantAccountRole,
+    ) -> None: ...
+
+
+class WorkspaceMemberRemovalStore(Protocol):
     def remove_member(
         self,
         *,
         workspace_id: str,
         account_id: str,
-        owner_id: str,
         actor_account_id: str,
-    ) -> WorkspaceMemberRemoval: ...
+        require_privileged_operator: bool,
+    ) -> WorkspaceMemberRemoval:
+        """Remove a non-owner and transfer resources to the current workspace owner.
 
-    def update_member_role(
-        self,
-        *,
-        workspace_id: str,
-        account_id: str,
-        role: TenantAccountRole,
-        actor_account_id: str,
-        previous_owner_account_ids: Sequence[str] = (),
-    ) -> None: ...
+        The caller admits the operator and owns the transaction. Lock the workspace
+        and membership rows to recheck membership and, for legacy roles, the
+        operator's privilege. Reject missing memberships or invalid ownership
+        before applying changes. The removal and its receivers commit together.
+        """
+        ...
+
+
+type BeginMemberRemoval = Callable[[WorkspaceMemberRemovalRequest], AbstractContextManager[WorkspaceMemberRemovalStore]]
 
 
 class WorkspaceMemberAccessGateway(Protocol):
@@ -160,6 +191,10 @@ class WorkspaceMemberAccessGateway(Protocol):
 
     def owner_id(self, workspace_id: str, actor_id: str) -> str: ...
 
+    def builtin_role_id(self, workspace_id: str, actor_id: str, role: TenantAccountRole) -> str:
+        """The RBAC role that stands for a built-in workspace role; ValueError when the workspace has none."""
+        ...
+
     def assign_role(self, workspace_id: str, actor_id: str, member_id: str, role_id: str) -> None: ...
 
     def change_role(self, workspace_id: str, actor_id: str, member_id: str, role: TenantAccountRole) -> None: ...
@@ -169,6 +204,12 @@ class WorkspaceMemberAccessGateway(Protocol):
     def membership_changed(self, membership: WorkspaceMemberWrite, operator_account_id: str | None) -> None: ...
 
     def member_removed(self, workspace_id: str, removal: WorkspaceMemberRemoval) -> None: ...
+
+    def revoke_pending_invitations(self, workspace_id: str, account_id: str) -> None: ...
+
+    def can_replay_member_removal(self, workspace_id: str, account_id: str) -> bool: ...
+
+    def acquire_invitation_admission(self, workspace_id: str) -> AbstractContextManager[object]: ...
 
 
 class WorkspaceInvitationLinks(Protocol):
@@ -184,11 +225,13 @@ class WorkspaceMemberService:
         self,
         *,
         workspaces: WorkspaceMemberStore,
+        begin_member_removal: BeginMemberRemoval,
         accounts: AccountSnapshotQuery,
         access: WorkspaceMemberAccessGateway,
         invitation_links: WorkspaceInvitationLinks,
     ) -> None:
         self._workspaces = workspaces
+        self._begin_member_removal = begin_member_removal
         self._accounts = accounts
         self._access = access
         self._invitation_links = invitation_links
@@ -197,21 +240,36 @@ class WorkspaceMemberService:
     def rbac_enabled(self) -> bool:
         return self._access.rbac_enabled
 
+    def require_active_role(self, workspace_id: str, account_id: str) -> TenantAccountRole:
+        """For an admitted identity, return its current role or reject an inactive account, membership or workspace."""
+        role = self._workspaces.active_member_role(workspace_id, account_id)
+        if role is None:
+            raise AccountNotFoundError()
+        return role
+
     def get_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         return self._workspaces.member_role(workspace_id, account_id)
 
-    def check_permission(self, workspace_id: str, operator_id: str, member_id: str | None, action: str) -> None:
+    def check_permission(
+        self,
+        workspace_id: str,
+        operator_id: str,
+        member_id: str | None,
+        action: str,
+    ) -> frozenset[str] | None:
+        """Authorize the action and return the actor's RBAC keys, or None under legacy roles."""
         if action not in {"add", "remove", "update"}:
             raise InvalidActionError("Invalid action.")
         if member_id == operator_id:
             raise CannotOperateSelfError("Cannot operate self.")
         if self._access.rbac_enabled:
             permission = "workspace.member.manage" if action in {"add", "remove"} else "workspace.role.manage"
-            if permission not in self._access.permission_keys(workspace_id, operator_id):
+            permissions = self._access.permission_keys(workspace_id, operator_id)
+            if permission not in permissions:
                 raise NoPermissionError(f"No permission to {action} member.")
             if action == "remove" and member_id and self._access.is_owner(workspace_id, operator_id, member_id):
                 raise NoPermissionError(f"No permission to {action} member.")
-            return
+            return frozenset(permissions)
         role = self.get_role(workspace_id, operator_id)
         if role not in {TenantAccountRole.OWNER, TenantAccountRole.ADMIN}:
             raise NoPermissionError(f"No permission to {action} member.")
@@ -222,6 +280,8 @@ class WorkspaceMemberService:
             and self.get_role(workspace_id, member_id) == TenantAccountRole.OWNER
         ):
             raise NoPermissionError(f"No permission to {action} member.")
+
+        return None
 
     def join_member(
         self,
@@ -257,48 +317,79 @@ class WorkspaceMemberService:
         self._access.membership_changed(membership, operator_account_id)
         return WorkspaceMembership(workspace_id, account_id, role.value)
 
+    def assignable_role(self, workspace_id: str, operator_id: str, role: TenantAccountRole) -> str:
+        """What ``assign_role`` and an invitation take for a built-in role: its RBAC role id, else its name."""
+        if self._access.rbac_enabled:
+            return self._access.builtin_role_id(workspace_id, operator_id, role)
+        return role.value
+
     def assign_role(self, workspace_id: str, operator_id: str, member_id: str, role_id: str) -> None:
         self._access.assign_role(workspace_id, operator_id, member_id, role_id)
 
-    def remove(self, workspace_id: str, account_id: str, operator_id: str) -> None:
+    def remove(
+        self, workspace_id: str, account_id: str, operator_id: str, *, keep_as_platform_contact: bool = False
+    ) -> None:
         """Remove a member under the workspace invitation lock; see ``remove_locked``."""
         with self._invitation_links.acquire(workspace_id):
-            self.remove_locked(workspace_id, account_id, operator_id)
+            self.remove_locked(workspace_id, account_id, operator_id, keep_as_platform_contact=keep_as_platform_contact)
 
-    def remove_locked(self, workspace_id: str, account_id: str, operator_id: str) -> None:
+    def remove_locked(
+        self, workspace_id: str, account_id: str, operator_id: str, *, keep_as_platform_contact: bool = False
+    ) -> None:
         """Remove a member while the caller holds the workspace invitation lock.
 
         Postconditions on success: the membership is gone, the member's resources belong to the
         workspace owner, and no invitation link for the account in this workspace is accepted.
         The account and its invitations to other workspaces are kept.
+        When IM is centrally managed, Platform entry changes commit with the membership deletion.
+        Retention keeps the existing Contact ID; opting out removes the workspace's Platform entry.
+        With central management disabled, removal skips Platform Contacts entirely.
+        Invitations are revoked before the membership deletion becomes visible. A retry with a
+        revoked invitation subject and no membership replays external cleanup.
 
         Raises:
+            WorkspaceNotFoundError: The workspace disappeared before removal.
             AccountNotFoundError: The member account does not exist.
             CannotOperateSelfError: The operator tries to remove themselves.
-            NoPermissionError: The operator cannot remove the member.
+            NoPermissionError: The operator cannot remove the member or retain the Contact.
             MemberNotInTenantError: The account is not a member of the workspace.
             ValueError: The workspace has no owner to receive the member's resources.
         """
         account = self._accounts.get(account_id)
+        permission_keys = self.check_permission(workspace_id, operator_id, account_id, "remove")
+        if self.get_role(workspace_id, account_id) is None:
+            if self._access.can_replay_member_removal(workspace_id, account_id):
+                self._access.member_removed(
+                    workspace_id,
+                    WorkspaceMemberRemoval(
+                        account_id=account_id,
+                        email=account.email if account is not None else "",
+                        account_deleted=account is None,
+                    ),
+                )
+                return
+            if account is None:
+                raise AccountNotFoundError()
+            raise MemberNotInTenantError("Member not in tenant.")
         if account is None:
             raise AccountNotFoundError()
-        self.check_permission(workspace_id, operator_id, account_id, "remove")
-        if self.get_role(workspace_id, account_id) is None:
-            raise MemberNotInTenantError("Member not in tenant.")
-        owner_id = (
-            self._access.owner_id(workspace_id, operator_id)
-            if self._access.rbac_enabled
-            else self._workspaces.owner_id(workspace_id)
-        )
-        if owner_id is None:
-            raise ValueError(f"Workspace owner not found for tenant {workspace_id}.")
-        self._invitation_links.revoke_pending(workspace_id, account.email, account_id=account_id, keep_token=None)
-        removal = self._workspaces.remove_member(
+        request = WorkspaceMemberRemovalRequest(
             workspace_id=workspace_id,
             account_id=account_id,
-            owner_id=owner_id,
             actor_account_id=operator_id,
+            account_status=account.status,
+            permission_keys=permission_keys,
+            keep_as_platform_contact=keep_as_platform_contact,
         )
+        with self._begin_member_removal(request) as members:
+            removal = members.remove_member(
+                workspace_id=workspace_id,
+                account_id=account_id,
+                actor_account_id=operator_id,
+                require_privileged_operator=permission_keys is None,
+            )
+            self._access.revoke_pending_invitations(workspace_id, account_id)
+            self._invitation_links.revoke_pending(workspace_id, removal.email, account_id=account_id, keep_token=None)
         self._access.member_removed(workspace_id, removal)
 
     def update_role(self, workspace_id: str, member_id: str, new_role: str, operator_id: str) -> None:
@@ -307,8 +398,8 @@ class WorkspaceMemberService:
         self._access.ensure_role_enabled(new_role)
         if self._accounts.get(member_id) is None:
             raise AccountNotFoundError()
-        self.check_permission(workspace_id, operator_id, member_id, "update")
         role = TenantAccountRole(new_role)
+        self.check_permission(workspace_id, operator_id, member_id, "update")
         previous = self.get_role(workspace_id, member_id)
         if previous is None:
             raise MemberNotInTenantError("Member not in tenant.")
@@ -324,19 +415,16 @@ class WorkspaceMemberService:
             raise NoPermissionError("No permission to update member.")
         if previous == role:
             raise RoleAlreadyAssignedError("The provided role is already assigned to the member.")
-        previous_owner_account_ids: tuple[str, ...] = ()
         if self._access.rbac_enabled:
             if role == TenantAccountRole.OWNER:
-                previous_owner_account_ids = (self._access.owner_id(workspace_id, operator_id),)
                 self._access.transfer_owner(workspace_id, operator_id, member_id)
             else:
                 self._access.change_role(workspace_id, operator_id, member_id, role)
         self._workspaces.update_member_role(
             workspace_id=workspace_id,
+            actor_account_id=operator_id,
             account_id=member_id,
             role=role,
-            actor_account_id=operator_id,
-            previous_owner_account_ids=previous_owner_account_ids,
         )
 
 
@@ -353,6 +441,7 @@ class InvitedAccountRegistration(Protocol):
         language: str | None,
         status: str,
         is_setup: bool,
+        create_workspace_required: bool,
         check_normalized_email: bool,
     ) -> AccountSnapshot: ...
 
@@ -525,12 +614,19 @@ class WorkspaceInvitationService:
         self._invitations.ensure_role_enabled(role)
         workspace_id = context.active_workspace_id
         self._invitations.ensure_allowed(workspace_id)
+        emails_by_identity: dict[str, str] = {}
+        for email in emails:
+            lowered_email = email.lower()
+            emails_by_identity.setdefault(normalize_email(lowered_email), lowered_email)
+        emails = tuple(emails_by_identity.values())
         results: list[WorkspaceInvitationResult] = []
         with self._invitations.acquire(workspace_id):
             self._admit(workspace_id, emails)
             for email in emails:
                 try:
                     invitation = self._invite(context, email, language, role)
+                    if invitation.token is None:
+                        raise AccountAlreadyInTenantError
                     results.append(WorkspaceInvitationResult(email, "success", token=invitation.token))
                 except AccountAlreadyInTenantError:
                     results.append(
@@ -547,16 +643,23 @@ class WorkspaceInvitationService:
         language: str | None,
         role: str = "normal",
     ) -> WorkspaceInvitation:
-        """Invite one email with the same locked, invitation-aware admission as a batch.
+        """Invite one email to a built-in role, with the same locked, invitation-aware admission as a batch.
+
+        The role is resolved before anything is written, so a role that cannot be assigned leaves no member behind.
+        ``invite_many`` instead takes an RBAC role id while RBAC is on. The token is None when the account joined at
+        once and needs no link.
 
         Raises:
+            ValueError: The role is not a built-in one, or the workspace has no RBAC role for it.
             WorkspaceInvitationQuotaError: The invitation does not fit the member or seat limit.
             AccountAlreadyInTenantError: The account is already a member.
         """
         workspace_id = context.active_workspace_id
+        assignable = self._members.assignable_role(workspace_id, context.account_id, TenantAccountRole(role))
         with self._invitations.acquire(workspace_id):
             self._admit(workspace_id, (email,))
-            return self._invite(context, email, language, role)
+            invitation = self._invite(context, email, language, assignable)
+        return replace(invitation, role=role)
 
     def _invite(
         self,
@@ -567,9 +670,12 @@ class WorkspaceInvitationService:
     ) -> WorkspaceInvitation:
         """Issue one invitation; the caller holds the workspace lock and has admitted the email.
 
-        Postconditions on success: exactly one indexed link is live for the email in this
-        workspace and its mail is enqueued. When the new link cannot be issued or its mail cannot
-        be enqueued, the new link is gone, earlier links stay valid, and the error propagates.
+        With RBAC on, an account that is already set up joins at once and gets no token.
+        Postconditions on every other success: exactly one indexed link is live for the email in this
+        workspace and its mail is enqueued with the existing recipient's locale preference when
+        available, otherwise the request's locale hint or English. When the new link cannot be
+        issued or its mail cannot be enqueued, the new link is gone, earlier links stay valid,
+        and the error propagates.
         """
         workspace_id = context.active_workspace_id
         inviter_id = context.account_id
@@ -583,6 +689,7 @@ class WorkspaceInvitationService:
         normalized_email = email.lower()
         join_role = TenantAccountRole.NORMAL if self._members.rbac_enabled else TenantAccountRole(role)
         account = self._accounts.get_account_by_email_with_case_fallback(email)
+        recipient_language = account.interface_language if account is not None else None
         rbac_enabled = self._members.rbac_enabled
         requires_setup = False
         already_member = False
@@ -594,6 +701,7 @@ class WorkspaceInvitationService:
                 language=language,
                 status="pending",
                 is_setup=True,
+                create_workspace_required=False,
                 check_normalized_email=True,
             )
             if rbac_enabled:
@@ -620,16 +728,17 @@ class WorkspaceInvitationService:
                     operator_account_id=inviter_id,
                 )
             if account.status != "pending":
-                if self._members.rbac_enabled and previous_role is None:
-                    self._members.assign_role(workspace_id, inviter_id, account.id, role)
-                if previous_role is not None or self._members.rbac_enabled:
+                if already_member:
                     raise AccountAlreadyInTenantError("Account already in tenant.")
+                if rbac_enabled:
+                    self._members.assign_role(workspace_id, inviter_id, account.id, role)
+                    return WorkspaceInvitation(workspace_id, account.id, normalized_email, role, token=None)
         if rbac_enabled and not already_member:
             self._members.assign_role(workspace_id, inviter_id, account.id, role)
         token = self._invitations.create(InvitationToken(account.id, account.email, workspace_id, role, requires_setup))
         try:
             self._invitations.send(
-                language=account.interface_language or "en-US",
+                language=recipient_language or language or "en-US",
                 email=account.email,
                 token=token,
                 inviter_name=inviter.name,
@@ -638,8 +747,7 @@ class WorkspaceInvitationService:
         except Exception:
             self._invitations.discard(workspace_id, token)
             raise
-        if not rbac_enabled:
-            self._invitations.revoke_pending(workspace_id, account.email, account_id=account.id, keep_token=token)
+        self._invitations.revoke_pending(workspace_id, account.email, account_id=account.id, keep_token=token)
         return WorkspaceInvitation(workspace_id, account.id, normalized_email, role, token)
 
 
@@ -686,6 +794,7 @@ class WorkspaceOwnerTransferService:
         return owner
 
     def send_code(self, context: RequestContext, *, ip_address: str, language: str | None) -> str:
+        """Send the current owner a challenge using the requested locale or their saved preference."""
         if self._challenges.is_ip_limited(ip_address):
             raise OwnerTransferSendIPLimitedError()
         owner = self._owner(context)
@@ -693,7 +802,7 @@ class WorkspaceOwnerTransferService:
         if workspace is None:
             raise WorkspaceNotFoundError()
         return self._challenges.send_confirmation(
-            owner, workspace.name, "zh-Hans" if language == "zh-Hans" else "en-US"
+            owner, workspace.name, language or owner.interface_language or "en-US"
         )
 
     def verify_code(self, context: RequestContext, *, token: str, code: str) -> tuple[str, str]:
@@ -731,5 +840,5 @@ class WorkspaceOwnerTransferService:
         workspace = self._workspaces.get(context.active_workspace_id)
         if workspace is None:
             raise WorkspaceNotFoundError()
-        self._members.update_role(workspace.id, member.id, "owner", owner.id)
+        self._members.update_role(workspace.id, member.id, TenantAccountRole.OWNER.value, owner.id)
         self._challenges.notify(old_owner=owner, new_owner=member, workspace_name=workspace.name)

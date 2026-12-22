@@ -135,7 +135,7 @@ describe('node actions menu details', () => {
       })),
       availablePrevBlocks: [BlockEnum.HttpRequest],
       availableNextBlocks: [BlockEnum.HttpRequest],
-    } as ReturnType<typeof useAvailableBlocks>)
+    })
     mockUseNodeMetaData.mockReturnValue({
       isTypeFixed: false,
       isSingleton: false,
@@ -143,7 +143,7 @@ describe('node actions menu details', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
     mockUseNodesInteractions.mockReturnValue({
       handleNodeChange,
       handleNodeDelete,
@@ -269,7 +269,7 @@ describe('node actions menu details', () => {
       isUndeletable: true,
       description: 'Undeletable node',
       author: 'Dify',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
 
     await renderMenuContent(user, { showHelpLink: false })
 

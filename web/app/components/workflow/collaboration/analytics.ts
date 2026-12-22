@@ -1,4 +1,4 @@
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 
 export type CollabUpgradeEntryPoint = 'canvas_avatar' | 'canvas_comment_tool' | 'tour_end'
 

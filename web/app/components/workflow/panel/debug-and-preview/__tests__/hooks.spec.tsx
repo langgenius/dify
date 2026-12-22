@@ -11,7 +11,7 @@ import {
   renderWorkflowCanvasHook,
   renderWorkflowComponent,
 } from '../../../__tests__/workflow-test-env'
-import { fullWorkflowAccessControl } from '../../../hooks-store'
+import { fullWorkflowAccessControl } from '../../../hooks-store/store'
 import { BlockEnum, WorkflowRunningStatus } from '../../../types'
 import { useChat } from '../hooks'
 

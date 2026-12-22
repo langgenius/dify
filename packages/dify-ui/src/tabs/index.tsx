@@ -8,6 +8,12 @@ import { resolveClassName } from '../internal/resolve-class-name'
 type TabsProps = BaseTabs.Root.Props
 type TabsChangeEventReason = BaseTabs.Root.ChangeEventReason
 type TabsChangeEventDetails = BaseTabs.Root.ChangeEventDetails
+/**
+ * Groups a tab list and its corresponding tab panels.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Tabs](https://base-ui.com/react/components/tabs)
+ */
 const Tabs = BaseTabs.Root
 
 type TabsListProps = BaseTabs.List.Props
@@ -53,6 +59,10 @@ function TabsPanel({ className, ...props }: TabsPanelProps) {
 
 type TabsIndicatorProps = BaseTabs.Indicator.Props
 
+/**
+ * Draws an active underline inside `TabsList` that slides between tabs.
+ * Renders a `<span>` element.
+ */
 function TabsIndicator({ className, ...props }: TabsIndicatorProps) {
   return (
     <BaseTabs.Indicator

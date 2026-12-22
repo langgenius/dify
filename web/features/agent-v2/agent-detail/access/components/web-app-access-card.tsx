@@ -279,10 +279,7 @@ export function WebAppAccessCard({
         <AccessControl
           app={accessControl.app}
           onClose={() => setShowAccessControl(false)}
-          onConfirm={async () => {
-            await accessControl.refetchUserCanAccessApp()
-            setShowAccessControl(false)
-          }}
+          onConfirm={() => setShowAccessControl(false)}
         />
       )}
     </>
@@ -301,8 +298,7 @@ function createSettingsAppInfo(agent: AgentAppDetailWithSite): SettingsAppInfo |
     site: {
       title: site.title ?? agent.name,
       description: site.description ?? '',
-      default_language: (site.default_language ??
-        'en-US') as SettingsAppInfo['site']['default_language'],
+      default_language: site.default_language ?? 'en-US',
       chat_color_theme: site.chat_color_theme ?? '',
       chat_color_theme_inverted: site.chat_color_theme_inverted ?? false,
       copyright: site.copyright ?? '',

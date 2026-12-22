@@ -4,9 +4,10 @@ import type { ToolSettingTarget } from '../types'
 import type { Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentProviderTool } from '@/features/agent-v2/agent-composer/form-state'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useMemo } from 'react'
-import SettingBuiltInTool from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
+import { useCallback, useMemo, useState } from 'react'
+import { SettingBuiltInToolContent } from '@/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool'
 import {
   agentComposerToolsAtom,
   agentComposerToolSettingsAtom,
@@ -18,33 +19,32 @@ const localize = (value: string) => ({
   zh_Hans: value,
 })
 
-const createFallbackToolCollection = (tool: AgentProviderTool): ToolWithProvider =>
-  ({
-    id: tool.id,
-    name: tool.id,
+const createFallbackToolCollection = (tool: AgentProviderTool): ToolWithProvider => ({
+  id: tool.id,
+  name: tool.id,
+  author: tool.name,
+  description: localize(`${tool.name} tools`),
+  icon: tool.icon ?? '',
+  icon_dark: tool.iconDark,
+  label: localize(tool.displayName ?? tool.name),
+  type: tool.providerType,
+  team_credentials: {},
+  is_team_authorization: true,
+  allow_delete: tool.allowDelete ?? false,
+  labels: [],
+  meta: {
+    version: '0.0.0',
+  },
+  tools: tool.actions.map<Tool>((action) => ({
+    name: action.toolName,
     author: tool.name,
-    description: localize(`${tool.name} tools`),
-    icon: tool.icon ?? '',
-    icon_dark: tool.iconDark,
-    label: localize(tool.displayName ?? tool.name),
-    type: tool.providerType,
-    team_credentials: {},
-    is_team_authorization: true,
-    allow_delete: tool.allowDelete ?? false,
+    label: localize(action.name),
+    description: localize(action.description),
+    parameters: [],
     labels: [],
-    meta: {
-      version: '0.0.0',
-    },
-    tools: tool.actions.map<Tool>((action) => ({
-      name: action.toolName,
-      author: tool.name,
-      label: localize(action.name),
-      description: localize(action.description),
-      parameters: [],
-      labels: [],
-      output_schema: {},
-    })),
-  }) as ToolWithProvider
+    output_schema: {},
+  })),
+})
 
 export function ProviderToolSettingsDialog({
   settingTarget,
@@ -87,16 +87,42 @@ export function ProviderToolSettingsDialog({
     [currentTarget, onClose, saveProviderToolActionSettings],
   )
 
-  if (!currentTarget || !toolCollection) return null
+  const isOpen = Boolean(currentTarget && toolCollection)
+  const [retainedSelection, setRetainedSelection] = useState(() =>
+    currentTarget && toolCollection ? { target: currentTarget, collection: toolCollection } : null,
+  )
+
+  if (
+    currentTarget &&
+    toolCollection &&
+    (currentTarget.action.id !== retainedSelection?.target.action.id ||
+      toolCollection !== retainedSelection?.collection ||
+      currentTarget.tool !== retainedSelection?.target.tool)
+  ) {
+    setRetainedSelection({ target: currentTarget, collection: toolCollection })
+  }
 
   return (
-    <SettingBuiltInTool
-      toolName={currentTarget.action.toolName}
-      setting={toolSettings[currentTarget.action.id]}
-      collection={toolCollection}
-      credentialId={currentTarget.tool.credentialId}
-      onSave={handleSave}
-      onHide={onClose}
-    />
+    <Sheet
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetainedSelection(null)
+      }}
+    >
+      <SheetContent className="w-105">
+        {retainedSelection && (
+          <SettingBuiltInToolContent
+            toolName={retainedSelection.target.action.toolName}
+            setting={toolSettings[retainedSelection.target.action.id]}
+            collection={retainedSelection.collection}
+            credentialId={retainedSelection.target.tool.credentialId}
+            onSave={handleSave}
+          />
+        )}
+      </SheetContent>
+    </Sheet>
   )
 }

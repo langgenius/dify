@@ -3,16 +3,18 @@
 import type { GoldenQuestionDraft, GoldenQuestionEvidenceOption } from '../quality/types'
 import type { RetrievalEvidence } from './model'
 import type { BadCaseReason, QualityDecision } from './results'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync } from 'jotai'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getErrorMessage } from '@/utils/error-message'
-import { GoldenQuestionDialog } from '../quality/golden-question-dialog'
+import { GoldenQuestionDialogContent } from '../quality/golden-question-dialog'
 import { newKnowledgeQualityBadCasesPath, newKnowledgeQualityPath } from '../routes'
 import { useKnowledgeSpacePermission } from '../space/context'
 import { QualityActions } from './results'
@@ -46,18 +48,76 @@ function goldenQuestionEvidenceOptions(
   return [...options.values()]
 }
 
-export function RetrievalQualityWorkflow() {
+function GoldenPromotionDialogBody({
+  knowledgeSpaceId,
+  onClose,
+  onPendingChange,
+  onPromoted,
+  promotion,
+}: {
+  knowledgeSpaceId: string
+  onClose: () => void
+  onPendingChange: (pendingKey: string | undefined) => void
+  onPromoted: (resultKey: string) => void
+  promotion: GoldenQuestionPromotion
+}) {
   const { t } = useTranslation(['dataset'])
   const describeRequestError = useRequestErrorDescriber()
-  const queryClient = useQueryClient()
-  const { mutateAsync: createBadCase } = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.post.mutationOptions({
+  const [error, setError] = useState<{ error: unknown }>()
+  const { isPending, mutateAsync: createGoldenQuestion } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.post.mutationOptions({
+      // The promotion dialog shows the failure next to its submit button.
       meta: { errorToast: false },
     }),
   )
-  const { mutateAsync: createGoldenQuestion } = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.goldenQuestions.post.mutationOptions({
-      // The promotion dialog shows the failure next to its submit button.
+
+  const submitGoldenPromotion = async (draft: GoldenQuestionDraft) => {
+    setError(undefined)
+    onPendingChange(promotion.resultKey)
+    try {
+      await createGoldenQuestion({
+        body: {
+          annotation: draft.annotation,
+          expected_evidence_ids: draft.expectedEvidenceIds,
+          match_policy: draft.matchPolicy,
+          question: draft.question,
+          tags: draft.tags,
+        },
+        params: { control_space_id: knowledgeSpaceId },
+      })
+      onPromoted(promotion.resultKey)
+      onClose()
+    } catch (mutationError) {
+      setError({ error: mutationError })
+    } finally {
+      onPendingChange(undefined)
+    }
+  }
+
+  return (
+    <GoldenQuestionDialogContent
+      evidenceOptions={promotion.evidenceOptions}
+      error={
+        error &&
+        describeRequestError(
+          error.error,
+          t(($) => $.unknownError, { ns: 'dataset' }),
+        )
+      }
+      initialValue={promotion.value}
+      knowledgeSpaceId={knowledgeSpaceId}
+      mode="promote"
+      pending={isPending}
+      onSubmit={submitGoldenPromotion}
+    />
+  )
+}
+
+export function RetrievalQualityWorkflow() {
+  const { t } = useTranslation(['dataset'])
+  const queryClient = useQueryClient()
+  const { mutateAsync: createBadCase } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
@@ -77,13 +137,12 @@ export function RetrievalQualityWorkflow() {
   const { refetchTraces } = useAtomValueRawSync(retrievalRuntimeQueryFactsAtom)
   const [qualityDecisions, setQualityDecisions] = useState<Record<string, QualityDecision>>({})
   const [qualityPendingKey, setQualityPendingKey] = useState<string>()
-  const [goldenPromotion, setGoldenPromotion] = useState<GoldenQuestionPromotion>()
-  const [goldenPromotionError, setGoldenPromotionError] = useState<{ error: unknown }>()
+  const [promotionDialog] = useState(() => createDialogHandle<GoldenQuestionPromotion>())
+  const promotionPendingRef = useRef(false)
 
   const startGoldenPromotion = () => {
-    if (!resultKey || !selectedQuery) return
-    setGoldenPromotionError(undefined)
-    setGoldenPromotion({
+    if (!canEditQuality || !resultKey || !selectedQuery) return
+    promotionDialog.openWithPayload({
       evidenceOptions: goldenQuestionEvidenceOptions(currentEvidence),
       resultKey,
       value: {
@@ -114,42 +173,17 @@ export function RetrievalQualityWorkflow() {
         // 409: the trace already has an unresolved bad case, so the record is in the wanted state.
         if (getHttpErrorStatus(error) !== 409) throw error
         // A successful create leaves the list to the invalidation fallback; this one failed.
-        void queryClient.invalidateQueries({
-          queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
+        void invalidateQueryKeys(queryClient, [
+          consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.badCases.get.key({
             input: { params: { control_space_id: knowledgeSpaceId } },
             type: 'infinite',
           }),
-        })
+        ])
       }
       setQualityDecisions((current) => ({ ...current, [resultKey]: 'bad-case' }))
       void refetchTraces()
     } catch (error) {
       toast.error(getErrorMessage(error) ?? t(($) => $.unknownError, { ns: 'dataset' }))
-    } finally {
-      setQualityPendingKey(undefined)
-    }
-  }
-
-  const submitGoldenPromotion = async (draft: GoldenQuestionDraft) => {
-    if (!goldenPromotion) return
-    const promotion = goldenPromotion
-    setGoldenPromotionError(undefined)
-    setQualityPendingKey(promotion.resultKey)
-    try {
-      await createGoldenQuestion({
-        body: {
-          annotation: draft.annotation,
-          expected_evidence_ids: draft.expectedEvidenceIds,
-          match_policy: draft.matchPolicy,
-          question: draft.question,
-          tags: draft.tags,
-        },
-        params: { control_space_id: knowledgeSpaceId },
-      })
-      setQualityDecisions((current) => ({ ...current, [promotion.resultKey]: 'golden' }))
-      setGoldenPromotion(undefined)
-    } catch (error) {
-      setGoldenPromotionError({ error })
     } finally {
       setQualityPendingKey(undefined)
     }
@@ -184,31 +218,33 @@ export function RetrievalQualityWorkflow() {
           }
         />
       )}
-      {canEditQuality && goldenPromotion && (
-        <GoldenQuestionDialog
-          key={goldenPromotion.resultKey}
-          evidenceOptions={goldenPromotion.evidenceOptions}
-          error={
-            goldenPromotionError &&
-            describeRequestError(
-              goldenPromotionError.error,
-              t(($) => $.unknownError, { ns: 'dataset' }),
-            )
-          }
-          initialValue={goldenPromotion.value}
-          knowledgeSpaceId={knowledgeSpaceId}
-          mode="promote"
-          open
-          pending={qualityPendingKey === goldenPromotion.resultKey}
-          onOpenChange={(open) => {
-            if (!open) {
-              setGoldenPromotion(undefined)
-              setGoldenPromotionError(undefined)
-            }
-          }}
-          onSubmit={submitGoldenPromotion}
-        />
-      )}
+      <Dialog
+        handle={promotionDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && details.reason !== 'imperative-action' && promotionPendingRef.current)
+            details.cancel()
+        }}
+      >
+        {({ payload }) => (
+          <DialogContent className="w-140">
+            {payload && (
+              <GoldenPromotionDialogBody
+                knowledgeSpaceId={knowledgeSpaceId}
+                promotion={payload}
+                onClose={() => promotionDialog.close()}
+                onPendingChange={(pendingKey) => {
+                  promotionPendingRef.current = Boolean(pendingKey)
+                  setQualityPendingKey(pendingKey)
+                }}
+                onPromoted={(promotedResultKey) =>
+                  setQualityDecisions((current) => ({ ...current, [promotedResultKey]: 'golden' }))
+                }
+              />
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
     </>
   )
 }

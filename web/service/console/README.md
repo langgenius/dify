@@ -61,13 +61,18 @@ one domain live in `policies/shared.ts`. Whether invalidation runs after an erro
 depends on the write contract: a rejected request does not imply the server
 rolled back. Record that decision per module.
 
-Invalidate through `invalidateQueryKeys` (`policies/shared.ts`) rather than
+Invalidate through `invalidateQueryKeys` (`../query-invalidation.ts`) rather than
 `client.invalidateQueries`. TanStack Query joins an invalidation onto a first
 load that is already in flight, so a page that started loading before the write
 would keep the pre-write response, and an unobserved query's read keeps running.
 The helper cancels those fetches before invalidating, so the refetch starts after
 the write. Observed queries with data are left to `invalidateQueries`, which
 restarts them without showing earlier data.
+
+Policies with optimistic updates await `cancelQueries` on matching reads before writing
+and guard or serialize concurrent writes on the same entity (for example via
+`../optimistic-sequence.ts`) so stale results never supersede newer intent. On error,
+roll back only the field(s) owned by the failed action so unrelated flags stay intact.
 
 ## Cache updates after writes
 
@@ -81,7 +86,9 @@ stale and refetches the observed ones, restarting a read already running; unobse
 mutation of the same domain is pending it waits, so the last one refreshes for all; writes
 that opt out of refreshing (autosaves) count, reads sent as POST (`meta.readOnly`) do not. A read
 that remounts its owner on new data and is kept current by it (a streaming chat's history)
-sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy.
+sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy. A query call site that
+passes its own `meta` replaces the policy's, so it sets the flag itself (an Agent's build draft).
+Restarting an observed first load does not reject a caller that awaits it.
 
 A policy that writes into the cache (`setQueryData`, `setQueriesData`) first awaits
 `cancelQueries` for those keys, so a read that started before the write cannot land over it.

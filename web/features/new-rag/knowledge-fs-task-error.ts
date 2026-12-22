@@ -208,6 +208,8 @@ export function knowledgeFsTaskFailureMessageKey(
     case 'canceled':
     case 'internal':
       return 'taskFailure.internal'
+    default:
+      break
   }
 
   const code = normalizedLegacyCode ?? ''

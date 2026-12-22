@@ -1,5 +1,5 @@
 import type { ConsolePolicies, ConsoleQuery } from './types'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function snippetPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['snippets'] {
   return {

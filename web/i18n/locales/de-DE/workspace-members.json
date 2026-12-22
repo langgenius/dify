@@ -91,7 +91,7 @@
   "members.transferModal.verifyContent2": "Wir werden einen temporären Bestätigungscode an diese E-Mail senden, um die erneute Authentifizierung durchzuführen.",
   "members.transferModal.verifyEmail": "Überprüfen Sie Ihre aktuelle E-Mail",
   "members.transferModal.warning": "Sie sind dabei, das Eigentum an „{{workspace}}“ zu übertragen. Dies tritt sofort in Kraft und kann nicht rückgängig gemacht werden.",
-  "members.transferModal.warningTip": "Du wirst ein Administrationsmitglied, und der neue Eigentümer wird die volle Kontrolle haben.",
+  "members.transferModal.warningTip": "Nach der Übertragung hast du keine Eigentümerrechte mehr für diesen Arbeitsbereich. Die Person, an die du den Arbeitsbereich überträgst, übernimmt die Eigentümerrolle.",
   "members.transferOwnership": "Eigentum übertragen",
   "members.you": "(Du)"
 }

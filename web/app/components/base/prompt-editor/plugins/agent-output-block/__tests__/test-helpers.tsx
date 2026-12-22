@@ -11,7 +11,6 @@ export type OutputEditorProps = {
   selectNameOnEdit?: boolean
   openTypeSelectOnEdit?: boolean
   onChange?: Parameters<typeof $createAgentOutputBlockNode>[4]
-  onEdit?: Parameters<typeof $createAgentOutputBlockNode>[5]
   declaredOutputs?: DeclaredOutputConfig[]
 }
 export function OutputEditor({
@@ -19,7 +18,6 @@ export function OutputEditor({
   selectNameOnEdit = isEditing,
   openTypeSelectOnEdit = false,
   onChange,
-  onEdit,
   declaredOutputs = [{ name: 'output', type: 'string', required: false }],
 }: OutputEditorProps) {
   return (
@@ -41,7 +39,6 @@ export function OutputEditor({
                   isEditing,
                   declaredOutputs,
                   onChange,
-                  onEdit,
                   selectNameOnEdit,
                   openTypeSelectOnEdit,
                 ),

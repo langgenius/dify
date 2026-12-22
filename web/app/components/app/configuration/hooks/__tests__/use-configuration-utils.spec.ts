@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import type { VisionSettings } from '@/types/app'
 import { zAppModelConfigPayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createAppDetailFixture, createAppModelConfigFixture } from '@/test/fixtures/app'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -48,18 +49,17 @@ const baseVisionConfig: VisionSettings = {
 vi.mock('@/service/console', () => ({
   consoleClient: {
     apps: { byAppId: { get: (...args: unknown[]) => mockFetchAppDetailDirect(...args) } },
+    datasets: { get: (...args: unknown[]) => mockFetchDatasets(...args) },
+    workspaces: {
+      current: {
+        toolProviders: { get: (...args: unknown[]) => mockFetchCollectionList(...args) },
+      },
+    },
   },
 }))
 
-vi.mock('@/service/datasets', () => ({
-  fetchDatasets: (...args: unknown[]) => mockFetchDatasets(...args),
-}))
-
-vi.mock('@/service/tools', () => ({
-  fetchCollectionList: (...args: unknown[]) => mockFetchCollectionList(...args),
-}))
-
-vi.mock('@/utils/completion-params', () => ({
+vi.mock('@/utils/completion-params', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/completion-params')>()),
   fetchAndMergeValidCompletionParams: (...args: unknown[]) =>
     mockFetchAndMergeValidCompletionParams(...args),
 }))
@@ -485,10 +485,7 @@ describe('useConfiguration utils', () => {
 
   it('should load and normalize the initial configuration state', async () => {
     mockFetchCollectionList.mockResolvedValue([
-      {
-        id: 'tool-1',
-        icon: '/tool.svg',
-      },
+      createToolProviderFixture({ id: 'tool-1', icon: '/tool.svg' }),
     ])
     mockFetchAppDetailDirect.mockResolvedValue({
       deleted_tools: [],
@@ -550,7 +547,7 @@ describe('useConfiguration utils', () => {
     expect(mockFetchCollectionList).toHaveBeenCalledTimes(1)
     expect(mockFetchAppDetailDirect).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
     expect(mockFetchDatasets).toHaveBeenCalledWith({
-      params: {
+      query: {
         ids: ['dataset-1'],
         page: 1,
       },
@@ -620,7 +617,7 @@ describe('useConfiguration utils', () => {
     const state = await loadConfigurationState({ appId: 'app-2' })
 
     expect(mockFetchDatasets).toHaveBeenCalledWith({
-      params: {
+      query: {
         page: 1,
         ids: ['dataset-from-tool'],
       },
@@ -1123,17 +1120,20 @@ describe('useConfiguration utils', () => {
     const migrateToDefaultPrompt = vi.fn()
     const setCompletionParams = vi.fn()
     const setModelConfig = vi.fn()
+    const translate = withSelectorKey((key: string, options?: { parameters?: string }) =>
+      options?.parameters ? `${key}: ${options.parameters}` : key,
+    ) as typeof t
 
     mockFetchAndMergeValidCompletionParams
       .mockResolvedValueOnce({
         params: { temperature: 0.3 },
-        removedDetails: { top_k: 'unsupported' },
+        removedDetails: { top_k: 'unsupported', max_tokens: 'out of range (1-512)' },
       })
       .mockRejectedValueOnce(new Error('boom'))
 
     const onModelChange = createModelChangeHandler({
       chatPromptLength: 0,
-      completionParamsState: { temperature: 0.7 },
+      completionParamsState: { temperature: 0.7, top_k: 10, max_tokens: 1024 },
       completionPromptConfig: {
         prompt: { text: '' },
         conversation_histories_role: {
@@ -1152,7 +1152,7 @@ describe('useConfiguration utils', () => {
       resolvedModelModeType: ModelModeType.chat,
       setCompletionParams,
       setModelConfig,
-      t,
+      t: translate,
       visionConfig: baseVisionConfig,
     })
 
@@ -1171,8 +1171,8 @@ describe('useConfiguration utils', () => {
 
     expect(migrateToDefaultPrompt).toHaveBeenCalledWith(true, ModelModeType.completion)
     expect(migrateToDefaultPrompt).toHaveBeenCalledWith(true, ModelModeType.chat)
-    expect(mockToastWarning).toHaveBeenCalledWith(
-      'modelProvider.parametersInvalidRemoved: top_k (unsupported)',
+    expect(mockToastWarning).toHaveBeenCalledExactlyOnceWith(
+      'modelProvider.parametersInvalidRemoved: top_k, max_tokens (out of range (1-512))',
     )
     expect(mockToastError).toHaveBeenCalledExactlyOnceWith('boom')
     expect(setCompletionParams).toHaveBeenCalledWith({})

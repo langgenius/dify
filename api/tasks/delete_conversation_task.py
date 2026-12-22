@@ -18,6 +18,7 @@ from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models import (
     AgentDebugConversation,
+    App,
     Conversation,
     ConversationVariable,
     HumanInputForm,
@@ -35,6 +36,9 @@ from models import (
 from models.agent import AgentWorkingResourceStatus, AgentWorkspace, AgentWorkspaceOwnerType
 from models.human_input import HumanInputDelivery, HumanInputFormRecipient
 from models.tools import ToolConversationVariables, ToolFile
+from repositories.file.upload_file_repository import UploadFileRepository
+from services.external_agents.retention import ExternalDeletionKind
+from services.file_adapters import build_upload_file_reclaimer
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 logger = logging.getLogger(__name__)
@@ -71,9 +75,26 @@ def _cleanup_conversation_related_data(conversation_id: str) -> bool:
     retains the durable ``file_key`` needed by the next retry. Retired Workspaces
     are rediscovered on retry even if the Conversation removal already committed.
     An active Conversation returns False and leaves its resources untouched.
+    External attempts are fenced using the trusted soft-deleted parent before
+    the destructive transaction; Workspace collection follows its commit.
     """
 
-    with session_factory.create_session() as session:
+    sessions = session_factory.get_session_maker()
+    # The soft-deleted row is the broker-outage recovery marker. Resolve its
+    # trusted tenant before opening the destructive/storage transaction.
+    with sessions() as lookup:
+        tenant_id = lookup.scalar(
+            select(App.tenant_id)
+            .join(Conversation, Conversation.app_id == App.id)
+            .where(Conversation.id == conversation_id, Conversation.is_deleted.is_(True))
+        )
+    if tenant_id is not None:
+        from extensions.application_services.external_agent_lifecycle import fence_external_parent
+
+        fence_external_parent(tenant_id, ExternalDeletionKind.CONVERSATION, conversation_id)
+    upload_files = UploadFileRepository(session_factory=sessions)
+    upload_reclaimer = build_upload_file_reclaimer(session_factory=sessions, files=upload_files)
+    with sessions() as session:
         conversation = session.scalar(select(Conversation).where(Conversation.id == conversation_id).with_for_update())
         if conversation is not None and not conversation.is_deleted:
             logger.warning("Skipped cleanup for active conversation %s", conversation_id)
@@ -103,12 +124,59 @@ def _cleanup_conversation_related_data(conversation_id: str) -> bool:
         )
         session.execute(delete(ConversationVariable).where(ConversationVariable.conversation_id == conversation_id))
 
-        form_ids = select(HumanInputForm.id).where(HumanInputForm.conversation_id == conversation_id)
-        session.execute(delete(HumanInputFormUploadFile).where(HumanInputFormUploadFile.form_id.in_(form_ids)))
-        session.execute(delete(HumanInputFormUploadToken).where(HumanInputFormUploadToken.form_id.in_(form_ids)))
-        session.execute(delete(HumanInputFormRecipient).where(HumanInputFormRecipient.form_id.in_(form_ids)))
-        session.execute(delete(HumanInputDelivery).where(HumanInputDelivery.form_id.in_(form_ids)))
-        session.execute(delete(HumanInputForm).where(HumanInputForm.conversation_id == conversation_id))
+        # Serialize every HITL owner mutation in form -> recipient -> token
+        # order. Upload publication takes shared locks in this same order; if it
+        # wins, this transaction observes its link, and if cleanup wins, the
+        # publisher rechecks the now-missing form and rejects the upload.
+        forms = list(
+            session.scalars(
+                select(HumanInputForm)
+                .where(HumanInputForm.conversation_id == conversation_id)
+                .order_by(HumanInputForm.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        form_ids = tuple(form.id for form in forms)
+        candidates_by_tenant: dict[str, list[str]] = {}
+        if form_ids:
+            recipients = list(
+                session.scalars(
+                    select(HumanInputFormRecipient)
+                    .where(HumanInputFormRecipient.form_id.in_(form_ids))
+                    .order_by(HumanInputFormRecipient.form_id, HumanInputFormRecipient.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            upload_tokens = list(
+                session.scalars(
+                    select(HumanInputFormUploadToken)
+                    .where(HumanInputFormUploadToken.form_id.in_(form_ids))
+                    .order_by(HumanInputFormUploadToken.form_id, HumanInputFormUploadToken.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            links = list(
+                session.scalars(
+                    select(HumanInputFormUploadFile)
+                    .where(HumanInputFormUploadFile.form_id.in_(form_ids))
+                    .order_by(HumanInputFormUploadFile.form_id, HumanInputFormUploadFile.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            )
+            for link in links:
+                candidates_by_tenant.setdefault(link.tenant_id, []).append(link.upload_file_id)
+                session.delete(link)
+            for upload_token in upload_tokens:
+                session.delete(upload_token)
+            for recipient in recipients:
+                session.delete(recipient)
+            session.execute(delete(HumanInputDelivery).where(HumanInputDelivery.form_id.in_(form_ids)))
+            for form in forms:
+                session.delete(form)
 
         session.execute(delete(Message).where(Message.conversation_id == conversation_id))
         session.execute(delete(PinnedConversation).where(PinnedConversation.conversation_id == conversation_id))
@@ -127,6 +195,17 @@ def _cleanup_conversation_related_data(conversation_id: str) -> bool:
                 Conversation.is_deleted.is_(True),
             )
         )
+        # Submitted forms, message text and conversation inputs may reference
+        # the same upload as the removed link. Remove all these owners before
+        # checking liveness, while retaining the file candidates in this transaction.
+        session.flush()
+        for tenant_id, file_ids in candidates_by_tenant.items():
+            upload_reclaimer.delete_unreferenced_files_in_session(
+                session,
+                tenant_id=tenant_id,
+                file_ids=file_ids,
+                delete_blob=_delete_storage_object,
+            )
         session.commit()
     for tenant_id, workspace_ids in workspaces_by_tenant.items():
         enqueue_agent_resource_collection(tenant_id=tenant_id, workspace_ids=workspace_ids)

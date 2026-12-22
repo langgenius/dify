@@ -1,7 +1,8 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
+import { RunTokenCount } from './token-count'
 
 type Props = {
   readonly status: string
@@ -12,6 +13,8 @@ type Props = {
   readonly steps?: number
   readonly showSteps?: boolean
   readonly children?: ReactNode
+  readonly preserveUnknownTokens?: boolean
+  readonly staticExternalWait?: boolean
 }
 
 /** One label/value pair; render it inside a `<dl>`. */
@@ -26,7 +29,7 @@ export function MetaDataRow({ label, children }: { label: ReactNode; children: R
   )
 }
 
-const MetaData: FC<Props> = ({
+const MetaData = ({
   status,
   executor,
   startTime,
@@ -35,7 +38,9 @@ const MetaData: FC<Props> = ({
   steps = 1,
   showSteps = true,
   children,
-}) => {
+  preserveUnknownTokens = false,
+  staticExternalWait = false,
+}: Props) => {
   const { t } = useTranslation(['appLog', 'runLog', 'workflow'])
   const { formatTime } = useTimestamp()
 
@@ -82,10 +87,13 @@ const MetaData: FC<Props> = ({
           {status !== 'running' && <span>{time ? `${time.toFixed(3)}s` : '-'}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.tokens'], { ns: 'runLog' })}>
-          {['running', 'paused'].includes(status) && (
+          {staticExternalWait ? (
+            <span>-</span>
+          ) : status === 'running' || status === 'paused' ? (
             <div className="my-1 h-2 w-12 animate-pulse rounded-xs bg-text-quaternary" />
+          ) : (
+            <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
           )}
-          {!['running', 'paused'].includes(status) && <span>{`${tokens || 0} Tokens`}</span>}
         </MetaDataRow>
         {showSteps && (
           <MetaDataRow label={t(($) => $['meta.steps'], { ns: 'runLog' })}>

@@ -16,10 +16,9 @@ it('links to datasource documentation and opens that plugin configuration', asyn
       onCredentialChange={vi.fn()}
     />,
   )
-  expect(screen.getByRole('link', { name: 'Datasource documentation' })).toHaveAttribute(
-    'href',
-    'https://docs.example.com/source',
-  )
+  expect(
+    screen.getByRole('link', { name: 'Datasource documentation common.operation.opensInNewTab' }),
+  ).toHaveAttribute('href', 'https://docs.example.com/source')
   await user.click(screen.getByRole('button', { name: /datasetPipeline.configurationTip/ }))
   expect(onClickConfiguration).toHaveBeenCalledOnce()
 })

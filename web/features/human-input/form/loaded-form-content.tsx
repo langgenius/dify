@@ -111,7 +111,7 @@ const FormImage = ({ src, alt, compact }: { src: string; alt: string; compact: b
           onError={() => setFailed(true)}
         />
       </button>
-      {preview && <ImagePreview url={src} title={alt} onCancel={() => setPreview(false)} />}
+      <ImagePreview open={preview} url={src} title={alt} onCancel={() => setPreview(false)} />
     </>
   )
 }
@@ -333,9 +333,10 @@ const FormBody = ({
               <Textarea
                 aria-labelledby={labelID}
                 data-testid="content-item-textarea"
-                size={compact ? 'medium' : 'large'}
+                size={compact ? 'md' : 'lg'}
                 data-layout={layout}
-                className="block h-28 text-[15px] leading-6 tracking-[-0.005em] data-[layout=workflow]:h-20"
+                // oxlint-disable-next-line shadcn/no-restyle -- The paragraph answer matches the form body text, which uses a reading type scale.
+                className="block h-28 text-[15px] leading-6 tracking-[-0.005em] data-[layout=workflow]:h-20 data-[layout=workflow]:text-sm data-[layout=workflow]:leading-5"
                 value={typeof value === 'string' ? value : ''}
                 onValueChange={(nextValue) => changeInput(field.output_variable_name, nextValue)}
               />
@@ -365,7 +366,7 @@ const FormBody = ({
         {definition.actions.map((action) => (
           <Button
             key={action.id}
-            size={compact ? 'small' : 'medium'}
+            size={compact ? 'sm' : 'md'}
             type="submit"
             name="action"
             value={action.id}

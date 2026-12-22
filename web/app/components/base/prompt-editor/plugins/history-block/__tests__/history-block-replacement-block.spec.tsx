@@ -1,5 +1,5 @@
 import type { LexicalEditor } from 'lexical'
-import type { RoleName } from '../index'
+import type { RoleName } from '../../../types'
 import { waitFor } from '@testing-library/react'
 import { $getRoot, $nodesOfType } from 'lexical'
 import { HISTORY_PLACEHOLDER_TEXT } from '../../../constants'

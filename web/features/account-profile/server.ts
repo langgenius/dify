@@ -3,20 +3,22 @@ import { ORPCError } from '@orpc/client'
 import { queryOptions } from '@tanstack/react-query'
 import { redirect } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { getBootstrapRedirectPath } from '@/service/http-error'
 import '@/service/console/server'
 
 export const redirectForBootstrapError = (error: unknown) => {
   if (!(error instanceof ORPCError)) return
-  if (error.code === 'not_setup') redirect('/install')
-  if (error.code === 'not_init_validated') redirect('/init')
+  const destination = getBootstrapRedirectPath(error.code)
+  if (destination) redirect(destination)
 }
 
 export const serverUserProfileQueryOptions = () =>
-  queryOptions<UserProfileWithMeta>({
-    queryKey: consoleQuery.account.profile.get.queryKey(),
-    queryFn: async () => {
+  queryOptions({
+    queryKey: consoleQuery.account.profile.get.key({ type: 'query' }),
+    queryFn: async ({ signal }): Promise<UserProfileWithMeta> => {
       let responseHeaders: Headers | undefined
       const profile = await consoleClient.account.profile.get(undefined, {
+        signal,
         context: {
           onResponseHeaders: (headers) => {
             responseHeaders = headers

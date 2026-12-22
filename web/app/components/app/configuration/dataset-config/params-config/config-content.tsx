@@ -1,7 +1,6 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import type { ModelConfig } from '@/app/components/workflow/types'
 import type { DatasetConfigs } from '@/models/debug'
@@ -26,7 +25,7 @@ import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import WeightedScore from './weighted-score'
 
-type Props = Readonly<{
+type Props = {
   datasetConfigs: DatasetConfigs
   onChange: (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => void
   selectedDatasets?: DatasetDetailWithPartialMembersResponse[]
@@ -35,12 +34,12 @@ type Props = Readonly<{
   singleRetrievalModelConfig?: ModelConfig
   onSingleRetrievalModelChange?: ModelParameterModalProps['setModel']
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
-}>
+}
 
 const noopModelChange: ModelParameterModalProps['setModel'] = () => {}
 const noopParamsChange: ModelParameterModalProps['onCompletionParamsChange'] = () => {}
 
-const ConfigContent: FC<Props> = ({
+const ConfigContent = ({
   datasetConfigs,
   onChange,
   isInWorkflow,
@@ -49,7 +48,7 @@ const ConfigContent: FC<Props> = ({
   onSingleRetrievalModelChange = noopModelChange,
   onSingleRetrievalModelParamsChange = noopParamsChange,
   selectedDatasets = [],
-}) => {
+}: Props) => {
   const reasoningLabelId = useId()
   const rerankLabelId = useId()
   const rerankOptionLabelId = useId()
@@ -125,7 +124,7 @@ const ConfigContent: FC<Props> = ({
       weights: {
         ...datasetConfigs.weights!,
         vector_setting: {
-          ...datasetConfigs.weights!.vector_setting!,
+          ...datasetConfigs.weights!.vector_setting,
           vector_weight: value.value[0]!,
         },
         keyword_setting: {
@@ -198,7 +197,7 @@ const ConfigContent: FC<Props> = ({
         reranking_enable: enable,
       })
     },
-    [currentRerankModel, datasetConfigs, onChange],
+    [currentRerankModel, datasetConfigs, onChange, t],
   )
 
   return (
@@ -243,19 +242,24 @@ const ConfigContent: FC<Props> = ({
                 <div
                   key={option.value}
                   className={cn(
-                    'flex h-8 w-[calc((100%-8px)/2)] cursor-pointer items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
+                    'relative flex h-8 w-[calc((100%-8px)/2)] items-center justify-center rounded-lg border border-components-option-card-option-border bg-components-option-card-option-bg system-sm-medium text-text-secondary',
                     selectedRerankMode === option.value &&
                       'border-[1.5px] border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg text-text-primary',
                   )}
-                  onClick={() => handleRerankModeChange(option.value)}
                 >
-                  <div id={`${rerankOptionLabelId}-${option.value}`} className="truncate">
+                  <button
+                    type="button"
+                    id={`${rerankOptionLabelId}-${option.value}`}
+                    aria-pressed={selectedRerankMode === option.value}
+                    className="truncate rounded-lg border-0 bg-transparent p-0 text-inherit after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                    onClick={() => handleRerankModeChange(option.value)}
+                  >
                     {option.label}
-                  </div>
+                  </button>
                   <Infotip>
                     <InfotipTrigger
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}
-                      className="ms-0.5"
+                      className="relative z-1 ms-0.5"
                     />
                     <InfotipContent
                       aria-labelledby={`${rerankOptionLabelId}-${option.value}`}

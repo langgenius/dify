@@ -39,6 +39,14 @@ export type AgentChatRuntimeProps = {
   onSendInterrupted?: () => void
 }
 
+const CURRENT_SESSION_KEY = 'current-session'
+
+type CurrentChatSession = {
+  conversationId: string
+  conversationSessionKey: string
+  inputSessionKey: string
+}
+
 export function AgentChatRuntime({
   agentId,
   answerActionPosition,
@@ -62,12 +70,10 @@ export function AgentChatRuntime({
   onSendInterrupted,
   onSaveDraftBeforeRun,
 }: AgentChatRuntimeProps) {
-  const [currentSessionConversationId, setCurrentSessionConversationId] = useState<string | null>(
-    null,
-  )
+  const [currentSession, setCurrentSession] = useState<CurrentChatSession | null>(null)
   const handleClearChatListChange = useCallback(
     (nextClearChatList: boolean) => {
-      if (!nextClearChatList) setCurrentSessionConversationId(null)
+      if (!nextClearChatList) setCurrentSession(null)
       onClearChatListChange(nextClearChatList)
     },
     [onClearChatListChange],
@@ -86,21 +92,39 @@ export function AgentChatRuntime({
         : skipToken,
     }),
   )
-  const conversationBelongsToCurrentSession =
-    !!conversationId && conversationId === currentSessionConversationId
+  const sessionOfConversation =
+    conversationId && conversationId === currentSession?.conversationId ? currentSession : null
+  // A loaded conversation remounts when its history is updated elsewhere; one this session sends
+  // in keeps its keys, so the session's own history refresh cannot unmount an in-flight answer.
+  const inputSessionKey = !conversationId
+    ? CURRENT_SESSION_KEY
+    : (sessionOfConversation?.inputSessionKey ?? conversationId)
+  const conversationSessionKey = !conversationId
+    ? CURRENT_SESSION_KEY
+    : (sessionOfConversation?.conversationSessionKey ??
+      `${conversationId}-${historyQuery.dataUpdatedAt}`)
+  const handleCurrentSessionConversationIdChange = useCallback(
+    (sessionConversationId: string) => {
+      setCurrentSession((current) => {
+        if (current?.conversationId === sessionConversationId) return current
+        return sessionConversationId === conversationId
+          ? { conversationId: sessionConversationId, inputSessionKey, conversationSessionKey }
+          : {
+              conversationId: sessionConversationId,
+              inputSessionKey: CURRENT_SESSION_KEY,
+              conversationSessionKey: CURRENT_SESSION_KEY,
+            }
+      })
+    },
+    [conversationId, conversationSessionKey, inputSessionKey],
+  )
   const initialChatTree = useMemo(
     () => getFormattedAgentDebugChatTree(historyQuery.data?.data ?? []),
     [historyQuery.data?.data],
   )
-  if (conversationId && historyQuery.isPending && !conversationBelongsToCurrentSession) {
+  if (conversationId && historyQuery.isPending && !sessionOfConversation) {
     return <LoadingPlaceholder className="h-full" />
   }
-  const inputSessionKey =
-    !conversationId || conversationBelongsToCurrentSession ? 'current-session' : conversationId
-  const conversationSessionKey =
-    !conversationId || conversationBelongsToCurrentSession
-      ? 'current-session'
-      : `${conversationId}-${historyQuery.dataUpdatedAt}`
 
   return (
     <AgentPreviewChatSession
@@ -125,7 +149,7 @@ export function AgentChatRuntime({
       onClearChatListChange={handleClearChatListChange}
       onConversationComplete={onConversationComplete}
       onConversationIdChange={onConversationIdChange}
-      onCurrentSessionConversationIdChange={setCurrentSessionConversationId}
+      onCurrentSessionConversationIdChange={handleCurrentSessionConversationIdChange}
       onBeforeSpeechToText={onBeforeSpeechToText}
       onSendInterrupted={onSendInterrupted}
       onSaveDraftBeforeRun={onSaveDraftBeforeRun}

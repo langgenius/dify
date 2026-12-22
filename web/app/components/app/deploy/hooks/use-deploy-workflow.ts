@@ -3,6 +3,7 @@
 import type { DeployWorkflowResponse } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 export function useDeployWorkflow({
   appId,
@@ -30,7 +31,7 @@ export function useDeployWorkflow({
                 },
               },
             })
-          await queryClient.invalidateQueries({ queryKey: appEnvironmentsQuery.queryKey })
+          await invalidateQueryKeys(queryClient, [appEnvironmentsQuery.queryKey])
         }
 
         await onSuccess?.(response)

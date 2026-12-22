@@ -26,22 +26,21 @@ const mockDownloadUrl = vi.mocked(downloadUrl)
 
 const makeSource = (
   overrides: Partial<Resources['sources'][number]> = {},
-): Resources['sources'][number] =>
-  ({
-    dataset_id: 'ds-1',
-    dataset_name: 'Test Dataset',
-    document_id: 'doc-1',
-    segment_id: 'seg-1',
-    segment_position: 1,
-    content: 'Source content here',
-    word_count: 120,
-    hit_count: 3,
-    index_node_hash: 'abcdef1234567',
-    score: 0.85,
-    data_source_type: 'upload_file',
-    document_name: 'test.pdf',
-    ...overrides,
-  }) as Resources['sources'][number]
+): Resources['sources'][number] => ({
+  dataset_id: 'ds-1',
+  dataset_name: 'Test Dataset',
+  document_id: 'doc-1',
+  segment_id: 'seg-1',
+  segment_position: 1,
+  content: 'Source content here',
+  word_count: 120,
+  hit_count: 3,
+  index_node_hash: 'abcdef1234567',
+  score: 0.85,
+  data_source_type: 'upload_file',
+  document_name: 'test.pdf',
+  ...overrides,
+})
 
 const makeData = (overrides: Partial<Resources> = {}): Resources => ({
   documentId: 'doc-1',
@@ -153,7 +152,7 @@ it('completes a requested download after the citation is removed', async () => {
   await user.click(within(popup).getByRole('button', { name: 'report.pdf' }))
   await waitFor(() => expect(mockDownloadDocument).toHaveBeenCalledTimes(1))
 
-  rerender(<></>)
+  rerender(null)
   await act(async () => response.resolve({ url: 'https://example.com/file.pdf' }))
 
   await waitFor(() =>

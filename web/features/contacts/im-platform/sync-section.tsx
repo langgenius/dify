@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { useContactsImPlatformOrganization } from './composition-context'
 import { CONTACT_IM_SYNC_POLL_INTERVAL_MS } from './hooks'
@@ -47,20 +48,12 @@ export function ContactImDirectorySyncSection({
       void queryClient.resetQueries({ queryKey: api.latest.results.key() })
     }
     if (previous?.id === run.id && previous.active && !active) {
-      void Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.humanInput.v2.contacts.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.humanInput.v2.contactOptions.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.humanInput.v2.imIdentities.key(),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: consoleQuery.workspaces.current.humanInput.v2.channels.key(),
-        }),
-        queryClient.invalidateQueries({ queryKey: api.latest.results.key() }),
+      void invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.humanInput.v2.contacts.key(),
+        consoleQuery.workspaces.current.humanInput.v2.contactOptions.key(),
+        consoleQuery.workspaces.current.humanInput.v2.imIdentities.key(),
+        consoleQuery.workspaces.current.humanInput.v2.channels.key(),
+        api.latest.results.key(),
       ])
     }
   }, [active, api.latest.results, queryClient, run])
@@ -110,7 +103,7 @@ export function ContactImDirectorySyncSection({
                 <Button
                   className="h-auto shrink-0 rounded-none px-0 font-normal hover:bg-transparent hover:underline"
                   onClick={() => onViewDetails(run.id)}
-                  size="small"
+                  size="sm"
                   variant="ghost-accent"
                 >
                   {t(($) => $['imPlatform.action.viewDetails'])}
@@ -132,7 +125,7 @@ export function ContactImDirectorySyncSection({
           focusableWhenDisabled
           loading={startSync.isPending || active}
           onClick={() => startSync.mutate(undefined)}
-          size="small"
+          size="sm"
         >
           <span id={labelId}>
             {startSync.isPending || active
@@ -153,7 +146,13 @@ export function ContactImDirectorySyncSection({
             t(($) => $['imPlatform.sync.startFailed']),
           )}
           {requestError && (
-            <Button className="ms-3" onClick={() => runQuery.refetch()} size="small">
+            <Button
+              className="ms-3"
+              onClick={() => {
+                void runQuery.refetch()
+              }}
+              size="sm"
+            >
               {t(($) => $['imPlatform.action.retry'])}
             </Button>
           )}

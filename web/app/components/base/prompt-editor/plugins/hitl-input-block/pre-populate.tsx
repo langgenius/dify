@@ -1,25 +1,24 @@
 'use client'
-import type { FC } from 'react'
+import type { TextareaProps } from '@langgenius/dify-ui/textarea'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import { VarType } from '@/app/components/workflow/types'
 import TagLabel from './tag-label'
 import TypeSwitch from './type-switch'
 
-type Props = Readonly<{
+type Props = {
   isVariable?: boolean
   onIsVariableChange?: (isVariable: boolean) => void
   nodeId: string
   valueSelector?: ValueSelector
   onValueSelectorChange?: (valueSelector: ValueSelector | string) => void
   value?: string
-  onValueChange?: (value: string) => void
-}>
+  onValueChange?: TextareaProps['onValueChange']
+}
 
 const i18nPrefix = 'nodes.humanInput.insertInputField'
 
@@ -65,7 +64,7 @@ const Placeholder = ({ varPickerProps, onTypeClick }: PlaceholderProps) => {
   )
 }
 
-const PrePopulate: FC<Props> = ({
+const PrePopulate = ({
   isVariable = false,
   onIsVariableChange,
   nodeId,
@@ -73,7 +72,7 @@ const PrePopulate: FC<Props> = ({
   onValueSelectorChange,
   value,
   onValueChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [onPlaceholderClicked, setOnPlaceholderClicked] = useState(false)
   const handleTypeChange = useCallback(
@@ -85,6 +84,7 @@ const PrePopulate: FC<Props> = ({
   )
 
   const [isFocus, setIsFocus] = useState(false)
+  const staticTextareaRef = useRef<HTMLTextAreaElement>(null)
 
   const varPickerProps = {
     nodeId,
@@ -99,6 +99,10 @@ const PrePopulate: FC<Props> = ({
 
   const isShowPlaceholder =
     !onPlaceholderClicked && (isVariable ? !valueSelector || valueSelector.length === 0 : !value)
+
+  useEffect(() => {
+    if (!isShowPlaceholder && !isVariable) staticTextareaRef.current?.focus()
+  }, [isShowPlaceholder, isVariable])
 
   if (isShowPlaceholder)
     return <Placeholder varPickerProps={varPickerProps} onTypeClick={handleTypeChange} />
@@ -119,21 +123,22 @@ const PrePopulate: FC<Props> = ({
     <div
       className={cn(
         'relative min-h-20 rounded-lg border border-transparent bg-components-input-bg-normal pb-1',
-        isFocus && 'bg-components-input-bg-active ring-2 ring-state-accent-solid',
+        isFocus &&
+          'bg-components-input-bg-active outline-2 outline-offset-0 outline-state-accent-solid outline-solid',
       )}
     >
       <Textarea
+        ref={staticTextareaRef}
         aria-label={t(($) => $[`${i18nPrefix}.staticContent`], { ns: 'workflowHumanInput' })}
         value={value || ''}
-        // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus ring around the textarea and type switch.
-        className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:ring-0"
-        onValueChange={(value) => onValueChange?.(value)}
+        // oxlint-disable-next-line shadcn/no-restyle -- The enclosing pre-population surface paints the focus outline around the textarea and type switch.
+        className="h-10.75 min-h-10.75 rounded-none border-none bg-transparent px-3 hover:bg-transparent focus:bg-transparent focus:outline-none"
+        onValueChange={(nextValue, eventDetails) => onValueChange?.(nextValue, eventDetails)}
         onFocus={() => {
           setOnPlaceholderClicked(true)
           setIsFocus(true)
         }}
         onBlur={() => setIsFocus(false)}
-        autoFocus
       />
       <TypeSwitch
         className="absolute inset-s-1.5 bottom-1"
@@ -143,4 +148,4 @@ const PrePopulate: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(PrePopulate)
+export default memo(PrePopulate)

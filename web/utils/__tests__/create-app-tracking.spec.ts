@@ -191,7 +191,7 @@ describe('create-app-tracking', () => {
       } as ReturnType<typeof amplitude.trackEvent>)
       const flushEventsSpy = vi.spyOn(amplitude, 'flushEvents').mockReturnValue({
         promise: Promise.resolve(),
-      } as ReturnType<typeof amplitude.flushEvents>)
+      })
 
       await expect(
         trackCreateApp({ source: 'studio_blank', appMode: 'advanced-chat' as const }),

@@ -61,3 +61,100 @@ describe('getQueryClient', () => {
     queryClient.removeQueries({ queryKey })
   })
 })
+
+async function loadFreshQueryClientModule() {
+  vi.resetModules()
+  const reactQuery = await import('@tanstack/react-query')
+  const { getQueryClient: getFreshQueryClient } = await import('../get-query-client')
+  return { ...reactQuery, getQueryClient: getFreshQueryClient }
+}
+
+describe('getQueryClient notifyManager scheduler', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  it('keeps the default macrotask scheduler in test environments', async () => {
+    const {
+      defaultScheduler,
+      getQueryClient: getFreshQueryClient,
+      notifyManager,
+      QueryObserver: FreshQueryObserver,
+    } = await loadFreshQueryClientModule()
+    onTestFinished(() => notifyManager.setScheduler(defaultScheduler))
+    const setScheduler = vi.spyOn(notifyManager, 'setScheduler')
+
+    const queryClient = getFreshQueryClient()
+    expect(setScheduler).not.toHaveBeenCalled()
+
+    const queryKey = ['scheduler-test-env']
+    const onUpdate = vi.fn()
+    const observer = new FreshQueryObserver(queryClient, { queryKey, enabled: false })
+    const unsubscribe = observer.subscribe(notifyManager.batchCalls(onUpdate))
+
+    queryClient.setQueryData(queryKey, 'updated')
+    await Promise.resolve()
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
+    expect(observer.getCurrentResult().data).toBe('updated')
+    unsubscribe()
+    queryClient.removeQueries({ queryKey })
+  })
+
+  it.each(['development', 'production'])(
+    'configures queueMicrotask once in non-test browser environments (%s)',
+    async (nodeEnv) => {
+      vi.stubEnv('NODE_ENV', nodeEnv)
+      const {
+        defaultScheduler,
+        getQueryClient: getFreshQueryClient,
+        notifyManager,
+        QueryObserver: FreshQueryObserver,
+      } = await loadFreshQueryClientModule()
+      onTestFinished(() => notifyManager.setScheduler(defaultScheduler))
+      const setScheduler = vi.spyOn(notifyManager, 'setScheduler')
+
+      const firstClient = getFreshQueryClient()
+      const secondClient = getFreshQueryClient()
+
+      expect(secondClient).toBe(firstClient)
+      expect(setScheduler).toHaveBeenCalledExactlyOnceWith(queueMicrotask)
+
+      const queryKey = ['scheduler-microtask', nodeEnv]
+      const onUpdate = vi.fn()
+      const observer = new FreshQueryObserver(firstClient, { queryKey, enabled: false })
+      const unsubscribe = observer.subscribe(notifyManager.batchCalls(onUpdate))
+
+      firstClient.setQueryData(queryKey, 'updated')
+      expect(onUpdate).not.toHaveBeenCalled()
+
+      await Promise.resolve()
+      expect(onUpdate).toHaveBeenCalledOnce()
+      expect(observer.getCurrentResult().data).toBe('updated')
+      unsubscribe()
+      firstClient.removeQueries({ queryKey })
+    },
+  )
+
+  it('does not configure the browser scheduler on the server', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const {
+      defaultScheduler,
+      environmentManager,
+      getQueryClient: getFreshQueryClient,
+      notifyManager,
+    } = await loadFreshQueryClientModule()
+    onTestFinished(() => notifyManager.setScheduler(defaultScheduler))
+    vi.spyOn(environmentManager, 'isServer').mockReturnValue(true)
+    const setScheduler = vi.spyOn(notifyManager, 'setScheduler')
+
+    const firstClient = getFreshQueryClient()
+    const secondClient = getFreshQueryClient()
+
+    expect(secondClient).not.toBe(firstClient)
+    expect(setScheduler).not.toHaveBeenCalled()
+  })
+})

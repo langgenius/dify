@@ -1,9 +1,9 @@
 import type { Window } from 'happy-dom'
 import type { ComponentProps } from 'react'
 import type { Mock } from 'vite-plus/test'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import type { consoleClient } from '@/service/console'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
@@ -26,16 +26,26 @@ vi.mock('react-papaparse', () => ({
   jsonToCSV: (data: unknown) => mockJsonToCSV(data),
 }))
 
-const { mockedFetchAnnotations, addAnnotation } = vi.hoisted(() => ({
-  addAnnotation: vi.fn<typeof consoleClient.apps.byAppId.annotations.post>(),
-  mockedFetchAnnotations: vi.fn(),
-}))
+const { mockedFetchAnnotations, addAnnotation, batchImport, batchImportStatus } = vi.hoisted(
+  () => ({
+    addAnnotation: vi.fn<typeof consoleClient.apps.byAppId.annotations.post>(),
+    mockedFetchAnnotations: vi.fn(),
+    batchImport: vi.fn<typeof consoleClient.apps.byAppId.annotations.batchImport.post>(),
+    batchImportStatus:
+      vi.fn<typeof consoleClient.apps.byAppId.annotations.batchImportStatus.byJobId.get>(),
+  }),
+)
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.annotations.batchImport.post': (input) => batchImport(input),
+      'apps.byAppId.annotations.batchImportStatus.byJobId.get': (input) => batchImportStatus(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.annotations.post': (input) => addAnnotation(input),
       'apps.byAppId.annotations.export.get': (input) => mockedFetchAnnotations(input),
@@ -80,7 +90,7 @@ const renderComponent = (
 }
 
 const openOperationsPopover = async (user: ReturnType<typeof userEvent.setup>) => {
-  const trigger = screen.getByRole('button', { name: 'common.operation.more' }) as HTMLButtonElement
+  const trigger = screen.getByRole<HTMLButtonElement>('button', { name: 'common.operation.more' })
   await user.click(trigger)
 }
 
@@ -112,6 +122,42 @@ const clickOperationAction = async (
 ) => {
   const item = await screen.findByRole('menuitem', { name: translationKey })
   await clickMenuItem(user, item)
+}
+
+const captureDownloadAnchor = () => {
+  const anchor = document.createElement('a')
+  const clickSpy = vi.spyOn(anchor, 'click').mockImplementation(vi.fn())
+  const createElementSpy = vi
+    .spyOn(document, 'createElement')
+    .mockImplementation((tagName: string) => {
+      if (tagName === 'a') return anchor
+      return document.createElementNS('http://www.w3.org/1999/xhtml', tagName)
+    })
+  let capturedBlob: Blob | null = null
+  const objectURLSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((obj) => {
+    capturedBlob = obj instanceof Blob ? obj : null
+    return 'blob://mock-url'
+  })
+  const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(vi.fn())
+
+  return {
+    anchor,
+    clickSpy,
+    revokeSpy,
+    getBlob: () => capturedBlob,
+    readBlob: () =>
+      new Promise<string>((resolve) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+        reader.readAsText(capturedBlob!)
+      }),
+    restore: () => {
+      clickSpy.mockRestore()
+      createElementSpy.mockRestore()
+      objectURLSpy.mockRestore()
+      revokeSpy.mockRestore()
+    },
+  }
 }
 
 const mockAnnotations = [
@@ -164,21 +210,7 @@ describe('HeaderOptions', () => {
   it('should trigger CSV download with locale-specific filename', async () => {
     mockedFetchAnnotations.mockResolvedValue({ data: mockAnnotations })
     const user = userEvent.setup()
-    const originalCreateElement = document.createElement.bind(document)
-    const anchor = originalCreateElement('a') as HTMLAnchorElement
-    const clickSpy = vi.spyOn(anchor, 'click').mockImplementation(vi.fn())
-    const createElementSpy = vi
-      .spyOn(document, 'createElement')
-      .mockImplementation((tagName: Parameters<Document['createElement']>[0]) => {
-        if (tagName === 'a') return anchor
-        return originalCreateElement(tagName)
-      })
-    let capturedBlob: Blob | null = null
-    const objectURLSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
-      capturedBlob = blob as Blob
-      return 'blob://mock-url'
-    })
-    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(vi.fn())
+    const download = captureDownloadAnchor()
 
     renderComponent({}, LanguagesSupported[1])
 
@@ -191,24 +223,17 @@ describe('HeaderOptions', () => {
       ['问题', '答案'],
       ['Question 1', 'Answer 1'],
     ])
-    expect(anchor.download).toBe(`annotations-${LanguagesSupported[1]}.csv`)
-    expect(clickSpy).toHaveBeenCalled()
-    expect(revokeSpy).toHaveBeenCalledWith('blob://mock-url')
+    expect(download.anchor.download).toBe(`annotations-${LanguagesSupported[1]}.csv`)
+    expect(download.clickSpy).toHaveBeenCalled()
+    expect(download.revokeSpy).toHaveBeenCalledWith('blob://mock-url')
 
+    const capturedBlob = download.getBlob()
     expect(capturedBlob).toBeInstanceOf(Blob)
     expect(capturedBlob!.type).toBe('text/csv;charset=utf-8;')
 
-    const blobContent = await new Promise<string>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result as string)
-      reader.readAsText(capturedBlob!)
-    })
-    expect(blobContent).toBe('csv-content')
+    await expect(download.readBlob()).resolves.toBe('csv-content')
 
-    clickSpy.mockRestore()
-    createElementSpy.mockRestore()
-    objectURLSpy.mockRestore()
-    revokeSpy.mockRestore()
+    download.restore()
   })
 
   it('should disable export actions when there are no annotations', async () => {
@@ -263,7 +288,7 @@ describe('HeaderOptions', () => {
     await openOperationsPopover(user)
     await clickOperationAction(user, 'appAnnotation.table.header.bulkImport')
 
-    expect(await screen.findByText('appAnnotation.batchModal.title'))!.toBeInTheDocument()
+    expect(await screen.findByText('appAnnotation.batchModal.title')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.cancel' }))
     expect(onAdded).not.toHaveBeenCalled()
   })
@@ -271,21 +296,7 @@ describe('HeaderOptions', () => {
   it('should trigger JSONL download with locale-specific filename', async () => {
     mockedFetchAnnotations.mockResolvedValue({ data: mockAnnotations })
     const user = userEvent.setup()
-    const originalCreateElement = document.createElement.bind(document)
-    const anchor = originalCreateElement('a') as HTMLAnchorElement
-    const clickSpy = vi.spyOn(anchor, 'click').mockImplementation(vi.fn())
-    const createElementSpy = vi
-      .spyOn(document, 'createElement')
-      .mockImplementation((tagName: Parameters<Document['createElement']>[0]) => {
-        if (tagName === 'a') return anchor
-        return originalCreateElement(tagName)
-      })
-    let capturedBlob: Blob | null = null
-    const objectURLSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
-      capturedBlob = blob as Blob
-      return 'blob://mock-url'
-    })
-    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(vi.fn())
+    const download = captureDownloadAnchor()
 
     renderComponent({}, LanguagesSupported[1])
 
@@ -294,19 +305,16 @@ describe('HeaderOptions', () => {
     const { jsonItem } = await getExportItems()
     await clickMenuItem(user, jsonItem)
 
-    expect(anchor.download).toBe(`annotations-${LanguagesSupported[1]}.jsonl`)
-    expect(clickSpy).toHaveBeenCalled()
-    expect(revokeSpy).toHaveBeenCalledWith('blob://mock-url')
+    expect(download.anchor.download).toBe(`annotations-${LanguagesSupported[1]}.jsonl`)
+    expect(download.clickSpy).toHaveBeenCalled()
+    expect(download.revokeSpy).toHaveBeenCalledWith('blob://mock-url')
 
     // Verify the blob was created with correct content
+    const capturedBlob = download.getBlob()
     expect(capturedBlob).toBeInstanceOf(Blob)
     expect(capturedBlob!.type).toBe('application/jsonl')
 
-    const blobContent = await new Promise<string>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result as string)
-      reader.readAsText(capturedBlob!)
-    })
+    const blobContent = await download.readBlob()
     const lines = blobContent.trim().split('\n')
     expect(lines).toHaveLength(1)
     expect(JSON.parse(lines[0]!)).toEqual({
@@ -317,10 +325,7 @@ describe('HeaderOptions', () => {
       ],
     })
 
-    clickSpy.mockRestore()
-    createElementSpy.mockRestore()
-    objectURLSpy.mockRestore()
-    revokeSpy.mockRestore()
+    download.restore()
   })
 
   it('should clear all annotations when confirmation succeeds', async () => {
@@ -409,5 +414,44 @@ describe('HeaderOptions', () => {
     const { csvItem, jsonItem } = await getExportItems()
     expect(csvItem).not.toHaveAttribute('data-disabled')
     expect(jsonItem).not.toHaveAttribute('data-disabled')
+  })
+
+  it('keeps polling and calls onAdded after dismissing the bulk import modal while processing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const onAdded = vi.fn()
+    batchImport.mockResolvedValueOnce({ job_id: 'job-header', job_status: 'processing' })
+    batchImportStatus
+      .mockResolvedValueOnce({ job_id: 'job-header', job_status: 'processing', error_msg: '' })
+      .mockResolvedValueOnce({ job_id: 'job-header', job_status: 'completed', error_msg: '' })
+
+    render(<HeaderOptions appId="test-app-id" onAdded={onAdded} />, {
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      features: { annotation_quota_limit: { size: 0, limit: 10 } },
+    })
+
+    await openOperationsPopover(user)
+    await clickOperationAction(user, 'appAnnotation.table.header.bulkImport')
+    await screen.findByRole('dialog')
+
+    const csvFile = new File(['question,answer'], 'batch.csv', { type: 'text/csv' })
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    await user.upload(input, csvFile)
+
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.run' }))
+    await waitFor(() => expect(batchImportStatus).toHaveBeenCalledTimes(1))
+
+    await user.click(screen.getByRole('button', { name: 'appAnnotation.batchModal.cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await act(async () => {
+      vi.runOnlyPendingTimers()
+    })
+
+    await waitFor(() => {
+      expect(batchImportStatus).toHaveBeenCalledTimes(2)
+      expect(onAdded).toHaveBeenCalledTimes(1)
+    })
+    vi.useRealTimers()
   })
 })

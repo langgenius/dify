@@ -1,6 +1,6 @@
-"""Standalone Agent Composer operations with session-free validation and tool discovery."""
+"""Standalone Agent Composer operations and published preview projection."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from machinery.context import RequestContext
@@ -14,6 +14,7 @@ from services.agent.app_composer_store import (
 )
 from services.agent.composer_candidates import soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.dsl_entities import make_portable_agent_soul
 from services.agent.errors import InvalidComposerConfigError
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
@@ -152,3 +153,30 @@ def composer_validation_findings(payload: ComposerSavePayload) -> dict[str, obje
     soul = payload.agent_soul
     ids = {binding.id for binding in (*soul.knowledge.sets, *soul.knowledge.spaces)} if soul else None
     return ComposerConfigValidator.collect_soft_findings(payload, existing_knowledge_set_ids=ids)
+
+
+def redact_published_agent_composer(state: AgentComposerState) -> AgentComposerState:
+    """Return public Composer state with asset references intact and runtime values removed.
+
+    Accept the detached published state rather than editable Composer state.
+    Raise ValueError when its Soul cannot be validated.
+    """
+    soul = make_portable_agent_soul(AgentSoulConfig.model_validate(state.agent_soul))
+    # Export portability alone does not remove plaintext runtime values.
+    soul.env = type(soul.env)()
+    soul.human = type(soul.human)()
+    soul.sandbox = type(soul.sandbox)()
+    soul.memory = type(soul.memory)()
+    for tool in soul.tools.dify_tools:
+        tool.runtime_parameters = {}
+    for cli_tool in soul.tools.cli_tools:
+        cli_tool.env = type(cli_tool.env)()
+        cli_tool.invoke_metadata = {}
+
+    snapshot = state.active_config_snapshot
+    return replace(
+        state,
+        agent_soul=soul.model_dump(mode="json"),
+        chat_endpoint=None,
+        active_config_snapshot=replace(snapshot, created_by=None) if snapshot is not None else None,
+    )

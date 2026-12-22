@@ -5,9 +5,8 @@ import traceback
 from datetime import UTC, datetime
 from typing import Any, NotRequired, TypedDict, override
 
-import orjson
-
 from configs import dify_config
+from libs import json_codec
 
 
 class IdentityDict(TypedDict, total=False):
@@ -61,13 +60,7 @@ class StructuredJSONFormatter(logging.Formatter):
     @override
     def format(self, record: logging.LogRecord) -> str:
         log_dict = self._build_log_dict(record)
-        try:
-            return orjson.dumps(log_dict).decode("utf-8")
-        except TypeError:
-            # Fallback: convert non-serializable objects to string
-            import json
-
-            return json.dumps(log_dict, default=str, ensure_ascii=False)
+        return json_codec.dumps(log_dict, default=str).decode()
 
     def _build_log_dict(self, record: logging.LogRecord) -> LogDict:
         # Core fields
@@ -98,9 +91,11 @@ class StructuredJSONFormatter(logging.Formatter):
         if attributes:
             log_dict["attributes"] = attributes
 
-        # Stack trace for errors with exceptions
-        if record.exc_info and record.levelno >= logging.ERROR:
-            log_dict["stack_trace"] = self._format_exception(record.exc_info)
+        if record.levelno >= logging.ERROR:
+            if record.exc_info:
+                log_dict["stack_trace"] = self._format_exception(record.exc_info)
+            elif record.stack_info:
+                log_dict["stack_trace"] = record.stack_info
 
         return log_dict
 

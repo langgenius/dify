@@ -57,7 +57,7 @@ describe('Workflow approval continuation', () => {
     const subscription = createWorkflowEventsSubscription()
     subscription.start('run-1', { isPublicAPI: true })
     streamOptions(0).onWorkflowPaused?.(paused)
-    streamOptions(0).onCompleted?.(false)
+    void streamOptions(0).onCompleted?.(false)
 
     let ready = false
     const preparation = subscription.prepare().then((value) => {
@@ -93,9 +93,9 @@ describe('Workflow approval continuation', () => {
     subscription.start('run-1', {})
     streamOptions(0).onWorkflowPaused?.(paused)
     expect(await subscription.prepare()).toBe(true)
-    streamOptions(0).onCompleted?.(false)
+    void streamOptions(0).onCompleted?.(false)
     expect(sseGetMock).toHaveBeenCalledTimes(2)
-    streamOptions(1).onCompleted?.(false)
+    void streamOptions(1).onCompleted?.(false)
     expect(sseGetMock).toHaveBeenCalledTimes(2)
     subscription.dispose()
   })
@@ -137,7 +137,7 @@ describe('Workflow approval continuation', () => {
     subscription.start('run-1', {})
     const preparation = subscription.prepare()
     streamOptions(0).onWorkflowPaused?.(paused)
-    streamOptions(0).onCompleted?.(false)
+    void streamOptions(0).onCompleted?.(false)
     expect(await preparation).toBe(false)
     subscription.dispose()
   })
@@ -149,7 +149,7 @@ describe('Workflow approval continuation', () => {
     const controller = new AbortController()
     streamOptions(0).getAbortController?.(controller)
     streamOptions(0).onWorkflowPaused?.(paused)
-    streamOptions(0).onCompleted?.(false)
+    void streamOptions(0).onCompleted?.(false)
     controller.abort()
     expect(onAbort).toHaveBeenCalledOnce()
     expect(await subscription.prepare()).toBe(false)

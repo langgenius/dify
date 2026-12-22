@@ -1,13 +1,12 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IHasNotSetAPIProps = {
   onSetting: () => void
 }
 
-const HasNotSetAPI: FC<IHasNotSetAPIProps> = ({ onSetting }) => {
+const HasNotSetAPI = ({ onSetting }: IHasNotSetAPIProps) => {
   const { t } = useTranslation(['appDebug'])
 
   return (
@@ -40,4 +39,4 @@ const HasNotSetAPI: FC<IHasNotSetAPIProps> = ({ onSetting }) => {
     </div>
   )
 }
-export default React.memo(HasNotSetAPI)
+export default memo(HasNotSetAPI)

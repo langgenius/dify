@@ -30,14 +30,17 @@ type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, J
 class TestMcpToolsTransformCases:
     @staticmethod
     @pytest.fixture
-    def mock_user() -> Account:
-        """Provides a real mapped account returned by the provider lookup."""
-        return Account(name="Test User", email="user@example.com")
+    def test_user(sqlite_session: Session) -> Account:
+        """Persist a real account for provider user lookups."""
+        user = Account(name="Test User", email="user@example.com")
+        sqlite_session.add(user)
+        sqlite_session.commit()
+        return user
 
     @staticmethod
     @pytest.fixture
-    def mock_provider(mock_user: Account, mocker: MockerFixture) -> MCPToolProvider:
-        """Provides a mock MCPToolProvider with a loaded user."""
+    def mcp_provider(sqlite_session: Session, test_user: Account) -> MCPToolProvider:
+        """Persist an MCPToolProvider associated with an existing account."""
         provider = MCPToolProvider(
             name="Test Provider",
             server_identifier="test-provider",
@@ -45,15 +48,16 @@ class TestMcpToolsTransformCases:
             server_url_hash="hash",
             icon="icon",
             tenant_id="tenant-id",
-            user_id="user-id",
+            user_id=test_user.id,
         )
-        mocker.patch.object(provider, "load_user", return_value=mock_user)
+        sqlite_session.add(provider)
+        sqlite_session.commit()
         return provider
 
     @staticmethod
     @pytest.fixture
-    def mock_provider_no_user(mocker: MockerFixture) -> MCPToolProvider:
-        """Provides a mock MCPToolProvider with no user."""
+    def mcp_provider_no_user(sqlite_session: Session) -> MCPToolProvider:
+        """Persist an MCPToolProvider whose user_id has no matching account."""
         provider = MCPToolProvider(
             name="Test Provider",
             server_identifier="test-provider",
@@ -61,15 +65,16 @@ class TestMcpToolsTransformCases:
             server_url_hash="hash",
             icon="icon",
             tenant_id="tenant-id",
-            user_id="user-id",
+            user_id="00000000-0000-4000-8000-000000000099",
         )
-        mocker.patch.object(provider, "load_user", return_value=None)
+        sqlite_session.add(provider)
+        sqlite_session.commit()
         return provider
 
     @staticmethod
     @pytest.fixture
-    def mock_provider_full(mock_user: Account, mocker: MockerFixture) -> MCPToolProvider:
-        """Provides a fully configured mock MCPToolProvider for detailed tests."""
+    def mcp_provider_full(sqlite_session: Session, test_user: Account) -> MCPToolProvider:
+        """Persist a fully configured MCPToolProvider for detailed tests."""
         provider = MCPToolProvider(
             name="Test MCP Provider",
             server_identifier="server-identifier-456",
@@ -77,15 +82,15 @@ class TestMcpToolsTransformCases:
             server_url_hash="hash",
             icon="icon",
             tenant_id="tenant-id",
-            user_id="user-id",
+            user_id=test_user.id,
             authed=True,
             timeout=30,
             sse_read_timeout=300,
         )
         provider.id = "provider-id-123"
         provider.updated_at = datetime.fromtimestamp(1234567890, UTC)
-
-        mocker.patch.object(provider, "load_user", return_value=mock_user)
+        sqlite_session.add(provider)
+        sqlite_session.commit()
         return provider
 
     @staticmethod
@@ -117,13 +122,15 @@ class TestMcpToolsTransformCases:
     class TestMCPToolTransform:
         """Test cases for MCP tool transformation methods."""
 
-        def test_mcp_tool_to_user_tool_with_none_description(self, mock_provider: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_with_none_description(
+            self, mcp_provider: MCPToolProvider, sqlite_session: Session
+        ) -> None:
             """Test that mcp_tool_to_user_tool handles None description correctly."""
             # Create MCP tools with None description
             tools = [
                 MCPTool(
                     name="tool1",
-                    description=None,  # This is the case that caused the error
+                    description=None,
                     inputSchema={"type": "object", "properties": {}},
                 ),
                 MCPTool(
@@ -136,8 +143,7 @@ class TestMcpToolsTransformCases:
                 ),
             ]
 
-            # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider, tools, session=sqlite_session)
 
             # Verify the result
             assert len(result) == 2
@@ -154,10 +160,13 @@ class TestMcpToolsTransformCases:
 
             # Check second tool
             assert result[1].name == "tool2"
+            assert result[1].author == "Test User"
             assert result[1].description.en_US == ""
             assert result[1].description.zh_Hans == ""
 
-        def test_mcp_tool_to_user_tool_with_description(self, mock_provider: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_with_description(
+            self, mcp_provider: MCPToolProvider, sqlite_session: Session
+        ) -> None:
             """Test that mcp_tool_to_user_tool handles normal description correctly."""
             # Create MCP tools with description
             tools = [
@@ -169,40 +178,44 @@ class TestMcpToolsTransformCases:
             ]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider, tools, session=sqlite_session)
 
             # Verify the result
             assert len(result) == 1
             assert isinstance(result[0], ToolApiEntity)
             assert result[0].name == "tool_with_desc"
+            assert result[0].author == "Test User"
             assert result[0].description.en_US == "This is a test tool that does something useful"
             assert result[0].description.zh_Hans == "This is a test tool that does something useful"
 
-        def test_mcp_tool_to_user_tool_with_no_user(self, mock_provider_no_user: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_with_no_user(
+            self, mcp_provider_no_user: MCPToolProvider, sqlite_session: Session
+        ) -> None:
             """Test that mcp_tool_to_user_tool handles None user correctly."""
             # Create MCP tool
             tools = [MCPTool(name="tool1", description="Test tool", inputSchema={"type": "object", "properties": {}})]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider_no_user, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider_no_user, tools, session=sqlite_session)
 
             # Verify the result
             assert len(result) == 1
             assert result[0].author == "Anonymous"
 
         def test_mcp_tool_to_user_tool_with_complex_schema(
-            self, mock_provider: MCPToolProvider, sample_mcp_tools: dict[str, MCPTool]
+            self, mcp_provider: MCPToolProvider, sample_mcp_tools: dict[str, MCPTool], sqlite_session: Session
         ) -> None:
             """Test that mcp_tool_to_user_tool correctly converts complex input schemas."""
             # Use complex tool from fixtures
             tools = [sample_mcp_tools["complex"]]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider, tools, session=sqlite_session)
 
             # Verify the result
             assert len(result) == 1
             assert result[0].name == "complex_tool"
+            assert result[0].author == "Test User"
             assert result[0].parameters is not None
             # The actual parameter conversion is handled by convert_mcp_schema_to_parameter
             # which should be tested separately
@@ -339,15 +352,16 @@ class TestMcpToolsTransformCases:
             assert result[0].input_schema is None
 
         def test_mcp_provider_to_user_provider_minimal_response(
-            self, mock_provider_full: MCPToolProvider, mocker: MockerFixture
+            self, mcp_provider_full: MCPToolProvider, mocker: MockerFixture, sqlite_session: Session
         ) -> None:
             """Test mcp_provider_to_user_provider with a response that omits optional fields."""
             # Set tools data with null description
-            mock_provider_full.tools = '[{"name": "tool1", "description": null, "inputSchema": {}}]'
+            mcp_provider_full.tools = '[{"name": "tool1", "description": null, "inputSchema": {}}]'
+            sqlite_session.commit()
 
-            # Mock the to_entity and to_api_response methods
+            # Mock to_entity to isolate the minimal API response shape without tenant key setup.
             mock_entity = Mock()
-            mock_entity.to_api_response.return_value = {
+            mock_entity.to_api_response.side_effect = lambda user_name=None, **_kwargs: {
                 "name": "Test MCP Provider",
                 "type": ToolProviderType.MCP,
                 "is_team_authorization": True,
@@ -356,7 +370,7 @@ class TestMcpToolsTransformCases:
                 "masked_headers": {"Authorization": "Bearer *****"},
                 "updated_at": 1234567890,
                 "labels": list[str](),
-                "author": "Test User",
+                "author": user_name or "Anonymous",
                 "description": I18nObject(
                     en_US="Test MCP Provider Description", zh_Hans="Test MCP Provider Description"
                 ),
@@ -364,30 +378,35 @@ class TestMcpToolsTransformCases:
                 "label": I18nObject(en_US="Test MCP Provider", zh_Hans="Test MCP Provider"),
                 "masked_credentials": dict[str, str](),
             }
-            mocker.patch.object(mock_provider_full, "to_entity", return_value=mock_entity)
+            mocker.patch.object(mcp_provider_full, "to_entity", return_value=mock_entity)
 
-            result = ToolTransformService.mcp_provider_to_user_provider(mock_provider_full)
+            result = ToolTransformService.mcp_provider_to_user_provider(mcp_provider_full, session=sqlite_session)
 
             # Verify the result
             assert isinstance(result, ToolProviderApiEntity)
             assert result.id == "provider-id-123"
             assert result.name == "Test MCP Provider"
+            assert result.author == "Test User"
             assert result.type == ToolProviderType.MCP
             assert result.is_team_authorization is True
             assert result.server_url == "https://*****.com/mcp"
+            assert result.configuration is None
             assert len(result.tools) == 1
+            assert result.tools[0].author == "Test User"
             assert result.tools[0].description.en_US == ""  # Should handle None description
+            assert result.tools[0].description.zh_Hans == ""
 
         def test_mcp_provider_to_user_provider_full_response(
-            self, mock_provider_full: MCPToolProvider, mocker: MockerFixture
+            self, mcp_provider_full: MCPToolProvider, mocker: MockerFixture, sqlite_session: Session
         ) -> None:
             """Test mcp_provider_to_user_provider with configuration and sensitive fields."""
             # Set tools data with description
-            mock_provider_full.tools = '[{"name": "tool1", "description": "Tool description", "inputSchema": {}}]'
+            mcp_provider_full.tools = '[{"name": "tool1", "description": "Tool description", "inputSchema": {}}]'
+            sqlite_session.commit()
 
-            # Mock the to_entity and to_api_response methods
+            # Mock to_entity to isolate the full API response shape without tenant key setup.
             mock_entity = Mock()
-            mock_entity.to_api_response.return_value = {
+            mock_entity.to_api_response.side_effect = lambda user_name=None, **_kwargs: {
                 "name": "Test MCP Provider",
                 "type": ToolProviderType.MCP,
                 "is_team_authorization": True,
@@ -398,7 +417,7 @@ class TestMcpToolsTransformCases:
                 "labels": list[str](),
                 "configuration": {"timeout": "30", "sse_read_timeout": "300"},
                 "original_headers": {"Authorization": "Bearer secret-token"},
-                "author": "Test User",
+                "author": user_name or "Anonymous",
                 "description": I18nObject(
                     en_US="Test MCP Provider Description", zh_Hans="Test MCP Provider Description"
                 ),
@@ -406,23 +425,25 @@ class TestMcpToolsTransformCases:
                 "label": I18nObject(en_US="Test MCP Provider", zh_Hans="Test MCP Provider"),
                 "masked_credentials": dict[str, str](),
             }
-            mocker.patch.object(mock_provider_full, "to_entity", return_value=mock_entity)
+            mocker.patch.object(mcp_provider_full, "to_entity", return_value=mock_entity)
 
-            result = ToolTransformService.mcp_provider_to_user_provider(mock_provider_full)
+            result = ToolTransformService.mcp_provider_to_user_provider(mcp_provider_full, session=sqlite_session)
 
             # Verify the result
             assert isinstance(result, ToolProviderApiEntity)
             assert result.id == "provider-id-123"
+            assert result.author == "Test User"
             assert result.server_identifier == "server-identifier-456"
             assert result.configuration is not None
             assert result.configuration.timeout == 30
             assert result.configuration.sse_read_timeout == 300
             assert result.original_headers == {"Authorization": "Bearer secret-token"}
             assert len(result.tools) == 1
+            assert result.tools[0].author == "Test User"
             assert result.tools[0].description.en_US == "Tool description"
 
         def test_mcp_tool_to_user_tool_falls_back_to_name_when_title_is_null(
-            self, mock_provider: MCPToolProvider
+            self, mcp_provider: MCPToolProvider, sqlite_session: Session
         ) -> None:
             """Tools where the server returned ``title: null`` should fall back to the tool name.
 
@@ -444,7 +465,7 @@ class TestMcpToolsTransformCases:
                 ),
             ]
 
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider, tools, session=sqlite_session)
 
             assert len(result) == 2
             # title is explicitly null -> must fall back to ``name``
@@ -456,7 +477,9 @@ class TestMcpToolsTransformCases:
             assert result[1].label.en_US == "get_content"
             assert result[1].label.zh_Hans == "get_content"
 
-        def test_mcp_tool_to_user_tool_uses_title_when_provided(self, mock_provider: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_uses_title_when_provided(
+            self, mcp_provider: MCPToolProvider, sqlite_session: Session
+        ) -> None:
             """When the server provides a non-null title, it should be used for the label."""
             tools = [
                 MCPTool(
@@ -467,7 +490,7 @@ class TestMcpToolsTransformCases:
                 )
             ]
 
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(mcp_provider, tools, session=sqlite_session)
 
             assert len(result) == 1
             assert result[0].name == "search_web"

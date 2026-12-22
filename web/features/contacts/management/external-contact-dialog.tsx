@@ -4,7 +4,7 @@ import type { ExternalContactCreateRequest } from '@dify/contracts/api/console/w
 import type { ContactView } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -24,10 +24,9 @@ import AvatarInnerRing from './assets/avatar-inner-ring.svg'
 import AvatarOuterRing from './assets/avatar-outer-ring.svg'
 import { ContactAvatar } from './contact-avatar'
 
-type ExternalContactDialogProps = {
+type ExternalContactDialogContentProps = {
   onCreated: (contactId: string) => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
+  onClose: () => void
   contact?: Pick<ContactView, 'avatar_url' | 'email' | 'id' | 'name'>
 }
 
@@ -54,12 +53,7 @@ function isValidEmail(value: string) {
   )
 }
 
-function ExternalContactForm({
-  contact,
-  onCreated,
-  onOpenChange,
-  onBusyChange,
-}: Omit<ExternalContactDialogProps, 'open'> & { onBusyChange: (busy: boolean) => void }) {
+function ExternalContactForm({ contact, onCreated, onClose }: ExternalContactDialogContentProps) {
   const { t } = useTranslation(['contacts', 'common'])
   const { t: tCommon } = useTranslation(['common'])
   const describeRequestError = useRequestErrorDescriber()
@@ -101,9 +95,6 @@ function ExternalContactForm({
   const error = create.error ?? update.error
   const avatarUrl = uploadedAvatar?.url ?? contact?.avatar_url
 
-  useEffect(() => {
-    onBusyChange(busy)
-  }, [busy, onBusyChange])
   useEffect(
     () => () => {
       if (uploadedAvatar) URL.revokeObjectURL(uploadedAvatar.url)
@@ -141,7 +132,7 @@ function ExternalContactForm({
     }
     const callbacks = {
       onSuccess: ({ contact }: { contact: ContactView }) => {
-        onOpenChange(false)
+        onClose()
         onCreated(contact.id)
       },
       onError: (error: Error) => {
@@ -171,11 +162,9 @@ function ExternalContactForm({
             aria-hidden
             className="pointer-events-none absolute inset-x-6 top-1 h-25 overflow-hidden rounded-lg"
           >
-            <ContactAvatar
-              avatar={avatarUrl}
-              name={name.trim()}
-              className="absolute inset-s-0 -top-33 size-108 bg-components-avatar-default-avatar-bg opacity-20 blur-[80px]"
-            />
+            <div className="absolute inset-s-0 -top-33 size-108 rounded-full bg-components-avatar-default-avatar-bg opacity-20 blur-[80px]">
+              <ContactAvatar avatar={avatarUrl} name={name.trim()} className="size-full" />
+            </div>
             <img
               alt=""
               src={AvatarInnerRing.src}
@@ -191,14 +180,14 @@ function ExternalContactForm({
             type="button"
             aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
             aria-describedby={avatarError ? avatarErrorId : undefined}
-            className="relative size-24 rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-components-input-border-hover disabled:cursor-wait"
+            className="relative size-24 rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid disabled:cursor-wait"
             disabled={busy}
             onClick={() => avatarInputRef.current?.click()}
           >
             <ContactAvatar
               avatar={avatarUrl}
               name={name.trim()}
-              className="size-24 border-2 border-components-panel-bg bg-text-accent text-5xl font-semibold"
+              className="size-24 border-2 border-components-panel-bg text-5xl font-semibold"
             />
             <span className="absolute inset-e-0 bottom-0 flex size-8 items-center justify-center rounded-full border border-components-button-secondary-border bg-components-button-secondary-bg text-components-button-secondary-text shadow-xs backdrop-blur-[5px]">
               <span
@@ -231,7 +220,7 @@ function ExternalContactForm({
           )}
           {(uploadedAvatar || avatarError) && (
             <Button
-              size="small"
+              size="sm"
               disabled={busy}
               onClick={() => {
                 setUploadedAvatar(undefined)
@@ -249,7 +238,7 @@ function ExternalContactForm({
             validate={(value) =>
               typeof value !== 'string' || !value.trim()
                 ? t(($) => $['external.validation.name_required'])
-                : [...value.trim()].length > maxContactNameLength
+                : Array.from(value.trim()).length > maxContactNameLength
                   ? t(($) => $['external.validation.name_too_long'], {
                       maxLength: maxContactNameLength,
                     })
@@ -258,7 +247,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.name'])}</FieldLabel>
             <Input
-              autoComplete="name"
+              autoComplete="off"
               placeholder={t(($) => $['external.namePlaceholder'])}
               disabled={busy}
               value={name}
@@ -278,7 +267,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.email'])}</FieldLabel>
             <Input
-              autoComplete="email"
+              autoComplete="off"
               inputMode="email"
               placeholder={t(($) => $['external.email'])}
               disabled={busy}
@@ -306,9 +295,9 @@ function ExternalContactForm({
           </p>
         )}
         <div className="flex justify-end gap-2 px-6 pt-5 pb-6">
-          <Button className="min-w-18" disabled={busy} onClick={() => onOpenChange(false)}>
+          <DialogClose render={<Button className="min-w-18" disabled={busy} />}>
             {t(($) => $['action.cancel'])}
-          </Button>
+          </DialogClose>
           <Button
             type="submit"
             className="min-w-18"
@@ -324,28 +313,10 @@ function ExternalContactForm({
   )
 }
 
-export function ExternalContactDialog({
-  open,
-  onOpenChange,
-  ...props
-}: ExternalContactDialogProps) {
-  const [busy, setBusy] = useState(false)
+export function ExternalContactDialogContent(props: ExternalContactDialogContentProps) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!busy) onOpenChange(nextOpen)
-      }}
-      disablePointerDismissal={busy}
-    >
-      <DialogContent className="w-104">
-        <ExternalContactForm
-          key={props.contact?.id ?? 'create'}
-          {...props}
-          onOpenChange={onOpenChange}
-          onBusyChange={setBusy}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="w-104">
+      <ExternalContactForm {...props} />
+    </DialogContent>
   )
 }

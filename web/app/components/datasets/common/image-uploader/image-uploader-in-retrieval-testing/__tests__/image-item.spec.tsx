@@ -35,3 +35,31 @@ it('exposes upload progress until the image has an uploaded identifier', () => {
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'common.operation.remove' })).not.toBeInTheDocument()
 })
+
+it('supports keyboard activation for preview, remove, and retry actions', async () => {
+  const user = userEvent.setup()
+  const onPreview = vi.fn()
+  const onRemove = vi.fn()
+  const onReUpload = vi.fn()
+  const { rerender } = render(
+    <ImageItem file={file} showDeleteAction onPreview={onPreview} onRemove={onRemove} />,
+  )
+
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.view test.png' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(onPreview).toHaveBeenCalledExactlyOnceWith('image-1')
+
+  await user.tab()
+  expect(screen.getByRole('button', { name: 'common.operation.remove' })).toHaveFocus()
+  await user.keyboard(' ')
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith('image-1')
+
+  rerender(
+    <ImageItem file={{ ...file, progress: -1 }} onReUpload={onReUpload} onPreview={onPreview} />,
+  )
+  const retryButton = screen.getByRole('button', { name: 'common.operation.retry' })
+  retryButton.focus()
+  await user.keyboard('{Enter}')
+  expect(onReUpload).toHaveBeenCalledExactlyOnceWith('image-1')
+})

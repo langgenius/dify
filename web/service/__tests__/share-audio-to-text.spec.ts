@@ -9,13 +9,13 @@ const request = vi.hoisted(() =>
 )
 
 vi.mock('../base', () => ({
-  getPublic: vi.fn(),
   request,
 }))
 
 vi.mock('../webapp-auth', () => ({
   getOrCreateWebAppSessionId: vi.fn(() => 'webapp-session-1'),
   getWebAppAccessToken: vi.fn(),
+  getWebAppAuthSessionSnapshot: vi.fn(() => 0),
 }))
 
 const sentRequest = (index = 0) => {
@@ -26,6 +26,11 @@ const sentRequest = (index = 0) => {
 describe('audioToText', () => {
   beforeEach(() => {
     request.mockReset().mockImplementation(async () => Response.json({ text: 'transcript' }))
+    window.history.replaceState({}, '', '/')
+  })
+
+  afterEach(() => {
+    window.history.replaceState({}, '', '/')
   })
 
   // Each chat owner maps to one concrete backend route instead of route-param guessing.
@@ -34,7 +39,7 @@ describe('audioToText', () => {
       ['installed app', 'installedApp', '/console/api/installed-apps/app-1/audio-to-text'],
       ['trial app', 'tryApp', '/console/api/trial-apps/app-1/audio-to-text'],
     ] as const)('should upload to the %s endpoint', async (_label, source, expectedPath) => {
-      const { AppSourceType, audioToText } = await import('../share')
+      const { AppSourceType, audioToText } = await import('@/service/share')
       const file = new File(['audio'], 'recording.mp3', { type: 'audio/mp3' })
       const { signal } = new AbortController()
 
@@ -52,13 +57,14 @@ describe('audioToText', () => {
     })
 
     it('should upload to the public web app endpoint', async () => {
-      const { AppSourceType, audioToText } = await import('../share')
+      window.history.replaceState({}, '', '/chat/shared-app')
+      const { AppSourceType, audioToText } = await import('@/service/share')
       const file = new File(['audio'], 'recording.mp3', { type: 'audio/mp3' })
 
       await audioToText(AppSourceType.webApp, undefined, file)
 
       const sent = sentRequest()
-      expect(sent.url).toBe('/audio-to-text')
+      expect(new URL(sent.url).pathname).toBe('/api/audio-to-text')
       expect(sent.options?.isPublicAPI).toBe(true)
       expect((await sent.request.formData()).get('file')).toEqual(
         expect.objectContaining({ name: 'recording.mp3' }),
@@ -69,7 +75,7 @@ describe('audioToText', () => {
   // Invalid owner context must fail locally and never hit /console/api/.
   describe('Missing context', () => {
     it('should reject an installed app request without an app ID', async () => {
-      const { AppSourceType, audioToText } = await import('../share')
+      const { AppSourceType, audioToText } = await import('@/service/share')
 
       expect(() =>
         audioToText(AppSourceType.installedApp, undefined, new File(['audio'], 'a.mp3')),

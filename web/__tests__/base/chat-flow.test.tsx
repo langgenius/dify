@@ -1,6 +1,5 @@
-import type { RefObject } from 'react'
 import type { ChatConfig } from '@/app/components/base/chat/types'
-import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
+import type { AppData, AppMeta, ConversationItem } from '@/models/share'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -49,6 +48,7 @@ const mockAppData = {
 } as unknown as AppData
 
 const defaultHookReturn: HookReturn = {
+  conversationSession: 0,
   isInstalledApp: false,
   appId: 'test-app-id',
   currentConversationId: '',
@@ -61,25 +61,21 @@ const defaultHookReturn: HookReturn = {
     data: [] as ConversationItem[],
     has_more: false,
     limit: 20,
-  } as AppConversationData,
+  },
   appConversationData: {
     data: [] as ConversationItem[],
     has_more: false,
     limit: 20,
-  } as AppConversationData,
+  },
   appConversationDataLoading: false,
-  appChatListData: {
-    data: [] as ConversationItem[],
-    has_more: false,
-    limit: 20,
-  } as AppConversationData,
+  appChatListData: undefined,
   appChatListDataLoading: false,
   appPrevChatTree: [],
   pinnedConversationList: [],
   conversationList: [],
   setShowNewConversationItemInList: vi.fn(),
   newConversationInputs: {},
-  newConversationInputsRef: { current: {} } as unknown as RefObject<Record<string, unknown>>,
+  newConversationInputsRef: { current: {} },
   handleNewConversationInputsChange: vi.fn(),
   inputsForms: [],
   handleNewConversation: vi.fn(),

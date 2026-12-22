@@ -18,9 +18,9 @@ import {
 } from '../utils'
 
 const publicUpload = vi.hoisted(() =>
-  vi.fn<typeof import('@/service/webapp-client').webAppClient.files.upload.post>(),
+  vi.fn<typeof import('@/service/webapp').webAppClient.files.upload.post>(),
 )
-vi.mock('@/service/webapp-client', () => ({
+vi.mock('@/service/webapp', () => ({
   webAppClient: { files: { upload: { post: publicUpload } } },
 }))
 const consoleUpload = vi.hoisted(() => vi.fn<ConsoleClient['files']['upload']['post']>())

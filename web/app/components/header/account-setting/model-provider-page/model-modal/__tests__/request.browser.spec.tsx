@@ -73,12 +73,18 @@ async function setup(options: Partial<Payload> = {}) {
 
 it.each([
   // An offline request has no response, so only the dialog reports the failure.
-  { failure: 'a network failure', error: networkError, toast: 'common.api.actionFailed' },
+  {
+    failure: 'a network failure',
+    error: networkError,
+    toast: 'common.api.actionFailed',
+    expectedFallbackToasts: 1,
+  },
   // An HTTP error with a backend message is reported by the mutation cache's toast instead.
   {
     failure: 'a 502 response',
     error: () => apiError({ status: 502, code: 'BAD_GATEWAY', message: 'Bad gateway' }),
     toast: 'Bad gateway',
+    expectedFallbackToasts: 0,
   },
   // Without a backend message only the mutation cache's generic server text is shown; the dialog
   // adds none.
@@ -86,44 +92,49 @@ it.each([
     failure: 'a 502 response without a message',
     error: () => apiError({ status: 502, code: 'BAD_GATEWAY', message: ' ' }),
     toast: 'requestErrors.generic.server',
+    expectedFallbackToasts: 0,
   },
-])('retains the draft and allows retry after $failure', async ({ error, toast }) => {
-  const failed = createDeferred<{ result: string }>()
-  fake.console.workspaces.current.modelProviders.byProvider.credentials.post
-    .mockReturnValueOnce(failed.promise)
-    .mockResolvedValueOnce({ result: 'success' })
-  const onSave = vi.fn()
-  const screen = await setup({ onSave })
-  const key = screen.getByLabelText(/API key/)
-  const save = screen.getByRole('button', { name: 'common.operation.save' })
-  onlineManager.setOnline(false)
-  onTestFinished(() => onlineManager.setOnline(true))
-  await key.fill('draft-key')
-  await userEvent.keyboard('{Enter}')
-  await expect.element(save).toBeDisabled()
-  await expect
-    .element(screen.getByRole('button', { name: 'common.operation.cancel' }))
-    .toBeDisabled()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
-  await expect
-    .poll(() => fake.console.workspaces.current.modelProviders.byProvider.credentials.post)
-    .toHaveBeenCalledOnce()
-  failed.reject(error())
-  await expect.element(screen.getByText(toast, { exact: true })).toBeVisible()
-  // The dialog's own toast is only for requests that never got a response.
-  if (toast !== 'common.api.actionFailed')
-    expect(screen.getByText('common.api.actionFailed', { exact: true }).query()).toBeNull()
-  await expect.element(key).toBeEnabled()
-  await expect.element(key).toHaveValue('draft-key')
-  expect(onSave).not.toHaveBeenCalled()
-  onlineManager.setOnline(true)
-  await save.click()
-  await expect
-    .element(screen.getByRole('dialog', { name: /modelProvider/ }))
-    .not.toBeInTheDocument()
-  expect(onSave).toHaveBeenCalledTimes(1)
-})
+])(
+  'retains the draft and allows retry after $failure',
+  async ({ error, toast, expectedFallbackToasts }) => {
+    const failed = createDeferred<{ result: string }>()
+    fake.console.workspaces.current.modelProviders.byProvider.credentials.post
+      .mockReturnValueOnce(failed.promise)
+      .mockResolvedValueOnce({ result: 'success' })
+    const onSave = vi.fn()
+    const screen = await setup({ onSave })
+    const key = screen.getByLabelText(/API key/)
+    const save = screen.getByRole('button', { name: 'common.operation.save' })
+    onlineManager.setOnline(false)
+    onTestFinished(() => onlineManager.setOnline(true))
+    await key.fill('draft-key')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(save).toBeDisabled()
+    await expect
+      .element(screen.getByRole('button', { name: 'common.operation.cancel' }))
+      .toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(screen.getByRole('dialog', { name: /modelProvider/ })).toBeVisible()
+    await expect
+      .poll(() => fake.console.workspaces.current.modelProviders.byProvider.credentials.post)
+      .toHaveBeenCalledOnce()
+    failed.reject(error())
+    await expect.element(screen.getByText(toast, { exact: true })).toBeVisible()
+    // The dialog's own toast is only for requests that never got a response.
+    expect(screen.getByText('common.api.actionFailed', { exact: true }).elements()).toHaveLength(
+      expectedFallbackToasts,
+    )
+    await expect.element(key).toBeEnabled()
+    await expect.element(key).toHaveValue('draft-key')
+    expect(onSave).not.toHaveBeenCalled()
+    onlineManager.setOnline(true)
+    await save.click()
+    await expect
+      .element(screen.getByRole('dialog', { name: /modelProvider/ }))
+      .not.toBeInTheDocument()
+    expect(onSave).toHaveBeenCalledTimes(1)
+  },
+)
 
 it('submits the custom model and key together with Enter and focuses the first missing field', async () => {
   const screen = await setup({

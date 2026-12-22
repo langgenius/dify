@@ -4,7 +4,7 @@ import type { Node } from '../types'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import { useNodesReadOnly } from './use-workflow'
 

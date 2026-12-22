@@ -1,10 +1,11 @@
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toIconInfo } from '@/app/components/datasets/dataset-fields'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { importedPipelineDraft } from '@/app/components/workflow/utils/imported-draft'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import { consoleClient } from '@/service/console'
@@ -28,7 +29,7 @@ export const usePipelineInit = () => {
 
   usePipelineConfig()
 
-  const handleGetInitialWorkflowData = useCallback(async () => {
+  async function loadDraft() {
     const {
       setEnvSecrets,
       setEnvironmentVariables,
@@ -38,7 +39,8 @@ export const usePipelineInit = () => {
       setRagPipelineVariables,
     } = workflowStore.getState()
     try {
-      const res = await fetchPipelineWorkflowDraft(pipelineId)
+      const res =
+        importedPipelineDraft.take(pipelineId) ?? (await fetchPipelineWorkflowDraft(pipelineId))
       setData(res)
       setDraftUpdatedAt(res.updated_at)
       setToolPublished(res.tool_published)
@@ -91,16 +93,20 @@ export const usePipelineInit = () => {
           .then((res) => {
             const { setDraftUpdatedAt } = workflowStore.getState()
             setDraftUpdatedAt(res.updated_at)
-            handleGetInitialWorkflowData()
+            loadDraft()
           })
           .catch(reportRequestError)
       }
     }
-  }, [nodesTemplate, edgesTemplate, workflowStore, pipelineId])
+  }
+
+  const initPipelineData = useEffectEvent(() => {
+    void loadDraft()
+  })
 
   useEffect(() => {
-    handleGetInitialWorkflowData()
-  }, [])
+    initPipelineData()
+  }, [pipelineId])
 
   return {
     data,

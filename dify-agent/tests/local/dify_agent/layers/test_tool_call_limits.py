@@ -106,7 +106,6 @@ def test_alias_credentials_installation_version_and_transport_do_not_create_new_
             first_guard, second_guard, third_guard = cast(list[ToolCallLimitGuard], guards)
             assert (await first_guard.reserve(context(deps, "first"))).allowed
             assert (await second_guard.reserve(context(deps, "second"))).allowed
-            assert not await third_guard.available(context(deps))
             assert await third_guard.reserve(context(deps, "third")) == ToolCallReservation(
                 2, 2, False, "call_limit_reached"
             )
@@ -148,7 +147,7 @@ def test_other_provider_operations_have_independent_limits_and_only_explicit_lim
             assert standalone is not None and standalone.limit == 9
             assert (await guard.reserve(context(deps))).allowed
             new_run = Deps(layers=deps.layers, services=deps.services, run_id="run-b")
-            assert await guard.available(context(new_run))
+            assert await guard.reserve(context(new_run)) == ToolCallReservation(1, 5, True)
 
     asyncio.run(scenario())
 

@@ -6,6 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createConsoleQueryClient } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import {
@@ -19,19 +20,16 @@ import DropdownContent from '../dropdown-content'
 const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn(), providers: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
       'workspaces.current.modelProviders.byProvider.credentials.switch.post': requests.activate,
       'workspaces.current.modelProviders.get': requests.providers,
       'workspaces.current.modelProviders.byProvider.credentials.get': () => ({
         credentials: { api_key: 'saved-secret' },
       }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.modelProviders.byProvider.credentials.delete': requests.remove,
     }),
   }
 })
@@ -67,7 +65,8 @@ function renderContent({
   state = createState(),
   permissions = ['credential.use', 'credential.create', 'credential.manage'],
 }: { initialProvider?: ModelProvider; state?: CredentialPanelState; permissions?: string[] } = {}) {
-  const queryClient = createConsoleQueryClient()
+  // Like the app's client: a successful write refreshes its own domain.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   queryClient.setQueryData(modelProviderDetailsQueryOptions().queryKey, {
     data: [zProviderResponse.parse({ ...initialProvider, tenant_id: 'workspace-1' })],
   })
@@ -104,28 +103,34 @@ it.each([
   {
     variant: 'api-fallback',
     priority: 'credits',
-    exhausted: true,
-    supported: true,
     expected: /creditsExhaustedFallback/,
   },
   {
     variant: 'credits-exhausted',
     priority: 'credits',
-    exhausted: true,
-    supported: true,
     expected: /creditsExhaustedMessage/,
   },
-  { variant: 'api-active', priority: 'apiKey', exhausted: false, supported: true, expected: null },
-  {
-    variant: 'credits-exhausted',
-    priority: 'credits',
-    exhausted: true,
-    supported: false,
-    expected: null,
-  },
 ] as const)(
-  'shows the appropriate exhausted-credit message: $variant/$supported',
-  ({ variant, priority, exhausted, supported, expected }) => {
+  'shows the exhausted-credit message for $variant',
+  ({ variant, priority, expected }) => {
+    renderContent({
+      state: createState({
+        variant,
+        priority,
+        isCreditsExhausted: true,
+        supportsCredits: true,
+      }),
+    })
+    expect(screen.getAllByText(expected).length).toBeGreaterThan(0)
+  },
+)
+
+it.each([
+  { variant: 'api-active', priority: 'apiKey', exhausted: false, supported: true },
+  { variant: 'credits-exhausted', priority: 'credits', exhausted: true, supported: false },
+] as const)(
+  'hides exhausted-credit messages for $variant/$supported',
+  ({ variant, priority, exhausted, supported }) => {
     renderContent({
       state: createState({
         variant,
@@ -134,8 +139,7 @@ it.each([
         supportsCredits: supported,
       }),
     })
-    if (expected) expect(screen.getAllByText(expected).length).toBeGreaterThan(0)
-    else expect(screen.queryByText(/creditsExhausted/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/creditsExhausted/)).not.toBeInTheDocument()
   },
 )
 it.each([
@@ -242,24 +246,32 @@ it('lets use-only users switch credentials without creation or management contro
     }),
   )
 })
-it.each([true, false])(
-  'opens a blank API-key form for create-only users (empty=%s)',
-  async (empty) => {
-    const user = userEvent.setup()
-    const initialProvider = provider()
-    if (empty) initialProvider.custom_configuration.available_credentials = []
-    renderContent({ initialProvider, permissions: ['credential.create'] })
-    if (empty) {
-      expect(screen.getByText(/noApiKeysTitle/)).toBeInTheDocument()
-      expect(screen.getByText(/noApiKeysDescription/)).toBeInTheDocument()
-    }
-    expect(screen.queryByRole('button', { name: 'Other Key' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'common.operation.delete' }),
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /addApiKey/ }))
-    expect(await screen.findByLabelText(/API key/)).toHaveValue('')
-    expect(screen.queryByLabelText('Credential menu')).not.toBeInTheDocument()
-  },
-)
+async function expectCreateOnlyBlankApiKeyFlow(initialProvider: ModelProvider) {
+  const user = userEvent.setup()
+  renderContent({ initialProvider, permissions: ['credential.create'] })
+  expect(screen.queryByRole('button', { name: 'Other Key' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'common.operation.delete' })).not.toBeInTheDocument()
+  return {
+    openBlankForm: async () => {
+      await user.click(screen.getByRole('button', { name: /addApiKey/ }))
+      expect(await screen.findByLabelText(/API key/)).toHaveValue('')
+      expect(screen.queryByLabelText('Credential menu')).not.toBeInTheDocument()
+    },
+  }
+}
+
+it('shows empty-state guidance and opens a blank API-key form for create-only users without keys', async () => {
+  const initialProvider = provider()
+  initialProvider.custom_configuration.available_credentials = []
+  const { openBlankForm } = await expectCreateOnlyBlankApiKeyFlow(initialProvider)
+  expect(screen.getByText(/noApiKeysTitle/)).toBeInTheDocument()
+  expect(screen.getByText(/noApiKeysDescription/)).toBeInTheDocument()
+  await openBlankForm()
+})
+
+it('opens a blank API-key form without empty-state copy for create-only users when keys exist', async () => {
+  const { openBlankForm } = await expectCreateOnlyBlankApiKeyFlow(provider())
+  expect(screen.queryByText(/noApiKeysTitle/)).not.toBeInTheDocument()
+  await openBlankForm()
+})

@@ -6,7 +6,7 @@ import type {
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 
 type ModelCredentialRef = { credential_id: string; model: string; model_type: ModelTypeEnum }
 
@@ -18,16 +18,16 @@ export const useGetCredential = (
   configFrom?: string,
 ) => {
   const modelProvider = consoleQuery.workspaces.current.modelProviders.byProvider
-  const providerData = useQuery({
-    ...modelProvider.credentials.get.queryOptions({
+  const providerData = useQuery(
+    modelProvider.credentials.get.queryOptions({
       input:
         !isModelCredential && credentialId
           ? { params: { provider }, query: { credential_id: credentialId } }
           : skipToken,
     }),
-  })
-  const modelData = useQuery({
-    ...modelProvider.models.credentials.get.queryOptions({
+  )
+  const modelData = useQuery(
+    modelProvider.models.credentials.get.queryOptions({
       input:
         isModelCredential && model
           ? {
@@ -41,77 +41,77 @@ export const useGetCredential = (
             }
           : skipToken,
     }),
-  })
+  )
   return isModelCredential ? modelData : providerData
 }
 
 export const useAuthService = (provider: string) => {
-  const client = consoleClient.workspaces.current.modelProviders.byProvider
-  const params = { provider }
+  const modelProvider = consoleQuery.workspaces.current.modelProviders.byProvider
 
-  const { mutateAsync: addProviderCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: ProviderCredential) => client.credentials.post({ params, body }),
-  })
-  const { mutateAsync: editProviderCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: ProviderCredential) => client.credentials.put({ params, body }),
-  })
-  const { mutateAsync: deleteProviderCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: { credential_id: string }) => client.credentials.delete({ params, body }),
-  })
-  const { mutateAsync: activeProviderCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: { credential_id: string }) =>
-      client.credentials.switch.post({ params, body }),
-  })
+  const { mutateAsync: addProviderCredential } = useMutation(
+    modelProvider.credentials.post.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: editProviderCredential } = useMutation(
+    modelProvider.credentials.put.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: deleteProviderCredential } = useMutation(
+    modelProvider.credentials.delete.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: activeProviderCredential } = useMutation(
+    modelProvider.credentials.switch.post.mutationOptions({ networkMode: 'always' }),
+  )
 
-  const { mutateAsync: addModelCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: ModelCredentialPayload) => client.models.credentials.post({ params, body }),
-  })
-  const { mutateAsync: activeModelCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: ModelCredentialRef) =>
-      client.models.credentials.switch.post({ params, body }),
-  })
-  const { mutateAsync: deleteModelCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (query: ModelCredentialRef) => client.models.credentials.delete({ params, query }),
-  })
-  const { mutateAsync: editModelCredential } = useMutation({
-    networkMode: 'always',
-    mutationFn: (body: ModelCredentialPayload & { credential_id: string }) =>
-      client.models.credentials.put({ params, body }),
-  })
+  const { mutateAsync: addModelCredential } = useMutation(
+    modelProvider.models.credentials.post.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: editModelCredential } = useMutation(
+    modelProvider.models.credentials.put.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: deleteModelCredential } = useMutation(
+    modelProvider.models.credentials.delete.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: activeModelCredential } = useMutation(
+    modelProvider.models.credentials.switch.post.mutationOptions({ networkMode: 'always' }),
+  )
 
   const getAddCredentialService = useCallback(
     (isModel: boolean) => {
-      return isModel ? addModelCredential : addProviderCredential
+      return isModel
+        ? (body: ModelCredentialPayload) => addModelCredential({ params: { provider }, body })
+        : (body: ProviderCredential) => addProviderCredential({ params: { provider }, body })
     },
-    [addModelCredential, addProviderCredential],
+    [addModelCredential, addProviderCredential, provider],
   )
 
   const getEditCredentialService = useCallback(
     (isModel: boolean) => {
-      return isModel ? editModelCredential : editProviderCredential
+      return isModel
+        ? (body: ModelCredentialPayload & { credential_id: string }) =>
+            editModelCredential({ params: { provider }, body })
+        : (body: ProviderCredential) => editProviderCredential({ params: { provider }, body })
     },
-    [editModelCredential, editProviderCredential],
+    [editModelCredential, editProviderCredential, provider],
   )
 
   const getDeleteCredentialService = useCallback(
     (isModel: boolean) => {
-      return isModel ? deleteModelCredential : deleteProviderCredential
+      // The model credential delete endpoint takes its fields as query parameters.
+      return isModel
+        ? (query: ModelCredentialRef) => deleteModelCredential({ params: { provider }, query })
+        : (body: { credential_id: string }) =>
+            deleteProviderCredential({ params: { provider }, body })
     },
-    [deleteModelCredential, deleteProviderCredential],
+    [deleteModelCredential, deleteProviderCredential, provider],
   )
 
   const getActiveCredentialService = useCallback(
     (isModel: boolean) => {
-      return isModel ? activeModelCredential : activeProviderCredential
+      return isModel
+        ? (body: ModelCredentialRef) => activeModelCredential({ params: { provider }, body })
+        : (body: { credential_id: string }) =>
+            activeProviderCredential({ params: { provider }, body })
     },
-    [activeModelCredential, activeProviderCredential],
+    [activeModelCredential, activeProviderCredential, provider],
   )
 
   return {

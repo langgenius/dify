@@ -2,9 +2,9 @@
 
 One provider operation has one quota even when exposed with several aliases,
 credentials or transport routes. The strictest configured limit applies to
-all of its declarations, including otherwise unlimited duplicates. Toolsets
-filter exhausted operations during preparation and still reserve at dispatch
-because a single model response can already contain several parallel calls.
+all of its declarations, including otherwise unlimited duplicates. Exhausted
+operations stay in the model's tool list so later calls receive the same
+structured denial as over-limit calls in a parallel batch.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from dify_agent.protocol.tool_call_limits import (
     TOOL_CALL_LIMIT_METADATA_KEY,
     TOOL_EXECUTION_FAILED_METADATA_KEY,
     ToolCallLimitMetadata,
+    ToolCallLimitSnapshot,
 )
 from dify_agent.runtime.context import Deps
 from dify_agent.runtime.tool_call_limits import ToolCallReservation
@@ -68,6 +69,22 @@ def _configured_tools(deps: Deps) -> list[DifyToolConfig]:
     return result
 
 
+def validate_inherited_tool_call_limits(deps: Deps, initial_limits: Mapping[str, ToolCallLimitSnapshot]) -> None:
+    """Reject changes to a restored operation's frozen limit before model I/O.
+
+    A temporarily absent tool cannot dispatch; its reservations remain sealed
+    for later attempts. A present tool must retain its strictest explicit limit.
+    """
+    if not initial_limits:
+        return
+    tools = _configured_tools(deps)
+    for snapshot in initial_limits.values():
+        matching = [tool for tool in tools if tool_identity(tool) == snapshot.tool_identity]
+        limits = [tool.max_calls_per_run for tool in matching if tool.max_calls_per_run is not None]
+        if matching and (not limits or min(limits) != snapshot.limit):
+            raise ValueError("inherited tool call limit conflicts with current tool configuration")
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCallLimitGuard:
     identity: str
@@ -83,13 +100,6 @@ class ToolCallLimitGuard:
             if tool_identity(tool) == identity and tool.max_calls_per_run is not None
         ]
         return cls(identity, min(limits)) if limits else None
-
-    async def available(self, ctx: RunContext[Deps]) -> bool:
-        """Read authoritative usage without reserving or changing run retention."""
-        usage = await ctx.deps.tool_call_limit_store.usage(
-            run_id=ctx.deps.run_id, tool_identity=self.identity, limit=self.limit
-        )
-        return usage.used < usage.limit
 
     async def reserve(self, ctx: RunContext[Deps]) -> ToolCallReservation:
         """After validation, atomically reserve once before the caller dispatches."""

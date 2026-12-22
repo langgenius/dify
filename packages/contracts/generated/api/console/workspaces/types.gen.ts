@@ -18,6 +18,30 @@ export type ErrorResponse = {
   status: number
 }
 
+export type WorkspaceActivationPayload = {
+  name: string
+}
+
+export type WorkspaceActivationResponse = {
+  first_workspace_created_at: number | null
+  workspace_id: string
+}
+
+export type AccountNotFoundError = ErrorResponse & {
+  code: 'account_not_found'
+  status: 400
+}
+
+export type LimitExceededError = ErrorResponse & {
+  code: 'limit_exceeded'
+  status: 400
+}
+
+export type NotAllowedCreateWorkspaceError = ErrorResponse & {
+  code: 'not_allowed_create_workspace'
+  status: 400
+}
+
 export type AgentProviderResponse = {
   declaration: AgentProviderEntityWithPlugin
   meta: Meta
@@ -148,6 +172,34 @@ export type ParserPostDefault = {
 
 export type SimpleResultResponse = {
   result: string
+}
+
+export type DifyBuilderPolicyResponse = {
+  available: boolean
+  default_model_id: string | null
+  enabled: boolean
+  fallback_model_ids: Array<string>
+  models: Array<CognitionModelResponse>
+  reason_code: 'builder_disabled' | 'model_availability_unknown' | 'model_unavailable' | null
+  revision: number
+  source: 'explicit' | 'workspace_default'
+}
+
+export type DifyBuilderFeatureUnavailableResponse = {
+  code: 'feature_unavailable'
+}
+
+export type DifyBuilderPolicyPayload = {
+  default_model_id: string | null
+  enabled: boolean
+  expected_revision: number
+  fallback_model_ids?: Array<string>
+  models: Array<CognitionModelPayload>
+}
+
+export type BuilderPolicyConflictError = ErrorResponse & {
+  code: 'builder_policy_conflict'
+  status: 409
 }
 
 export type EndpointCreatePayload = {
@@ -395,6 +447,10 @@ export type ListLatestImSyncRunResultsResponse = {
   total: number
 }
 
+export type WorkspaceMemberContactCountResponse = {
+  total: number
+}
+
 export type NodeDataMigrationPayload = {
   nodes: Array<NodeDataMigrationInput>
 }
@@ -421,6 +477,50 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type LogExportResultsResponse = {
+  has_active: boolean
+  next_offset: number | null
+  results: Array<LogExportResultResponse>
+}
+
+export type ForbiddenError = ErrorResponse & {
+  code: 'forbidden'
+  status: 403
+}
+
+export type AgentNotFoundError = ErrorResponse & {
+  code: 'agent_not_found_error'
+  status: 404
+}
+
+export type AppNotFoundError = ErrorResponse & {
+  code: 'app_not_found'
+  status: 404
+}
+
+export type LogExportRetryResponse = {
+  estimated_rows?: number | null
+  progress?: LogExportProgressResponse | null
+  status: LogExportStatus
+  task_id: string
+}
+
+export type LogExportResultNotFoundError = ErrorResponse & {
+  code: 'log_export_result_not_found'
+  status: 404
+}
+
+export type LogExportLimitReachedError = ErrorResponse & {
+  code: 'log_export_limit_reached'
+  status: 429
+}
+
+export type WorkspaceMemberListResponse = {
+  accounts: Array<AccountWithRoleResponse>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type MemberInvitePayload = {
   emails: Array<string>
   language?: string | null
@@ -443,11 +543,6 @@ export type MemberInviteErrorResponse = {
 
 export type InvalidRoleError = ErrorResponse & {
   code: 'invalid_role'
-  status: 400
-}
-
-export type LimitExceededError = ErrorResponse & {
-  code: 'limit_exceeded'
   status: 400
 }
 
@@ -514,11 +609,6 @@ export type MemberActionResponse = {
 export type CannotOperateSelfError = ErrorResponse & {
   code: 'cannot_operate_self'
   status: 400
-}
-
-export type ForbiddenError = ErrorResponse & {
-  code: 'forbidden'
-  status: 403
 }
 
 export type MemberNotFoundError = ErrorResponse & {
@@ -1409,6 +1499,11 @@ export type BuiltinToolAddPayload = {
   visibility?: string | null
 }
 
+export type BuiltinToolProviderCreateResponse = {
+  id: string
+  result: string
+}
+
 export type ToolProviderCredentialInfoApiEntity = {
   credentials: Array<ToolProviderCredentialApiEntity>
   is_oauth_custom_client_enabled?: boolean
@@ -1951,6 +2046,27 @@ export type Inner = {
   provider?: string | null
 }
 
+export type CognitionModelResponse = {
+  completion_params: {
+    [key: string]: unknown
+  }
+  health: 'configured' | 'unavailable' | 'unknown'
+  id: string
+  mode: string
+  name: string
+  provider: string
+}
+
+export type CognitionModelPayload = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  id: string
+  mode: 'chat' | 'completion'
+  name: string
+  provider: string
+}
+
 export type EndpointListItemResponse = {
   created_at: string
   declaration?: EndpointProviderDeclarationResponse
@@ -2192,6 +2308,24 @@ export type DebugChannel =
   | 'ms_teams'
   | 'slack'
   | 'we_com'
+
+export type LogExportResultResponse = {
+  app_id: string
+  app_name: string
+  end: string | null
+  expires_at: string
+  kind: LogExportKind
+  start: string | null
+  status: LogExportResultStatus
+  task_id: string
+}
+
+export type LogExportProgressResponse = {
+  rows_written: number
+  stage: LogExportStage
+}
+
+export type LogExportStatus = 'canceled' | 'failed' | 'pending' | 'processing' | 'ready'
 
 export type MemberInviteSuccessResponse = {
   email: string
@@ -2438,6 +2572,7 @@ export type LatestPluginCache = {
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
 }
 
@@ -3152,6 +3287,12 @@ export type HumanInputNodeData = {
   version?: string
 }
 
+export type LogExportKind = 'agent' | 'conversation' | 'workflow'
+
+export type LogExportResultStatus = 'failed' | 'ready'
+
+export type LogExportStage = 'preparing' | 'uploading' | 'writing'
+
 export type ConfigurateMethod = 'customizable-model' | 'predefined-model'
 
 export type CustomConfigurationResponse = {
@@ -3408,6 +3549,11 @@ export type PluginDeclarationResponse = {
   version: string
 }
 
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
+}
+
 export type PluginBundleDependencyType = 'github' | 'marketplace' | 'package'
 
 export type PluginBundleDependencyGithub = {
@@ -3500,6 +3646,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -3613,6 +3760,7 @@ export type AgentStrategyParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: AgentStrategyParameterType
 }
@@ -3997,10 +4145,12 @@ export type EndpointProviderConfigScope =
   | 'workflow'
 
 export type DefaultValueType =
+  | 'array[boolean]'
   | 'array[file]'
   | 'array[number]'
   | 'array[object]'
   | 'array[string]'
+  | 'boolean'
   | 'number'
   | 'object'
   | 'string'
@@ -4204,6 +4354,12 @@ export type DeleteImBindingResponseWritable = {
   [key: string]: unknown
 }
 
+export type WorkspaceMemberListResponseWritable = {
+  accounts: Array<AccountWithRoleResponseWritable>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -4385,6 +4541,28 @@ export type GetWorkspacesResponses = {
 }
 
 export type GetWorkspacesResponse = GetWorkspacesResponses[keyof GetWorkspacesResponses]
+
+export type PostWorkspacesActivateData = {
+  body: WorkspaceActivationPayload
+  path?: never
+  query?: never
+  url: '/workspaces/activate'
+}
+
+export type PostWorkspacesActivateErrors = {
+  400: AccountNotFoundError | LimitExceededError | NotAllowedCreateWorkspaceError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesActivateError =
+  PostWorkspacesActivateErrors[keyof PostWorkspacesActivateErrors]
+
+export type PostWorkspacesActivateResponses = {
+  200: WorkspaceActivationResponse
+}
+
+export type PostWorkspacesActivateResponse =
+  PostWorkspacesActivateResponses[keyof PostWorkspacesActivateResponses]
 
 export type GetWorkspacesCurrentAgentProviderByProviderNameData = {
   body?: never
@@ -4814,6 +4992,51 @@ export type PostWorkspacesCurrentDefaultModelResponses = {
 
 export type PostWorkspacesCurrentDefaultModelResponse =
   PostWorkspacesCurrentDefaultModelResponses[keyof PostWorkspacesCurrentDefaultModelResponses]
+
+export type GetWorkspacesCurrentDifyBuilderPolicyData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/dify-builder/policy'
+}
+
+export type GetWorkspacesCurrentDifyBuilderPolicyErrors = {
+  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentDifyBuilderPolicyError =
+  GetWorkspacesCurrentDifyBuilderPolicyErrors[keyof GetWorkspacesCurrentDifyBuilderPolicyErrors]
+
+export type GetWorkspacesCurrentDifyBuilderPolicyResponses = {
+  200: DifyBuilderPolicyResponse
+}
+
+export type GetWorkspacesCurrentDifyBuilderPolicyResponse =
+  GetWorkspacesCurrentDifyBuilderPolicyResponses[keyof GetWorkspacesCurrentDifyBuilderPolicyResponses]
+
+export type PutWorkspacesCurrentDifyBuilderPolicyData = {
+  body: DifyBuilderPolicyPayload
+  path?: never
+  query?: never
+  url: '/workspaces/current/dify-builder/policy'
+}
+
+export type PutWorkspacesCurrentDifyBuilderPolicyErrors = {
+  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
+  409: BuilderPolicyConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutWorkspacesCurrentDifyBuilderPolicyError =
+  PutWorkspacesCurrentDifyBuilderPolicyErrors[keyof PutWorkspacesCurrentDifyBuilderPolicyErrors]
+
+export type PutWorkspacesCurrentDifyBuilderPolicyResponses = {
+  200: DifyBuilderPolicyResponse
+}
+
+export type PutWorkspacesCurrentDifyBuilderPolicyResponse =
+  PutWorkspacesCurrentDifyBuilderPolicyResponses[keyof PutWorkspacesCurrentDifyBuilderPolicyResponses]
 
 export type PostWorkspacesCurrentEndpointsData = {
   body: EndpointCreatePayload
@@ -5831,6 +6054,27 @@ export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses = {
 export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses[keyof GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses]
 
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/human-input/v2/member-contacts/count'
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountError =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors]
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses = {
+  200: WorkspaceMemberContactCountResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses]
+
 export type PostWorkspacesCurrentHumanInputV2NodeDataMigrationData = {
   body: NodeDataMigrationPayload
   path?: never
@@ -5899,11 +6143,101 @@ export type GetWorkspacesCurrentHumanInputV2TestChannelsResponses = {
 export type GetWorkspacesCurrentHumanInputV2TestChannelsResponse =
   GetWorkspacesCurrentHumanInputV2TestChannelsResponses[keyof GetWorkspacesCurrentHumanInputV2TestChannelsResponses]
 
+export type GetWorkspacesCurrentLogExportsResultsData = {
+  body?: never
+  path?: never
+  query: {
+    account_id: string
+    offset?: number
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results'
+}
+
+export type GetWorkspacesCurrentLogExportsResultsErrors = {
+  403: ForbiddenError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentLogExportsResultsError =
+  GetWorkspacesCurrentLogExportsResultsErrors[keyof GetWorkspacesCurrentLogExportsResultsErrors]
+
+export type GetWorkspacesCurrentLogExportsResultsResponses = {
+  200: LogExportResultsResponse
+}
+
+export type GetWorkspacesCurrentLogExportsResultsResponse =
+  GetWorkspacesCurrentLogExportsResultsResponses[keyof GetWorkspacesCurrentLogExportsResultsResponses]
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdData = {
+  body?: never
+  path: {
+    export_kind: string
+    target_id: string
+    task_id: string
+  }
+  query: {
+    account_id: string
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}'
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdError =
+  DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors[keyof DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors]
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses = {
+  204: void
+}
+
+export type DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses[keyof DeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses]
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdData = {
+  body?: never
+  path: {
+    export_kind: string
+    target_id: string
+    task_id: string
+  }
+  query: {
+    account_id: string
+    workspace_id: string
+  }
+  url: '/workspaces/current/log-exports/results/{export_kind}/{target_id}/{task_id}'
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors = {
+  403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
+  404: AgentNotFoundError | AppNotFoundError | LogExportResultNotFoundError | ErrorResponse
+  429: LogExportLimitReachedError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdError =
+  PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors[keyof PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdErrors]
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses = {
+  202: LogExportRetryResponse
+}
+
+export type PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses[keyof PostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponses]
+
 export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
   query?: {
+    keyword?: string
     language?: 'en' | 'ja' | 'zh'
+    limit?: number
+    page?: number
   }
   url: '/workspaces/current/members'
 }
@@ -5916,7 +6250,7 @@ export type GetWorkspacesCurrentMembersError =
   GetWorkspacesCurrentMembersErrors[keyof GetWorkspacesCurrentMembersErrors]
 
 export type GetWorkspacesCurrentMembersResponses = {
-  200: AccountWithRoleListResponse
+  200: WorkspaceMemberListResponse
 }
 
 export type GetWorkspacesCurrentMembersResponse =
@@ -6000,7 +6334,9 @@ export type DeleteWorkspacesCurrentMembersByMemberIdData = {
   path: {
     member_id: string
   }
-  query?: never
+  query?: {
+    keep_as_platform_contact?: boolean
+  }
   url: '/workspaces/current/members/{member_id}'
 }
 
@@ -7027,6 +7363,7 @@ export type GetWorkspacesCurrentPluginDebuggingKeyData = {
 
 export type GetWorkspacesCurrentPluginDebuggingKeyErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7098,6 +7435,7 @@ export type PostWorkspacesCurrentPluginInstallGithubData = {
 
 export type PostWorkspacesCurrentPluginInstallGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7142,6 +7480,7 @@ export type PostWorkspacesCurrentPluginInstallPkgData = {
 
 export type PostWorkspacesCurrentPluginInstallPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7540,6 +7879,7 @@ export type PostWorkspacesCurrentPluginUpgradeGithubData = {
 
 export type PostWorkspacesCurrentPluginUpgradeGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7585,6 +7925,7 @@ export type PostWorkspacesCurrentPluginUploadBundleData = {
 }
 
 export type PostWorkspacesCurrentPluginUploadBundleErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7607,6 +7948,7 @@ export type PostWorkspacesCurrentPluginUploadGithubData = {
 
 export type PostWorkspacesCurrentPluginUploadGithubErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -7631,6 +7973,7 @@ export type PostWorkspacesCurrentPluginUploadPkgData = {
 
 export type PostWorkspacesCurrentPluginUploadPkgErrors = {
   400: PluginError | ErrorResponse
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9928,7 +10271,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddError =
   PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors[keyof PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors]
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponses = {
-  200: SimpleResultResponse
+  200: BuiltinToolProviderCreateResponse
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =
