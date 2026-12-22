@@ -6,11 +6,12 @@ import pytest
 import yaml
 
 from constants import HIDDEN_VALUE
+from core.file import remote_fetcher
 from graphon.variables import VariableBase
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
 from services.dsl_content import DSL_MAX_SIZE
-from services.entities.dsl_entities import ImportMode
+from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
 from services.workflow import dsl_import
 from services.workflow.dsl_import import (
@@ -211,7 +212,7 @@ def test_prepare_preserves_github_blob_path_components(
             content=_dsl("workflow", _START, _END).encode(),
         )
 
-    monkeypatch.setattr(dsl_import.remote_fetcher, "make_request", fetch)
+    monkeypatch.setattr(remote_fetcher, "make_request", fetch)
     prepared = yaml.safe_load(_prepare(_Store(_TARGET), source=url, draft_hash="token-1"))
 
     assert requested == [download_url]

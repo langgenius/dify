@@ -6,8 +6,6 @@ import Citation from '../index'
 import { citation } from './citation-preset'
 
 vi.unmock('react-i18next')
-// boundary: citation destinations are inspected without bootstrapping the Next router.
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 beforeEach(async () => {
   await page.viewport(900, 700)
@@ -20,7 +18,7 @@ const sources = ['Alpha reference', 'Beta reference', 'Gamma reference'].map((na
 function References({ data = sources, width = 600 }: { data?: CitationItem[]; width?: number }) {
   return (
     <>
-      <button>Before references</button>
+      <button type="button">Before references</button>
       <section aria-label="Answer references" className="chat-answer-container" style={{ width }}>
         <Citation data={data} />
       </section>

@@ -16,7 +16,7 @@ from celery import Celery
 from kombu.simple import SimpleQueue
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.pool import QueuePool
-from werkzeug.test import TestResponse
+from werkzeug.test import EnvironBuilder, TestResponse
 
 from controllers.trigger import bp
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
@@ -28,8 +28,7 @@ from models.model import AppMode, EndUser
 from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.workflow import Workflow
-from tasks.async_workflow_tasks import execute_workflow_sandbox
-from tasks.workflow_cfs_scheduler.entities import AsyncWorkflowQueue
+from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_workflow
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client
@@ -134,7 +133,7 @@ def broker() -> Iterator[SimpleQueue]:
     app.set_current()
     try:
         with app.connection_for_write() as connection:
-            with SimpleQueue(connection.channel(), AsyncWorkflowQueue.SANDBOX_QUEUE) as queue:
+            with SimpleQueue(connection.channel(), _SANDBOX_QUEUE) as queue:
                 queue.clear()
                 try:
                     yield queue
@@ -182,6 +181,7 @@ def billing(sqlite_engine: Engine) -> Iterator[_Billing]:
                     "model_load_balancing_enabled": False,
                     "knowledge_pipeline_publish_enabled": False,
                     "next_credit_reset_date": 0,
+                    "workflow_max_tree_depth": 30,
                 }
             )
 
@@ -367,6 +367,31 @@ def test_body_limit_remains_413(harness: _Harness, webhook: _Webhook, debug: boo
     with config_overrides_context(WEBHOOK_REQUEST_BODY_MAX_SIZE=4):
         response = Context().run(harness.client.post, webhook.debug_url if debug else webhook.url, json={"large": True})
     assert response.status_code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+
+
+@pytest.mark.parametrize("debug", [False, True])
+@pytest.mark.parametrize(("flask_limit", "bytes_read"), [(None, 5), (2, 3)])
+def test_streamed_body_limit_returns_413(
+    harness: _Harness, webhook: _Webhook, debug: bool, flask_limit: int | None, bytes_read: int
+) -> None:
+    harness.app.config["MAX_CONTENT_LENGTH"] = flask_limit
+    body = BytesIO(b"{invalid")
+    environ = EnvironBuilder(
+        path=webhook.debug_url if debug else webhook.url,
+        method="POST",
+        content_type="application/json",
+        input_stream=body,
+    ).get_environ()
+    del environ["CONTENT_LENGTH"]
+    environ["wsgi.input_terminated"] = True
+    request = harness.app.request_class(environ)
+    assert request.content_length is None
+
+    with config_overrides_context(WEBHOOK_REQUEST_BODY_MAX_SIZE=4):
+        response = Context().run(harness.client.open, request)
+
+    assert response.status_code == HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    assert body.tell() == bytes_read
 
 
 @pytest.mark.parametrize("status", [AppTriggerStatus.DISABLED, AppTriggerStatus.RATE_LIMITED])

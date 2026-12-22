@@ -1,125 +1,203 @@
 import type { HumanInputV2Recipient } from '../types'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { createStore, Provider } from 'jotai'
-import { queryClientAtom } from 'jotai-tanstack-query'
-import { useState } from 'react'
-import { useKeyPress } from 'reactflow'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
-import { createTestQueryClient } from '@/test/query-client'
-import Recipients from '../components/recipients'
-import {
-  contact,
-  contactApi,
-  organizationContact,
-  resetContactApi,
-  testConsoleQuery,
-} from './fixtures/contact-api'
-
-vi.mock('@/service/console', async () => ({
-  consoleQuery: (await import('./fixtures/contact-api')).testConsoleQuery,
-}))
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference-picker', () => ({
-  default: ({ trigger }: { trigger: React.ReactElement }) => trigger,
-}))
-
-function Harness({
-  initial = [{ type: 'contact', contact_id: contact.id }],
-  observe,
-}: {
-  initial?: HumanInputV2Recipient[]
-  observe: (value: HumanInputV2Recipient[]) => void
-}) {
-  // React Flow installs this document-level listener for canvas panning, including when the
-  // recipient panel is outside the canvas. Happy DOM's simulated Space click misses its cancellation.
-  useKeyPress('Space')
-  const [value, setValue] = useState(initial)
-  return (
-    <Recipients
-      nodeId="hitl"
-      value={value}
-      readonly={false}
-      isTriggerMode={false}
-      onChange={(next) => {
-        setValue(next)
-        observe(next)
-      }}
-    />
-  )
-}
-
-async function renderRecipients(initial?: HumanInputV2Recipient[]) {
-  const client = createTestQueryClient()
-  client.setQueryData(testConsoleQuery.workspaces.current.summary.get.queryKey(), {
-    id: 'workspace-1',
-    name: 'QA workspace',
-    role: 'owner',
-    plan: null,
-    credits: null,
-  })
-  const store = createStore()
-  store.set(queryClientAtom, client)
-  const observe = vi.fn()
-  await render(
-    <Provider store={store}>
-      <QueryClientProvider client={client}>
-        <Harness initial={initial} observe={observe} />
-      </QueryClientProvider>
-    </Provider>,
-  )
-  return { client, observe }
-}
+import { contact, contactApi, organizationContact, resetContactApi } from './fixtures/contact-api'
+import { renderRecipients } from './fixtures/render-recipients'
 
 beforeEach(resetContactApi)
 
-it('shows information for one-time email and all-workspace recipients saved by migration', async () => {
-  const { client, observe } = await renderRecipients([
-    { type: 'onetime_email', email: 'approver@example.com' },
-    { type: 'all_workspace_contacts' },
-    { type: 'initiator' },
-  ])
-  await page.getByRole('button', { name: /recipients.contactInfo.*approver@example\.com/ }).click()
-  const email = page.getByRole('dialog', {
-    name: 'workflow.nodes.humanInputV2.recipients.emailLabel',
+it('returns focus to the recipient input when Escape closes contact options', async () => {
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const options = page.getByRole('listbox')
+  const source = page.getByRole('radio', {
+    name: 'workflow.nodes.humanInputV2.recipients.contactSource.all',
   })
-  await expect.element(email.getByText('approver@example.com')).toBeVisible()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(email).not.toBeInTheDocument()
+  const option = options.getByRole('option', { name: /^Evan Zhang/ })
 
-  await page.getByRole('button', { name: /recipients.contactInfo.*QA workspace/ }).click()
-  const workspace = page.getByRole('dialog', { name: 'QA workspace' })
+  await page
+    .getByRole('button', { name: 'workflow.nodes.humanInputV2.recipients.addContact' })
+    .click()
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(option).toBeVisible()
+  await userEvent.tab()
+  await expect.element(source).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(options).not.toBeInTheDocument()
+  await expect.element(combobox).toHaveFocus()
+
+  expect(observe).not.toHaveBeenCalled()
+  client.clear()
+})
+
+it('opens contact options from the add contact button and keeps the query on another press', async () => {
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const options = page.getByRole('listbox')
+  const addContact = page.getByRole('button', {
+    name: 'workflow.nodes.humanInputV2.recipients.addContact',
+    includeHidden: true,
+  })
+
+  await userEvent.click(combobox)
+  await userEvent.keyboard('{Escape}')
+  await userEvent.tab()
+  await expect.element(addContact).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(options).toBeVisible()
+
+  await userEvent.keyboard('Evan')
+  await addContact.click()
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(combobox).toHaveValue('Evan')
+  await expect.element(options).toBeVisible()
+  expect(observe).not.toHaveBeenCalled()
+  client.clear()
+})
+
+it('shows the same workspace recipient count in the picker and selected recipient', async () => {
+  const { client, observe } = await renderRecipients([])
+  const addContact = page.getByRole('button', {
+    name: 'workflow.nodes.humanInputV2.recipients.addContact',
+  })
+  await expect.element(addContact).toBeVisible()
+  expect(contactApi.memberContactCount).not.toHaveBeenCalled()
+  await addContact.click()
+
+  const initiator = page.getByRole('option', {
+    name: 'workflow.nodes.humanInputV2.recipients.type.initiator',
+  })
+  await expect
+    .element(initiator)
+    .toHaveAccessibleDescription('workflow.nodes.humanInputV2.recipients.initiatorDescription')
+  const workspace = page.getByRole('option', { name: 'QA workspace' })
+  await expect.element(workspace.getByText('7')).toBeVisible()
+  await expect
+    .element(workspace.getByText(/recipients.allWorkspaceContactsSubtitle.*QA workspace/))
+    .toBeVisible()
+
+  const workspaceSource = page.getByRole('radio', {
+    name: 'workflow.nodes.humanInputV2.recipients.contactSource.workspace',
+  })
+  await workspaceSource.click()
+  await expect.element(workspaceSource).toBeChecked()
+  await expect.element(initiator).not.toBeInTheDocument()
+  await expect.element(workspace.getByText('7')).toBeVisible()
+  await workspace.click()
+  expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
+  await expect.element(workspace).toBeDisabled()
+  const recipients = page.getByRole('toolbar', {
+    name: 'workflow.nodes.humanInputV2.recipients.title',
+  })
+  await expect.element(recipients.getByText('7')).toBeVisible()
+  expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
+  expect(contactApi.contacts).not.toHaveBeenCalled()
+  client.clear()
+})
+
+it('moves between the input and the source filter with Tab, then leaves the field', async () => {
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const options = page.getByRole('listbox')
+  const source = page.getByRole('radio', {
+    name: 'workflow.nodes.humanInputV2.recipients.contactSource.all',
+  })
+
+  await userEvent.click(combobox)
+  await userEvent.keyboard('Evan')
+  await expect.element(options).toBeVisible()
+  await userEvent.tab()
+  await expect.element(source).toHaveFocus()
+  await userEvent.tab({ shift: true })
+  await expect.element(combobox).toHaveFocus()
+  await expect.element(options).toBeVisible()
+
+  await userEvent.tab()
+  await userEvent.tab()
+  await expect.element(options).not.toBeInTheDocument()
   await expect
     .element(
-      workspace.getByText('workflow.nodes.humanInputV2.recipients.allWorkspaceContactsDescription'),
+      page.getByRole('button', { name: 'workflow.nodes.humanInputV2.recipients.addContact' }),
     )
-    .toBeVisible()
+    .toHaveFocus()
+  await expect.element(combobox).toHaveValue('')
   expect(observe).not.toHaveBeenCalled()
   client.clear()
 })
 
-it('preserves native contact-information activation against the canvas Space listener', async () => {
-  const { client, observe } = await renderRecipients()
-  const info = page.getByRole('button', { name: /recipients.contactInfo.*Evan Zhang/ })
-  const dialog = page.getByRole('dialog', { name: contact.name })
-  await expect.element(info).toBeVisible()
-  info.element().focus()
-  await expect.element(info).toHaveFocus()
+it.each([
+  { name: 'a name', query: 'Evan' },
+  { name: 'an exact email', query: contact.email },
+])('chooses the contact for $name after the pointer passes over the list', async ({ query }) => {
+  contactApi.options.mockResolvedValue({ data: [contact], total: 1, page: 1, limit: 20 })
+  const { client, observe } = await renderRecipients([])
+  const option = page.getByRole('option', { name: /^Evan Zhang/ })
+  await userEvent.click(page.getByRole('combobox'))
+  await userEvent.keyboard(query)
+  await expect.element(option).toHaveAttribute('data-highlighted')
+  await userEvent.hover(option)
+  await userEvent.unhover(option)
   await userEvent.keyboard('{Enter}')
-  await expect.element(dialog).toBeVisible()
-  await userEvent.keyboard('{Delete}{Backspace}')
-  expect(observe).not.toHaveBeenCalled()
-  await userEvent.keyboard('{Escape}')
-  await expect.element(dialog).not.toBeInTheDocument()
-  await expect.element(info).toHaveFocus()
-  await userEvent.keyboard('{Delete}{Backspace}')
-  expect(observe).not.toHaveBeenCalled()
-  await userEvent.keyboard(' ')
-  await expect.element(dialog).toBeVisible()
+  expect(observe).toHaveBeenLastCalledWith([{ type: 'contact', contact_id: contact.id }])
+  client.clear()
+})
+
+it('does not choose another recipient on Enter when the typed contact is already added', async () => {
+  const { client, observe } = await renderRecipients()
+  const added = page.getByRole('option', { name: /^Evan Zhang/ })
+  const workspace = page.getByRole('option', { name: 'QA workspace' })
+  contactApi.options.mockResolvedValue({
+    data: [{ ...contact, name: 'QA Evan' }],
+    total: 1,
+    page: 1,
+    limit: 20,
+  })
+  await userEvent.click(page.getByRole('combobox'))
+  await userEvent.keyboard('QA')
+  await expect.element(page.getByRole('option', { name: /^QA Evan/ })).toBeDisabled()
+  await expect.element(added).not.toBeInTheDocument()
+  await userEvent.hover(workspace)
+  await userEvent.unhover(workspace)
+  await userEvent.keyboard('{Enter}')
   expect(observe).not.toHaveBeenCalled()
   client.clear()
 })
 
-it('keeps footer details and the portalled replacement action operable with native Space', async () => {
+it('ignores a held Enter, so loading more never turns into choosing a contact', async () => {
+  contactApi.options.mockImplementation(async ({ query }) => ({
+    data: Array.from({ length: 20 }, (_, index) => ({
+      ...contact,
+      id: `contact-${query.page}-${index}`,
+      name: `Page ${query.page} contact ${index + 1}`,
+      email: `contact-${query.page}-${index}@example.com`,
+    })),
+    total: 60,
+    page: query.page ?? 1,
+    limit: 20,
+  }))
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const more = page.getByRole('option', { name: 'workflow.common.loadMore' })
+  await userEvent.click(combobox)
+  await expect.element(more).toBeInTheDocument()
+  await userEvent.keyboard('{ArrowUp}')
+  await expect.element(more).toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  await expect
+    .element(page.getByRole('option', { name: /^Page 2 contact 3\b/ }))
+    .toHaveAttribute('data-highlighted')
+
+  combobox
+    .element()
+    .dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }),
+    )
+  expect(observe).not.toHaveBeenCalled()
+  await expect.element(page.getByRole('listbox')).toBeVisible()
+  client.clear()
+})
+
+it('replaces a contact that has the same email with the keyboard', async () => {
   contactApi.options.mockResolvedValue({
     data: [contact, { ...organizationContact, email: contact.email }],
     total: 2,
@@ -127,38 +205,90 @@ it('keeps footer details and the portalled replacement action operable with nati
     limit: 20,
   })
   const { client, observe } = await renderRecipients()
-  await page
-    .getByRole('button', { name: 'workflow.nodes.humanInputV2.recipients.addContact' })
-    .click()
-  const conflictingOption = page.getByRole('option', { name: /Amanda Lin/ })
-  await expect.element(conflictingOption).toBeVisible()
-  await userEvent.keyboard('{ArrowDown}')
+  const combobox = page.getByRole('combobox')
+  const conflict = page.getByRole('option', { name: /^Amanda Lin.*recipients.duplicateSource/ })
+  await userEvent.click(combobox)
+  await expect.element(conflict).toBeEnabled()
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+  await expect.element(conflict).toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  expect(observe.mock.calls).toEqual([[[{ type: 'contact', contact_id: organizationContact.id }]]])
+  await expect.element(page.getByRole('listbox')).toBeVisible()
+  await expect.element(combobox).toHaveFocus()
+  client.clear()
+})
+
+it('shows the result count only when the list has nothing to choose', async () => {
+  contactApi.options.mockImplementation(async ({ query }) => ({
+    data: query.keyword ? [] : [contact],
+    total: query.keyword ? 0 : 1,
+    page: 1,
+    limit: 20,
+  }))
+  const { client } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const count = page.getByText(/recipients.resultCount/)
+  await userEvent.click(combobox)
+  await expect.element(page.getByRole('option', { name: /^Evan Zhang/ })).toBeVisible()
+  await expect.element(count).toHaveClass('sr-only')
+
+  await userEvent.keyboard('nobody')
+  await expect.element(page.getByText(/recipients.resultCount.*"count":0/)).toBeVisible()
+  await expect.element(count).not.toHaveClass('sr-only')
+  client.clear()
+})
+
+it('loads more contacts from the last option and moves on to the new contacts', async () => {
+  contactApi.options.mockImplementation(async ({ query }) => ({
+    data: Array.from({ length: 20 }, (_, index) => ({
+      ...contact,
+      id: `contact-${query.page}-${index}`,
+      name: `Page ${query.page} contact ${index + 1}`,
+      email: `contact-${query.page}-${index}@example.com`,
+    })),
+    total: 60,
+    page: query.page ?? 1,
+    limit: 20,
+  }))
+  const { client, observe } = await renderRecipients([])
+  const combobox = page.getByRole('combobox')
+  const more = page.getByRole('option', { name: 'workflow.common.loadMore' })
+  await userEvent.click(combobox)
+  await expect.element(more).toBeInTheDocument()
+  await userEvent.keyboard('{ArrowUp}')
+  await expect.element(more).toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
   await expect
-    .element(page.getByRole('combobox'))
-    .toHaveAttribute(
-      'aria-activedescendant',
-      page.getByRole('option', { name: /Evan Zhang/ }).element().id,
-    )
-  await userEvent.keyboard('{ArrowDown}')
-  await expect
-    .element(page.getByRole('combobox'))
-    .toHaveAttribute('aria-activedescendant', conflictingOption.element().id)
-  await userEvent.tab()
-  await userEvent.tab()
-  const info = page.getByRole('button', { name: 'contacts.details.title' })
-  await expect.element(info).toHaveFocus()
-  await userEvent.keyboard(' ')
-  const dialog = page.getByRole('dialog', { name: organizationContact.name })
-  await expect.element(dialog).toBeVisible()
-  const replace = dialog.getByRole('button', {
-    name: 'workflow.nodes.humanInputV2.recipients.useThisInstead',
-  })
-  await expect.element(replace).toHaveFocus()
-  await userEvent.keyboard(' ')
-  expect(observe).toHaveBeenLastCalledWith([
-    { type: 'contact', contact_id: organizationContact.id },
+    .element(page.getByRole('option', { name: /^Page 2 contact 3\b/ }))
+    .toHaveAttribute('data-highlighted')
+  await expect.element(more).not.toHaveAttribute('data-highlighted')
+  await expect.element(combobox).toHaveFocus()
+  expect(observe).not.toHaveBeenCalled()
+  client.clear()
+})
+
+it.each<{ name: string; recipient: HumanInputV2Recipient }>([
+  { name: 'initiator', recipient: { type: 'initiator' } },
+  { name: 'all workspace contacts', recipient: { type: 'all_workspace_contacts' } },
+  { name: 'dynamic email', recipient: { type: 'dynamic_email', selector: ['sys', 'email'] } },
+])('shows the error color instead of the $name color on a duplicate', async ({ recipient }) => {
+  const { client } = await renderRecipients([
+    recipient,
+    recipient,
+    { type: 'onetime_email', email: 'not-an-email' },
   ])
-  await expect.element(dialog).not.toBeInTheDocument()
-  await expect.element(page.getByRole('combobox')).toHaveFocus()
+  const toolbar = page.getByRole('toolbar', {
+    name: 'workflow.nodes.humanInputV2.recipients.title',
+  })
+  await expect.element(toolbar).toBeVisible()
+  const chips = () => [...toolbar.element().querySelectorAll(':scope > [aria-label]:not(input)')]
+  await expect.poll(() => chips().length).toBe(3)
+  const [first, duplicate, invalidEmail] = chips()
+  const background = (element: Element | undefined) => getComputedStyle(element!).backgroundColor
+
+  expect(first).not.toHaveAttribute('aria-invalid')
+  expect(duplicate).toHaveAttribute('aria-invalid', 'true')
+  expect(background(first)).not.toBe(background(invalidEmail))
+  expect(background(duplicate)).toBe(background(invalidEmail))
   client.clear()
 })

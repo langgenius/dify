@@ -70,7 +70,7 @@ def test_apply_published_workflow_snapshot_to_draft_copies_serialized_features_w
         app_id="app-id",
         source_workflow=source_workflow,
         draft_workflow=None,
-        account=account,
+        account_id=account.id,
         updated_at_factory=lambda: source_workflow.updated_at,
     )
 

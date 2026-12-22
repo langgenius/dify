@@ -3,9 +3,8 @@ import type { LocalFileSliceShape } from './slices/local-file'
 import type { OnlineDocumentSliceShape } from './slices/online-document'
 import type { OnlineDriveSliceShape } from './slices/online-drive'
 import type { WebsiteCrawlSliceShape } from './slices/website-crawl'
-import { use } from 'react'
+import { createContext, use } from 'react'
 import { createStore, useStore } from 'zustand'
-import { DataSourceContext } from './provider'
 import { createCommonSlice } from './slices/common'
 import { createLocalFileSlice } from './slices/local-file'
 import { createOnlineDocumentSlice } from './slices/online-document'
@@ -27,6 +26,12 @@ export const createDataSourceStore = () => {
     ...createOnlineDriveSlice(...args),
   }))
 }
+
+type DataSourceStoreApi = ReturnType<typeof createDataSourceStore>
+
+type DataSourceContextType = DataSourceStoreApi | null
+
+export const DataSourceContext = createContext<DataSourceContextType>(null)
 
 export const useDataSourceStoreWithSelector = <T>(selector: (state: DataSourceShape) => T): T => {
   const store = use(DataSourceContext)

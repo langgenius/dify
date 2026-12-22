@@ -1,19 +1,29 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { APP_PAGE_LIMIT } from '@/config'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import HitHistoryNoData from './hit-history-no-data'
 
 type AnnotationHitHistoryProps = { appId: string; annotationId: string }
 
 export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHistoryProps) {
   const { t } = useTranslation(['appAnnotation', 'appLog', 'common'])
+  const describeRequestError = useRequestErrorDescriber()
   const { formatTime } = useTimestamp()
   const [page, setPage] = useState(1)
   const history = useQuery(
@@ -22,7 +32,7 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
         params: { app_id: appId, annotation_id: annotationId },
         query: { page, limit: APP_PAGE_LIMIT },
       },
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const { data } = history
@@ -30,7 +40,12 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
     if (history.isError)
       return (
         <div role="alert" className="space-y-2">
-          <p>{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
+          <p>
+            {describeRequestError(
+              history.error,
+              t(($) => $['api.actionFailed'], { ns: 'common' }),
+            )}
+          </p>
           <Button loading={history.isFetching} onClick={() => history.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
@@ -48,22 +63,22 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
       <table className={cn('w-full min-w-110 border-collapse border-0')}>
         <thead className="system-xs-medium-uppercase text-text-tertiary">
           <tr>
-            <th className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="w-5 rounded-s-lg bg-background-section-burn ps-2 pe-1 whitespace-nowrap">
               {t(($) => $['hitHistoryTable.query'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
               {t(($) => $['hitHistoryTable.match'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
               {t(($) => $['hitHistoryTable.response'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
               {t(($) => $['hitHistoryTable.source'], { ns: 'appAnnotation' })}
             </th>
-            <th className="bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
               {t(($) => $['hitHistoryTable.score'], { ns: 'appAnnotation' })}
             </th>
-            <th className="w-40 rounded-e-lg bg-background-section-burn py-1.5 ps-3 text-start font-[weight:inherit] whitespace-nowrap">
+            <th className="w-40 rounded-e-lg bg-background-section-burn py-1.5 ps-3 whitespace-nowrap">
               {t(($) => $['hitHistoryTable.time'], { ns: 'appAnnotation' })}
             </th>
           </tr>
@@ -111,14 +126,16 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
           page={page}
           totalPages={Math.ceil(data.total / APP_PAGE_LIMIT)}
           onPageChange={setPage}
-          labels={{
-            previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-            next: t(($) => $['pagination.next'], { ns: 'common' }),
-            editPageNumber: (page, totalPages) =>
-              t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-            pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-          }}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
     </div>
   )

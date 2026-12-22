@@ -6,8 +6,10 @@ import type { Shape as HooksStore } from '@/app/components/workflow/hooks-store/
 import { QueryClient } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { useStoreApi } from 'reactflow'
-import { createDataSourceStore } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
-import { DataSourceContext } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store/provider'
+import {
+  createDataSourceStore,
+  DataSourceContext,
+} from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'

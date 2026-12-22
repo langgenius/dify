@@ -7,12 +7,13 @@ and both positive and negative test scenarios. Database paths use isolated
 in-memory SQLite sessions with persisted ORM rows.
 """
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import Session
 
+from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.agent import (
@@ -24,15 +25,28 @@ from models.agent import (
 )
 from models.enums import AppStatus, ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation
-from repositories.conversation_lifecycle import retire_conversation
+from repositories.conversation.lifecycle import retire_conversation
 from services import conversation_service
-from services.agent.workspace_service import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from services.conversation_service import ConversationService
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 APP_ID = "22222222-2222-2222-2222-222222222222"
 ACCOUNT_ID = "33333333-3333-3333-3333-333333333333"
 CONVERSATION_ID = "44444444-4444-4444-4444-444444444444"
+
+
+@pytest.fixture(autouse=True)
+def _external_cleanup_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate the registered BYOA lifecycle dependency in these legacy unit cases."""
+
+    def ignore_external_cleanup(tenant_id: str, kind: str, owner_id: str) -> None:
+        del tenant_id, kind, owner_id
+
+    monkeypatch.setattr(
+        "extensions.application_services.external_agent_lifecycle.fence_external_parent", ignore_external_cleanup
+    )
+
+
 OTHER_APP_ID = "77777777-7777-7777-7777-777777777777"
 OTHER_CONVERSATION_ID = "88888888-8888-8888-8888-888888888888"
 
@@ -276,3 +290,86 @@ def test_cleanup_keeps_soft_deleted_marker_when_dispatch_fails(
     persisted = sqlite_session.get(Conversation, conversation.id)
     assert persisted is not None
     assert persisted.is_deleted is True
+
+
+@dataclass
+class _RetirementRecorder:
+    """Records the retirement wrapper's commit and collection calls in order."""
+
+    retired_workspace_ids: tuple[str, ...]
+    failure: Exception | None = None
+    events: list[tuple[str, ...]] = field(default_factory=list)
+    retire_kwargs: list[dict[str, object]] = field(default_factory=list)
+
+    def install(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+        original_commit = sqlite_session.commit
+
+        def commit() -> None:
+            self.events.append(("commit",))
+            original_commit()
+
+        def retire(**kwargs: object) -> tuple[str, ...]:
+            self.retire_kwargs.append(kwargs)
+            if self.failure is not None:
+                raise self.failure
+            return self.retired_workspace_ids
+
+        def enqueue(*, tenant_id: str, workspace_ids: tuple[str, ...]) -> None:
+            self.events.append(("enqueue", tenant_id, *workspace_ids))
+
+        monkeypatch.setattr(sqlite_session, "commit", commit)
+        monkeypatch.setattr(conversation_service, "retire_superseded_debug_conversations", retire)
+        monkeypatch.setattr(conversation_service, "enqueue_agent_resource_collection", enqueue)
+
+
+def _retire_superseded(sqlite_session: Session) -> None:
+    ConversationService.retire_superseded_debug_conversations(
+        session=sqlite_session,
+        tenant_id=TENANT_ID,
+        app_id=APP_ID,
+        account_id=ACCOUNT_ID,
+        current_conversation_id=CONVERSATION_ID,
+    )
+
+
+def test_retire_superseded_debug_conversations_commits_before_enqueue(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    recorder = _RetirementRecorder(retired_workspace_ids=("workspace-1", "workspace-2"))
+    recorder.install(sqlite_session, monkeypatch)
+
+    _retire_superseded(sqlite_session)
+
+    assert recorder.retire_kwargs == [
+        {
+            "session": sqlite_session,
+            "tenant_id": TENANT_ID,
+            "app_id": APP_ID,
+            "account_id": ACCOUNT_ID,
+            "current_conversation_id": CONVERSATION_ID,
+        }
+    ]
+    assert recorder.events == [("commit",), ("enqueue", TENANT_ID, "workspace-1", "workspace-2")]
+
+
+def test_retire_superseded_debug_conversations_skips_enqueue_without_retirements(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    recorder = _RetirementRecorder(retired_workspace_ids=())
+    recorder.install(sqlite_session, monkeypatch)
+
+    _retire_superseded(sqlite_session)
+
+    assert recorder.events == [("commit",)]
+
+
+def test_retire_superseded_debug_conversations_skips_commit_and_enqueue_on_failure(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    recorder = _RetirementRecorder(retired_workspace_ids=(), failure=RuntimeError("retire failed"))
+    recorder.install(sqlite_session, monkeypatch)
+
+    with pytest.raises(RuntimeError, match="retire failed"):
+        _retire_superseded(sqlite_session)
+
+    assert recorder.events == []

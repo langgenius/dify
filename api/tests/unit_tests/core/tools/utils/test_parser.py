@@ -545,3 +545,67 @@ def test_parse_openapi_to_tool_bundle_keeps_server_url_without_trailing_slash(ap
 
     assert len(bundles) == 1
     assert bundles[0].server_url == "https://api.example.com/v1/items"
+
+
+def test_parse_openapi_to_tool_bundle_fills_server_variables_with_defaults(app: Flask) -> None:
+    openapi = _minimal_openapi(
+        [
+            {
+                "url": "https://{region}.api.example.com/{version}",
+                "variables": {
+                    "region": {"default": "eu"},
+                    "version": {"default": "v2", "enum": ["v1", "v2"]},
+                },
+            }
+        ]
+    )
+
+    with app.test_request_context():
+        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+
+    assert len(bundles) == 1
+    assert bundles[0].server_url == "https://eu.api.example.com/v2/"
+
+
+def test_parse_openapi_to_tool_bundle_fills_variables_of_the_request_env_server(app: Flask) -> None:
+    openapi = _minimal_openapi(
+        [
+            {"url": "http://localhost:3000", "env": "dev"},
+            {
+                "url": "https://{tenant}.example.com",
+                "env": "prod",
+                "variables": {"tenant": {"default": "acme"}},
+            },
+        ]
+    )
+
+    with app.test_request_context(headers={"X-Request-Env": "prod"}):
+        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+
+    assert len(bundles) == 1
+    assert bundles[0].server_url == "https://acme.example.com/"
+
+
+def test_auto_parse_swagger_2_uses_host_base_path_and_schemes() -> None:
+    """A Swagger 2.0 document declares its server with host, basePath and schemes."""
+    swagger = """
+swagger: "2.0"
+info: {title: Petstore, version: "1.0"}
+host: petstore.example.com
+basePath: /v2
+schemes: [https]
+paths:
+  /pet/{petId}:
+    get:
+      operationId: getPetById
+      summary: Find pet by ID
+      parameters:
+        - {name: petId, in: path, required: true, type: integer}
+      responses: {200: {description: ok}}
+"""
+
+    bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(swagger)
+
+    assert schema_type == ApiProviderSchemaType.SWAGGER
+    assert [bundle.server_url for bundle in bundles] == ["https://petstore.example.com/v2/pet/{petId}"]
+    assert bundles[0].operation_id == "getPetById"

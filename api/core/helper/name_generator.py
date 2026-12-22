@@ -28,10 +28,9 @@ def generate_incremental_name(
     pattern = rf"^{re.escape(default_pattern)}\s+(\d+)$"
     numbers = []
 
-    for name in names:
-        if not name:
-            continue
-        match = re.match(pattern, name.strip())
+    strip_name = str.rstrip if default_pattern[:1].isspace() else str.strip
+    for name in filter(None, names):
+        match = re.match(pattern, strip_name(name))
         if match:
             numbers.append(int(match.group(1)))
 

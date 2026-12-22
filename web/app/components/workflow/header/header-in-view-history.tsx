@@ -4,7 +4,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowRun } from '../hooks/use-workflow-run'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import RunningTitle from './running-title'
 import ViewHistory from './view-history'
 

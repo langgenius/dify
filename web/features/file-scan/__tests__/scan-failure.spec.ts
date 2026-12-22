@@ -36,6 +36,7 @@ function failure(overrides: Partial<FileScanFailure>): FileScanFailure {
 }
 
 describe('fileScanFailureFromError', () => {
+  // spec: knowledge-documents/file-cannot-be-scanned
   it('reads the structured reason of a scan rejection', () => {
     expect(
       fileScanFailureFromError(
@@ -43,7 +44,7 @@ describe('fileScanFailureFromError', () => {
           file_name: 'archive.zip',
           problem: 'encrypted',
           provider_name: 'Office scanner',
-          provider_type: 'clamav',
+          provider_type: 'scanii',
           retryable: false,
           size_limit: null,
           threats: [],

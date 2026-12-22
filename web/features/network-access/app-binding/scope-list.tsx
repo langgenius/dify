@@ -2,7 +2,7 @@
 
 import type { AccessControlDraft } from './draft'
 import type { AccessControlAppIcon } from './index'
-import type { AccessPoint } from '@/app/components/app/deploy/utils/access-point'
+import type { AccessPoint } from '@/models/app-access-point'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useTranslation } from 'react-i18next'
@@ -50,7 +50,11 @@ export function AccessControlScopeList({
                 size="tiny"
                 decorative
                 icon={appIcon}
-                className="rounded-sm bg-util-colors-orange-orange-100"
+                fallback={{
+                  content: '🤖',
+                  background: 'var(--color-util-colors-orange-orange-100)',
+                }}
+                className="rounded-sm"
               />
             ) : (
               <span className="flex size-6 shrink-0 items-center justify-center rounded-sm border-[0.5px] border-divider-regular bg-components-panel-bg">

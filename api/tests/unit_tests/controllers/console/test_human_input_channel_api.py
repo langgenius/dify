@@ -10,12 +10,17 @@ from uuid import UUID
 
 import pytest
 from flask import Flask, g
-from werkzeug.exceptions import Forbidden
+from flask_login import LoginManager
 
-from controllers.console.human_input_v2.config_version import encode_email_config_version
+from configs import dify_config
+from controllers.common.human_input_v2.config_version import encode_email_config_version
+from controllers.common.rbac import PlainApp, RBACPermission, RBACResourceScope, locators
+from controllers.console import bp as console_bp
+from controllers.console.human_input_v2 import channel as channel_controller
 from controllers.console.wraps import _is_setup_completed
 from core.human_input_v2.entities import EmailProviderType, IMProvider
 from core.human_input_v2.shared import AccountId, DirectoryScope, EmailProviderId, WorkspaceScope
+from enums import DeploymentEdition
 from libs.exception import BaseHTTPException
 from models.account import Account, AccountStatus, TenantAccountRole
 from repositories.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot, ResendCandidate
@@ -30,6 +35,7 @@ from services.human_input_v2.errors import (
     UnexpectedChannelProviderError,
 )
 from services.human_input_v2.im_channel_service import IMChannelView
+from services.rbac import resource_access
 from tests.helpers.unit.model_factories import make_tenant
 
 _CANONICAL_ROUTES = {
@@ -96,7 +102,12 @@ def test_channel_transport_models_match_the_canonical_schema() -> None:
         "invalid_credentials",
         "connection_failure",
     }
-    assert set(module.ChannelTestResponse.model_fields) == {"status", "status_description"}
+    assert set(module.ChannelTestResponse.model_fields) == {
+        "status",
+        "status_description",
+        "provider_error_code",
+        "provider_request_id",
+    }
     assert set(module.ListChannelProvidersResponse.model_fields) == {"email_providers", "im_providers"}
     assert set(module.ChannelProvider.model_fields) == {"provider", "connection_mode"}
     assert set(module.ChannelDeleteResponse.model_fields) == {"channel_id"}
@@ -257,11 +268,14 @@ def test_email_create_translates_expected_errors_with_cause(
 
     assert error_info.value.code == expected_status
     assert error_info.value.description == expected_description
-    assert error_info.value.data == {
+    expected_body: dict[str, object] = {
         "code": expected_error_code,
         "message": expected_description,
         "status": expected_status,
     }
+    if isinstance(service_error, ChannelProviderError):
+        expected_body.update({"provider_error_code": None, "provider_request_id": None})
+    assert error_info.value.data == expected_body
     assert error_info.value.__cause__ is service_error
 
 
@@ -288,7 +302,7 @@ def test_im_update_translates_conflicts_with_cause(
     expected_description: str,
 ) -> None:
     module = importlib.import_module("controllers.console.human_input_v2.channel")
-    config_version = importlib.import_module("controllers.console.human_input_v2.config_version")
+    config_version = importlib.import_module("controllers.common.human_input_v2.config_version")
     channel_id = IMChannelId("00000000-0000-0000-0000-000000000001")
 
     class IMOwner:
@@ -336,7 +350,7 @@ def test_im_update_decodes_the_opaque_version_before_calling_the_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     module = importlib.import_module("controllers.console.human_input_v2.channel")
-    config_version = importlib.import_module("controllers.console.human_input_v2.config_version")
+    config_version = importlib.import_module("controllers.common.human_input_v2.config_version")
     channel_id = IMChannelId("00000000-0000-0000-0000-000000000001")
     expected_config_version = 7
 
@@ -507,12 +521,18 @@ def test_email_candidate_test_delegates_the_submitted_candidate_without_a_recipi
             "workspace-1",
         )
 
-    assert response == {"status": "connected", "status_description": ""}
+    assert response == {
+        "status": "connected",
+        "status_description": "",
+        "provider_error_code": None,
+        "provider_request_id": None,
+    }
 
 
 def test_channel_collection_aggregates_configured_owner_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("configs.dify_config.DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     module = importlib.import_module("controllers.console.human_input_v2.channel")
     email_snapshot = EmailChannelView(
         id=EmailProviderId("email-1"),
@@ -563,6 +583,7 @@ def test_channel_collection_aggregates_configured_owner_snapshots(
 def test_channel_collection_omits_unconfigured_owner_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("configs.dify_config.DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     module = importlib.import_module("controllers.console.human_input_v2.channel")
 
     class EmailOwner:
@@ -583,43 +604,80 @@ def test_channel_collection_omits_unconfigured_owner_snapshots(
     assert response == {"channels": []}
 
 
+@pytest.mark.parametrize("rbac_enabled", [False, True])
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/channel-providers"),
+        ("GET", "/channels"),
+        ("GET", "/channels/im/00000000-0000-0000-0000-000000000001"),
+        ("PUT", "/channels/im/00000000-0000-0000-0000-000000000001"),
+        ("DELETE", "/channels/im/00000000-0000-0000-0000-000000000001"),
+        ("POST", "/channels/im"),
+    ],
+)
 def test_composite_guard_rejects_a_non_admin_workspace_member(
-    app: Flask,
     monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    method: str,
+    path: str,
 ) -> None:
-    module = importlib.import_module("controllers.console.human_input_v2.channel")
+    """Reject legacy Editors or members without the channel management grant before channel work."""
     account = Account(name="Editor", email="editor@example.com", status=AccountStatus.ACTIVE)
     account._current_tenant = make_tenant(tenant_id="workspace-1", name="Workspace")
     account.role = TenantAccountRole.EDITOR
     _is_setup_completed.mark_success()
 
-    build_calls: list[str] = []
-    monkeypatch.setattr(
-        module,
-        "build_human_input_email_channel_management_service",
-        lambda: build_calls.append("email"),
-    )
-    monkeypatch.setattr(
-        module,
-        "_workspace_im_channel_service",
-        lambda *_args: build_calls.append("im"),
-    )
+    def reject_channel_work(*_args: object, **_kwargs: object) -> Never:
+        raise AssertionError("Unauthorized requests must not enter channel business operations")
 
-    with (
-        app.test_request_context(method="GET"),
-        patch("controllers.console.wraps.dify_config.RBAC_ENABLED", True),
-        patch("libs.login.check_csrf_token", return_value=None),
-    ):
+    monkeypatch.setattr(
+        channel_controller,
+        "build_human_input_email_channel_management_service",
+        reject_channel_work,
+    )
+    monkeypatch.setattr(
+        channel_controller,
+        "_workspace_im_channel_service",
+        reject_channel_work,
+    )
+    monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
+    monkeypatch.setattr(dify_config, "LOGIN_DISABLED", False)
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", rbac_enabled)
+
+    def check(
+        tenant_id: str, account_id: str | None, *, scene: str, resource_type: str | None, resource_id: str | None
+    ) -> bool:
+        assert tenant_id == account.current_tenant_id
+        assert account_id == account.id
+        assert scene == RBACPermission.CHANNEL_MANAGE
+        assert resource_type is None
+        assert resource_id is None
+        return False
+
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
+
+    application = Flask(__name__)
+    LoginManager(application)
+    application.register_blueprint(console_bp)
+
+    @application.before_request
+    def authenticate() -> None:
         g._login_user = account
-        with pytest.raises(Forbidden):
-            module.ListChannelProvidersApi().get()
-    assert build_calls == []
+
+    with patch("libs.login.check_csrf_token", return_value=None):
+        response = application.test_client().open(
+            f"/console/api/workspaces/current/human-input/v2{path}", method=method, json={}
+        )
+
+    assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
 
 
 def test_composite_guard_allows_a_workspace_owner(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("configs.dify_config.DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     module = importlib.import_module("controllers.console.human_input_v2.channel")
     account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
     account._current_tenant = make_tenant(tenant_id="workspace-1", name="Workspace")
@@ -649,3 +707,56 @@ def test_composite_guard_allows_a_workspace_owner(
         "email_providers": [{"provider": "resend", "connection_mode": "custom_app"}],
         "im_providers": [],
     }
+
+
+def test_rbac_test_channel_discovery_checks_workspace_app_edit(monkeypatch: pytest.MonkeyPatch) -> None:
+    account = Account(name="Member", email="member@example.com", status=AccountStatus.ACTIVE)
+    account._current_tenant = make_tenant(tenant_id="workspace-1", name="Workspace")
+    account.role = TenantAccountRole.NORMAL
+    _is_setup_completed.mark_success()
+    monkeypatch.setattr(dify_config, "LOGIN_DISABLED", True)
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", True)
+    allowed = False
+    app_id = "00000000-0000-0000-0000-000000000001"
+
+    def check(
+        tenant_id: str, account_id: str | None, *, scene: str, resource_type: str | None, resource_id: str | None
+    ) -> bool:
+        assert tenant_id == account.current_tenant_id
+        assert account_id == account.id
+        if scene == RBACPermission.APP_TEST_AND_RUN:
+            assert resource_type == RBACResourceScope.APP
+            assert resource_id == app_id
+            return False
+        assert scene == RBACPermission.APP_EDIT
+        assert resource_type is None
+        assert resource_id is None
+        return allowed
+
+    class TestChannels:
+        def list_channels(self) -> tuple[()]:
+            return ()
+
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(channel_controller, "build_message_template_test_service", lambda **_: TestChannels())
+    application = Flask(__name__)
+    LoginManager(application)
+    application.register_blueprint(console_bp)
+
+    @application.before_request
+    def authenticate() -> None:
+        g._login_user = account
+
+    client = application.test_client()
+    path = "/console/api/workspaces/current/human-input/v2/test-channels"
+    assert client.get(path).status_code == HTTPStatus.FORBIDDEN
+    allowed = True
+    assert client.get(path).status_code == HTTPStatus.OK
+
+    monkeypatch.setattr(locators, "agent_binding", lambda *_: None)
+    monkeypatch.setattr(PlainApp, "owner_id", lambda *_: None)
+    send = client.post(
+        f"/console/api/apps/{app_id}/workflows/draft/human-input/nodes/hitl/message-template/test",
+        json={"channel": "email", "inputs": {}},
+    )
+    assert send.status_code == HTTPStatus.FORBIDDEN

@@ -6,7 +6,7 @@ import { useCredentialStatus } from '../use-credential-status'
 
 const credentials = [{ credential_id: '123', credential_name: 'Key' }]
 const detail = (configuration: Parameters<typeof createProviderResponseFixture>[0] = {}) =>
-  modelProviderDetailsQueryOptions().select!({
+  modelProviderDetailsQueryOptions().select({
     data: [createProviderResponseFixture(configuration)],
   }).data[0]!
 

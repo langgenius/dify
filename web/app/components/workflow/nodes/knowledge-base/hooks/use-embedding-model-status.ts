@@ -6,7 +6,7 @@ import type {
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { deriveModelStatus } from '@/app/components/header/account-setting/model-provider-page/derive-model-status'
-import { useCredentialPanelState } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
 import { consoleQuery } from '@/service/console'
 
 type UseEmbeddingModelStatusProps = {
@@ -42,7 +42,7 @@ export const useEmbeddingModelStatus = ({
     return modelProvider?.models.find((model) => model.model === embeddingModel)
   }, [embeddingModel, modelProvider])
 
-  const credentialState = useCredentialPanelState(providerMeta)
+  const credentialState = useCredentialPanel(providerMeta)
 
   const status = useMemo(() => {
     return deriveModelStatus(

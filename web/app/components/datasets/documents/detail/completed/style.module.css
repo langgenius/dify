@@ -11,7 +11,7 @@
   @apply grid min-w-[902px] grid-cols-3 gap-4 last:mb-[30px];
 }
 .segWrapper {
-  @apply box-border flex h-[180px] w-full flex-col rounded-xl border border-transparent bg-gray-50 px-4 pt-4 hover:cursor-pointer hover:border-gray-200 hover:bg-white hover:shadow-lg xl:min-w-[290px];
+  @apply box-border flex h-[180px] w-full flex-col rounded-xl border border-transparent bg-background-section px-4 pt-4 hover:cursor-pointer hover:border-components-panel-border hover:bg-components-panel-bg hover:shadow-lg xl:min-w-[290px];
 }
 .segTitleWrapper {
   @apply flex items-center justify-between;
@@ -21,42 +21,42 @@
 }
 .segContent {
   white-space: wrap;
-  @apply mt-2 h-0 min-h-0 flex-1 overflow-hidden from-gray-800 to-white text-sm text-ellipsis text-gray-800;
+  @apply mt-2 h-0 min-h-0 flex-1 overflow-hidden from-text-primary to-components-panel-bg text-sm text-ellipsis text-text-primary;
 }
 .segData {
-  @apply hidden pt-2 text-xs text-gray-500;
+  @apply hidden pt-2 text-xs text-text-tertiary;
 }
 .segDataText {
   @apply max-w-[80px] truncate;
 }
 .chartLinkText {
-  background: linear-gradient(to left, white, 90%, transparent);
-  @apply absolute right-0 hidden h-12 items-center pl-12 text-xs font-semibold text-primary-600;
+  background: linear-gradient(to left, var(--color-components-panel-bg), 90%, transparent);
+  @apply absolute right-0 hidden h-12 items-center pl-12 text-xs font-semibold text-text-accent;
 }
 .segModalContent {
-  @apply h-96 overflow-y-scroll text-base break-all text-gray-800;
+  @apply h-96 overflow-y-scroll text-base break-all text-text-primary;
   white-space: pre-line;
 }
 .footer {
-  @apply mt-4 box-border flex flex-wrap items-center justify-between gap-y-2 border-t-[0.5px] border-t-gray-200 pt-3;
+  @apply mt-4 box-border flex flex-wrap items-center justify-between gap-y-2 border-t-[0.5px] border-t-divider-regular pt-3;
 }
 .numberInfo {
-  @apply text-xs font-medium text-gray-500;
+  @apply text-xs font-medium text-text-tertiary;
 }
 .keywordTitle {
-  @apply mt-1 mb-2 text-xs text-gray-500 uppercase;
+  @apply mt-1 mb-2 text-xs text-text-tertiary uppercase;
 }
 .keywordWrapper {
-  @apply flex max-h-[200px] w-full flex-wrap overflow-auto text-gray-700;
+  @apply flex max-h-[200px] w-full flex-wrap overflow-auto text-text-secondary;
 }
 .keyword {
-  @apply mr-1 mb-2 max-h-[100px] max-w-[200px] overflow-y-auto rounded-lg border border-gray-200 px-2 py-1 text-sm whitespace-pre-line last:mr-0;
+  @apply mr-1 mb-2 max-h-[100px] max-w-[200px] overflow-y-auto rounded-lg border border-divider-regular px-2 py-1 text-sm whitespace-pre-line last:mr-0;
 }
 .hashText {
   @apply inline-block w-48 truncate;
 }
 .commonIcon {
-  @apply mr-1 inline-block h-3 w-3 bg-gray-500 align-middle;
+  @apply mr-1 inline-block h-3 w-3 bg-text-tertiary align-middle;
   mask-repeat: no-repeat;
   mask-size: contain;
   mask-position: center center;
@@ -88,7 +88,11 @@
   left: calc(-1rem - 1px);
   width: calc(100% + 2rem + 2px);
   height: calc(100% - 1rem + 1px);
-  background: linear-gradient(180deg, rgba(252, 252, 253, 0) 0%, #fcfcfd 74.15%);
+  background: linear-gradient(
+    180deg,
+    var(--color-components-card-bg-transparent) 0%,
+    var(--color-components-card-bg) 74.15%
+  );
 }
 
 .hitTitleWrapper {
@@ -99,21 +103,21 @@
 }
 .progress {
   border-radius: 3px;
-  @apply relative mr-2 box-border h-1.5 flex-1 border border-gray-300;
+  @apply relative mr-2 box-border h-1.5 flex-1 border border-divider-solid;
 }
 .progressLoading {
-  @apply border-[#EAECF0] bg-[#EAECF0];
+  @apply border-divider-regular bg-divider-regular;
 }
 .progressInner {
-  @apply absolute top-0 h-full bg-gray-300;
+  @apply absolute top-0 h-full bg-divider-solid;
 }
 .progressText {
   font-size: 13px;
-  @apply font-bold text-gray-700;
+  @apply font-bold text-text-secondary;
 }
 .progressTextLoading {
   border-radius: 5px;
-  @apply h-3.5 w-3.5 bg-[#EAECF0];
+  @apply h-3.5 w-3.5 bg-divider-regular;
 }
 .editTip {
   box-shadow:
@@ -123,7 +127,8 @@
 
 .delModal {
   background:
-    linear-gradient(180deg, rgba(217, 45, 32, 0.05) 0%, rgba(217, 45, 32, 0) 24.02%), #f9fafb;
+    linear-gradient(180deg, rgba(217, 45, 32, 0.05) 0%, rgba(217, 45, 32, 0) 24.02%),
+    var(--color-background-section);
   box-shadow:
     0px 20px 24px -4px rgba(16, 24, 40, 0.08),
     0px 8px 8px -4px rgba(16, 24, 40, 0.03);
@@ -133,9 +138,9 @@
   box-shadow:
     0px 20px 24px -4px rgba(16, 24, 40, 0.08),
     0px 8px 8px -4px rgba(16, 24, 40, 0.03);
-  background: rgba(255, 255, 255, 0.9);
-  @apply mb-3 flex h-12 w-12 items-center justify-center rounded-xl border-[0.5px] border-gray-100;
+  background: var(--color-components-panel-bg-blur-burn);
+  @apply mb-3 flex h-12 w-12 items-center justify-center rounded-xl border-[0.5px] border-divider-subtle;
 }
 .warningIcon {
-  @apply h-[22px] w-[22px] fill-current text-red-600;
+  @apply h-[22px] w-[22px] fill-current text-text-destructive;
 }

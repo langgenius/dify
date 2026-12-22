@@ -150,7 +150,7 @@ describe('ExternalDataToolModal', () => {
       expect(screen.getByPlaceholderText('app.iconPicker.search')).toBeInTheDocument()
     })
     const emojiButton = await screen.findByRole('gridcell', { name: 'Grinning face' })
-    await user.click(emojiButton!)
+    await user.click(emojiButton)
     await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
     await user.click(screen.getByRole('button', { name: /iconPicker\.ok/ }))
     await user.click(screen.getByText(/(?:^|\.)operation\.save(?=$|:)/))

@@ -10,12 +10,12 @@ import { useTranslation } from 'react-i18next'
 
 const i18nPrefix = 'autoUpdate.pluginDowngradeWarning'
 
-type Props = Readonly<{
+type Props = {
   excluding: boolean
   downgrading: boolean
   onJustDowngrade: () => void
   onExcludeAndDowngrade: () => void
-}>
+}
 const DowngradeWarningContent = ({
   excluding,
   downgrading,

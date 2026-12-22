@@ -27,11 +27,50 @@ class TestBuiltinAgentKeys:
             assert "agent.manage" not in keys
             assert {"agent.acl.preview", "agent.acl.access_point_view"} <= set(keys)
 
+    @pytest.mark.parametrize(
+        ("role", "can_manage_tags"),
+        [
+            (TenantAccountRole.OWNER, True),
+            (TenantAccountRole.ADMIN, True),
+            (TenantAccountRole.EDITOR, True),
+            (TenantAccountRole.NORMAL, False),
+            (TenantAccountRole.DATASET_OPERATOR, False),
+        ],
+    )
+    def test_agent_tag_management_is_projected_only_for_authorized_workspace_roles(
+        self, role: TenantAccountRole, can_manage_tags: bool
+    ) -> None:
+        """Given a built-in role, expose tag management consistently without a resource grant."""
+        permissions = builtin.builtin_permissions(role)
+        member = builtin.builtin_member_roles("workspace", "account", role)
+        roles = builtin.builtin_workspace_roles(
+            rbac_contracts.ListOption(), include_owner=1, dataset_operator_enabled=True
+        )
+        listed = next(item for item in roles.data if item.id == role.value)
+
+        assert ("agent.tag.manage" in permissions.workspace.permission_keys) is can_manage_tags
+        assert ("agent.tag.manage" in member.roles[0].permission_keys) is can_manage_tags
+        assert ("agent.tag.manage" in listed.permission_keys) is can_manage_tags
+        assert "agent.tag.manage" not in permissions.agent.default_permission_keys
+
 
 """Built-in permission projections and membership writes use the shared repository."""
 
 
 CONTEXT = RequestContext("request", None, "acct-1", "tenant-1")
+
+
+# spec: workspace-rbac/effective-and-batch-permissions-project-legacy-capabilities
+@pytest.mark.parametrize("role", [*TenantAccountRole, None])
+def test_builtin_contact_and_channel_permissions_match_legacy_access(role: TenantAccountRole | None) -> None:
+    """Given a legacy role or no membership, grant directory and channel access only to owners and admins."""
+    keys = {"contact.view", "contact.manage", "channel.manage"}
+    expected = keys if role in {TenantAccountRole.OWNER, TenantAccountRole.ADMIN} else set()
+    permissions = builtin.builtin_permissions(role)
+
+    assert keys.intersection(permissions.workspace.permission_keys) == expected
+    for resource in (permissions.app, permissions.dataset, permissions.agent):
+        assert keys.isdisjoint(resource.default_permission_keys)
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} 로그인 인증 코드",
+    "logo_alt": "Dify 로고",
+    "title": "{application_title}에 로그인할 때 사용할 인증 코드",
+    "description": "이 코드를 복사하여 붙여넣으세요. 코드는 5분 동안만 유효합니다.",
+    "tips": "로그인을 요청하지 않으셨다면 이 이메일은 무시하셔도 됩니다."
+  },
+  "invite_member": {
+    "subject": "{application_title} 워크스페이스에 참여하세요",
+    "logo_alt": "Dify 로고",
+    "greeting": "{to} 님, 안녕하세요.",
+    "invitation": "{inviter_name} 님이 {application_title}의 워크스페이스에 초대했습니다. {application_title}은 대규모 언어 모델(LLM) 기반 앱 개발에 특화된 플랫폼으로, 팀과 함께 AI 앱을 탐색하고 만들고 운영할 수 있습니다.",
+    "instructions": "아래 버튼을 눌러 {application_title}에 로그인하고 워크스페이스에 참여하세요.",
+    "button": "로그인하기",
+    "fallback": "버튼이 작동하지 않으면 아래 링크를 복사해 브라우저 주소창에 붙여넣으세요.",
+    "signoff": "감사합니다.",
+    "team": "{application_title} 팀"
+  },
+  "reset_password": {
+    "subject": "{application_title} 비밀번호 설정",
+    "logo_alt": "Dify 로고",
+    "title": "{application_title} 비밀번호를 설정하세요",
+    "description": "이 코드를 복사하여 붙여넣으세요. 코드는 5분 동안만 유효합니다.",
+    "tips": "요청한 적이 없다면 이 이메일은 무시하셔도 됩니다."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "{application_title} 비밀번호 재설정",
+    "logo_alt": "Dify 로고",
+    "title": "등록되지 않은 이메일 주소로 비밀번호 재설정을 요청했습니다",
+    "greeting": "안녕하세요.",
+    "description": "비밀번호 재설정 요청을 받았지만 이 이메일 주소에 연결된 계정이 없습니다.",
+    "sign_up_prompt": "여기에서 가입해 주세요.",
+    "sign_up_button": "가입하기",
+    "tips": "이 작업을 요청하지 않으셨다면 이 이메일은 무시하셔도 됩니다.",
+    "footer": "이 이메일은 시스템에서 자동으로 발송되었습니다. 이 메일에 직접 회신하지 마세요."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "{application_title} 비밀번호 재설정",
+    "logo_alt": "Dify 로고",
+    "title": "등록되지 않은 이메일 주소로 비밀번호 재설정을 요청했습니다",
+    "greeting": "안녕하세요.",
+    "description": "비밀번호 재설정 요청을 받았지만 이 이메일 주소에 연결된 계정이 없습니다.",
+    "tips": "이 작업을 요청하지 않으셨다면 이 이메일은 무시하셔도 됩니다.",
+    "footer": "이 이메일은 시스템에서 자동으로 발송되었습니다. 이 메일에 직접 회신하지 마세요."
+  },
+  "email_register": {
+    "subject": "{application_title} 계정 가입",
+    "logo_alt": "Dify 로고",
+    "title": "{application_title} 가입 인증 코드",
+    "description": "{application_title}에 가입할 때 사용할 인증 코드",
+    "branded_description": "가입 인증 코드",
+    "validity": "이 코드를 복사하여 붙여넣으세요. 코드는 5분 동안만 유효합니다.",
+    "tips": "이 코드를 요청하지 않으셨다면 이 이메일은 무시하셔도 됩니다.",
+    "branded_tips": "이 코드를 요청하지 않으셨다면 이 이메일은 무시하셔도 됩니다."
+  },
+  "email_register_when_account_exist": {
+    "subject": "{application_title} 계정 가입",
+    "logo_alt": "Dify 로고",
+    "title": "이미 가입된 이메일 주소입니다",
+    "greeting": "{account_name} 님, 안녕하세요.",
+    "description": "가입 요청을 받았지만 이 이메일 주소는 이미 기존 계정에 등록되어 있습니다. 아래에서 로그인하세요.",
+    "button": "로그인",
+    "fallback": "버튼이 작동하지 않으면 아래 링크를 복사해 브라우저 주소창에 붙여넣으세요.",
+    "reset_prompt": "비밀번호를 잊으셨다면 아래에서 재설정할 수 있습니다.",
+    "reset_button": "비밀번호 재설정",
+    "tips": "이 작업을 요청하지 않으셨다면 이 이메일은 무시하셔도 됩니다.",
+    "footer": "이 이메일은 시스템에서 자동으로 발송되었습니다. 이 메일에 직접 회신하지 마세요."
+  },
+  "change_email_old": {
+    "subject": "현재 이메일 주소 확인",
+    "logo_alt": "Dify 로고",
+    "title": "이메일 주소 변경 요청을 확인하세요",
+    "details": "{application_title} 계정에 연결된 이메일 주소를 변경해 달라는 요청을 받았습니다.\n변경을 확인하려면 아래 인증 코드를 입력하세요.",
+    "branded_details": "계정에 연결된 이메일 주소를 변경해 달라는 요청을 받았습니다.\n변경을 확인하려면 아래 인증 코드를 입력하세요.",
+    "validity": "이 코드는 5분 동안만 유효합니다.",
+    "tips": "이 요청을 하지 않으셨다면 이 이메일을 무시하거나 즉시 지원팀에 문의하세요."
+  },
+  "change_email_new": {
+    "subject": "새 이메일 주소를 확인하세요",
+    "logo_alt": "Dify 로고",
+    "title": "새 이메일 주소 확인",
+    "details": "{application_title} 계정에 연결된 이메일 주소를 변경하고 있습니다.\n변경을 확인하려면 아래 인증 코드를 입력하세요.",
+    "branded_details": "계정에 연결된 이메일 주소를 변경하고 있습니다.\n변경을 확인하려면 아래 인증 코드를 입력하세요.",
+    "validity": "이 코드는 5분 동안만 유효합니다.",
+    "tips": "이 요청을 하지 않으셨다면 이 이메일을 무시하거나 즉시 지원팀에 문의하세요."
+  },
+  "change_email_completed": {
+    "subject": "로그인 이메일 주소가 변경되었습니다",
+    "logo_alt": "Dify 로고",
+    "title": "로그인 이메일 주소가 변경되었습니다",
+    "description": "이제 아래의 새 이메일 주소로 {application_title}에 로그인할 수 있습니다.",
+    "support_prefix": "직접 변경하지 않으셨다면 ",
+    "support_suffix": "로 이메일을 보내 주세요.",
+    "branded_tips": "직접 변경하지 않으셨다면 이 이메일을 무시하거나 즉시 지원팀에 문의하세요."
+  },
+  "owner_transfer_confirm": {
+    "subject": "워크스페이스 소유권 이전 요청을 확인하세요",
+    "title": "워크스페이스 소유권 이전 요청을 확인하세요",
+    "logo_alt": "Dify 로고",
+    "request": "“{WorkspaceName}” 워크스페이스의 소유권을 이전해 달라는 요청을 받았습니다.",
+    "instructions": "이 작업을 확인하려면 아래 인증 코드를 입력하세요.",
+    "expiration": "이 코드는 5분 동안만 유효합니다.",
+    "warning": "안내 사항",
+    "immediate": "소유권 이전은 확인하는 즉시 적용되며 취소할 수 없습니다.",
+    "permissions": "소유권을 이전하면 이 워크스페이스의 소유자 권한을 잃게 됩니다. 소유권을 이전받는 사람이 새 소유자가 됩니다.",
+    "unexpected_request": "이 요청을 하지 않으셨다면 이 이메일을 무시하거나 즉시 지원팀에 문의하세요."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "워크스페이스 소유권이 이전되었습니다",
+    "logo_alt": "Dify 로고",
+    "ownership": "“{WorkspaceName}” 워크스페이스의 소유권이 {NewOwnerEmail} 님에게 이전되었습니다.",
+    "permissions": "더 이상 이 워크스페이스의 소유자 권한이 없습니다.",
+    "support": "직접 이전을 요청하지 않으셨거나 변경에 문제가 있다면 즉시 support@dify.ai로 문의하세요.",
+    "branded_support": "직접 이전을 요청하지 않으셨거나 변경에 문제가 있다면 즉시 지원팀에 문의하세요."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "{WorkspaceName}의 새 소유자가 되셨습니다",
+    "logo_alt": "Dify 로고",
+    "ownership": "“{WorkspaceName}” 워크스페이스의 새 소유자로 지정되셨습니다.",
+    "permissions": "이제 이 워크스페이스에 대한 모든 관리 권한을 갖습니다.",
+    "support": "궁금한 점이 있으시면 support@dify.ai로 문의하세요.",
+    "branded_support": "궁금한 점이 있으시면 지원팀에 문의하세요."
+  },
+  "account_deletion_success": {
+    "subject": "Dify.AI 계정 삭제 완료",
+    "logo_alt": "Dify 로고",
+    "confirmation": "요청하신 대로 Dify.AI 계정이 삭제되었습니다. 계정에는 더 이상 접속할 수 없으며 기존 로그인 정보도 사용할 수 없습니다. 나중에 Dify.AI 서비스를 다시 이용하시려면 30일이 지난 후 새 계정을 만들어야 합니다. 그동안 Dify.AI를 이용해 주셔서 감사하며, 떠나시게 되어 아쉽습니다. 삭제 절차에 대해 궁금한 점이 있으시면 언제든지 지원팀에 문의하세요.",
+    "thanks": "Dify.AI 커뮤니티와 함께해 주셔서 감사합니다.",
+    "signoff": "감사합니다.",
+    "team": "Dify.AI 팀"
+  },
+  "account_deletion_verification": {
+    "subject": "Dify.AI 계정 삭제 인증",
+    "logo_alt": "Dify 로고",
+    "instructions": "Dify 계정을 삭제해 달라는 요청을 받았습니다. 계정을 보호하고 이 작업을 확인하려면 아래 인증 코드를 사용하세요.",
+    "steps_title": "계정 삭제를 완료하려면 다음 단계를 따르세요.",
+    "step_return": "웹사이트의 계정 삭제 페이지로 돌아갑니다",
+    "step_enter": "위 인증 코드를 입력합니다",
+    "step_confirm": "“삭제 확인”을 클릭합니다",
+    "warning": "안내 사항",
+    "expiration": "인증 코드는 5분 동안 유효합니다",
+    "workspaces": "회원님이 소유한 모든 워크스페이스는 영구 삭제 대상으로 등록됩니다.",
+    "user_data": "모든 사용자 데이터는 영구 삭제 대상으로 등록됩니다."
+  },
+  "workflow_comment_mention": {
+    "subject": "워크플로 댓글에서 회원님이 언급되었습니다",
+    "logo_alt": "Dify 로고",
+    "greeting": "{mentioned_name} 님, 안녕하세요.",
+    "mention": "{commenter_name} 님이 {app_name}에서 회원님을 언급했습니다.",
+    "reply": "[link]{application_title} 열기[/link]를 눌러 댓글에 답글을 남기세요."
+  },
+  "log_export_ready": {
+    "subject": "로그 내보내기가 완료되었습니다",
+    "logo_alt": "Dify 로고",
+    "ready": "로그를 CSV 파일로 다운로드할 수 있습니다.",
+    "app_ready": "‘{app_name}’의 로그를 CSV 파일로 다운로드할 수 있습니다.",
+    "button": "CSV 다운로드",
+    "expiration": "{expires_at}까지 다운로드할 수 있습니다."
+  },
+  "document_clean_notify": {
+    "subject": "Dify 지식 베이스 문서 자동 비활성화 알림",
+    "logo_alt": "Dify 로고",
+    "document_title": "문서 비활성화 알림",
+    "heading": "지식 베이스의 일부 문서가 비활성화되었습니다",
+    "greeting": "{userName} 님, 안녕하세요.",
+    "reason": "불편을 드려 죄송합니다. 시스템 성능을 유지하기 위해 지난 30일 동안 업데이트하거나 열어 보지 않은 아래 지식 베이스 문서를 비활성화했습니다.",
+    "knowledge_detail": "지식 베이스 {{dataset_name}}: 문서 {{document_count}}개",
+    "reenable_hint": "문서는 언제든지 다시 활성화할 수 있습니다.",
+    "button": "Dify에서 다시 활성화",
+    "signoff": "감사합니다.",
+    "team": "Dify 팀"
+  },
+  "queue_monitor_alert": {
+    "subject": "알림: 데이터세트 대기열의 작업 수가 한도를 초과했습니다",
+    "logo_alt": "Dify 로고",
+    "title": "대기열 모니터링 알림",
+    "summary": "시스템에서 확인이 필요한 대기열 이상을 감지했습니다.",
+    "alert_title": "대기열 작업 알림",
+    "alert_detail": "“{queue_name}” 대기열에 대기 중인 작업이 {queue_length}개 있습니다(임계값: {threshold}).",
+    "steps_title": "권장 조치:",
+    "step_check": "시스템 대시보드에서 대기열 처리 상태를 확인하세요.",
+    "step_verify": "작업 처리에 병목 현상이 있는지 확인하세요.",
+    "step_scale": "필요하면 워커를 늘리세요.",
+    "additional": "추가 정보:",
+    "timestamp": "알림 발생 시각: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "승인 양식 제출을 확인하세요",
+    "instructions": "승인 양식을 제출하려면 이 인증 코드를 사용하세요.",
+    "expiration": "이 코드는 10분 후에 만료됩니다."
+  }
+}

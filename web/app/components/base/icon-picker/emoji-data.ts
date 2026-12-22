@@ -20,6 +20,7 @@ export type EmojiGroup = { id: string; label: string; items: Emoji[] }
 const catalogUrl = `${basePath}/emoji/emojibase-17.0.0/en`
 
 async function fetchJson<T>(file: string, signal: AbortSignal): Promise<T> {
+  // oxlint-disable-next-line no-restricted-globals -- Static emoji catalog JSON assets are served from local /public rather than a backend API.
   const response = await fetch(`${catalogUrl}/${file}.json`, { signal })
   if (!response.ok) throw new Error(`Unable to load emoji ${file}: ${response.status}`)
   return response.json()

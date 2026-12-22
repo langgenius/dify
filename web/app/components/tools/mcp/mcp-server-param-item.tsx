@@ -1,6 +1,6 @@
 'use client'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type MCPServerParam = {
@@ -9,15 +9,15 @@ export type MCPServerParam = {
   type?: string
 }
 
-type Props = Readonly<{
+type Props = {
   data: MCPServerParam
   value: string
   onChange: (value: string) => void
-}>
+}
 
 const MCPServerParamItem = ({ data, value, onChange }: Props) => {
   const { t } = useTranslation(['tools'])
-  const inputId = React.useId()
+  const inputId = useId()
 
   return (
     <div className="min-w-0 space-y-0.5">

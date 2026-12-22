@@ -104,38 +104,40 @@ vi.mock('@/next/navigation', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
   const { withConsoleClientResponses, withConsoleResponses } =
     await import('@/test/console/service-responses')
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, {
+    'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.cancel.post': async (input) =>
+      workflowApiResponse(await clientMock.cancel(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.get': async (input) =>
+      workflowApiResponse(await clientMock.getRun(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.pages.get': async (input) =>
+      crawlPreviewPageListApiResponse(await clientMock.getPages(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.retry.post': async (input) =>
+      workflowApiResponse(await clientMock.retry(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.asyncImport.post': async (input) =>
+      workflowApiResponse(await clientMock.asyncImport(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.crawlPreview.post': async (input) =>
+      workflowApiResponse(await clientMock.startPreview(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.delete': (input) =>
+      clientMock.deleteSource(input),
+    'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.get': async (input) =>
+      sourceApiResponse(await clientMock.getSource(input)),
+    'knowledgeFs.spaces.byControlSpaceId.sources.get': async (input) => {
+      const response = await clientMock.listSources(input)
+      return {
+        data: response.items.map(sourceApiResponse),
+        next_cursor: response.nextCursor ?? null,
+      }
+    },
+    'knowledgeFs.spaces.byControlSpaceId.sources.post': async (input) =>
+      sourceApiResponse(await clientMock.createSource(input)),
+  })
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.cancel.post': async (input) =>
-        workflowApiResponse(await clientMock.cancel(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.get': async (input) =>
-        workflowApiResponse(await clientMock.getRun(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.pages.get': async (input) =>
-        crawlPreviewPageListApiResponse(await clientMock.getPages(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sourceWorkflows.byRunId.retry.post': async (input) =>
-        workflowApiResponse(await clientMock.retry(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.asyncImport.post': async (input) =>
-        workflowApiResponse(await clientMock.asyncImport(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.crawlPreview.post': async (input) =>
-        workflowApiResponse(await clientMock.startPreview(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.delete': (input) =>
-        clientMock.deleteSource(input),
-      'knowledgeFs.spaces.byControlSpaceId.sources.bySourceId.get': async (input) =>
-        sourceApiResponse(await clientMock.getSource(input)),
-      'knowledgeFs.spaces.byControlSpaceId.sources.get': async (input) => {
-        const response = await clientMock.listSources(input)
-        return {
-          data: response.items.map(sourceApiResponse),
-          next_cursor: response.nextCursor ?? null,
-        }
-      },
-      'knowledgeFs.spaces.byControlSpaceId.sources.post': async (input) =>
-        sourceApiResponse(await clientMock.createSource(input)),
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+    consoleClient,
+    consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       'knowledgeFs.spaces.byControlSpaceId.settings.get': clientMock.settings,
     }),
   }
@@ -300,6 +302,7 @@ describe('WebsiteCrawlPreview', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/url-or-options-changed-after-a-preview
   it('invalidates a successful preview when its root URL changes', async () => {
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -351,6 +354,7 @@ describe('WebsiteCrawlPreview', () => {
     })
   })
 
+  // spec: knowledge-sources/member-cancels-the-setup
   it('deletes an uncommitted provisional source when the setup is unmounted', async () => {
     const view = render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -525,6 +529,7 @@ describe('WebsiteCrawlPreview', () => {
     )
   })
 
+  // spec: knowledge-sources/source-is-accepted
   it('submits the crawl form with Enter and enforces the source name contract limit', async () => {
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -557,6 +562,7 @@ describe('WebsiteCrawlPreview', () => {
     },
   )
 
+  // spec: knowledge-sources/crawl-is-running
   it.each([1, 200])('submits the exact valid page limit %s', async (validLimit) => {
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
     const user = await fillValidForm()
@@ -603,6 +609,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/member-cancels-the-setup
   it('cancels an active preview before discarding its provisional source', async () => {
     clientMock.getRun.mockReturnValue(new Promise<SourceWorkflowRun>(() => {}))
     clientMock.cancel.mockResolvedValue(run('canceled'))
@@ -693,7 +700,10 @@ describe('WebsiteCrawlPreview', () => {
     clientMock.getRun.mockReturnValue(new Promise<SourceWorkflowRun>(() => {}))
     clientMock.cancel
       .mockRejectedValueOnce(
-        createHttpError(new Response(null, { status: 409 }), { message: 'conflict' }),
+        createHttpError(new Response(null, { status: 409 }), {
+          code: 'knowledge_fs_space_not_found',
+          message: 'conflict',
+        }),
       )
       .mockResolvedValueOnce(run('canceled'))
     render(<WebsiteCrawlPreview connection={connection} knowledgeSpaceId="space-1" />)
@@ -702,7 +712,9 @@ describe('WebsiteCrawlPreview', () => {
     await waitFor(() => expect(clientMock.startPreview).toHaveBeenCalledOnce())
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
-    expect(screen.getByText('knowledgeSources.crawlFailedDescription')).toBeInTheDocument()
+    // The cancel failure carries its translated reason in place of the generic copy.
+    expect(screen.getByText('requestErrors.code.knowledge_fs_space_not_found')).toBeInTheDocument()
+    expect(screen.queryByText('knowledgeSources.crawlFailedDescription')).not.toBeInTheDocument()
     expect(routerMock.push).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'knowledgeSources.cancelAddSource' }))
@@ -857,6 +869,7 @@ describe('WebsiteCrawlPreview', () => {
     ).not.toBeInTheDocument()
   })
 
+  // spec: knowledge-sources/member-stops-the-crawl
   it('stops the active run once and keeps pages already discovered', async () => {
     const cancelDeferred = createDeferred<SourceWorkflowRun>()
     clientMock.getRun.mockResolvedValue(run('running', { progressCompleted: 1 }))
@@ -942,6 +955,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(clientMock.cancel).toHaveBeenCalledTimes(2)
   })
 
+  // spec: knowledge-sources/site-refuses-the-crawler
   it('shows provider failures and retries the same workflow without duplicate requests', async () => {
     clientMock.getRun.mockResolvedValue(
       run('failed', { lastErrorCode: 'PROVIDER_403', progressFailed: 1 }),
@@ -1127,6 +1141,7 @@ describe('WebsiteCrawlPreview', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 
+  // spec: knowledge-sources/crawl-finds-no-pages
   it('offers an adjust-and-recrawl path after a successful zero-result crawl', async () => {
     clientMock.getRun.mockResolvedValue(run('zero_results'))
     clientMock.getPages.mockResolvedValue({ items: [] })

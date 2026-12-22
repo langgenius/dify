@@ -6,17 +6,17 @@ import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render as renderBrowser } from 'vitest-browser-react'
 import datasetSettings from '@/i18n/locales/en-US/dataset-settings.json'
-import { ChunkingMode, DataSourceType } from '@/models/datasets'
+import { ChunkingMode, DataSourceType, IndexingType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { RETRIEVE_METHOD } from '@/types/app'
-import { IndexingType } from '../../../../create/step-two'
 import ExternalKnowledgeSection from '../external-knowledge-section'
 import IndexingSection from '../indexing-section'
 
+// boundary: load the real en-US copy so reflow checks measure production text lengths.
 vi.mock('react-i18next', async () => {
   const { createReactI18nextMock } = await import('@/test/i18n-mock')
   const { default: settings } = await import('@/i18n/locales/en-US/dataset-settings.json')

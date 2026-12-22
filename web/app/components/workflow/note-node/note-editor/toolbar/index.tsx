@@ -19,6 +19,7 @@ const Toolbar = ({
 }: ToolbarProps) => {
   return (
     <div
+      role="presentation"
       className="nodrag nopan nowheel inline-flex items-center rounded-lg border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-sm"
       onMouseDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
