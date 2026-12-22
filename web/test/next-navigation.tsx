@@ -27,7 +27,6 @@ type TestRouter = Omit<AppRouterInstance, 'push' | 'replace'> & {
   replace: NavigateSpy
   back: Mock<() => void>
   forward: Mock<() => void>
-  refresh: Mock<() => void>
   prefetch: Mock<AppRouterInstance['prefetch']>
 }
 
@@ -99,7 +98,6 @@ export function createTestNavigation({
     replace: vi.fn<AppRouterInstance['replace']>(followSameRoute),
     back: vi.fn(),
     forward: vi.fn(),
-    refresh: vi.fn(),
     prefetch: vi.fn<AppRouterInstance['prefetch']>(),
   }
 

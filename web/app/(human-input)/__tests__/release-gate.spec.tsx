@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { render, screen } from '@testing-library/react'
 import PublicV2Page from '../form-v2/[token]/page'
 import ConsolePage from '../human-input/[formToken]/page'
@@ -11,6 +10,7 @@ vi.mock('@/config', async (importOriginal) => ({
   },
 }))
 vi.mock('@/next/navigation', () => ({
+  useParams: () => ({ formToken: 'token' }),
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND')
   },
@@ -27,9 +27,6 @@ vi.mock('@/features/human-input/console/form', () => ({
     return <div>Console V2 form</div>
   },
 }))
-vi.mock('@/app/(console)/hydration-boundary', () => ({
-  ConsoleHydrationBoundary: ({ children }: { children: ReactNode }) => children,
-}))
 
 beforeEach(() => {
   config.enabled = false
@@ -39,16 +36,14 @@ it('blocks the public V2 route before mounting its form when disabled', () => {
   expect(() => render(<PublicV2Page />)).toThrow('NEXT_NOT_FOUND')
   expect(config.publicForm).not.toHaveBeenCalled()
 })
-it('blocks the Console V2 route before mounting its form when disabled', async () => {
-  await expect(ConsolePage({ params: Promise.resolve({ formToken: 'token' }) })).rejects.toThrow(
-    'NEXT_NOT_FOUND',
-  )
+it('blocks the Console V2 route before mounting its form when disabled', () => {
+  expect(() => render(<ConsolePage />)).toThrow('NEXT_NOT_FOUND')
   expect(config.consoleForm).not.toHaveBeenCalled()
 })
-it('allows both V2 route owners when enabled', async () => {
+it('allows both V2 route owners when enabled', () => {
   config.enabled = true
   render(<PublicV2Page />)
-  render(await ConsolePage({ params: Promise.resolve({ formToken: 'token' }) }))
+  render(<ConsolePage />)
   expect(screen.getByText('Public V2 form')).toBeInTheDocument()
   expect(screen.getByText('Console V2 form')).toBeInTheDocument()
 })

@@ -3,8 +3,8 @@ import type { TemplateCategory } from './categories'
 import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
+import { Navigate } from 'react-router'
 import { useTranslation } from '#i18n'
-import { redirect } from '@/next/navigation'
 import {
   getMarketplaceTemplateCollectionsAndTemplates,
   searchMarketplaceTemplates,
@@ -182,16 +182,19 @@ export function EmbeddedTemplatesMarketplace({
   }
   const pageCount = Math.ceil((searchResult?.total ?? 0) / TEMPLATE_SEARCH_PAGE_SIZE)
   if (searchResult?.ok && searchResult.total > 0 && page > pageCount) {
-    redirect(
-      buildTemplatesHref({
-        category,
-        languages: selectedLanguages,
-        page: pageCount,
-        query: normalizedQuery,
-        sortBy,
-        sortOrder,
-        view,
-      }),
+    return (
+      <Navigate
+        to={buildTemplatesHref({
+          category,
+          languages: selectedLanguages,
+          page: pageCount,
+          query: normalizedQuery,
+          sortBy,
+          sortOrder,
+          view,
+        })}
+        replace
+      />
     )
   }
 

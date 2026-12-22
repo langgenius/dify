@@ -1,18 +1,10 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { RouteHandle } from '@/next/navigation'
-import { Suspense, use, useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation, useMatches, useNavigate, useRouteError } from 'react-router'
 import { ExternalAgentDetailSidebar } from '@/features/agent-v2/external-agent/detail-sidebar'
-import {
-  isNotFoundError,
-  isRedirectError,
-  useParams,
-  useRouter,
-  useRouterRefreshRevision,
-  useSearchParams,
-} from '@/next/navigation'
-import { normalizeInternalHref, normalizePathname, searchParamsToRecord } from '@/utils/url-path'
+import { isNotFoundError, useParams } from '@/next/navigation'
+import { normalizePathname } from '@/utils/url-path'
 import ConsoleError from './(console)/error'
 import ConsoleLayout from './(console)/layout'
 import ConsoleNotFound from './(console)/not-found'
@@ -22,91 +14,25 @@ import AppError from './error'
 import { getQueryClient } from './get-query-client'
 import { TanStackQueryProvider } from './query-provider'
 
-export type RouteEntryComponent =
-  | ComponentType<Record<string, unknown>>
-  | ((props: Record<string, unknown>) => Promise<ReactNode | void>)
-
-function isAsyncFunction(
-  fn: unknown,
-): fn is (props: Record<string, unknown>) => Promise<ReactNode | void> {
-  return Object.prototype.toString.call(fn) === '[object AsyncFunction]'
-}
-
-function AsyncPromiseRenderer({ promise }: { promise: Promise<ReactNode | void> }) {
-  const content = use(promise)
-  return <>{content ?? null}</>
-}
-
-export function RoutePageAdapter({ component }: { component: RouteEntryComponent }) {
+/** Remounts the page when its route params change, so local state never leaks between resources. */
+export function RoutePage({ component: Page }: { component: ComponentType }) {
   const params = useParams()
-  const searchParams = useSearchParams()
-  const { i18n } = useTranslation([])
-  const activeLanguage = i18n.language
-  const refreshRevision = useRouterRefreshRevision()
-  const searchObject = useMemo(() => searchParamsToRecord(searchParams), [searchParams])
-  const paramsKey = useMemo(
-    () =>
-      JSON.stringify(Object.entries(params).sort(([left], [right]) => left.localeCompare(right))),
-    [params],
-  )
-  const paramsPromise = useMemo(() => Promise.resolve(params), [params])
-  const searchParamsPromise = useMemo(() => Promise.resolve(searchObject), [searchObject])
-  const routeProps = useMemo(
-    () => ({ params: paramsPromise, searchParams: searchParamsPromise }),
-    [paramsPromise, searchParamsPromise],
-  )
-  const asyncEntry = useMemo(
-    () => ({
-      cacheKey: `${activeLanguage}:${refreshRevision}`,
-      promise: isAsyncFunction(component) ? component(routeProps) : null,
-    }),
-    [activeLanguage, component, refreshRevision, routeProps],
-  )
-
-  if (asyncEntry.promise) {
-    return (
-      <Suspense
-        key={paramsKey}
-        fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}
-      >
-        <AsyncPromiseRenderer promise={asyncEntry.promise} />
-      </Suspense>
-    )
-  }
-
-  const SyncComponent = component as ComponentType<Record<string, unknown>>
-  return <SyncComponent key={paramsKey} params={paramsPromise} searchParams={searchParamsPromise} />
+  return <Page key={JSON.stringify(params)} />
 }
 
-export function RouteLayoutAdapter({ component }: { component: RouteEntryComponent }) {
-  const params = useParams()
-  const { i18n } = useTranslation([])
-  const activeLanguage = i18n.language
-  const refreshRevision = useRouterRefreshRevision()
-  const paramsPromise = useMemo(() => Promise.resolve(params), [params])
-  const outlet = useMemo(() => <Outlet />, [])
-  const routeProps = useMemo(
-    () => ({ params: paramsPromise, children: outlet }),
-    [outlet, paramsPromise],
-  )
-  const asyncEntry = useMemo(
-    () => ({
-      cacheKey: `${activeLanguage}:${refreshRevision}`,
-      promise: isAsyncFunction(component) ? component(routeProps) : null,
-    }),
-    [activeLanguage, component, refreshRevision, routeProps],
-  )
-
-  if (asyncEntry.promise) {
-    return (
+/** Keeps the layout on screen while the page inside it loads. */
+export function RouteLayout({
+  component: Layout,
+}: {
+  component: ComponentType<{ children: ReactNode }>
+}) {
+  return (
+    <Layout>
       <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
-        <AsyncPromiseRenderer promise={asyncEntry.promise} />
+        <Outlet />
       </Suspense>
-    )
-  }
-
-  const SyncLayout = component as ComponentType<Record<string, unknown>>
-  return <SyncLayout params={paramsPromise}>{outlet}</SyncLayout>
+    </Layout>
+  )
 }
 
 function normalizeRouteError(error: unknown): Error {
@@ -115,9 +41,6 @@ function normalizeRouteError(error: unknown): Error {
 }
 
 function renderRouteControlError(error: unknown): ReactNode | null {
-  if (isRedirectError(error)) {
-    return <Navigate to={normalizeInternalHref(error.destination)} replace />
-  }
   if (isNotFoundError(error)) {
     return <ConsoleNotFound />
   }
@@ -127,7 +50,6 @@ function renderRouteControlError(error: unknown): ReactNode | null {
 function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries?: boolean } = {}) {
   const location = useLocation()
   const navigate = useNavigate()
-  const router = useRouter()
 
   return () => {
     if (resetGlobalQueries) {
@@ -135,7 +57,6 @@ function useRouteErrorRetry({ resetGlobalQueries = false }: { resetGlobalQueries
         predicate: (query) => query.state.status === 'error',
       })
     }
-    router.refresh()
     void navigate(`${location.pathname}${location.search}${location.hash}`, {
       replace: true,
       state: location.state,

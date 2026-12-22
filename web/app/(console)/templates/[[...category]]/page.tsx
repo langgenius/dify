@@ -1,51 +1,38 @@
+import { Navigate } from 'react-router'
+import { useLocale } from '#i18n'
 import { MARKETPLACE_CONTAINER_ID } from '@/app/components/plugins/marketplace/constants'
 import { EmbeddedTemplatesMarketplace } from '@/app/components/plugins/marketplace/templates'
 import { TemplateDetailRouteProvider } from '@/app/components/plugins/marketplace/templates/template-detail-route'
 import { parseTemplatesRoute } from '@/app/components/plugins/marketplace/templates/template-links'
-import { getLocaleOnServer } from '@/i18n/server'
-import { redirect } from '@/next/navigation'
-
-type TemplatesPageProps = {
-  params: Promise<{ category?: string[] }>
-  searchParams: Promise<{
-    languages?: string | string[]
-    page?: string
-    q?: string
-    sort_by?: string
-    sort_order?: string
-    tid?: string
-    view?: string
-  }>
-}
+import { useParams, useSearchParams } from '@/next/navigation'
+import { searchParamsToRecord } from '@/utils/url-path'
 
 const TEMPLATE_SORT_FIELDS = new Set(['usage_count', 'created_at'])
 const TEMPLATE_SORT_ORDERS = new Set(['ASC', 'DESC'])
 
-const parseView = (value?: string) => (value === 'search' ? 'search' : undefined)
+const parseView = (value: string | null) => (value === 'search' ? 'search' : undefined)
 
-const parseSortBy = (value?: string) =>
+const parseSortBy = (value: string | null) =>
   value && TEMPLATE_SORT_FIELDS.has(value) ? value : undefined
 
-const parseSortOrder = (value?: string) =>
+const parseSortOrder = (value: string | null) =>
   value && TEMPLATE_SORT_ORDERS.has(value) ? value : undefined
 
-const parsePage = (value?: string) => {
+const parsePage = (value: string | null) => {
   const parsed = Number(value)
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : 1
 }
 
-export default async function TemplatesPage({ params, searchParams }: TemplatesPageProps) {
-  const [resolvedParams, resolvedSearchParams, locale] = await Promise.all([
-    params,
-    searchParams,
-    getLocaleOnServer(),
-  ])
+export default function TemplatesPage() {
+  const params = useParams<{ category?: string[] }>()
+  const searchParams = useSearchParams()
+  const locale = useLocale()
+  const templateId = searchParams.get('tid')
 
-  if (resolvedSearchParams.tid) {
-    redirect(`/apps?template-id=${encodeURIComponent(resolvedSearchParams.tid)}`)
-  }
+  if (templateId)
+    return <Navigate to={`/apps?template-id=${encodeURIComponent(templateId)}`} replace />
 
-  const { category, selection } = parseTemplatesRoute(resolvedParams.category)
+  const { category, selection } = parseTemplatesRoute(params.category)
 
   return (
     <div
@@ -55,13 +42,13 @@ export default async function TemplatesPage({ params, searchParams }: TemplatesP
       <TemplateDetailRouteProvider initialSelection={selection}>
         <EmbeddedTemplatesMarketplace
           category={category}
-          languages={resolvedSearchParams.languages}
+          languages={searchParamsToRecord(searchParams).languages}
           locale={locale}
-          page={parsePage(resolvedSearchParams.page)}
-          query={resolvedSearchParams.q ?? ''}
-          sortBy={parseSortBy(resolvedSearchParams.sort_by)}
-          sortOrder={parseSortOrder(resolvedSearchParams.sort_order)}
-          view={parseView(resolvedSearchParams.view)}
+          page={parsePage(searchParams.get('page'))}
+          query={searchParams.get('q') ?? ''}
+          sortBy={parseSortBy(searchParams.get('sort_by'))}
+          sortOrder={parseSortOrder(searchParams.get('sort_order'))}
+          view={parseView(searchParams.get('view'))}
         />
       </TemplateDetailRouteProvider>
     </div>

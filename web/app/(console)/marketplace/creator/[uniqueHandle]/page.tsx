@@ -1,36 +1,31 @@
+import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
+import { Suspense } from 'react'
+import { useLocale } from '#i18n'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { loadCreatorProfile } from '@/app/components/plugins/marketplace/creator-profile/data.server'
 import DifyCreatorProfile from '@/app/components/plugins/marketplace/creator-profile/dify-profile'
 import MarketplaceInstallPermissionProvider from '@/app/components/plugins/marketplace/marketplace-install-permission-provider'
-import { getLocaleOnServer } from '@/i18n/server'
-import { notFound } from '@/next/navigation'
+import { notFound, useParams, useSearchParams } from '@/next/navigation'
 
-type CreatorPageSearchParams = {
-  publisher_type?: string
-  sort_by?: string
-  sort_order?: string
-}
-
-type CreatorProfilePageProps = {
-  params: Promise<{ uniqueHandle: string }>
-  searchParams: Promise<CreatorPageSearchParams>
-}
-
-export default async function CreatorProfilePage({
-  params,
-  searchParams,
-}: CreatorProfilePageProps) {
-  const [{ uniqueHandle }, query, locale] = await Promise.all([
-    params,
-    searchParams,
-    getLocaleOnServer(),
-  ])
-  const loadedProfile = await loadCreatorProfile({
-    uniqueHandle,
-    publisherType: query.publisher_type,
-    locale,
-    sortBy: query.sort_by,
-    sortOrder: query.sort_order,
+const creatorProfileQueryOptions = (request: Parameters<typeof loadCreatorProfile>[0]) =>
+  queryOptions({
+    queryKey: ['marketplace-creator-profile', request],
+    queryFn: () => loadCreatorProfile(request),
   })
+
+function CreatorProfile() {
+  const { uniqueHandle = '' } = useParams<{ uniqueHandle: string }>()
+  const searchParams = useSearchParams()
+  const locale = useLocale()
+  const { data: loadedProfile } = useSuspenseQuery(
+    creatorProfileQueryOptions({
+      uniqueHandle,
+      publisherType: searchParams.get('publisher_type') ?? undefined,
+      locale,
+      sortBy: searchParams.get('sort_by') ?? undefined,
+      sortOrder: searchParams.get('sort_order') ?? undefined,
+    }),
+  )
 
   if (!loadedProfile) notFound()
 
@@ -43,5 +38,13 @@ export default async function CreatorProfilePage({
         <DifyCreatorProfile loadedProfile={loadedProfile} locale={locale} />
       </MarketplaceInstallPermissionProvider>
     </div>
+  )
+}
+
+export default function CreatorProfilePage() {
+  return (
+    <Suspense fallback={<LoadingPlaceholder className="h-full min-h-40 flex-1" />}>
+      <CreatorProfile />
+    </Suspense>
   )
 }

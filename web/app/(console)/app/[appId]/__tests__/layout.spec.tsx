@@ -1,7 +1,8 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import { QueryClient, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { Suspense } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -13,16 +14,11 @@ const mocks = vi.hoisted(() => ({
   getApp: vi.fn(),
   pathname: '/app/app-1/workflow',
   usePathname: vi.fn(),
-  redirect: vi.fn((): never => {
-    // oxlint-disable-next-line typescript/only-throw-error -- Mocked redirect throws a pending Promise so Suspense absorbs it without hitting an error boundary.
-    throw new Promise(() => {})
-  }),
 }))
 
 vi.mock('@/next/navigation', () => ({
   usePathname: () => mocks.usePathname(),
   useParams: () => ({ appId: 'app-1' }),
-  redirect: mocks.redirect,
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -104,7 +100,6 @@ describe('AppDetailLayout (SPA)', () => {
 
     expect(await screen.findByText('Demo App child')).toBeInTheDocument()
     expect(screen.getByText('Sidebar: Demo App')).toBeInTheDocument()
-    expect(mocks.redirect).not.toHaveBeenCalled()
     expect(mocks.getApp).toHaveBeenCalledTimes(1)
   })
 
@@ -112,9 +107,19 @@ describe('AppDetailLayout (SPA)', () => {
     mocks.getApp.mockRejectedValue(createHttpError(new Response(null, { status: 404 })))
 
     renderWithConsoleQuery(
-      <AppDetailLayout>
-        <div>App page content</div>
-      </AppDetailLayout>,
+      <MemoryRouter initialEntries={['/app/app-1/workflow']}>
+        <Routes>
+          <Route path="/apps" element={<div>Studio list</div>} />
+          <Route
+            path="/app/:appId/workflow"
+            element={
+              <AppDetailLayout>
+                <div>App page content</div>
+              </AppDetailLayout>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
       {
         queryClient: createClientQueryClient(),
         currentWorkspace: { id: 'workspace-1' },
@@ -124,9 +129,7 @@ describe('AppDetailLayout (SPA)', () => {
       },
     )
 
-    await waitFor(() => {
-      expect(mocks.redirect).toHaveBeenCalledWith('/apps')
-    })
+    expect(await screen.findByText('Studio list')).toBeInTheDocument()
     expect(screen.queryByText('App page content')).not.toBeInTheDocument()
   })
 })

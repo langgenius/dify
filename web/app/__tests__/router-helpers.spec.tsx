@@ -1,10 +1,10 @@
 import type { RouteHandle } from '@/next/navigation'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router'
+import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react-router'
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import Link from '@/next/link'
-import { redirect, useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
@@ -13,12 +13,12 @@ import {
   CanonicalPathGuard,
   ConsoleErrorBoundary,
   RootErrorBoundary,
-  RoutePageAdapter,
+  RoutePage,
 } from '../router-helpers'
 
-describe('RoutePageAdapter & Console detailSidebar routing', () => {
-  it('remounts synchronous and asynchronous page subtrees when route params change, but preserves state on query changes', async () => {
-    function SyncDocumentPage() {
+describe('RoutePage & Console detailSidebar routing', () => {
+  it('remounts the page when route params change, but preserves state on query changes', async () => {
+    function DocumentPage() {
       const { documentId } = useParams<{ documentId: string }>()
       const searchParams = useSearchParams()
       const [chunkFilter, setChunkFilter] = useState(`initial-${documentId}`)
@@ -35,40 +35,11 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
       )
     }
 
-    function AsyncInnerWidget({ initialDocId }: { initialDocId: string }) {
-      const [localState, setLocalState] = useState(`async-${initialDocId}`)
-      return (
-        <div>
-          <span data-testid="async-state">{localState}</span>
-          <button type="button" onClick={() => setLocalState('dirty-async')}>
-            DirtyAsync
-          </button>
-        </div>
-      )
-    }
-
-    async function AsyncDocumentPage({
-      params,
-    }: {
-      params?: Promise<Record<string, string | undefined>>
-    }) {
-      const resolved = (await params) ?? {}
-      return <AsyncInnerWidget initialDocId={resolved.documentId ?? ''} />
-    }
-
     const router = createMemoryRouter(
       [
         {
           path: '/datasets/:datasetId/documents/:documentId',
-          element: <RoutePageAdapter component={SyncDocumentPage} />,
-        },
-        {
-          path: '/async-docs/:documentId',
-          element: (
-            <RoutePageAdapter
-              component={AsyncDocumentPage as Parameters<typeof RoutePageAdapter>[0]['component']}
-            />
-          ),
+          element: <RoutePage component={DocumentPage} />,
         },
       ],
       { initialEntries: ['/datasets/ds-1/documents/doc-1?page=1'] },
@@ -97,25 +68,6 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
     })
     expect(screen.getByTestId('doc-id')).toHaveTextContent('doc-2')
     expect(screen.getByTestId('filter-state')).toHaveTextContent('initial-doc-2')
-
-    // Asynchronous page subtree also remounts across route parameter changes.
-    await act(async () => {
-      await router.navigate('/async-docs/doc-a')
-    })
-    await waitFor(() => {
-      expect(screen.getByTestId('async-state')).toHaveTextContent('async-doc-a')
-    })
-    await act(async () => {
-      screen.getByRole('button', { name: 'DirtyAsync' }).click()
-    })
-    expect(screen.getByTestId('async-state')).toHaveTextContent('dirty-async')
-
-    await act(async () => {
-      await router.navigate('/async-docs/doc-b')
-    })
-    await waitFor(() => {
-      expect(screen.getByTestId('async-state')).toHaveTextContent('async-doc-b')
-    })
   })
 
   it('registers AgentDetailSidebarSlot for all /agents/:agentId/* sections including access-config', async () => {
@@ -249,7 +201,7 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
     expect(router.state.location.hash).toBe('#plans')
   })
 
-  it('preserves logical routes matching the configured basename across Link, router.push, and redirect()', async () => {
+  it('preserves logical routes matching the configured basename across Link, router.push, and Navigate', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     document.documentElement.dataset.basePath = '/datasets'
     try {
@@ -266,8 +218,8 @@ describe('RoutePageAdapter & Console detailSidebar routing', () => {
         )
       }
 
-      function RedirectToDatasets(): never {
-        redirect('/datasets')
+      function RedirectToDatasets() {
+        return <Navigate to="/datasets" replace />
       }
 
       const router = createMemoryRouter(

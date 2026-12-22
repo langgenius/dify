@@ -6,7 +6,6 @@ import {
   useLocation,
   useNavigate,
   useParams as useReactRouterParams,
-  useRevalidator,
 } from 'react-router'
 import { env } from '@/env'
 import {
@@ -19,13 +18,12 @@ import {
 import {
   NotFoundError,
   ReadonlyURLSearchParams,
-  RedirectError,
   StandaloneRouterContext,
   TestNavigationContext,
 } from './navigation-context'
 
 export type { AppRouterInstance }
-export { isNotFoundError, isRedirectError, ReadonlyURLSearchParams } from './navigation-context'
+export { isNotFoundError, ReadonlyURLSearchParams } from './navigation-context'
 
 export type RouteHandle = {
   routeGroup?: string
@@ -40,12 +38,10 @@ export type RouteHandle = {
 }
 
 let historyRevision = 0
-let refreshRevision = 0
 let syncedRouterKey: string | null = null
 let syncedRouterRevision = 0
 const patchedHistories = new WeakSet<History>()
 const historyListeners = new Set<() => void>()
-const refreshListeners = new Set<() => void>()
 
 function getReactRouterStateKey(state: unknown): string | null {
   if (
@@ -64,26 +60,6 @@ function getReactRouterStateKey(state: unknown): string | null {
 function notifyHistoryListeners() {
   historyRevision += 1
   for (const listener of historyListeners) listener()
-}
-
-function notifyRefreshListeners() {
-  refreshRevision += 1
-  for (const listener of refreshListeners) listener()
-}
-
-function subscribeRefresh(listener: () => void): () => void {
-  refreshListeners.add(listener)
-  return () => {
-    refreshListeners.delete(listener)
-  }
-}
-
-function getRefreshRevision(): number {
-  return refreshRevision
-}
-
-export function useRouterRefreshRevision(): number {
-  return useSyncExternalStore(subscribeRefresh, getRefreshRevision, getServerHistoryRevision)
 }
 
 function ensureHistoryPatched() {
@@ -190,13 +166,6 @@ function createFallbackRouter(
       }
       if (typeof window !== 'undefined') window.history.forward()
     },
-    refresh: () => {
-      if (standaloneRouter?.refresh) {
-        standaloneRouter.refresh()
-        return
-      }
-      if (canNavigateDocument) window.location.reload()
-    },
     prefetch: (href) => {
       standaloneRouter?.prefetch?.(href)
     },
@@ -205,7 +174,6 @@ function createFallbackRouter(
 
 function useActiveRouterHooks(): AppRouterInstance {
   const navigate = useNavigate()
-  const revalidator = useRevalidator()
 
   return useMemo<AppRouterInstance>(
     () => ({
@@ -234,13 +202,9 @@ function useActiveRouterHooks(): AppRouterInstance {
       forward: () => {
         void navigate(1)
       },
-      refresh: () => {
-        notifyRefreshListeners()
-        void revalidator.revalidate()
-      },
       prefetch: () => {},
     }),
-    [navigate, revalidator],
+    [navigate],
   )
 }
 
@@ -352,10 +316,6 @@ export function useSelectedLayoutSegment(): string | null {
     return withoutGroup[2] ?? null
   }
   return withoutGroup[0] ?? null
-}
-
-export function redirect(url: string): never {
-  throw new RedirectError(url)
 }
 
 export function notFound(): never {

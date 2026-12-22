@@ -705,11 +705,6 @@
       "count": 1
     }
   },
-  "web/app/components/auth-shell/header.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/base/agent-log-modal/iteration.tsx": {
     "react/no-array-index-key": {
       "count": 1

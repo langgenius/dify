@@ -2,13 +2,11 @@ import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import { Component, Suspense } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import Layout from '../layout'
 
 const mocks = vi.hoisted(() => ({
   getFeatures: vi.fn(),
-  redirect: vi.fn((_href: string) => {
-    throw new Error('NEXT_REDIRECT')
-  }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -21,10 +19,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/next/navigation', () => ({
-  redirect: (href: string) => mocks.redirect(href),
-}))
 
 class TestErrorBoundary extends Component<
   { onError: (error: unknown) => void; children: ReactNode },
@@ -58,7 +52,12 @@ function renderLayout(children: ReactNode, onError = (_error: unknown) => {}) {
     <QueryClientProvider client={queryClient}>
       <TestErrorBoundary onError={onError}>
         <Suspense fallback={<div>Loading features</div>}>
-          <Layout>{children}</Layout>
+          <MemoryRouter initialEntries={['/datasets/new/create']}>
+            <Routes>
+              <Route path="/datasets" element={<div>Datasets list</div>} />
+              <Route path="/datasets/new/create" element={<Layout>{children}</Layout>} />
+            </Routes>
+          </MemoryRouter>
         </Suspense>
       </TestErrorBoundary>
     </QueryClientProvider>,
@@ -76,24 +75,14 @@ describe('NewKnowledgeLayout', () => {
 
     expect(await screen.findByText('New knowledge content')).toBeInTheDocument()
     expect(mocks.getFeatures).toHaveBeenCalledOnce()
-    expect(mocks.redirect).not.toHaveBeenCalled()
   })
 
   it('redirects to datasets when KnowledgeFS is disabled', async () => {
-    const onError = vi.fn()
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     mocks.getFeatures.mockResolvedValue({ enable_knowledge_fs: false })
+    renderLayout(<div>New knowledge content</div>)
 
-    try {
-      renderLayout(<div>New knowledge content</div>, onError)
-
-      await waitFor(() => {
-        expect(mocks.redirect).toHaveBeenCalledWith('/datasets')
-        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'NEXT_REDIRECT' }))
-      })
-    } finally {
-      consoleErrorSpy.mockRestore()
-    }
+    expect(await screen.findByText('Datasets list')).toBeInTheDocument()
+    expect(screen.queryByText('New knowledge content')).not.toBeInTheDocument()
   })
 
   it('preserves KnowledgeFS availability failures', async () => {
@@ -108,7 +97,6 @@ describe('NewKnowledgeLayout', () => {
       await waitFor(() => {
         expect(onError).toHaveBeenCalledWith(error)
       })
-      expect(mocks.redirect).not.toHaveBeenCalled()
     } finally {
       consoleErrorSpy.mockRestore()
     }

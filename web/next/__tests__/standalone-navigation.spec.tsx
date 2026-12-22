@@ -6,7 +6,6 @@ import { Suspense, use, useEffect, useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { standaloneMarketplaceClient } from '@/app/components/plugins/marketplace/standalone/client'
-import { RoutePageAdapter } from '@/app/router-helpers'
 import Link from '../link'
 import { usePathname, useRouter, useSearchParams } from '../navigation'
 
@@ -128,42 +127,11 @@ describe('standalone navigation outside React Router', () => {
     }
   })
 
-  it('caches async route page promises above Suspense without re-invoking on suspend', async () => {
-    let resolvePage!: (node: React.ReactNode) => void
-    const onInvoke = vi.fn()
-    async function AsyncPage() {
-      onInvoke()
-      return await new Promise<React.ReactNode>((resolve) => {
-        resolvePage = resolve
-      })
-    }
-
-    const router = createBrowserRouter([
-      {
-        path: '*',
-        element: <RoutePageAdapter component={AsyncPage} />,
-      },
-    ])
-
-    await act(async () => {
-      render(<RouterProvider router={router} />)
-    })
-    expect(onInvoke).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      resolvePage(<div>Installed Ready</div>)
-    })
-
-    expect(screen.getByText('Installed Ready')).toBeInTheDocument()
-    expect(onInvoke).toHaveBeenCalledTimes(1)
-  })
-
-  it('preserves query parameters immediately on router.replace redirects and refreshes async routes on router.refresh()', async () => {
+  it('preserves query parameters immediately on router.replace redirects', async () => {
     const originalHref = window.location.href
     window.history.replaceState(null, '', '/app/wf-1/workflow')
 
     let capturedRedirectOnFirstSigninRender: string | null = 'unset'
-    let renderCount = 0
 
     function ProtectedEntry() {
       const router = useRouter()
@@ -179,23 +147,12 @@ describe('standalone navigation outside React Router', () => {
 
     function SignInDestination() {
       const searchParams = useSearchParams()
-      const router = useRouter()
       if (capturedRedirectOnFirstSigninRender === 'unset') {
         capturedRedirectOnFirstSigninRender = searchParams.get('redirect_url')
       }
       return (
-        <div>
-          <span data-testid="redirect-param">{searchParams.get('redirect_url') ?? 'missing'}</span>
-          <button type="button" onClick={() => router.refresh()}>
-            Refresh Route
-          </button>
-        </div>
+        <span data-testid="redirect-param">{searchParams.get('redirect_url') ?? 'missing'}</span>
       )
-    }
-
-    async function AsyncTemplatesBanner() {
-      renderCount += 1
-      return <div data-testid="async-count">count:{renderCount}</div>
     }
 
     const router = createBrowserRouter([
@@ -205,12 +162,7 @@ describe('standalone navigation outside React Router', () => {
       },
       {
         path: '/signin',
-        element: (
-          <>
-            <SignInDestination />
-            <RoutePageAdapter component={AsyncTemplatesBanner} />
-          </>
-        ),
+        element: <SignInDestination />,
       },
     ])
 
@@ -223,17 +175,6 @@ describe('standalone navigation outside React Router', () => {
 
       expect(screen.getByTestId('redirect-param')).toHaveTextContent('/app/wf-1/workflow')
       expect(capturedRedirectOnFirstSigninRender).toBe('/app/wf-1/workflow')
-      await waitFor(() => {
-        expect(screen.getByTestId('async-count')).toHaveTextContent('count:1')
-      })
-
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Refresh Route' }))
-        await Promise.resolve()
-      })
-      await waitFor(() => {
-        expect(screen.getByTestId('async-count')).toHaveTextContent('count:2')
-      })
     } finally {
       window.history.replaceState(null, '', originalHref)
     }

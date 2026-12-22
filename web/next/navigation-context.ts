@@ -7,7 +7,6 @@ export type NavigateOptions = {
 export type AppRouterInstance = {
   back: () => void
   forward: () => void
-  refresh: () => void
   push: (href: string, options?: NavigateOptions) => void
   replace: (href: string, options?: NavigateOptions) => void
   prefetch: (href: string) => void
@@ -44,25 +43,11 @@ export type TestNavigationContextValue = {
 export const TestNavigationContext = createContext<TestNavigationContextValue | null>(null)
 export const StandaloneRouterContext = createContext<Partial<AppRouterInstance> | null>(null)
 
-export class RedirectError extends Error {
-  readonly destination: string
-
-  constructor(destination: string) {
-    super(`NEXT_REDIRECT:${destination}`)
-    this.name = 'RedirectError'
-    this.destination = destination
-  }
-}
-
 export class NotFoundError extends Error {
   constructor() {
     super('NEXT_NOT_FOUND')
     this.name = 'NotFoundError'
   }
-}
-
-export function isRedirectError(error: unknown): error is RedirectError {
-  return error instanceof RedirectError
 }
 
 export function isNotFoundError(error: unknown): error is NotFoundError {

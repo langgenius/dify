@@ -4,11 +4,11 @@ import type { Metadata } from '@/next'
 import { getIntegrationRouteTargetBySlug } from '@/app/components/integrations/routes'
 import { getLocaleOnServer, getTranslation } from '@/i18n/server'
 
-type IntegrationsRouteLayoutProps = PropsWithChildren<{
+type IntegrationsMetadataProps = {
   params: Promise<{
     slug?: string[]
   }>
-}>
+}
 
 const getIntegrationSectionTitle = async (section: IntegrationSection) => {
   const locale = await getLocaleOnServer()
@@ -39,9 +39,7 @@ const getIntegrationSectionTitle = async (section: IntegrationSection) => {
   return t(($) => $['settings.customEndpoint'], { ns: 'navigation' })
 }
 
-export async function generateMetadata({
-  params,
-}: IntegrationsRouteLayoutProps): Promise<Metadata> {
+export async function generateMetadata({ params }: IntegrationsMetadataProps): Promise<Metadata> {
   const { slug } = await params
   const target = getIntegrationRouteTargetBySlug(slug)
   const locale = await getLocaleOnServer()
@@ -53,6 +51,6 @@ export async function generateMetadata({
   return { title: `${await getIntegrationSectionTitle(target.section)} · ${integrationsTitle}` }
 }
 
-export default function IntegrationsRouteLayout({ children }: IntegrationsRouteLayoutProps) {
+export default function IntegrationsRouteLayout({ children }: PropsWithChildren) {
   return children
 }
