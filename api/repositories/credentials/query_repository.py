@@ -16,16 +16,18 @@ from models.provider import ProviderCredential, ProviderModelCredential
 from models.provider_ids import ModelProviderID
 from models.tools import BuiltinToolProvider
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
+from services.credentials.model_credentials import configured_provider_names
 from services.credentials.query import (
     CredentialQuery,
     DatasourceCredentialListItem,
+    DatasourceCredentialMetadata,
     ModelCredentialRecord,
     ToolCredentialMetadata,
     ToolCredentialRecord,
     ToolCredentialSnapshot,
+    ToolRuntimeCredential,
     TriggerSubscriptionRecord,
 )
-from services.credentials.tool_runtime import ToolRuntimeCredential
 
 
 def apply_credential_visibility_filter_for_actor(
@@ -87,6 +89,11 @@ class CredentialQueryRepository(CredentialQuery):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    @staticmethod
+    def _model_provider_names(provider: str) -> tuple[str, ...]:
+        """Resolve shorthand before applying the same owner scope as trusted runtime reads."""
+        return configured_provider_names(provider if "/" in provider else str(ModelProviderID(provider)))
+
     def model_credentials_visible(
         self,
         *,
@@ -96,10 +103,7 @@ class CredentialQueryRepository(CredentialQuery):
         provider_credential_ids: Sequence[str],
         model_credential_ids: Sequence[str],
     ) -> bool:
-        names = {provider}
-        provider_id = ModelProviderID(provider)
-        if provider_id.is_langgenius():
-            names.add(provider_id.provider_name if "/" in provider else str(provider_id))
+        names = self._model_provider_names(provider)
         provider_ids = set(provider_credential_ids)
         query = select(ProviderCredential.id).where(
             ProviderCredential.tenant_id == workspace_id,
@@ -207,6 +211,18 @@ class CredentialQueryRepository(CredentialQuery):
             row = session.execute(query).first()
             return ToolCredentialMetadata(id=row[0], provider=row[1]) if row is not None else None
 
+    def get_model_credential_config(
+        self, *, workspace_id: str, providers: tuple[str, ...], credential_id: str
+    ) -> str | None:
+        """Read only the exact trusted provider credential ciphertext. Missing or out-of-scope rows yield None."""
+        query = select(ProviderCredential.encrypted_config).where(
+            ProviderCredential.tenant_id == workspace_id,
+            ProviderCredential.provider_name.in_(providers),
+            ProviderCredential.id == credential_id,
+        )
+        with self._session_factory() as session:
+            return session.scalar(query)
+
     def get_tool_credential(
         self, *, workspace_id: str, providers: tuple[str, ...], credential_id: str | None
     ) -> ToolRuntimeCredential | None:
@@ -294,10 +310,7 @@ class CredentialQueryRepository(CredentialQuery):
 
     @override
     def list_models(self, *, workspace_id: str, provider: str, actor_id: str | None) -> Sequence[ModelCredentialRecord]:
-        names = [provider]
-        provider_id = ModelProviderID(provider)
-        if provider_id.is_langgenius():
-            names.append(provider_id.provider_name if "/" in provider else str(provider_id))
+        names = self._model_provider_names(provider)
         query = (
             select(ProviderCredential)
             .where(ProviderCredential.tenant_id == workspace_id, ProviderCredential.provider_name.in_(names))
@@ -316,28 +329,54 @@ class CredentialQueryRepository(CredentialQuery):
         with self._session_factory() as session:
             return [ModelCredentialRecord(row.id, row.credential_name) for row in session.scalars(query)]
 
-    @override
-    def list_datasources(
-        self, *, workspace_id: str, provider: str, plugin_id: str, actor_id: str | None
-    ) -> Sequence[DatasourceCredentialListItem]:
+    @staticmethod
+    def _datasource_queries(
+        *, workspace_id: str, provider: str, plugin_id: str, actor_id: str | None
+    ) -> tuple[Select[tuple[DatasourceProvider]], Select[tuple[str]]]:
+        """Build visible rows and the unfiltered default for one owner. None selects workspace grants."""
         owner = (
             DatasourceProvider.tenant_id == workspace_id,
             DatasourceProvider.provider == provider,
             DatasourceProvider.plugin_id == plugin_id,
         )
-        query = select(DatasourceProvider).where(*owner)
-        query = apply_datasource_credential_visibility(query, workspace_id=workspace_id, actor_id=actor_id)
+        visible = apply_datasource_credential_visibility(
+            select(DatasourceProvider).where(*owner), workspace_id=workspace_id, actor_id=actor_id
+        )
+        default = (
+            select(DatasourceProvider.id)
+            .where(*owner)
+            .order_by(DatasourceProvider.is_default.desc(), DatasourceProvider.created_at.asc())
+            .limit(1)
+        )
+        return visible, default
+
+    def list_datasource_metadata(
+        self, *, workspace_id: str, provider: str, plugin_id: str
+    ) -> Sequence[DatasourceCredentialMetadata]:
+        """Return workspace-visible identities without selecting encrypted credentials or promoting hidden defaults."""
+        query, default = self._datasource_queries(
+            workspace_id=workspace_id, provider=provider, plugin_id=plugin_id, actor_id=None
+        )
+        metadata = query.with_only_columns(DatasourceProvider.id, DatasourceProvider.name, DatasourceProvider.auth_type)
+        with self._session_factory() as session:
+            rows = session.execute(metadata).all()
+            default_id = session.scalar(default) if rows else None
+            return [
+                DatasourceCredentialMetadata(id=identity, name=name, type=auth_type, is_default=identity == default_id)
+                for identity, name, auth_type in rows
+            ]
+
+    @override
+    def list_datasources(
+        self, *, workspace_id: str, provider: str, plugin_id: str, actor_id: str | None
+    ) -> Sequence[DatasourceCredentialListItem]:
+        """Load scoped rows for credential management, retaining the native default even when hidden."""
+        query, default = self._datasource_queries(
+            workspace_id=workspace_id, provider=provider, plugin_id=plugin_id, actor_id=actor_id
+        )
         with self._session_factory() as session:
             rows = session.scalars(query).all()
-            if not rows:
-                return []
-            # Preserve the configured default even when that credential is hidden from this actor.
-            default_id = session.scalar(
-                select(DatasourceProvider.id)
-                .where(*owner)
-                .order_by(DatasourceProvider.is_default.desc(), DatasourceProvider.created_at.asc())
-                .limit(1)
-            )
+            default_id = session.scalar(default) if rows else None
             return [
                 DatasourceCredentialListItem(
                     id=row.id,

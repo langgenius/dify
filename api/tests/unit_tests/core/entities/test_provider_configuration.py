@@ -43,7 +43,6 @@ from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
     CredentialFormSchema,
     FieldModelSchema,
-    FormOption,
     FormType,
     ModelCredentialSchema,
     ProviderCredentialSchema,
@@ -266,25 +265,6 @@ def _mock_cache_boundaries() -> Generator[tuple[Mock, Mock]]:
 
 class TestEntitiesProviderConfigurationCases:
     @staticmethod
-    def test_extract_secret_variables_returns_only_secret_inputs() -> None:
-        configuration = _build_provider_configuration()
-        credential_form_schemas = [
-            CredentialFormSchema(
-                variable="api_key",
-                label=I18nObject(en_US="API Key"),
-                type=FormType.SECRET_INPUT,
-            ),
-            CredentialFormSchema(
-                variable="endpoint",
-                label=I18nObject(en_US="Endpoint"),
-                type=FormType.TEXT_INPUT,
-            ),
-        ]
-
-        secret_variables = configuration.extract_secret_variables(credential_form_schemas)
-        assert secret_variables == ["api_key"]
-
-    @staticmethod
     def test_obfuscated_credentials_masks_only_secret_fields() -> None:
         configuration = _build_provider_configuration()
         credential_form_schemas = [
@@ -464,14 +444,6 @@ class TestEntitiesProviderConfigurationCases:
 
         status = configuration.get_system_configuration_status()
         assert status is None
-
-    @staticmethod
-    def test_get_provider_names_supports_legacy_and_full_plugin_id() -> None:
-        configuration = _build_provider_configuration()
-        configuration.provider.provider = "langgenius/openai/openai"
-
-        provider_names = configuration._get_provider_names()
-        assert provider_names == ["langgenius/openai/openai", "openai"]
 
     @staticmethod
     def test_get_model_type_instance_and_schema_delegate_to_factory() -> None:
@@ -1974,77 +1946,6 @@ class TestProviderConfigurationCases:
 
             with pytest.raises(ValueError, match=credential_id):
                 provider_configuration._get_specific_provider_credential(credential_id)
-
-        def test_extract_secret_variables_with_secret_input(
-            self, provider_configuration: ProviderConfiguration
-        ) -> None:
-            """Test extracting secret variables from credential form schemas"""
-            # Arrange
-            credential_form_schemas = [
-                CredentialFormSchema(
-                    variable="api_key",
-                    label=I18nObject(en_US="API Key", zh_Hans="API 密钥"),
-                    type=FormType.SECRET_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="model_name",
-                    label=I18nObject(en_US="Model Name", zh_Hans="模型名称"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="secret_token",
-                    label=I18nObject(en_US="Secret Token", zh_Hans="密钥令牌"),
-                    type=FormType.SECRET_INPUT,
-                    required=False,
-                ),
-            ]
-
-            # Act
-            secret_variables = provider_configuration.extract_secret_variables(credential_form_schemas)
-
-            # Assert
-            assert len(secret_variables) == 2
-            assert "api_key" in secret_variables
-            assert "secret_token" in secret_variables
-            assert "model_name" not in secret_variables
-
-        def test_extract_secret_variables_no_secret_input(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test extracting secret variables when no secret input fields exist"""
-            # Arrange
-            credential_form_schemas = [
-                CredentialFormSchema(
-                    variable="model_name",
-                    label=I18nObject(en_US="Model Name", zh_Hans="模型名称"),
-                    type=FormType.TEXT_INPUT,
-                    required=True,
-                ),
-                CredentialFormSchema(
-                    variable="temperature",
-                    label=I18nObject(en_US="Temperature", zh_Hans="温度"),
-                    type=FormType.SELECT,
-                    required=True,
-                    options=[FormOption(label=I18nObject(en_US="0.1", zh_Hans="0.1"), value="0.1")],
-                ),
-            ]
-
-            # Act
-            secret_variables = provider_configuration.extract_secret_variables(credential_form_schemas)
-
-            # Assert
-            assert len(secret_variables) == 0
-
-        def test_extract_secret_variables_empty_list(self, provider_configuration: ProviderConfiguration) -> None:
-            """Test extracting secret variables from empty credential form schemas"""
-            # Arrange
-            credential_form_schemas = []
-
-            # Act
-            secret_variables = provider_configuration.extract_secret_variables(credential_form_schemas)
-
-            # Assert
-            assert len(secret_variables) == 0
 
         @patch("core.entities.provider_configuration.encrypter")
         def test_obfuscated_credentials_with_secret_variables(

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from domain.plugins.provider_id import normalize_provider_id
 from enums.credentials import CredentialType, PermissionEnum
+from services.plugin.provider_id import normalize_provider_id
 
 
 class DatasourceAuthError(ValueError):

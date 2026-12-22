@@ -9,13 +9,13 @@ from threading import Barrier
 
 import pytest
 
+from services.credentials.query import ToolRuntimeCredential
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.credentials.tool_runtime import (
     RefreshedToolCredential,
     ToolCredentialNotFoundError,
     ToolCredentialRefreshError,
     ToolCredentialService,
-    ToolRuntimeCredential,
 )
 from tests.helpers.unit.credential_refresh import ThreadCredentialRefreshLock
 

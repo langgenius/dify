@@ -50,7 +50,6 @@ class TestModelLoadBalancingService:
             mock_credential_schema.credential_form_schemas = []
 
             # Mock provider configuration methods
-            mock_provider_config.extract_secret_variables.return_value = []
             mock_provider_config.obfuscated_credentials.return_value = {}
             mock_provider_config._get_credential_schema.return_value = mock_credential_schema
 
@@ -324,9 +323,6 @@ class TestModelLoadBalancingService:
 
         # Mock _get_credential_schema method
         mock_provider_config._get_credential_schema.return_value = mock_credential_schema
-
-        # Mock extract_secret_variables method
-        mock_provider_config.extract_secret_variables.return_value = []
 
         # Mock obfuscated_credentials method
         mock_provider_config.obfuscated_credentials.return_value = {}

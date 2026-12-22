@@ -7,10 +7,10 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from constants.end_user_connections import ConnectionCredentialType, OAuthClientSource
-from domain.plugins.provider_id import normalize_tool_provider_id
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.tool.entities import ToolNodeData
 from services.end_user_connections.revision import AuthorizationRequirementSnapshot
+from services.plugin.provider_id import normalize_tool_provider_id
 
 
 class ToolCredentialSource(StrEnum):

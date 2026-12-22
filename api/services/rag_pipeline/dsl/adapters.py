@@ -24,7 +24,6 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.datasource.entities import DatasourceNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
-from domain.plugins.provider_id import InvalidProviderIdError
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
@@ -40,6 +39,7 @@ from services.plugin.dependencies_analysis import (
     MissingProviderError,
     UndeclarablePluginError,
 )
+from services.plugin.provider_id import InvalidProviderIdError
 from services.rag_pipeline.dsl.contracts import (
     DeclaredDependencies,
     DslSourceFetcher,

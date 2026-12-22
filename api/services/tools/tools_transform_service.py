@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from yarl import URL
 
 from configs import dify_config
-from core.helper.provider_cache import ToolProviderCredentialsCache
 from core.mcp.types import Tool as MCPTool
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
 from core.plugin.plugin_service import PluginService
@@ -31,6 +30,7 @@ from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from extensions.ext_database import db
 from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
+from services.credentials.tool_cache import ToolProviderCredentialsCache
 
 logger = logging.getLogger(__name__)
 

@@ -16,6 +16,16 @@ class ModelCredentialRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class DatasourceCredentialMetadata:
+    """Workspace-visible datasource identity without stored credentials."""
+
+    id: str
+    name: str
+    type: str
+    is_default: bool
+
+
+@dataclass(frozen=True, slots=True)
 class DatasourceCredentialListItem:
     id: str
     name: str
@@ -45,6 +55,19 @@ class ToolCredentialMetadata:
 
     id: str
     provider: str
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRuntimeCredential:
+    """Detached provider state; absent ciphertext represents empty credentials."""
+
+    id: str
+    workspace_id: str
+    owner_id: str
+    provider: str
+    credential_type: str
+    encrypted_credentials: str | None
+    expires_at: int
 
 
 @dataclass(frozen=True, slots=True)

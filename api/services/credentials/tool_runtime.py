@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
+from services.credentials.query import ToolRuntimeCredential
 from services.credentials.refresh import (
     CredentialRefreshLock,
     CredentialRefreshUnavailableError,
@@ -13,19 +14,6 @@ from services.credentials.refresh import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class ToolRuntimeCredential:
-    """Detached provider state; absent ciphertext represents empty credentials."""
-
-    id: str
-    workspace_id: str
-    owner_id: str
-    provider: str
-    credential_type: str
-    encrypted_credentials: str | None
-    expires_at: int
 
 
 @dataclass(frozen=True, slots=True)

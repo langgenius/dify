@@ -1,66 +1,40 @@
-from inspect import unwrap
+"""Only the plugin bridge can resolve visible datasource metadata."""
 
-import pytest
+from flask.testing import FlaskClient
+from sqlalchemy.orm import Session
 
-from controllers.inner_api import datasource_credentials as controller
-from controllers.inner_api.datasource_credentials import (
-    InnerDatasourceDefaultCredentialApi,
-    InnerDatasourceDefaultCredentialPayload,
-)
-from services.credentials.query import DatasourceCredentialListItem
-from tests.helpers.unit.credential_query_fakes import CredentialServices, DatasourceCredentialQuery
+from models.oauth import DatasourceProvider
+
+URL = "/inner/api/datasource-credentials/default"
+HEADERS = {"X-Inner-Api-Key": "plugin-key"}
+SCOPE = {"tenant_id": "tenant-1", "provider": "notion", "plugin_id": "org/notion"}
 
 
-def test_resolves_default_datasource_credential_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
-    query = DatasourceCredentialQuery(
-        credentials=[
-            DatasourceCredentialListItem(
-                id="credential-default",
-                name="Workspace default",
-                auth_type="oauth2",
-                encrypted_credentials={"access_token": "must-not-be-returned"},
-                avatar_url=None,
-                is_default=True,
-            )
-        ]
+def test_default_returns_only_metadata(credential_client: FlaskClient, sqlite_session: Session) -> None:
+    row = DatasourceProvider(
+        **SCOPE,
+        name="Workspace default",
+        auth_type="oauth2",
+        encrypted_credentials={"access_token": "must-not-be-returned"},
+        is_default=True,
     )
-    monkeypatch.setattr(
-        controller,
-        "application_services",
-        lambda: CredentialServices(credential_queries=query),
-    )
-    payload = InnerDatasourceDefaultCredentialPayload(
-        tenant_id="tenant-1",
-        plugin_id="langgenius/notion_datasource",
-        provider="notion_datasource",
-    )
+    sqlite_session.add(row)
+    sqlite_session.commit()
 
-    response = unwrap(InnerDatasourceDefaultCredentialApi.post)(InnerDatasourceDefaultCredentialApi(), payload)
+    response = credential_client.post(URL, headers=HEADERS, json=SCOPE)
 
-    assert response == {
-        "credential": {
-            "id": "credential-default",
-            "name": "Workspace default",
-            "type": "oauth2",
-            "is_default": True,
-        }
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "credential": {"id": row.id, "name": "Workspace default", "type": "oauth2", "is_default": True}
     }
-    assert "access_token" not in str(response)
 
 
-def test_returns_a_null_credential_when_no_default_is_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    query = DatasourceCredentialQuery(credentials=[])
-    monkeypatch.setattr(
-        controller,
-        "application_services",
-        lambda: CredentialServices(credential_queries=query),
-    )
-    payload = InnerDatasourceDefaultCredentialPayload(
-        tenant_id="tenant-1",
-        plugin_id="langgenius/notion_datasource",
-        provider="notion_datasource",
-    )
+def test_empty_workspace_returns_null(credential_client: FlaskClient) -> None:
+    response = credential_client.post(URL, headers=HEADERS, json=SCOPE)
+    assert response.status_code == 200
+    assert response.get_json() == {"credential": None}
 
-    response = unwrap(InnerDatasourceDefaultCredentialApi.post)(InnerDatasourceDefaultCredentialApi(), payload)
 
-    assert response == {"credential": None}
+def test_plugin_key_precedes_body_validation(credential_client: FlaskClient) -> None:
+    assert credential_client.post(URL, headers={"X-Inner-Api-Key": "enterprise-key"}, json={}).status_code == 404
+    assert credential_client.post(URL, headers=HEADERS, json={}).status_code == 422

@@ -1,246 +1,140 @@
-"""Unit tests for runtime credential inner API."""
-
-import inspect
-import json
-from unittest.mock import MagicMock, patch
+"""Exercise Enterprise admission, real credential queries, schema adapters and response translation."""
 
 import pytest
-from flask import Flask
-from sqlalchemy.engine import Engine
+from flask.testing import FlaskClient
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import UnprocessableEntity
 
-from controllers.inner_api.runtime_credentials import (
-    EnterpriseRuntimeCredentialsResolve,
-    InnerRuntimeCredentialsResolvePayload,
+from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
+from core.provider_manager import ProviderManager
+from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
+from core.tools.plugin_tool.provider import PluginToolProviderController
+from core.tools.tool_manager import ToolManager
+from extensions.ext_key_provider import key_provider_manager
+from graphon.model_runtime.entities.common_entities import I18nObject
+from graphon.model_runtime.entities.model_entities import ModelType
+from graphon.model_runtime.entities.provider_entities import (
+    ConfigurateMethod,
+    CredentialFormSchema,
+    FormType,
+    ProviderCredentialSchema,
+    ProviderEntity,
 )
-from core.entities.provider_entities import ProviderConfig
-from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
-from models.provider import ProviderCredential
+from models.provider import ProviderCredential, ProviderType
 from models.tools import BuiltinToolProvider
-from tests.helpers.unit.config_override import config_overrides_context
+
+URL = "/inner/api/enterprise/credentials/resolve"
+HEADERS = {"X-Inner-Api-Key": "enterprise-key"}
+MODEL = {"kind": "model", "provider": "langgenius/openai/openai", "credential_id": "model-id"}
+TOOL = {"kind": "tool", "provider": "org/plugin/search", "credential_id": "tool-id"}
 
 
-def test_runtime_credentials_payload_accepts_items() -> None:
-    payload = InnerRuntimeCredentialsResolvePayload.model_validate(
-        {
-            "tenant_id": "tenant-1",
-            "credentials": [
-                {
-                    "credential_id": "credential-1",
-                    "provider": "langgenius/openai/openai",
-                    "kind": "model",
-                }
-            ],
-        }
-    )
-
-    assert payload.tenant_id == "tenant-1"
-    assert payload.credentials[0].provider == "langgenius/openai/openai"
-    assert payload.credentials[0].kind == "model"
+class TenantKeys:
+    def decrypt(self, tenant_id: str, ciphertext: bytes) -> str:
+        assert tenant_id == "workspace"
+        assert ciphertext == b"token"
+        return "decrypted"
 
 
-@patch("controllers.inner_api.runtime_credentials.encrypter.decrypt_token")
-@patch("controllers.inner_api.runtime_credentials.db")
-@patch("controllers.inner_api.runtime_credentials.create_plugin_provider_manager")
-@pytest.mark.parametrize("sqlite_session", [(ProviderCredential,)], indirect=True)
-def test_runtime_model_credentials_resolve_returns_decrypted_values(
-    mock_provider_manager_factory: MagicMock,
-    mock_db: MagicMock,
-    mock_decrypt_token: MagicMock,
-    app: Flask,
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-) -> None:
-    credential_form_schemas: list[CredentialFormSchema] = []
-    provider_configuration = MagicMock()
-    provider_configuration.provider.provider_credential_schema.credential_form_schemas = credential_form_schemas
-    provider_configuration.extract_secret_variables.return_value = ["openai_api_key"]
-    provider_configuration._get_provider_names.return_value = ["langgenius/openai/openai", "openai"]
+@pytest.fixture
+def providers(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Supply real model and tool declarations without plugin daemon or key storage I/O."""
+    loads: list[str] = []
+    label = I18nObject(en_US="API Key")
+    form = CredentialFormSchema(variable="key", label=label, type=FormType.SECRET_INPUT)
 
-    provider_configurations = MagicMock()
-    provider_configurations.get.return_value = provider_configuration
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value = provider_configurations
-    mock_provider_manager_factory.return_value = provider_manager
+    def catalog(_manager: ProviderManager, tenant_id: str) -> ProviderConfigurations:
+        loads.append(tenant_id)
+        configs = ProviderConfigurations(tenant_id=tenant_id)
+        configs[MODEL["provider"]] = ProviderConfiguration(
+            tenant_id=tenant_id,
+            provider=ProviderEntity(
+                provider=MODEL["provider"],
+                label=label,
+                supported_model_types=[ModelType.LLM],
+                configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+                provider_credential_schema=ProviderCredentialSchema(credential_form_schemas=[form]),
+            ),
+            preferred_provider_type=ProviderType.CUSTOM,
+            using_provider_type=ProviderType.CUSTOM,
+            system_configuration=SystemConfiguration(enabled=False),
+            custom_configuration=CustomConfiguration(provider=None, models=[]),
+            model_settings=[],
+        )
+        return configs
 
-    credential = ProviderCredential(
-        tenant_id="tenant-1",
-        provider_name="langgenius/openai/openai",
-        credential_name="OpenAI",
-        encrypted_config='{"openai_api_key":"encrypted","api_base":"https://api.openai.com/v1"}',
-    )
-    credential.id = "credential-1"
-    sqlite_session.add(credential)
-    sqlite_session.commit()
-    mock_db.engine = sqlite_engine
-    mock_decrypt_token.return_value = "sk-test"
-
-    handler = EnterpriseRuntimeCredentialsResolve()
-    unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [
+    tool = PluginToolProviderController(
+        entity=ToolProviderEntityWithPlugin.model_validate(
             {
-                "credential_id": "credential-1",
-                "provider": "langgenius/openai/openai",
-                "kind": "model",
+                "identity": {
+                    "author": "org",
+                    "name": "search",
+                    "description": {"en_US": "Search"},
+                    "icon": "icon.svg",
+                    "label": {"en_US": "Search"},
+                },
+                "credentials_schema": [{"name": "key", "type": "secret-input", "label": {"en_US": "API key"}}],
             }
-        ],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
-
-    assert status_code == 200
-    assert body["credentials"][0]["kind"] == "model"
-    assert body["credentials"][0]["values"]["openai_api_key"] == "sk-test"
-    assert body["credentials"][0]["values"]["api_base"] == "https://api.openai.com/v1"
-    mock_decrypt_token.assert_called_once_with(tenant_id="tenant-1", token="encrypted")
-
-
-@patch("controllers.inner_api.runtime_credentials.create_plugin_provider_manager")
-def test_runtime_model_credentials_resolve_rejects_unknown_provider(
-    mock_provider_manager_factory: MagicMock, app: Flask
-) -> None:
-    provider_configurations = MagicMock()
-    provider_configurations.get.return_value = None
-    provider_manager = MagicMock()
-    provider_manager.get_configurations.return_value = provider_configurations
-    mock_provider_manager_factory.return_value = provider_manager
-
-    handler = EnterpriseRuntimeCredentialsResolve()
-    unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [{"credential_id": "credential-1", "provider": "missing", "kind": "model"}],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
-
-    assert status_code == 404
-    assert "provider" in body["message"]
-
-
-@patch("controllers.inner_api.runtime_credentials.create_provider_encrypter")
-@patch("controllers.inner_api.runtime_credentials.db")
-@patch("controllers.inner_api.runtime_credentials.ToolManager")
-@pytest.mark.parametrize("sqlite_session", [(BuiltinToolProvider,)], indirect=True)
-def test_runtime_tool_credentials_resolve_returns_decrypted_values(
-    mock_tool_manager: MagicMock,
-    mock_db: MagicMock,
-    mock_create_encrypter: MagicMock,
-    app: Flask,
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-) -> None:
-    credentials_schema: list[ProviderConfig] = []
-    provider_controller = MagicMock()
-    provider_controller.get_credentials_schema_by_type.return_value = credentials_schema
-    mock_tool_manager.get_builtin_provider.return_value = provider_controller
-
-    builtin_provider = BuiltinToolProvider(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        provider="langgenius/tavily/tavily",
-        name="Tavily",
-        encrypted_credentials=json.dumps({"tavily_api_key": "encrypted"}),
-    )
-    builtin_provider.id = "credential-1"
-    sqlite_session.add(builtin_provider)
-    sqlite_session.commit()
-    mock_db.engine = sqlite_engine
-
-    provider_encrypter = MagicMock()
-    provider_encrypter.decrypt.return_value = {"tavily_api_key": "tvly-secret"}
-    mock_create_encrypter.return_value = (provider_encrypter, MagicMock())
-
-    handler = EnterpriseRuntimeCredentialsResolve()
-    unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [
-            {
-                "credential_id": "credential-1",
-                "provider": "langgenius/tavily/tavily",
-                "kind": "tool",
-            }
-        ],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
-
-    assert status_code == 200
-    assert body["credentials"][0]["kind"] == "tool"
-    assert body["credentials"][0]["provider"] == "langgenius/tavily/tavily"
-    assert body["credentials"][0]["values"]["tavily_api_key"] == "tvly-secret"
-    provider_encrypter.decrypt.assert_called_once_with({"tavily_api_key": "encrypted"})
-
-
-@patch("controllers.inner_api.runtime_credentials.db")
-@patch("controllers.inner_api.runtime_credentials.ToolManager")
-@pytest.mark.parametrize("sqlite_session", [(BuiltinToolProvider,)], indirect=True)
-def test_runtime_tool_credentials_resolve_rejects_unknown_credential(
-    mock_tool_manager: MagicMock,
-    mock_db: MagicMock,
-    app: Flask,
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-) -> None:
-    mock_tool_manager.get_builtin_provider.return_value = MagicMock()
-
-    # The requested id exists for another tenant, proving the resolver does not
-    # expose a credential across workspace boundaries.
-    builtin_provider = BuiltinToolProvider(
-        tenant_id="tenant-2",
-        user_id="user-2",
-        provider="langgenius/tavily/tavily",
-        name="Other workspace Tavily",
-        encrypted_credentials=json.dumps({"tavily_api_key": "encrypted"}),
-    )
-    builtin_provider.id = "missing"
-    sqlite_session.add(builtin_provider)
-    sqlite_session.commit()
-    mock_db.engine = sqlite_engine
-
-    handler = EnterpriseRuntimeCredentialsResolve()
-    unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [{"credential_id": "missing", "provider": "langgenius/tavily/tavily", "kind": "tool"}],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
-
-    assert status_code == 404
-    assert "credential" in body["message"]
-
-
-def test_runtime_credentials_resolve_rejects_unknown_kind(app: Flask) -> None:
-    handler = EnterpriseRuntimeCredentialsResolve()
-    unwrapped = inspect.unwrap(handler.post)
-    payload = {
-        "tenant_id": "tenant-1",
-        "credentials": [{"credential_id": "credential-1", "provider": "x", "kind": "secret"}],
-    }
-    with app.test_request_context(json=payload):
-        body, status_code = unwrapped(handler, InnerRuntimeCredentialsResolvePayload.model_validate(payload))
-
-    assert status_code == 400
-    assert "kind" in body["message"]
-
-
-def test_invalid_body_is_rejected_before_the_handler_runs(app: Flask) -> None:
-    """The tests above unwrap the view, so this is what covers the decorator."""
-    handler = EnterpriseRuntimeCredentialsResolve()
-
-    with (
-        patch("controllers.console.wraps._is_setup_completed", return_value=True),
-        config_overrides_context(INNER_API=True, INNER_API_KEY="inner-api-key"),
-        app.test_request_context(
-            method="POST",
-            json={},
-            headers={"X-Inner-Api-Key": "inner-api-key"},
         ),
-        pytest.raises(UnprocessableEntity),
-    ):
-        handler.post()
+        plugin_id="org/plugin",
+        plugin_unique_identifier="org/plugin:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        tenant_id="workspace",
+    )
+    monkeypatch.setattr(ProviderManager, "get_configurations", catalog)
+    monkeypatch.setattr(ToolManager, "_hardcoded_providers", {TOOL["provider"]: tool})
+    monkeypatch.setattr(key_provider_manager, "_provider", TenantKeys())
+    return loads
+
+
+@pytest.mark.parametrize("items", [[], [TOOL], [TOOL, MODEL, TOOL, MODEL]])
+def test_resolves_in_order_with_one_lazy_catalog(
+    credential_client: FlaskClient, providers: list[str], sqlite_session: Session, items: list[dict[str, str]]
+) -> None:
+    config = '{"key":"dG9rZW4=", "url":"unchanged"}'
+    model = ProviderCredential(
+        tenant_id="workspace", provider_name="openai", credential_name="OpenAI", encrypted_config=config
+    )
+    model.id = MODEL["credential_id"]
+    tool = BuiltinToolProvider(
+        tenant_id="workspace", user_id="owner", provider=TOOL["provider"], name="Search", encrypted_credentials=config
+    )
+    tool.id = TOOL["credential_id"]
+    sqlite_session.add_all([model, tool])
+    sqlite_session.commit()
+
+    response = credential_client.post(URL, headers=HEADERS, json={"tenant_id": "workspace", "credentials": items})
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "credentials": [{**item, "values": {"key": "decrypted", "url": "unchanged"}} for item in items]
+    }
+    assert providers == (["workspace"] if MODEL in items else [])
+
+
+@pytest.mark.parametrize(
+    ("item", "status", "message"),
+    [
+        ({**MODEL, "kind": "secret"}, 400, "unsupported credential kind 'secret'"),
+        ({**MODEL, "provider": "missing"}, 404, "provider 'missing' not found"),
+        ({**MODEL, "provider": "bad name"}, 404, "provider 'bad name' not found"),
+        ({**MODEL, "provider": ""}, 404, "provider '' not found"),
+        (MODEL, 404, "credential 'model-id' not found"),
+        (TOOL, 404, "credential 'tool-id' not found"),
+    ],
+)
+def test_first_failure_preserves_status_and_message(
+    credential_client: FlaskClient, providers: list[str], item: dict[str, str], status: int, message: str
+) -> None:
+    response = credential_client.post(
+        URL, headers=HEADERS, json={"tenant_id": "workspace", "credentials": [item, MODEL]}
+    )
+    assert response.status_code == status
+    assert response.get_json() == {"message": message}
+    assert providers == (["workspace"] if item["kind"] == "model" else [])
+
+
+def test_enterprise_key_precedes_payload_validation(credential_client: FlaskClient) -> None:
+    assert credential_client.post(URL, headers={"X-Inner-Api-Key": "plugin-key"}, json={}).status_code == 401
+    assert credential_client.post(URL, headers=HEADERS, json={}).status_code == 422
+    response = credential_client.post(URL, headers=HEADERS, json={"tenant_id": "workspace"})
+    assert response.get_json() == {"credentials": []}

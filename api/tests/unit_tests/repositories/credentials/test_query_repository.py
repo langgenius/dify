@@ -111,6 +111,7 @@ def test_model_aliases_preserve_visibility_and_tenant_scope(
     assert [record.name for record in records] == ["shared", "legacy", "mine", "team"]
     internal = repository.list_models(workspace_id=tenant, provider=provider, actor_id=None)
     assert {record.id for record in internal} == {row.id for row in rows}
+    assert not repository.list_models(workspace_id=tenant, provider="langgenius/other/openai", actor_id=actor)
 
 
 def test_datasource_hidden_default_and_complete_owner_scope(
@@ -588,6 +589,13 @@ def test_builder_actual_model_credential_id_cannot_borrow_visible_alternate(
     assert not repository.model_credentials_visible(
         workspace_id=tenant,
         actor_id=actor,
+        provider="langgenius/other/openai",
+        provider_credential_ids=[visible.id],
+        model_credential_ids=[],
+    )
+    assert not repository.model_credentials_visible(
+        workspace_id=tenant,
+        actor_id=actor,
         provider="openai",
         provider_credential_ids=[hidden.id],
         model_credential_ids=[],
@@ -770,3 +778,73 @@ def test_refresh_preserves_concurrent_changes(
     assert not runtime_repository.update_tool_credential_if_unchanged(
         record=replace(record, workspace_id="foreign"), encrypted_credentials="refresh", expires_at=500
     )
+
+
+def test_trusted_model_config_needs_exact_workspace_provider_and_id(
+    sqlite_session: Session, repository: CredentialQueryRepository
+) -> None:
+    row = ProviderCredential(
+        tenant_id="workspace",
+        provider_name="openai",
+        credential_name="private",
+        encrypted_config="ciphertext",
+        user_id="owner",
+        visibility=PermissionEnum.ONLY_ME,
+    )
+    sqlite_session.add(row)
+    sqlite_session.commit()
+    providers = ("langgenius/openai/openai", "openai")
+    read = repository.get_model_credential_config
+    assert read(workspace_id="workspace", providers=providers, credential_id=row.id) == "ciphertext"
+    assert read(workspace_id="other", providers=providers, credential_id=row.id) is None
+    assert read(workspace_id="workspace", providers=("vendor/ai/openai",), credential_id=row.id) is None
+    assert read(workspace_id="workspace", providers=providers, credential_id="") is None
+
+
+def test_trusted_tool_id_never_falls_back_to_default_or_another_workspace(
+    runtime_repository: CredentialQueryRepository,
+) -> None:
+    read = runtime_repository.get_tool_credential
+    assert read(workspace_id="workspace", providers=("provider",), credential_id="") is None
+    assert read(workspace_id="other", providers=("provider",), credential_id="oldest") is None
+    assert read(workspace_id="workspace", providers=("other",), credential_id="oldest") is None
+
+
+def test_metadata_omits_secrets_and_preserves_hidden_workspace_default(
+    sqlite_session: Session, repository: CredentialQueryRepository, sqlite_engine: Engine
+) -> None:
+    from sqlalchemy import event
+
+    scope = {"tenant_id": "workspace", "plugin_id": "plugin", "provider": "notion"}
+    visible = DatasourceProvider(**scope, name="visible", auth_type="oauth2", encrypted_credentials={"key": "secret"})
+    hidden = DatasourceProvider(
+        **scope,
+        name="hidden",
+        auth_type="oauth2",
+        encrypted_credentials={},
+        user_id="owner",
+        visibility=PermissionEnum.ONLY_ME,
+        is_default=True,
+    )
+    sqlite_session.add_all([visible, hidden])
+    sqlite_session.commit()
+    statements: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        statements.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", capture)
+    try:
+        [item] = repository.list_datasource_metadata(workspace_id="workspace", plugin_id="plugin", provider="notion")
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", capture)
+    assert statements
+    assert all("encrypted_credentials" not in statement for statement in statements)
+    assert item.id == visible.id
+    assert item.is_default is False
+    for workspace, plugin, provider in [
+        ("other", "plugin", "notion"),
+        ("workspace", "other", "notion"),
+        ("workspace", "plugin", "other"),
+    ]:
+        assert not repository.list_datasource_metadata(workspace_id=workspace, plugin_id=plugin, provider=provider)

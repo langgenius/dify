@@ -6,9 +6,9 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from domain.plugins.provider_id import normalize_tool_provider_id
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.tool.entities import ToolProviderType
+from services.plugin.provider_id import normalize_tool_provider_id
 from services.workflow.tool_credentials import ToolCredentialConfig, ToolNodeSpec
 
 

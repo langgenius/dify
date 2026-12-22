@@ -31,6 +31,7 @@ from graphon.model_runtime.model_providers.model_provider_factory import ModelPr
 from libs.datetime_utils import naive_utc_now
 from models.enums import CredentialSourceType
 from models.provider import LoadBalancingModelConfig, ProviderCredential, ProviderModelCredential
+from services.credentials.model_credentials import secret_variables
 
 logger = logging.getLogger(__name__)
 
@@ -317,9 +318,7 @@ class ModelLoadBalancingService:
             credentials = _decode_encrypted_config(load_balancing_config.encrypted_config)
 
             # Get provider credential secret variables
-            credential_secret_variables = provider_configuration.extract_secret_variables(
-                credential_schemas.credential_form_schemas
-            )
+            credential_secret_variables = secret_variables(credential_schemas.credential_form_schemas)
 
             # decrypt secret strings; switch booleans are not tokens
             for variable in credential_secret_variables:
@@ -747,9 +746,7 @@ class ModelLoadBalancingService:
         credential_schemas = self._get_credential_schema(provider_configuration)
 
         # Get provider credential secret variables
-        provider_credential_secret_variables = provider_configuration.extract_secret_variables(
-            credential_schemas.credential_form_schemas
-        )
+        provider_credential_secret_variables = secret_variables(credential_schemas.credential_form_schemas)
 
         credentials = LoadBalancingCredentials.model_validate(dict(credentials.root))
 
