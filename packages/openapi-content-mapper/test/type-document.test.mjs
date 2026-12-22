@@ -115,7 +115,7 @@ api.pets.get({query:{limit:'1'}});
     )
     const result = spawnSync(
       process.execPath,
-      [join(root, 'node_modules/typescript/bin/tsc'), '-p', dir],
+      [join(root, '../../node_modules/tsrs/bin/tsrs'), '-p', dir],
       {
         encoding: 'utf8',
         timeout: 30000,

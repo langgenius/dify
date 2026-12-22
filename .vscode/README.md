@@ -23,6 +23,8 @@ If lifecycle scripts were disabled during installation, first run
 example, run `uv sync --project api --frozen` to prepare its local schema exporter,
 then open `packages/openapi-content-mapper/examples/repository/client.ts`. The
 exported OpenAPI content stays in memory; no preparation of a specification file
-is needed. Accept the editor prompt to use the workspace TypeScript 7.1 compiler.
+is needed. Accept the editor prompt to use the workspace compiler, which is the
+tsrs version Vite+ ships. Its `tsdk` directory supports macOS and Linux; on Windows,
+remove `js/ts.tsdk.path` to use the extension's bundled compiler.
 Local `settings.json` remains ignored; the shared template is exercised by the
 Console language-server test.

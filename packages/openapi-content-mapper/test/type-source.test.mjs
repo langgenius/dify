@@ -7,7 +7,7 @@ import { inspectSource, resolveDocument, sourceProject } from '../dist/tooling/s
 import { transformSpec } from '../dist/tooling/transform.js'
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 test('package sources merge with explicit sources and track shared inputs and module additions', (t) => {
   const dir = mkdtempSync(join(import.meta.dirname, '.package-sources-'))

@@ -119,8 +119,8 @@
   "scripts": {
     "build": "vp pack",
     "prepare": "pnpm run build",
-    "type-check": "tsc -p tsconfig.json --noEmit && tsc --runExternalCode --noEmit -p examples/petstore/tsconfig.json",
-    "type-check:contracts": "tsc --runExternalCode --noEmit -p examples/repository/tsconfig.json",
+    "type-check": "tsrs -p tsconfig.json --noEmit && tsrs --runExternalCode --noEmit -p examples/petstore/tsconfig.json",
+    "type-check:contracts": "tsrs --runExternalCode --noEmit -p examples/repository/tsconfig.json",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "demo": "node --import ./dist/tooling/register.js examples/petstore/demo.ts",
     "test:repository": "node --test integration/*.test.mjs",
@@ -144,7 +144,6 @@
     "@dify/contracts": "workspace:*",
     "@tanstack/query-core": "catalog:",
     "@types/node": "catalog:",
-    "typescript": "catalog:ts71",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },

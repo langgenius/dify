@@ -29,7 +29,6 @@
     "concurrently": "catalog:",
     "eslint": "catalog:",
     "knip": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
