@@ -28,7 +28,7 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.node_runtime import build_knowledge_index_files
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
+from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (
     default_system_variables,
@@ -368,62 +368,71 @@ class WorkflowEntry:
         except NotImplementedError:
             variable_mapping = {}
         is_dify_agent = is_dify_agent_node_data(node_config_data)
+        agent_binding_unavailable = False
         if is_dify_agent:
             # Agent Soul lives in its owned snapshot, outside graph node data.
             # Single-step execution must also load references used only by its
             # retrieval filters, which are absent from the task prompt.
-            bundle = WorkflowAgentBindingResolver().resolve(
-                tenant_id=workflow.tenant_id,
-                app_id=workflow.app_id,
-                workflow_id=workflow.id,
-                node_id=node_id,
-            )
-            agent_soul = AgentSoulConfig.model_validate(bundle.snapshot.config_snapshot_dict)
-            selectors = dict.fromkeys(tuple(selector) for selector in variable_mapping.values())
-            selectors.update(
-                dict.fromkeys(
-                    tuple(selector)
-                    for knowledge_set in agent_soul.knowledge.sets
-                    if knowledge_set.metadata_filtering.mode == "manual"
-                    and knowledge_set.metadata_filtering.conditions is not None
-                    for condition in knowledge_set.metadata_filtering.conditions.conditions
-                    if condition.comparison_operator not in ("empty", "not empty")
-                    for selector in template_value_selectors(condition.value)
+            try:
+                bundle = WorkflowAgentBindingResolver().resolve(
+                    tenant_id=workflow.tenant_id,
+                    app_id=workflow.app_id,
+                    workflow_id=workflow.id,
+                    node_id=node_id,
                 )
+            except WorkflowAgentBindingError:
+                # Defer unavailable bindings to AgentV2Node._run_inner so single-step
+                # debug records a failed execution ("Node unavailable") instead of 500.
+                agent_binding_unavailable = True
+                variable_mapping = {}
+            else:
+                agent_soul = AgentSoulConfig.model_validate(bundle.snapshot.config_snapshot_dict)
+                selectors = dict.fromkeys(tuple(selector) for selector in variable_mapping.values())
+                selectors.update(
+                    dict.fromkeys(
+                        tuple(selector)
+                        for knowledge_set in agent_soul.knowledge.sets
+                        if knowledge_set.metadata_filtering.mode == "manual"
+                        and knowledge_set.metadata_filtering.conditions is not None
+                        for condition in knowledge_set.metadata_filtering.conditions.conditions
+                        if condition.comparison_operator not in ("empty", "not empty")
+                        for selector in template_value_selectors(condition.value)
+                    )
+                )
+                variable_mapping = {f"{node_id}.#{'.'.join(selector)}#": list(selector) for selector in selectors}
+                user_inputs = _normalize_dify_agent_debug_inputs(node_id, variable_mapping, user_inputs)
+        if not agent_binding_unavailable:
+            variable_mapping = inject_default_system_variable_mappings(
+                node_id=node_id,
+                node_type=node_type,
+                node_data=node_config_data,
+                variable_mapping=variable_mapping,
             )
-            variable_mapping = {f"{node_id}.#{'.'.join(selector)}#": list(selector) for selector in selectors}
-            user_inputs = _normalize_dify_agent_debug_inputs(node_id, variable_mapping, user_inputs)
-        variable_mapping = inject_default_system_variable_mappings(
-            node_id=node_id,
-            node_type=node_type,
-            node_data=node_config_data,
-            variable_mapping=variable_mapping,
-        )
 
-        # Loading missing variable from draft var here, and set it into
-        # variable_pool.
-        load_into_variable_pool(
-            variable_loader=variable_loader,
-            variable_pool=variable_pool,
-            variable_mapping=variable_mapping,
-            user_inputs=user_inputs,
-        )
-        variable_mapping = load_additional_node_variables(
-            node_config=node_config,
-            graph_config=workflow.graph_dict,
-            variable_mapping=variable_mapping,
-            variable_loader=variable_loader,
-            variable_pool=variable_pool,
-            user_inputs=user_inputs,
-        )
-        if node_type != BuiltinNodeTypes.DATASOURCE:
-            cls.mapping_user_inputs_to_variable_pool(
+            # Loading missing variable from draft var here, and set it into
+            # variable_pool.
+            load_into_variable_pool(
+                variable_loader=variable_loader,
+                variable_pool=variable_pool,
                 variable_mapping=variable_mapping,
                 user_inputs=user_inputs,
-                variable_pool=variable_pool,
-                tenant_id=workflow.tenant_id,
-                preserve_null_inputs=is_dify_agent,
             )
+            variable_mapping = load_additional_node_variables(
+                node_config=node_config,
+                graph_config=workflow.graph_dict,
+                variable_mapping=variable_mapping,
+                variable_loader=variable_loader,
+                variable_pool=variable_pool,
+                user_inputs=user_inputs,
+            )
+            if node_type != BuiltinNodeTypes.DATASOURCE:
+                cls.mapping_user_inputs_to_variable_pool(
+                    variable_mapping=variable_mapping,
+                    user_inputs=user_inputs,
+                    variable_pool=variable_pool,
+                    tenant_id=workflow.tenant_id,
+                    preserve_null_inputs=is_dify_agent,
+                )
 
         # init workflow run state
         node_factory = DifyNodeFactory.from_graph_init_context(

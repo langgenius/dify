@@ -24,6 +24,7 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models.model import App
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.app.console_visibility import find_console_app
 from services.tools.tools_transform_service import ToolTransformService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
 
@@ -91,9 +92,7 @@ class WorkflowToolManageService:
 
         # Serialize conversion with publication, which locks the same App row.
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            app = _session.scalar(
-                select(App).where(App.id == workflow_app_id, App.tenant_id == tenant_id).with_for_update()
-            )
+            app = find_console_app(_session, workspace_id=tenant_id, app_id=workflow_app_id, for_update=True)
             if app is None:
                 raise ValueError(f"App {workflow_app_id} not found")
             workflow = app.workflow_with_session(session=_session)
@@ -189,8 +188,8 @@ class WorkflowToolManageService:
             raise ValueError(f"Tool {workflow_tool_id} not found")
 
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            app = _session.scalar(
-                select(App).where(App.id == workflow_tool_provider.app_id, App.tenant_id == tenant_id).with_for_update()
+            app = find_console_app(
+                _session, workspace_id=tenant_id, app_id=workflow_tool_provider.app_id, for_update=True
             )
             if app is None:
                 raise ValueError(f"App {workflow_tool_provider.app_id} not found")
@@ -301,6 +300,13 @@ class WorkflowToolManageService:
         """
 
         with sessionmaker(db.engine).begin() as _session:
+            provider_app_id = _session.scalar(
+                select(WorkflowToolProvider.app_id)
+                .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id)
+                .limit(1)
+            )
+            if provider_app_id is not None:
+                find_console_app(_session, workspace_id=tenant_id, app_id=provider_app_id, for_update=True)
             _ = _session.execute(
                 delete(WorkflowToolProvider).where(
                     WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == workflow_tool_id

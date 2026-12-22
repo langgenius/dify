@@ -8,7 +8,7 @@ from http import HTTPStatus
 from typing import Final
 
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, Forbidden
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
@@ -23,6 +23,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/workflow-tools"
@@ -33,10 +34,12 @@ _MANAGE: Final = workspace_write_guards(RBACPermission.TOOL_MANAGE, roles=ADMIN_
 
 @contextmanager
 def _workflow_tool_errors() -> Generator[None]:
-    """Every service `ValueError` answers 400; a missing tool is caught earlier
-    by `_require_tool` and answers 404."""
+    """Every service `ValueError` answers 400; quota-disabled Apps answer 403;
+    a missing tool is caught earlier by `_require_tool` and answers 404."""
     try:
         yield
+    except ConsoleResourceQuotaDisabledError as error:
+        raise Forbidden("App unavailable.") from error
     except ValueError as error:
         raise BadRequest(str(error)) from error
 
