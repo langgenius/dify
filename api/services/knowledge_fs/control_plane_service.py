@@ -18,6 +18,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceVisibility,
     KnowledgeFSExternalAccessPolicy,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSExternalAccessResponse,
@@ -25,7 +26,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSPermissionListResponse,
     KnowledgeFSPermissionResponse,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import KnowledgeFSProductService
 from services.knowledge_fs.revocation_commands import (
     KnowledgeFSRevocationCommandPort,

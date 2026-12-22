@@ -175,7 +175,7 @@ export function paginationInvalidTypeContract(page: number, totalPages: number) 
       value={10}
       options={[10, 20, 50]}
       // @ts-expect-error onValueChange cannot narrow 10 | 20 | 50 to a single literal.
-      onValueChange={(nextSize: 10) => void nextSize}
+      onValueChange={(_nextSize: 10) => {}}
     />
   )
 

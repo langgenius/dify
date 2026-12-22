@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type NotionConnectorProps = {
@@ -33,4 +33,4 @@ const NotionConnector = ({ onSetting }: NotionConnectorProps) => {
   )
 }
 
-export default React.memo(NotionConnector)
+export default memo(NotionConnector)

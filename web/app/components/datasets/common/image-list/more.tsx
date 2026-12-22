@@ -1,5 +1,5 @@
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { MouseEvent } from 'react'
+import { memo, useCallback } from 'react'
 
 type MoreProps = {
   count: number
@@ -15,7 +15,7 @@ const More = ({ count, onClick }: MoreProps) => {
   }
 
   const handleClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
+    (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation()
       e.preventDefault()
       onClick?.()
@@ -41,4 +41,4 @@ const More = ({ count, onClick }: MoreProps) => {
   )
 }
 
-export default React.memo(More)
+export default memo(More)

@@ -1,3 +1,4 @@
+import type { ChangeEvent } from 'react'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { PipelineTemplate } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
@@ -12,8 +13,7 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -44,7 +44,7 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
   const [description, setDescription] = useState(pipeline.description)
 
-  const handleAppNameChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAppNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value
     setName(value)
   }, [])
@@ -147,4 +147,4 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
   )
 }
 
-export default React.memo(EditPipelineInfo)
+export default memo(EditPipelineInfo)

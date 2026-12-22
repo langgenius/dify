@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const EmptyFolder = () => {
@@ -13,4 +13,4 @@ const EmptyFolder = () => {
   )
 }
 
-export default React.memo(EmptyFolder)
+export default memo(EmptyFolder)

@@ -12,7 +12,6 @@ import type {
 import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoopLeftLine } from '@remixicon/react'
 import { useCallback, useMemo } from 'react'
 import { LogicalOperator } from '../../types'
 import ConditionItem from './condition-item'
@@ -92,7 +91,7 @@ const ConditionList = ({
             onClick={() => doToggleConditionLogicalOperator(conditionId)}
           >
             {!!logicalOperator && logicalOperator.toUpperCase()}
-            <RiLoopLeftLine className="ms-0.5 size-3" aria-hidden />
+            <span aria-hidden="true" className="ms-0.5 i-ri-loop-left-line size-3" />
           </button>
         </div>
       )}

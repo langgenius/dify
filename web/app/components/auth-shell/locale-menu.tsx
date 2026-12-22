@@ -45,9 +45,7 @@ export default function LocaleMenu<T extends string>({
         >
           <span
             className={
-              compact
-                ? 'i-ri-global-line size-4 shrink-0'
-                : 'me-1 i-heroicons-globe-alt size-5 shrink-0'
+              compact ? 'i-ri-global-line size-4 shrink-0' : 'me-1 i-ri-global-line size-5 shrink-0'
             }
             aria-hidden="true"
           />

@@ -5,7 +5,6 @@ import type {
 } from '@/app/components/workflow/nodes/loop/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ValueType, VarType } from '@/app/components/workflow/types'
@@ -117,7 +116,7 @@ const Item = ({ nodeId, item, handleRemoveLoopVariable, handleUpdateLoopVariable
         size="lg"
         onClick={() => handleRemoveLoopVariable(item.id)}
       >
-        <RiDeleteBinLine aria-hidden="true" className="size-4 text-text-tertiary" />
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4 text-text-tertiary" />
       </IconButton>
     </div>
   )

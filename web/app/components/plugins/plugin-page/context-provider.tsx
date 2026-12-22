@@ -5,6 +5,7 @@ import type { PluginPageSelection, PluginPageTab } from './context'
 import type { FilterState } from './filter-management'
 import { parseAsStringEnum, useQueryState } from 'nuqs'
 import { useMemo, useState } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { useMarketplace } from '@/features/marketplace/client'
 import { PLUGIN_PAGE_TABS_MAP, usePluginPageTabs } from '../hooks'
 import { PLUGIN_TYPE_SEARCH_MAP } from '../marketplace/constants'
@@ -48,7 +49,8 @@ export const PluginPageContextProvider = ({
   const [activeTab, setActiveTab] = useQueryState('tab', parseAsPluginPageTab)
 
   return (
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
         selectedItem,
         setSelectedItem,
@@ -60,6 +62,6 @@ export const PluginPageContextProvider = ({
       }}
     >
       {children}
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }

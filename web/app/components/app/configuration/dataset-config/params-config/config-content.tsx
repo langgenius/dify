@@ -1,7 +1,6 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import type { ModelConfig } from '@/app/components/workflow/types'
 import type { DatasetConfigs } from '@/models/debug'
@@ -26,7 +25,7 @@ import { RerankingModeEnum } from '@/models/datasets'
 import { RETRIEVE_TYPE } from '@/types/app'
 import WeightedScore from './weighted-score'
 
-type Props = Readonly<{
+type Props = {
   datasetConfigs: DatasetConfigs
   onChange: (configs: DatasetConfigs, isRetrievalModeChange?: boolean) => void
   selectedDatasets?: DatasetDetailWithPartialMembersResponse[]
@@ -35,12 +34,12 @@ type Props = Readonly<{
   singleRetrievalModelConfig?: ModelConfig
   onSingleRetrievalModelChange?: ModelParameterModalProps['setModel']
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
-}>
+}
 
 const noopModelChange: ModelParameterModalProps['setModel'] = () => {}
 const noopParamsChange: ModelParameterModalProps['onCompletionParamsChange'] = () => {}
 
-const ConfigContent: FC<Props> = ({
+const ConfigContent = ({
   datasetConfigs,
   onChange,
   isInWorkflow,
@@ -49,7 +48,7 @@ const ConfigContent: FC<Props> = ({
   onSingleRetrievalModelChange = noopModelChange,
   onSingleRetrievalModelParamsChange = noopParamsChange,
   selectedDatasets = [],
-}) => {
+}: Props) => {
   const reasoningLabelId = useId()
   const rerankLabelId = useId()
   const rerankOptionLabelId = useId()

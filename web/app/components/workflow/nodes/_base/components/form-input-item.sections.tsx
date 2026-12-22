@@ -1,11 +1,12 @@
 'use client'
 
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { SelectItem } from './form-input-item.helpers'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   SelectItem as DifySelectItem,
   Select,
+  SelectIcon,
   SelectItemIndicator,
   SelectItemText,
   SelectList,
@@ -13,10 +14,10 @@ import {
   SelectPortal,
   SelectPositioner,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import { RiLoader4Line } from '@remixicon/react'
-import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+import CodeEditor from './editor/code-editor'
 
 type MultiSelectFieldProps = {
   disabled: boolean
@@ -29,13 +30,13 @@ type MultiSelectFieldProps = {
 }
 
 const LoadingIndicator = () => (
-  <RiLoader4Line
-    className="me-1 size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
+  <span
     aria-hidden="true"
+    className="me-1 i-ri-loader-4-line size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
   />
 )
 
-export const MultiSelectField: FC<MultiSelectFieldProps> = ({
+export const MultiSelectField = ({
   disabled,
   isLoading = false,
   items,
@@ -43,15 +44,12 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
   placeholder,
   selectedLabel,
   value,
-}) => {
-  const textClassName = cn(
-    'block truncate text-start system-sm-regular',
-    isLoading
-      ? 'text-components-input-text-placeholder'
-      : value.length > 0
-        ? 'text-components-input-text-filled'
-        : 'text-components-input-text-placeholder',
-  )
+}: MultiSelectFieldProps) => {
+  const textClassName = isLoading
+    ? 'text-components-input-text-placeholder'
+    : value.length > 0
+      ? 'text-components-input-text-filled'
+      : 'text-components-input-text-placeholder'
 
   const renderLabel = () => {
     if (isLoading) return 'Loading…'
@@ -63,10 +61,11 @@ export const MultiSelectField: FC<MultiSelectFieldProps> = ({
     <Select multiple value={value} onValueChange={onChange} disabled={disabled || isLoading}>
       <div className="min-w-0 grow">
         <SelectTrigger aria-label={placeholder || selectedLabel || 'Options'}>
-          <span className={cn('flex min-w-0 items-center', textClassName)}>
+          <SelectValue className={cn('flex items-center', textClassName)}>
             {isLoading && <LoadingIndicator />}
-            {renderLabel()}
-          </span>
+            <span className="min-w-0 truncate">{renderLabel()}</span>
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectPortal>
           <SelectPositioner>
@@ -109,12 +108,12 @@ type JsonEditorFieldProps = {
   value: string
 }
 
-export const JsonEditorField: FC<JsonEditorFieldProps> = ({
+export const JsonEditorField = ({
   onChange,
   placeholder,
   value,
   readOnly,
-}) => {
+}: JsonEditorFieldProps) => {
   return (
     <div className="mt-1 w-full">
       <CodeEditor

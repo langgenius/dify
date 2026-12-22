@@ -1,7 +1,7 @@
+import type { ReactElement, ReactNode } from 'react'
 import type { NotionPage } from '@/models/common'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -41,10 +41,10 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-const render = (ui: React.ReactElement, credential = 'credential-123') => {
+const render = (ui: ReactElement, credential = 'credential-123') => {
   const store = createDataSourceStore()
   store.getState().setCurrentCredentialId(credential)
-  const wrap = (children: React.ReactNode) => (
+  const wrap = (children: ReactNode) => (
     <ContextSelectorProvider
       context={DatasetDetailContext}
       value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-123' }) }}
@@ -53,7 +53,7 @@ const render = (ui: React.ReactElement, credential = 'credential-123') => {
     </ContextSelectorProvider>
   )
   const result = renderWithConsoleQuery(wrap(ui))
-  return { ...result, rerender: (next: React.ReactElement) => result.rerender(wrap(next)) }
+  return { ...result, rerender: (next: ReactElement) => result.rerender(wrap(next)) }
 }
 
 // Test data factory

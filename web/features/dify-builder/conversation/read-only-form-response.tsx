@@ -6,6 +6,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -61,9 +62,8 @@ export const ReadOnlyFormResponse = ({
               >
                 <SelectLabel>{renderText(field.label)}</SelectLabel>
                 <SelectTrigger className="min-w-0">
-                  <SelectValue className="block truncate">
-                    {() => renderText(field.display_value)}
-                  </SelectValue>
+                  <SelectValue>{() => renderText(field.display_value)}</SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {(sourceField?.options ?? []).map((option) => (

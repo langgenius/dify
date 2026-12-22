@@ -69,7 +69,11 @@ it.each(['ltr', 'rtl'] as const)(
             <NuqsProvider>
               <div style={{ marginInline: 'auto', paddingTop: 300, width: 240 }}>
                 <AccountMenu
-                  trigger={({ ariaLabel }) => <button aria-label={ariaLabel}>Account</button>}
+                  trigger={({ ariaLabel }) => (
+                    <button type="button" aria-label={ariaLabel}>
+                      Account
+                    </button>
+                  )}
                 />
               </div>
             </NuqsProvider>

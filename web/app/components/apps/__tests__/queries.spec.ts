@@ -19,6 +19,7 @@ describe('studio apps route queries', () => {
         tagIDs: [],
         sort_by: 'last_modified',
         keywords: '',
+        published: 'all',
       }
 
       expect(parseAppsListUrlQuery()).toEqual(defaults)
@@ -33,9 +34,10 @@ describe('studio apps route queries', () => {
         tagIDs: ['tag-1', 'tag-2'],
         sort_by: 'earliest_created',
         keywords: 'sales',
+        published: 'unpublished',
       }
       const query =
-        'category=workflow&creatorIDs=creator-1;creator-2&tagIDs=tag-1;tag-2&sort_by=earliest_created&keywords=sales'
+        'category=workflow&creatorIDs=creator-1;creator-2&tagIDs=tag-1;tag-2&sort_by=earliest_created&keywords=sales&published=unpublished'
 
       expect(parseAppsListUrlQuery(`?${query}`)).toEqual(expected)
       expect(parseAppsListUrlQuery(query)).toEqual(expected)
@@ -51,6 +53,7 @@ describe('studio apps route queries', () => {
         tagIDs: [],
         sort_by: 'last_modified',
         keywords: '',
+        published: 'all',
       })
     })
   })
@@ -84,15 +87,29 @@ describe('studio apps route queries', () => {
         mode: 'workflow',
       })
     })
+
+    it('maps the publish status filter to the published query field', () => {
+      expect(buildAppListQueryInput(parseAppsListUrlQuery('?published=published'))).toMatchObject({
+        published: true,
+      })
+      expect(buildAppListQueryInput(parseAppsListUrlQuery('?published=unpublished'))).toMatchObject(
+        {
+          published: false,
+        },
+      )
+      expect(buildAppListQueryInput(parseAppsListUrlQuery())).not.toHaveProperty('published')
+      expect(
+        buildAppListQueryInput(parseAppsListUrlQuery('?category=chat&published=unpublished')),
+      ).not.toHaveProperty('published')
+    })
   })
 
   describe('query options parity and pagination', () => {
-    it('produces identical keys for apps.get infinite options regardless of refetchInterval', () => {
+    it('uses the console infinite query key and advances only when another page exists', () => {
       const appListQuery = buildAppListQueryInput(
         parseAppsListUrlQuery('?category=workflow&keywords=sales&tagIDs=tag-1'),
       )
       const baseOptions = appsListInfiniteOptions(appListQuery)
-      const pollingOptions = appsListInfiniteOptions(appListQuery, { refetchInterval: 10000 })
       const directOptions = consoleQuery.apps.get.infiniteOptions({
         input: (pageParam) => ({
           query: {
@@ -105,8 +122,6 @@ describe('studio apps route queries', () => {
       })
 
       expect(baseOptions.queryKey).toEqual(directOptions.queryKey)
-      expect(pollingOptions.queryKey).toEqual(baseOptions.queryKey)
-      expect(pollingOptions.refetchInterval).toBe(10000)
 
       const page1 = zAppPagination.parse({
         data: [],

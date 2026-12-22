@@ -1,5 +1,5 @@
 import type { inferParserType } from 'nuqs'
-import type { SortType } from '@/service/datasets'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import { createParser, parseAsString, throttle, useQueryStates } from 'nuqs'
 import { useCallback, useMemo } from 'react'
 import {

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import type { Ref } from 'react'
+import { createRef, useImperativeHandle, useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { renderWorkflowBrowserComponent as render } from '../__tests__/workflow-browser-test-env'
@@ -10,12 +11,16 @@ const users = [
   { id: 'carol', name: 'Carol', email: 'carol@example.com', avatar_url: '' },
 ]
 
-let setOffset: (offset: number) => void = () => {}
-
-function Draft({ initialOffset = 0 }: { initialOffset?: number }) {
+function Draft({
+  initialOffset = 0,
+  offsetRef,
+}: {
+  initialOffset?: number
+  offsetRef: Ref<(offset: number) => void>
+}) {
   const [value, setValue] = useState('')
   const [offset, setOffsetState] = useState(initialOffset)
-  setOffset = setOffsetState
+  useImperativeHandle(offsetRef, () => setOffsetState, [])
   return (
     <div style={{ width: 320, marginTop: offset }}>
       <MentionInput value={value} onChange={setValue} onSubmit={() => {}} placeholder="Draft" />
@@ -32,7 +37,8 @@ async function renderDraft({
     accountProfile: { id: 'author', name: 'Alice', avatar_url: null },
   })
   seedMentionableUsers(queryClient, users)
-  const screen = await render(<Draft initialOffset={initialOffset} />, {
+  const offsetRef = createRef<(offset: number) => void>()
+  const screen = await render(<Draft initialOffset={initialOffset} offsetRef={offsetRef} />, {
     queryClient,
     resource: { kind: 'app', appId: 'app-1', mode: 'workflow' },
   })
@@ -43,7 +49,7 @@ async function renderDraft({
   }
   const textarea = screen.getByPlaceholder('Draft')
   await textarea.click()
-  return { screen, textarea }
+  return { screen, textarea, setOffset: offsetRef.current! }
 }
 
 it('moves the actions below the text while it wraps and keeps the highlight layer aligned', async () => {
@@ -100,7 +106,7 @@ it('drives the mention list from the textarea and closes it with Escape without 
 
 it('keeps the mention list anchored when the input moves and flips it above near the bottom edge', async () => {
   // Browser-owned: anchored positioning, layout changes and viewport collision.
-  const { screen, textarea } = await renderDraft()
+  const { screen, textarea, setOffset } = await renderDraft()
   await userEvent.keyboard('@')
   const listbox = screen.getByRole('listbox')
   await expect.element(listbox).toBeVisible()
@@ -122,4 +128,34 @@ it('keeps the mention list anchored when the input moves and flips it above near
         textarea.element().getBoundingClientRect().top,
     )
     .toBe(true)
+})
+
+it('reopens the list for the @ query before the caret instead of inserting another @', async () => {
+  // Browser-owned: the caret stays in the textarea while focus moves to the button.
+  const { screen, textarea } = await renderDraft()
+  const mention = screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.mention' })
+  await userEvent.keyboard('hi @Bo')
+  await expect.element(screen.getByRole('listbox')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(mention).toBeEnabled()
+
+  await mention.click()
+  await expect.element(screen.getByRole('option', { name: /Bob/ })).toBeVisible()
+  await expect.element(screen.getByRole('option', { name: /Carol/ })).not.toBeInTheDocument()
+  await expect.element(textarea).toHaveValue('hi @Bo')
+  await expect.element(textarea).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(textarea).toHaveValue('hi @Bob ')
+})
+
+it('inserts an @ at the caret and opens the list when no query precedes it', async () => {
+  const { screen, textarea } = await renderDraft()
+  const mention = screen.getByRole('button', { name: 'workflowAgent.nodes.agent.task.mention' })
+  await userEvent.keyboard('hi {Home}')
+
+  await mention.click()
+  await expect.element(textarea).toHaveValue('@hi ')
+  await expect.element(screen.getByRole('listbox')).toBeVisible()
+  await expect.element(textarea).toHaveFocus()
 })

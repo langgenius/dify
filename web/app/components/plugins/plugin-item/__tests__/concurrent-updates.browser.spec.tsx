@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { setupFakeApi } from '@/test/fake-api'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { act } from '@/test/react-act'
 import { fetchReleases } from '../../install-plugin/hooks'
 import InstallPluginMenu from '../../plugin-page/install-plugin-menu'
@@ -44,15 +45,18 @@ it('shows only the last card selected when GitHub update checks finish out of or
   vi.mocked(fetchReleases)
     .mockReturnValueOnce(first.promise)
     .mockResolvedValueOnce([{ tag_name: '3.0.0', assets: [] }])
-  const { wrapper } = createConsoleQueryWrapper()
+  const { wrapper } = createConsoleQueryWrapper({
+    features: { plugin_github_install_enabled: true },
+  })
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
   await render(
-    <>
+    <UrlProvider>
       {['first', 'second'].map((name) => (
         <section key={name} aria-label={name}>
           <PluginUpdateAction name={name} />
         </section>
       ))}
-    </>,
+    </UrlProvider>,
     { wrapper },
   )
   for (const name of ['first', 'second']) {
@@ -72,17 +76,24 @@ it('shows only the last card selected when GitHub update checks finish out of or
   await expect.element(dialog).not.toBeInTheDocument()
 })
 
+async function renderWithInstallMenu() {
+  const { wrapper } = createConsoleQueryWrapper({
+    features: { plugin_github_install_enabled: true, plugin_local_package_install_enabled: true },
+  })
+  const { wrapper: UrlProvider } = createNuqsTestWrapper()
+  await render(
+    <UrlProvider>
+      <PluginUpdateAction name="first" />
+      <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
+    </UrlProvider>,
+    { wrapper },
+  )
+}
+
 it('discards a pending update check when the user chooses a local install', async () => {
   const release = createDeferred<GitHubRepoReleaseResponse[]>()
   vi.mocked(fetchReleases).mockReturnValueOnce(release.promise)
-  const { wrapper } = createConsoleQueryWrapper()
-  await render(
-    <>
-      <PluginUpdateAction name="first" />
-      <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
-    </>,
-    { wrapper },
-  )
+  await renderWithInstallMenu()
   await page.getByRole('button', { name: 'plugin.action.checkForUpdates' }).click()
   await page.getByRole('button', { name: 'plugin.installPlugin' }).click()
   await page.getByRole('menuitem', { name: 'plugin.source.local' }).click()
@@ -95,14 +106,7 @@ it('discards a pending update check when the user chooses a local install', asyn
 it('keeps a fresh GitHub install active when an earlier update check resolves', async () => {
   const release = createDeferred<GitHubRepoReleaseResponse[]>()
   vi.mocked(fetchReleases).mockReturnValueOnce(release.promise)
-  const { wrapper } = createConsoleQueryWrapper()
-  await render(
-    <>
-      <PluginUpdateAction name="first" />
-      <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
-    </>,
-    { wrapper },
-  )
+  await renderWithInstallMenu()
   await page.getByRole('button', { name: 'plugin.action.checkForUpdates' }).click()
   const trigger = page.getByRole('button', { name: 'plugin.installPlugin' })
   await trigger.click()

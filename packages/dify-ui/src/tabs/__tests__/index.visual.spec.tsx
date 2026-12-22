@@ -1,6 +1,6 @@
 import { expect } from 'vite-plus/test'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '..'
-import { describeVisual } from '../../internal/visual-test'
+import { describeVisual } from '../../../test-utils/visual-test'
 
 describeVisual('tabs', {
   states: {

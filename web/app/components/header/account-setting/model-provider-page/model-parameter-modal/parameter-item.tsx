@@ -8,6 +8,7 @@ import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -400,8 +401,9 @@ function ParameterItem({
           onValueChange={(v) => handleInputChange(v ?? undefined)}
         >
           <SelectLabel className="sr-only">{sliderLabel}</SelectLabel>
-          <SelectTrigger className="w-full">
+          <SelectTrigger>
             <SelectValue />
+            <SelectIcon />
           </SelectTrigger>
           <SelectContent>
             {parameterRule.options.map((option) => (

@@ -13,12 +13,12 @@ import { useTranslation } from 'react-i18next'
 import ShowPanel from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show'
 import { JsonSchemaConfig } from './json-schema-config-modal/json-schema-config'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   value?: StructuredOutput
   onChange: (value: StructuredOutput) => void
   readOnly: boolean
-}>
+}
 
 export function StructureOutput({ className, value, onChange, readOnly }: Props) {
   const { t } = useTranslation(['app'])
@@ -45,7 +45,7 @@ export function StructureOutput({ className, value, onChange, readOnly }: Props)
           <DialogTrigger
             handle={dialogHandle}
             render={
-              <Button ref={configureButtonRef} size="small" variant="secondary" className="flex" />
+              <Button ref={configureButtonRef} size="sm" variant="secondary" className="flex" />
             }
           >
             <i className="i-ri-edit-line size-3.5" aria-hidden="true" />

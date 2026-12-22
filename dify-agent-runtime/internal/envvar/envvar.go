@@ -30,6 +30,13 @@ const (
 	// EnvAgentStubAuthJWE is the per-request JWE token used only in direct
 	// HTTP(S) mode; tunnel mode omits it and authenticates via the local token file.
 	EnvAgentStubAuthJWE = "DIFY_AGENT_STUB_AUTH_JWE"
+
+	// EnvAgentWorkspaceID is the default Dify workspace (tenant) ID injected by
+	// the shell layer for tunnel-backed difyctl invocations.
+	EnvAgentWorkspaceID = "DIFY_AGENT_WORKSPACE_ID"
+
+	// EnvDifyctlBin overrides the default bundled difyctl binary path.
+	EnvDifyctlBin = "DIFY_AGENT_DIFYCTL_BIN"
 )
 
 // PathIsolationEnabled returns whether Landlock filesystem isolation is active.

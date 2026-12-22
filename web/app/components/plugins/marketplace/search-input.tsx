@@ -1,6 +1,5 @@
 'use client'
 
-import { cn } from '@langgenius/dify-ui/cn'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from '#i18n'
@@ -21,7 +20,8 @@ export function MarketplaceSearchInput({ className }: { className?: string }) {
       onValueChange={onValueChange}
       aria-label={label}
       placeholder={label}
-      className={cn('h-9 rounded-[10px] [&>input]:text-sm [&>input]:leading-5', className)}
+      size="lg"
+      className={className}
     />
   )
 }
@@ -34,6 +34,7 @@ export function MarketplacePluginSearch() {
   const label = t(($) => $.searchPlugins, { ns: 'plugin' })
 
   return (
+    // oxlint-disable-next-line shadcn/no-restyle -- The marketplace hero search is a raised search bar, not a form field size.
     <InputGroup className="rounded-xl p-1.5 shadow-md [&>input]:py-1.5 [&>input]:body-md-medium">
       <InputGroupInput
         {...inputProps}
@@ -43,12 +44,12 @@ export function MarketplacePluginSearch() {
         aria-label={label}
         placeholder={label}
       />
-      <InputGroupAddon className="ps-0 pe-2">
+      <InputGroupAddon>
         <PluginTagsFilter value={tags} onValueChange={onTagsChange} variant="labeled" />
         <Separator decorative orientation="vertical" className="mx-1 h-3.5" />
       </InputGroupAddon>
       {canClear && (
-        <InputGroupAddon align="inline-end" className="ps-2 pe-1">
+        <InputGroupAddon align="inline-end">
           <SearchInputClear
             {...clearProps}
             aria-label={t(($) => $.clearSearch, { ns: 'plugin', label })}

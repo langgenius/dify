@@ -88,7 +88,10 @@ export default defineConfig({
           name: 'unit',
           globals: true,
           setupFiles: ['./vitest.setup.ts'],
-          include: ['src/**/__tests__/**/*.spec.{ts,tsx}'],
+          include: [
+            'src/**/__tests__/**/*.spec.{ts,tsx}',
+            'test-utils/**/__tests__/**/*.spec.{ts,tsx}',
+          ],
           exclude: [...configDefaults.exclude, '**/*.visual.spec.{ts,tsx}'],
           browser: {
             trace: {

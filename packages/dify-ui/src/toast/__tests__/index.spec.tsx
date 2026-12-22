@@ -2,9 +2,9 @@ import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { DirectionProvider } from '../../direction-provider'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { createToast, createToastManager, Toaster } from '../index'
 
 const manager = createToastManager()
@@ -446,6 +446,66 @@ describe('@langgenius/dify-ui/toast', () => {
     })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('should use custom localized labels for the notifications region and close button', async () => {
+    const localManager = createToastManager()
+    const localToast = createToast(localManager)
+    const screen = await render(
+      <Toaster
+        toastManager={localManager}
+        timeout={0}
+        labels={{ notifications: '通知', close: '关闭通知' }}
+      />,
+    )
+
+    localToast.success('已保存')
+
+    await expect.element(screen.getByRole('region', { name: '通知' })).toBeInTheDocument()
+    const toastDialog = screen.getByRole('dialog', { name: '已保存' })
+    await expect.element(toastDialog).toBeInTheDocument()
+    await toastDialog.hover()
+
+    const closeButton = screen.getByRole('button', { name: '关闭通知' })
+    await expect.element(closeButton).toBeInTheDocument()
+    await closeButton.click()
+
+    await vi.waitFor(() => {
+      expect(document.body).not.toHaveTextContent('已保存')
+    })
+  })
+
+  it.each([
+    {
+      name: 'notifications only',
+      labels: { notifications: '通知' },
+      expectedNotifications: '通知',
+      expectedClose: 'Close notification',
+    },
+    {
+      name: 'close only',
+      labels: { close: '关闭通知' },
+      expectedNotifications: 'Notifications',
+      expectedClose: '关闭通知',
+    },
+  ])(
+    'should fall back to English defaults when labels provide $name',
+    async ({ labels, expectedNotifications, expectedClose }) => {
+      const localManager = createToastManager()
+      const localToast = createToast(localManager)
+      const screen = await render(
+        <Toaster toastManager={localManager} timeout={0} labels={labels} />,
+      )
+
+      localToast.info('部分自定义标签')
+
+      const region = screen.getByRole('region', { name: expectedNotifications })
+      await expect.element(region).toBeInTheDocument()
+      await screen.getByRole('dialog', { name: '部分自定义标签' }).hover()
+      await expect.element(region.getByRole('button', { name: expectedClose })).toBeInTheDocument()
+
+      localToast.dismiss()
+    },
+  )
 
   it('should let pointer events pass through a toast while it is exiting', async () => {
     const onClick = vi.fn()

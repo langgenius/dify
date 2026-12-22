@@ -1,7 +1,7 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo } from 'react'
 import { resolveDatasourceIcon } from '@/app/components/rag-pipeline/utils/datasource-icon'
 import { matchDataSource } from '@/app/components/workflow/utils/plugin-install-check'
 import { consoleQuery } from '@/service/console'
@@ -48,4 +48,4 @@ const OptionCard = ({ label, selected, nodeData, onClick }: OptionCardProps) => 
   )
 }
 
-export default React.memo(OptionCard)
+export default memo(OptionCard)

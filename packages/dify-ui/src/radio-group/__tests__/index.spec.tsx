@@ -3,9 +3,9 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldItem, FieldLabel } from '../../field'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Radio, RadioControl, RadioGroup, RadioItem, RadioSkeleton } from '../index'
 
 type TestRadioGroupProps<Value = string> = RadioGroupProps<Value> & {
@@ -45,7 +45,7 @@ function TestRadioOption({ children, ...props }: TestRadioOptionProps) {
   )
 }
 
-function RadioTypeExamples() {
+export function RadioTypeExamples() {
   return (
     <RadioGroup<boolean> value={true} onValueChange={() => {}}>
       <Radio<boolean> value={true} />
@@ -57,8 +57,6 @@ function RadioTypeExamples() {
     </RadioGroup>
   )
 }
-
-void RadioTypeExamples
 
 describe('RadioGroup', () => {
   it('should manage a controlled single selection', async () => {

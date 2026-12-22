@@ -73,6 +73,7 @@ from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
+from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
@@ -116,6 +117,7 @@ from services.entities.app_entities import (
     UpdateAppParams,
 )
 from services.entities.dsl_entities import Import, ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from tests.helpers.unit.config_override import apply_config_overrides
 
 """Unit coverage for console app controller contracts and response mapping."""
@@ -1364,6 +1366,25 @@ def invoke(resource: type[Resource], method: Callable[..., object], **kwargs: ob
     return inspect.unwrap(method)(resource(), CONTEXT, **kwargs)
 
 
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [(AppStillDeployedError(), 409, "app_in_use"), (AppDeploymentCheckError(), 503, "app_deploy_unavailable")],
+)
+def test_delete_refuses_an_app_that_may_still_be_deployed(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception, status: int, code: str
+) -> None:
+    boundary = AppBoundary()
+
+    def refuse(_context: RequestContext, _app_id: str) -> None:
+        raise refusal
+
+    monkeypatch.setattr(boundary, "delete", refuse)
+    monkeypatch.setattr(controller, "application_services", lambda: Services(AppServices(boundary)))
+    with pytest.raises(BaseHTTPException) as refused:
+        invoke(controller.AppApi, controller.AppApi.delete, app_id=UUID(int=1))
+    assert (refused.value.code, refused.value.error_code) == (status, code)
+
+
 class TestConsoleAppApiCases:
     @staticmethod
     @pytest.fixture
@@ -1373,18 +1394,31 @@ class TestConsoleAppApiCases:
         return boundary
 
     @staticmethod
-    def test_list_parses_repeated_filters_and_serializes_materialized_page(app: Flask, boundary: AppBoundary) -> None:
+    @pytest.mark.parametrize(
+        ("resource", "params_type"),
+        [(controller.AppListApi, AppListParams), (controller.StarredAppListApi, StarredAppListParams)],
+    )
+    def test_list_parses_repeated_filters_and_serializes_materialized_page(
+        app: Flask,
+        boundary: AppBoundary,
+        resource: type[controller.AppListApi | controller.StarredAppListApi],
+        params_type: type[AppListParams | StarredAppListParams],
+    ) -> None:
         tag = str(_CONSOLE_APP_API_APP_ID)
-        with app.test_request_context(f"/?page=2&limit=5&tag_ids={tag}&is_created_by_me=true"):
-            data, status = cast(tuple[dict[str, object], int], invoke(controller.AppListApi, controller.AppListApi.get))
+        with app.test_request_context(f"/?page=2&limit=5&tag_ids={tag}&is_created_by_me=true&published=false"):
+            response = invoke(resource, resource.get)
+        assert isinstance(response, tuple)
+        data, status = response
         assert status == 200
+        assert isinstance(data, dict)
         assert data["page"] == 2
         assert data["limit"] == 5
         assert boundary.calls[0][1] is CONTEXT
         params = boundary.calls[0][2]
-        assert isinstance(params, AppListParams)
+        assert isinstance(params, params_type)
         assert params.tag_ids == [tag]
         assert params.is_created_by_me is True
+        assert params.published is False
 
     @staticmethod
     @pytest.mark.parametrize("configured", [True, False])

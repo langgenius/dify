@@ -13,10 +13,11 @@ describe('MessageTypeSelector', () => {
     const onChange = vi.fn()
     render(<MessageTypeSelector value={PromptRole.assistant} onChange={onChange} />)
 
-    await user.click(screen.getByText(PromptRole.assistant))
-    await user.click(screen.getByText(PromptRole.user))
+    await user.click(screen.getByRole('combobox', { name: PromptRole.assistant }))
+    await user.click(screen.getByRole('option', { name: PromptRole.user }))
 
     expect(onChange).toHaveBeenCalledWith(PromptRole.user)
-    expect(screen.queryByText(PromptRole.system)).toBeNull()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.queryByRole('option', { name: PromptRole.system })).toBeNull()
   })
 })

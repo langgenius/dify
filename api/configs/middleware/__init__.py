@@ -1,5 +1,5 @@
 import os
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 from urllib.parse import parse_qsl, quote_plus
 
 from pydantic import Field, NonNegativeFloat, NonNegativeInt, PositiveFloat, PositiveInt, computed_field
@@ -135,6 +135,7 @@ class SQLAlchemyEngineOptionsDict(TypedDict):
     pool_use_lifo: bool
     pool_reset_on_return: Literal["commit", "rollback", None]
     pool_timeout: int
+    isolation_level: NotRequired[Literal["READ COMMITTED"]]
 
 
 class DatabaseConfig(BaseSettings):
@@ -255,6 +256,14 @@ class DatabaseConfig(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def SQLALCHEMY_ENGINE_OPTIONS(self) -> SQLAlchemyEngineOptionsDict:
+        """Build the SQLAlchemy ``create_engine`` options.
+
+        Postconditions: the result always contains the pooling keys declared by
+        ``SQLAlchemyEngineOptionsDict``; when ``DB_TYPE == "mysql"`` it also
+        contains ``isolation_level="READ COMMITTED"`` so MySQL sessions match
+        PostgreSQL's default isolation. OceanBase and SeekDB keep their server
+        defaults.
+        """
         # Parse DB_EXTRAS for 'options'
         db_extras_dict = dict(parse_qsl(self.DB_EXTRAS))
         options = db_extras_dict.get("options", "")
@@ -279,6 +288,11 @@ class DatabaseConfig(BaseSettings):
             "pool_reset_on_return": self.SQLALCHEMY_POOL_RESET_ON_RETURN,
             "pool_timeout": self.SQLALCHEMY_POOL_TIMEOUT,
         }
+        # Dify's concurrency contracts assume PostgreSQL's default READ COMMITTED.
+        # MySQL defaults to REPEATABLE READ, which mixes stale consistent-read
+        # snapshots with current locking reads, so pin READ COMMITTED on MySQL.
+        if self.DB_TYPE == "mysql":
+            result["isolation_level"] = "READ COMMITTED"
         return result
 
 

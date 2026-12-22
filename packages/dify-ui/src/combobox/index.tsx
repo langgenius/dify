@@ -1,12 +1,17 @@
 'use client'
 
-import type * as React from 'react'
 import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox'
 import { cva } from 'class-variance-authority'
+import * as React from 'react'
 import { cn } from '../cn'
 import { focusRingClassName, insetFocusRingClassName } from '../internal/focus'
-import { formLabelClassName, textControlGroupClassName } from '../internal/form-control'
+import {
+  textControlGroupClassName,
+  textControlGroupInputClassName,
+  textControlLineBySize,
+  textControlRadiusBySize,
+} from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
   floatingItemIndicatorClassName,
@@ -34,8 +39,7 @@ type ComboboxHighlightEventDetails = BaseCombobox.Root.HighlightEventDetails
  * Groups all parts of a filterable combobox for selecting one or multiple predefined options.
  * Doesn't render its own HTML element.
  *
- * Supports inline input triggers, popup search inputs via `ComboboxTrigger`, and external surfaces
- * via `inline`.
+ * Supports an input that opens the popup and an always-visible list via `inline`.
  *
  * Upstream: [Base UI Combobox](https://base-ui.com/react/components/combobox)
  */
@@ -46,7 +50,6 @@ function Combobox<Value, Multiple extends boolean | undefined = false, Item = Va
 }
 
 const createComboboxItems = BaseCombobox.createItems
-const ComboboxRow = BaseCombobox.Row
 const useComboboxFilter = BaseCombobox.useFilter
 const useComboboxFilteredItems = BaseCombobox.useFilteredItems
 
@@ -96,9 +99,7 @@ function ComboboxCollection<Item = unknown>(props: ComboboxCollectionProps<Item>
   return <BaseCombobox.Collection {...props} />
 }
 
-type ComboboxRowProps = BaseCombobox.Row.Props
-
-// The popup is limited to the available height and lays its parts out in a column, so an input or status
+// The popup is limited to the available height and lays its parts out in a column, so a status
 // sharing it with the list leaves the list to shrink. The popup scrolls only when nothing can.
 // Same layout as `AutocompletePopup`; keep the two local definitions aligned.
 const comboboxPopupClassName = [
@@ -107,7 +108,7 @@ const comboboxPopupClassName = [
 
 // Same layout as `AutocompleteList`; keep the two local definitions aligned.
 const comboboxListClassName = [
-  'max-h-[min(20rem,var(--available-height))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
+  'max-h-[min(20rem,var(--available-height,20rem))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
   'data-empty:max-h-none data-empty:p-0',
 ]
 
@@ -119,117 +120,96 @@ const comboboxItemClassName = [
   'data-disabled:cursor-not-allowed data-disabled:opacity-30 data-disabled:hover:bg-transparent data-disabled:hover:text-text-secondary',
 ]
 
-type ComboboxTriggerProps = BaseCombobox.Trigger.Props
-
-/**
- * Opens the combobox popup; carries only focus-ring styles so callers own its appearance directly
- * or via `render`.
- * Renders a `<button>` element.
- */
-function ComboboxTrigger({ className, type = 'button', ...props }: ComboboxTriggerProps) {
-  return (
-    <BaseCombobox.Trigger
-      type={type}
-      className={(state) => cn(focusRingClassName, resolveClassName(className, state))}
-      {...props}
-    />
-  )
-}
-
+// Same size scale as `AutocompleteInputGroup`; keep the two local definitions aligned.
 // The group owns the horizontal padding and the gap, so an icon, the input, and the controls sit in
 // it without margins of their own, like `MenuInputGroup`. The input keeps a narrow inset so
 // its text lands where a standalone `Input` of the same size puts it.
 const comboboxInputGroupVariants = cva(
-  [
-    textControlGroupClassName,
-    'group/combobox items-center gap-0.5',
-    // Inside the popup the group is the search box and lines up with the options on 4px gutters.
-    // The popup marks itself with a data attribute because a `role="dialog"` ancestor could also be
-    // a Dialog hosting a field anchor.
-    'in-data-dify-combobox-popup:mx-1 in-data-dify-combobox-popup:mt-1 in-data-dify-combobox-popup:w-auto',
-  ],
+  [textControlGroupClassName, 'group/combobox items-center gap-0.5'],
   {
     variants: {
       /**
-       * The height, padding, and corner radius of the group.
-       * Pass the same size to the input and controls inside it.
-       * @default 'medium'
+       * The size of the input group and the input and controls inside it.
+       * @default 'md'
        */
       size: {
-        small: 'min-h-6 rounded-md px-1',
-        medium: 'min-h-8 rounded-lg px-2',
-        large: 'min-h-9 rounded-[10px] px-3',
+        sm: [textControlRadiusBySize.sm, 'min-h-6 px-1'],
+        md: [textControlRadiusBySize.md, 'min-h-8 px-2'],
+        lg: [textControlRadiusBySize.lg, 'min-h-9 px-3'],
       },
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
 
+type ComboboxInputGroupSize = NonNullable<
+  NonNullableVariantProps<typeof comboboxInputGroupVariants>['size']
+>
+
+const ComboboxInputGroupSizeContext = React.createContext<ComboboxInputGroupSize>('md')
+const ComboboxInChipsContext = React.createContext(false)
+
 type ComboboxInputGroupProps = BaseCombobox.InputGroup.Props &
   NonNullableVariantProps<typeof comboboxInputGroupVariants>
 
-function ComboboxInputGroup({ className, size = 'medium', ...props }: ComboboxInputGroupProps) {
+function ComboboxInputGroup({ className, size = 'md', ...props }: ComboboxInputGroupProps) {
   return (
-    <BaseCombobox.InputGroup
+    <ComboboxInputGroupSizeContext value={size}>
+      <BaseCombobox.InputGroup
+        className={(state) =>
+          cn(comboboxInputGroupVariants({ size }), resolveClassName(className, state))
+        }
+        {...props}
+      />
+    </ComboboxInputGroupSizeContext>
+  )
+}
+
+// Same as `autocompleteInputVariants`; keep the two local definitions aligned.
+const comboboxInputVariants = cva(
+  [textControlGroupInputClassName, 'px-1 disabled:placeholder:text-components-input-text-disabled'],
+  {
+    variants: {
+      // Vertical padding fills the group's min height exactly, so the group never grows past it.
+      size: {
+        sm: textControlLineBySize.sm,
+        md: textControlLineBySize.md,
+        lg: textControlLineBySize.lg,
+      } satisfies Record<ComboboxInputGroupSize, string>,
+    },
+    defaultVariants: {
+      size: 'md',
+    },
+  },
+)
+
+type ComboboxInputProps = Omit<BaseCombobox.Input.Props, 'size'>
+
+function ComboboxInput({ className, autoComplete = 'off', ...props }: ComboboxInputProps) {
+  const size = React.use(ComboboxInputGroupSizeContext)
+  const inChips = React.use(ComboboxInChipsContext)
+  return (
+    <BaseCombobox.Input
+      autoComplete={autoComplete}
       className={(state) =>
-        cn(comboboxInputGroupVariants({ size }), resolveClassName(className, state))
+        cn(
+          comboboxInputVariants({ size }),
+          inChips && 'h-6 min-w-12 py-0 group-not-data-placeholder/combobox:placeholder:opacity-0',
+          resolveClassName(className, state),
+        )
       }
       {...props}
     />
   )
 }
 
-const comboboxInputVariants = cva(
-  [
-    'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent px-1 text-components-input-text-filled caret-primary-600 outline-hidden',
-    'placeholder:text-components-input-text-placeholder',
-    'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled disabled:placeholder:text-components-input-text-disabled',
-    'enabled:data-readonly:cursor-default',
-  ],
-  {
-    variants: {
-      // Vertical padding fills the group's min height exactly, so the group never grows past it.
-      /**
-       * The vertical padding and type scale of the input.
-       * Match the size of the surrounding input group.
-       * @default 'medium'
-       */
-      size: {
-        small: 'py-0.75 system-xs-regular',
-        medium: 'py-1.75 system-sm-regular',
-        large: 'py-1.75 system-md-regular',
-      },
-    },
-    defaultVariants: {
-      size: 'medium',
-    },
-  },
-)
-
-type ComboboxInputProps = Omit<BaseCombobox.Input.Props, 'size'> &
-  NonNullableVariantProps<typeof comboboxInputVariants>
-
-function ComboboxInput({
-  className,
-  size = 'medium',
-  autoComplete = 'off',
-  ...props
-}: ComboboxInputProps) {
-  return (
-    <BaseCombobox.Input
-      autoComplete={autoComplete}
-      className={(state) => cn(comboboxInputVariants({ size }), resolveClassName(className, state))}
-      {...props}
-    />
-  )
-}
-
+// Same as `autocompleteControlVariants`; keep the two local definitions aligned.
 const comboboxControlVariants = cva(
   [
     'flex shrink-0 touch-manipulation items-center justify-center rounded-md text-text-tertiary',
-    'hover:bg-components-input-bg-hover hover:text-text-secondary focus-visible:bg-components-input-bg-hover focus-visible:text-text-secondary',
+    'hover:bg-state-base-hover hover:text-text-secondary focus-visible:bg-state-base-hover focus-visible:text-text-secondary',
     insetFocusRingClassName,
     'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary disabled:focus-visible:bg-transparent',
     'group-data-disabled/combobox:cursor-not-allowed group-data-disabled/combobox:hover:bg-transparent group-data-disabled/combobox:focus-visible:bg-transparent',
@@ -237,37 +217,24 @@ const comboboxControlVariants = cva(
   ],
   {
     variants: {
-      /**
-       * The size of the button.
-       * Match the size of the surrounding input group.
-       * @default 'medium'
-       */
       size: {
-        small: 'size-4',
-        medium: 'size-5',
-        large: 'size-5',
-      },
+        sm: 'size-5',
+        md: 'size-5',
+        lg: 'size-6',
+      } satisfies Record<ComboboxInputGroupSize, string>,
     },
     defaultVariants: {
-      size: 'medium',
+      size: 'md',
     },
   },
 )
 
-type ComboboxClearProps = BaseCombobox.Clear.Props &
-  NonNullableVariantProps<typeof comboboxControlVariants>
+type ComboboxClearProps = BaseCombobox.Clear.Props
 
-// Same look as `MenuClear`; change both together.
-function ComboboxClear({
-  className,
-  children,
-  size = 'medium',
-  type = 'button',
-  ...props
-}: ComboboxClearProps) {
+function ComboboxClear({ className, children, ...props }: ComboboxClearProps) {
+  const size = React.use(ComboboxInputGroupSizeContext)
   return (
     <BaseCombobox.Clear
-      type={type}
       aria-label={props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Clear combobox')}
       className={(state) =>
         cn(
@@ -283,19 +250,16 @@ function ComboboxClear({
   )
 }
 
-type ComboboxInputTriggerProps = BaseCombobox.Trigger.Props &
-  NonNullableVariantProps<typeof comboboxControlVariants>
+type ComboboxTriggerProps = BaseCombobox.Trigger.Props
 
-function ComboboxInputTrigger({
-  className,
-  children,
-  size = 'medium',
-  type = 'button',
-  ...props
-}: ComboboxInputTriggerProps) {
+/**
+ * A button inside `ComboboxInputGroup` that opens the popup.
+ * Renders a `<button>` element with a default chevron-down glyph; pass `children` to replace it.
+ */
+function ComboboxTrigger({ className, children, ...props }: ComboboxTriggerProps) {
+  const size = React.use(ComboboxInputGroupSizeContext)
   return (
     <BaseCombobox.Trigger
-      type={type}
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Open combobox options')
       }
@@ -306,21 +270,6 @@ function ComboboxInputTrigger({
     >
       {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Trigger>
-  )
-}
-
-type ComboboxIconProps = BaseCombobox.Icon.Props
-
-function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
-  return (
-    <BaseCombobox.Icon
-      className={(state) =>
-        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
-      }
-      {...props}
-    >
-      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
-    </BaseCombobox.Icon>
   )
 }
 
@@ -362,7 +311,6 @@ type ComboboxPopupProps = BaseCombobox.Popup.Props
 function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
   return (
     <BaseCombobox.Popup
-      data-dify-combobox-popup=""
       className={(state) =>
         cn(
           comboboxPopupClassName,
@@ -417,32 +365,16 @@ function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
 
-function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIndicatorProps) {
+type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'>
+
+function ComboboxItemIndicator({ className, ...props }: ComboboxItemIndicatorProps) {
   return (
     <BaseCombobox.ItemIndicator
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
+      <span className="i-dify-ui-ri-check-line size-4" aria-hidden />
     </BaseCombobox.ItemIndicator>
-  )
-}
-
-type ComboboxItemIndicatorProps = Omit<BaseCombobox.ItemIndicator.Props, 'children'> & {
-  /**
-   * The indicator content. Renders a check icon when omitted.
-   */
-  children?: React.ReactNode
-}
-
-type ComboboxLabelProps = BaseCombobox.Label.Props
-
-function ComboboxLabel({ className, ...props }: ComboboxLabelProps) {
-  return (
-    <BaseCombobox.Label
-      className={(state) => cn(formLabelClassName, resolveClassName(className, state))}
-      {...props}
-    />
   )
 }
 
@@ -474,7 +406,6 @@ function ComboboxSeparator({ className, ...props }: ComboboxSeparatorProps) {
 
 type ComboboxEmptyProps = BaseCombobox.Empty.Props
 
-// Same look as `MenuEmpty`; change both together.
 function ComboboxEmpty({ className, ...props }: ComboboxEmptyProps) {
   return (
     <BaseCombobox.Empty
@@ -505,27 +436,57 @@ function ComboboxStatus({ className, ...props }: ComboboxStatusProps) {
   )
 }
 
+const comboboxChipsVariants = cva(
+  'flex w-full min-w-0 cursor-text flex-wrap items-center gap-1 py-0.75 group-data-disabled/combobox:cursor-not-allowed group-data-readonly/combobox:cursor-default',
+  {
+    variants: {
+      size: {
+        sm: '',
+        md: 'group-not-data-placeholder/combobox:-ms-1 group-not-data-placeholder/combobox:w-[calc(100%+--spacing(1))] group-not-data-placeholder/combobox:last:-me-1 group-not-data-placeholder/combobox:last:w-[calc(100%+--spacing(2))]',
+        lg: 'group-not-data-placeholder/combobox:-ms-2 group-not-data-placeholder/combobox:w-[calc(100%+--spacing(2))] group-not-data-placeholder/combobox:last:-me-2 group-not-data-placeholder/combobox:last:w-[calc(100%+--spacing(4))]',
+      } satisfies Record<ComboboxInputGroupSize, string>,
+    },
+    defaultVariants: {
+      size: 'md',
+    },
+  },
+)
+
 type ComboboxChipsProps = BaseCombobox.Chips.Props
 
+/**
+ * Wraps the selected chips and the input of a multiple combobox inside `ComboboxInputGroup`.
+ * The input's placeholder is hidden while anything is selected.
+ * Renders a `<div>` element.
+ */
 function ComboboxChips({ className, ...props }: ComboboxChipsProps) {
+  const size = React.use(ComboboxInputGroupSizeContext)
   return (
-    <BaseCombobox.Chips
-      className={(state) =>
-        cn('flex w-full min-w-0 flex-wrap items-center gap-1', resolveClassName(className, state))
-      }
-      {...props}
-    />
+    <ComboboxInChipsContext value={true}>
+      <BaseCombobox.Chips
+        className={(state) =>
+          cn(comboboxChipsVariants({ size }), resolveClassName(className, state))
+        }
+        {...props}
+      />
+    </ComboboxInChipsContext>
   )
 }
 
 type ComboboxChipProps = BaseCombobox.Chip.Props
 
+/**
+ * One selected value. Set `aria-invalid` to mark a value that needs attention.
+ * Renders a `<div>` element.
+ */
 function ComboboxChip({ className, ...props }: ComboboxChipProps) {
   return (
     <BaseCombobox.Chip
       className={(state) =>
         cn(
-          'inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-state-base-hover px-1.5 py-0.5 system-xs-medium text-text-secondary',
+          'inline-flex h-6 max-w-full min-w-0 cursor-default items-center gap-0.5 rounded-md border border-divider-deep bg-components-badge-white-to-dark ps-1.5 pe-1 system-xs-regular text-text-secondary data-readonly:pe-1.5',
+          'not-data-disabled:aria-invalid:border-state-destructive-hover-alt not-data-disabled:aria-invalid:bg-state-destructive-hover not-data-disabled:aria-invalid:text-text-destructive',
+          'data-disabled:cursor-not-allowed data-disabled:text-components-input-text-filled-disabled',
           insetFocusRingClassName,
           resolveClassName(className, state),
         )
@@ -535,28 +496,34 @@ function ComboboxChip({ className, ...props }: ComboboxChipProps) {
   )
 }
 
-function ComboboxChipRemove({
-  className,
-  children,
-  type = 'button',
-  ...props
-}: ComboboxChipRemoveProps) {
+type ComboboxChipTextProps = React.ComponentProps<'span'>
+
+/**
+ * The text of a chip, truncated when the chip fills the row.
+ * Renders a `<span>` element.
+ */
+function ComboboxChipText({ className, ...props }: ComboboxChipTextProps) {
+  return <span className={cn('min-w-0 truncate', className)} {...props} />
+}
+
+function ComboboxChipRemove({ className, children, ...props }: ComboboxChipRemoveProps) {
   return (
     <BaseCombobox.ChipRemove
-      type={type}
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Remove selected item')
       }
       className={(state) =>
         cn(
-          'flex size-3.5 shrink-0 items-center justify-center rounded-sm text-text-tertiary group-data-readonly/combobox:hidden hover:bg-state-base-hover-alt hover:text-text-secondary',
+          'flex size-4 shrink-0 items-center justify-center rounded-sm text-text-tertiary group-data-readonly/combobox:hidden',
+          'hover:bg-state-base-hover-alt hover:text-text-secondary',
+          'data-disabled:cursor-not-allowed data-disabled:text-components-input-text-filled-disabled data-disabled:hover:bg-transparent data-disabled:hover:text-components-input-text-filled-disabled',
           focusRingClassName,
           resolveClassName(className, state),
         )
       }
       {...props}
     >
-      {children ?? <span className="i-dify-ui-ri-close-line size-3" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-3.5" aria-hidden="true" />}
     </BaseCombobox.ChipRemove>
   )
 }
@@ -568,24 +535,21 @@ export {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxClear,
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
   ComboboxGroupLabel,
-  ComboboxIcon,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
-  ComboboxLabel,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
-  ComboboxRow,
   ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
@@ -602,6 +566,7 @@ export type {
   ComboboxChipProps,
   ComboboxChipRemoveProps,
   ComboboxChipsProps,
+  ComboboxChipTextProps,
   ComboboxClearProps,
   ComboboxCollectionProps,
   ComboboxEmptyProps,
@@ -609,21 +574,17 @@ export type {
   ComboboxGroupProps,
   ComboboxHighlightEventDetails,
   ComboboxHighlightEventReason,
-  ComboboxIconProps,
   ComboboxInputGroupProps,
   ComboboxInputProps,
-  ComboboxInputTriggerProps,
   ComboboxItemIndicatorProps,
   ComboboxItemProps,
   ComboboxItemTextProps,
-  ComboboxLabelProps,
   ComboboxListProps,
   ComboboxOpenChangeEventDetails,
   ComboboxPopupProps,
   ComboboxPortalProps,
   ComboboxPositionerProps,
   ComboboxProps,
-  ComboboxRowProps,
   ComboboxSeparatorProps,
   ComboboxStatusProps,
   ComboboxTriggerProps,

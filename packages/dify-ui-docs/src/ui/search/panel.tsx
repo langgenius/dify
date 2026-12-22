@@ -29,10 +29,10 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
   id: label,
   label,
   meta: '',
-  items: pages.flatMap((key) => {
+  items: pages.map((key): SearchResult => {
     const [section = '', slug = ''] = key.split('/')
     const entry = findNavigationEntry(section, slug)
-    if (!entry) return []
+    if (!entry) throw new Error(`Unknown suggested search page: ${key}`)
     const url = pagePath(entry)
     return {
       id: url,
@@ -40,7 +40,7 @@ const suggestedGroups: SearchResultGroup[] = suggestions.map(({ label, pages }) 
       kind: 'page',
       title: entry.title,
       excerpt: '',
-    } satisfies SearchResult
+    }
   }),
 }))
 
@@ -108,7 +108,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           className={`flex h-6 shrink-0 items-center rounded-md px-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary active:bg-state-base-active max-sm:h-8 max-sm:px-2 max-sm:system-md-medium max-sm:text-text-accent ${insetFocusRingClassName}`}
         >
           <span className="max-sm:hidden">
-            <Kbd className="h-5 px-1.5">Esc</Kbd>
+            <Kbd>Esc</Kbd>
             <span className="sr-only"> Close search</span>
           </span>
           <span className="sm:hidden">Cancel</span>

@@ -7,10 +7,12 @@ import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
@@ -73,7 +75,8 @@ function MenuBar({
           aria-label={t(($) => $['segment.statusFilterLabel'], { ns: 'datasetDocuments' })}
           className="me-2 w-25 shrink-0 shadow-none"
         >
-          {selectedStatus?.name ?? ''}
+          <SelectValue>{selectedStatus?.name ?? ''}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent className="w-40">
           {statusList.map((item) => (

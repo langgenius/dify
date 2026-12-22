@@ -164,7 +164,7 @@ export const InvitedRow = ({ ref, invitee, canManage, onRevoke }: InvitedRowProp
               if (!open) resend.reset()
             }}
           >
-            <DialogContent backdropProps={{ forceRender: true }}>
+            <DialogContent>
               {resentLinks && <InvitationResultsContent invitationResults={resentLinks} />}
             </DialogContent>
           </Dialog>
