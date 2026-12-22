@@ -1,11 +1,8 @@
-import { redirect } from '@/next/navigation'
+import { Navigate } from 'react-router'
+import { useParams } from '@/next/navigation'
 
-type PageProps = {
-  params: Promise<{ agentId: string }>
-}
+export default function Page() {
+  const { agentId = '' } = useParams<{ agentId: string }>()
 
-export default async function Page({ params }: PageProps) {
-  const { agentId } = await params
-
-  redirect(`/agents/${agentId}/configure`)
+  return <Navigate to={`/agents/${agentId}/configure`} replace />
 }

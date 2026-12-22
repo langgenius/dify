@@ -61,7 +61,6 @@ catalog:
   '@streamdown/math': 1.1.0
   '@svgdotjs/svg.js': 3.2.10
   '@t3-oss/env-core': 0.13.11
-  '@t3-oss/env-nextjs': 0.13.11
   '@tailwindcss/postcss': 4.3.5
   '@tailwindcss/vite': 4.3.5
   '@tanstack/eslint-plugin-query': 5.108.7
@@ -97,7 +96,6 @@ catalog:
   '@typescript-eslint/parser': 8.75.0
   '@typescript-eslint/utils': 8.75.0
   '@vitejs/plugin-react': 6.3.1
-  '@vitejs/plugin-rsc': 0.5.41
   '@vitest/browser-playwright': 5.1.2
   '@vitest/coverage-v8': 5.1.2
   '@xmldom/xmldom': 0.9.12
@@ -176,7 +174,6 @@ catalog:
   mitt: 3.0.1
   motion: 15.0.2
   negotiator: 1.1.0
-  next: 16.5.2
   next-themes: 0.4.6
   nuqs: 2.10.3
   open: 11.0.4
@@ -196,14 +193,13 @@ catalog:
   react-i18next: 18.0.3
   react-papaparse: 4.4.0
   react-pdf-highlighter: 8.0.0-rc.0
-  react-server-dom-webpack: 19.3.1
+  react-router: 8.5.5
   react-sortablejs: 6.1.4
   react-textarea-autosize: 8.5.9
   reactflow: 11.11.4
   remark-breaks: 4.0.0
   remark-directive: 4.0.0
   scheduler: 0.28.0
-  server-only: 0.0.1
   sharp: 0.35.6
   socket.io-client: 4.8.4
   sortablejs: 1.15.7
@@ -224,12 +220,11 @@ catalog:
   uuid: 14.0.3
   verkit: 0.5.0
   vfile: 6.0.3
-  vinext: 1.4.8
   # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
   # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plugin-inspect: 12.1.0
-  vite-plus: 1.10.0
+  vite-plus: 1.11.1
   vitest: 5.1.2
   vitest-browser-react: 2.3.0
   vitest-canvas-mock: 1.2.0

@@ -3,7 +3,7 @@ import { ConsoleContextProviders, ConsoleRuntimeProviders } from '@/app/(console
 import HeaderWrapper from '@/app/components/header/header-wrapper'
 import Header from './header'
 
-export default async function Layout({ children }: { children: ReactNode }) {
+export default function Layout({ children }: { children: ReactNode }) {
   return (
     <ConsoleRuntimeProviders>
       <div className="flex h-dvh flex-col overflow-hidden bg-background-body">
