@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from services.data_migration.entities import DependencyKind
-from services.data_migration.workflow_dsl import agent_tool_configs
+from services.data_migration.workflow_dsl import AgentToolLists
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class DependencyDiscoveryService:
             if dependency:
                 dependencies.append(dependency)
         if node_type == "agent":
-            for tool_config in agent_tool_configs(data):
+            for tool_config in AgentToolLists.model_validate(data).configs:
                 dependency = self._from_tool_config(tool_config, source="agent_node")
                 if dependency:
                     dependencies.append(dependency)

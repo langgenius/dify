@@ -28,6 +28,7 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.import_service import ImportRequest, ImportTargetResolver, MigrationImportService
+from services.data_migration.workflow_dsl import AgentToolLists
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.dsl_entities import ImportStatus
 from services.system_feature_service import SystemFeatureService
@@ -478,18 +479,22 @@ def test_rewrite_workflow_dsl_replaces_tool_provider_ids() -> None:
 
 
 def test_rewrite_agent_tool_ids_only_updates_selected_list() -> None:
-    data = {
-        "type": "agent",
-        "tools": [None, {"provider_id": "old"}],
-        "agent_parameters": {"tools": {"value": [{"provider_id": "old"}]}},
-    }
-    dsl = yaml.safe_dump({"graph": {"nodes": [{"data": data}]}})
+    dsl = """
+    graph:
+      nodes:
+        - data:
+            type: agent
+            tools: [null, {provider_id: old}]
+            agent_parameters:
+              tools:
+                value: [{provider_id: old}]
+    """
 
     rewritten = MigrationImportService()._rewrite_workflow_dsl_provider_ids(dsl, {"old": "new"})
 
-    result = yaml.safe_load(rewritten)["graph"]["nodes"][0]["data"]
-    assert result["tools"] == [None, {"provider_id": "new"}]
-    assert result["agent_parameters"] == data["agent_parameters"]
+    result = AgentToolLists.model_validate(yaml.safe_load(rewritten)["graph"]["nodes"][0]["data"])
+    assert result.tools == [None, {"provider_id": "new"}]
+    assert result.parameter_tools == [{"provider_id": "old"}]
 
 
 def test_source_api_provider_ids_are_discovered_from_workflow_dsl() -> None:

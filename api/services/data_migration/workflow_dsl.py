@@ -1,21 +1,22 @@
-from typing import Any
+from pydantic import AliasPath, BaseModel, Field, JsonValue, field_validator
 
 
-def agent_tool_configs(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return tool dictionaries from a workflow node's data in their original order.
+class AgentToolLists(BaseModel):
+    """Read both workflow node layouts. A missing or malformed list is absent."""
 
-    A top-level list takes precedence even when empty. Ignore malformed entries
-    and return the original dictionaries so import can rewrite provider IDs in place.
-    """
-    tools = data.get("tools")
-    if not isinstance(tools, list):
-        parameters = data.get("agent_parameters")
-        if not isinstance(parameters, dict):
-            return []
-        parameter = parameters.get("tools")
-        if not isinstance(parameter, dict):
-            return []
-        tools = parameter.get("value")
-        if not isinstance(tools, list):
-            return []
-    return [tool for tool in tools if isinstance(tool, dict)]
+    tools: list[JsonValue] | None = None
+    parameter_tools: list[JsonValue] | None = Field(
+        default=None, validation_alias=AliasPath("agent_parameters", "tools", "value")
+    )
+
+    @field_validator("tools", "parameter_tools", mode="plain")
+    @classmethod
+    def _original_list(cls, value: JsonValue) -> list[JsonValue] | None:
+        """Keep the input list by reference so provider ID edits reach the original graph."""
+        return value if isinstance(value, list) else None
+
+    @property
+    def configs(self) -> list[dict[str, JsonValue]]:
+        """Return tool dictionaries in order, preferring even an empty top-level list."""
+        selected = self.tools if self.tools is not None else self.parameter_tools
+        return [tool for tool in selected or [] if isinstance(tool, dict)]

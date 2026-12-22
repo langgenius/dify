@@ -58,7 +58,7 @@ def test_discovers_agent_node_tools() -> None:
         ("invalid", ["nested"]),
     ],
 )
-def test_agent_tool_list_precedence(tools: object, expected_ids: list[str]) -> None:
+def test_agent_tool_list_precedence(tools: list[dict[str, str] | str | None] | str, expected_ids: list[str]) -> None:
     data = {
         "type": "agent",
         "tools": tools,
