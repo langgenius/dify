@@ -46,7 +46,7 @@ type FirstEmptyActionCardProps =
   | LinkActionCardProps
 
 const baseCardClassName =
-  'relative flex rounded-xl bg-components-button-secondary-bg text-left shadow-xs outline-offset-0 outline-state-accent-solid transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid'
+  'relative flex rounded-xl bg-components-button-secondary-bg text-start shadow-xs outline-offset-0 outline-state-accent-solid transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid'
 const compactBadgeClassName = {
   basic: {
     corner: 'text-util-colors-orange-orange-50',
@@ -96,7 +96,7 @@ function ActionCardContent({
             label={badge}
             className="absolute inset-e-0 top-0 z-5"
             cornerClassName="text-util-colors-indigo-indigo-100"
-            labelClassName="-ml-px rounded-tr-xl bg-util-colors-indigo-indigo-100 pr-2"
+            labelClassName="-ms-px rounded-se-xl bg-util-colors-indigo-indigo-100 pe-2"
             textClassName="text-util-colors-indigo-indigo-700"
           />
         )}

@@ -99,7 +99,9 @@ The primary rule baseline is assembled in `packages/tooling/lint.config.ts` from
 
 The Tailwind plugin always loads. `better-tailwindcss/enforce-logical-properties` enforces
 logical inline-direction classes in Web and Dify UI; block-axis, sizing, explicit direction,
-physical swipe, and centering exceptions remain physical. Dify UI is migrated without a baseline;
+physical swipe, and centering exceptions remain physical. Besides `className`, it checks variables
+and props whose names end in `ClassName`, except `handleClassName`, which positions React Flow
+handles by physical side; classes under any other name are not checked. Dify UI is migrated without a baseline;
 existing Web findings use the per-file bulk suppressions described below.
 
 Migrate with scoped `vp lint --fix <paths>` and `vp fmt <paths>`. Autofix also rewrites suppressed

@@ -868,7 +868,7 @@ function AgentPromptSubmenuRow({
   hasChildren?: boolean
   onClick: () => void
 }) {
-  const indent = depth === 0 ? 'pl-3' : depth === 1 ? 'pl-8' : 'pl-12'
+  const indent = depth === 0 ? 'ps-3' : depth === 1 ? 'ps-8' : 'ps-12'
 
   return (
     <button
