@@ -1,8 +1,8 @@
 """Web suggested questions through HTTP, real admission, and SQLite ownership queries."""
 
 import json
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from http import HTTPStatus
 from typing import Literal
@@ -16,7 +16,7 @@ from werkzeug.test import TestResponse
 
 import controllers.web.message as message_controller
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
-from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.external_api import ExternalApi
@@ -38,16 +38,10 @@ from repositories.message_repository import MessageRepository
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
-    MessageSuggestedQuestions,
     MessageSuggestedQuestionsService,
 )
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message
 from tests.helpers.unit.services.tracing_ports import untraced_scopes
-
-
-@dataclass
-class _Services:
-    message_suggested_questions: MessageSuggestedQuestions
 
 
 @dataclass(frozen=True)
@@ -79,11 +73,10 @@ class _Harness:
 @pytest.fixture
 def harness(
     _empty_model_provider_daemon: None,
-    config_overrides: Callable[..., None],
+    web_services: ApplicationServices,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[_Harness]:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, SECRET_KEY="suggested-questions-test-secret-key")
     target = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()))
     end_user = make_end_user(end_user_id=str(uuid4()), tenant_id=target.tenant_id, app_id=target.id)
     config = AppModelConfig(
@@ -142,15 +135,11 @@ def harness(
     def track_session(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
         sessions.append(session)
 
-    admission_sessions: list[Session] = []
-
-    def track_admission(session: Session, transaction: SessionTransaction, connection: Connection) -> None:
-        admission_sessions.append(session)
-        track_session(session, transaction, connection)
-
-    event.listen(admission_factory, "after_begin", track_admission)
+    event.listen(admission_factory, "after_begin", track_session)
     event.listen(read_factory, "after_begin", track_session)
-    passport = PassportService().issue({"app_code": site.code, "app_id": target.id, "end_user_id": end_user.id})
+    passport = PassportService().issue(
+        {"sub": "Web API Passport", "app_code": site.code, "app_id": target.id, "end_user_id": end_user.id}
+    )
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(app)
@@ -158,10 +147,11 @@ def harness(
     queries = SuggestedQuestionsQuery(
         session_factory=read_factory, repository=MessageRepository(session_factory=read_factory)
     )
-    services = _Services(
-        MessageSuggestedQuestionsService(
+    services = replace(
+        web_services,
+        message_suggested_questions=MessageSuggestedQuestionsService(
             queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
-        )
+        ),
     )
     app.extensions["application_services"] = services
     api = ExternalApi(app)
@@ -176,7 +166,7 @@ def harness(
         passport,
         sessions,
     )
-    event.remove(admission_factory, "after_begin", track_admission)
+    event.remove(admission_factory, "after_begin", track_session)
     event.remove(read_factory, "after_begin", track_session)
     event.remove(db.session.session_factory, "after_begin", track_session)
     with app.app_context():
@@ -190,6 +180,7 @@ def test_chat_modes_return_empty_questions_when_stored_provider_config_is_invali
     mode: AppMode,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Given invalid saved provider settings, return no questions and log the internal cause."""
     with harness.factory.begin() as session:
         session.execute(update(App).where(App.id == harness.target.id).values(mode=mode))
         if mode == AppMode.ADVANCED_CHAT:
@@ -247,7 +238,7 @@ def test_chat_modes_return_empty_questions_when_stored_provider_config_is_invali
     failures = [
         record.exc_info[1]
         for record in caplog.records
-        if record.name == "services.message_suggested_questions_generator" and record.exc_info is not None
+        if record.name == "services.message_suggested_questions_generator" and isinstance(record.exc_info, tuple)
     ]
     assert len(failures) == 1
     assert isinstance(failures[0], ValueError)

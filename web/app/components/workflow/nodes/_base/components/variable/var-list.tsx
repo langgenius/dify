@@ -1,13 +1,12 @@
 'use client'
-import type { FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { ValueSelector, Var, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -17,7 +16,7 @@ import { checkKeys, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var
 import RemoveButton from '../remove-button'
 import VarReferencePicker from './var-reference-picker'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   readonly: boolean
   list: Variable[]
@@ -27,9 +26,9 @@ type Props = Readonly<{
   onlyLeafNodeVar?: boolean
   filterVar?: (payload: Var, valueSelector: ValueSelector) => boolean
   isSupportFileVar?: boolean
-}>
+}
 
-const VarList: FC<Props> = ({
+const VarList = ({
   nodeId,
   readonly,
   list,
@@ -39,7 +38,7 @@ const VarList: FC<Props> = ({
   onlyLeafNodeVar,
   filterVar,
   isSupportFileVar = true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
   const variableNameLabel = t(($) => $['common.variableNamePlaceholder'], { ns: 'workflow' })
 
@@ -59,28 +58,32 @@ const VarList: FC<Props> = ({
     [keyboardSort.items],
   )
 
-  const { run: validateVarInput } = useDebounceFn(
-    (list: Variable[], newKey: string) => {
-      const result = checkKeys([newKey], true)
-      if (!result.isValid) {
-        toast.error(
-          t(($) => $[`varKeyError.${result.errorMessageKey}`], {
-            ns: 'appDebug',
-            key: result.errorKey,
-          }),
-        )
-        return
-      }
-      if (list.some((item) => item.variable?.trim() === newKey.trim())) {
-        toast.error(t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: newKey }))
-      }
+  const validateTimeout = useTimeout()
+
+  const validateVarInput = useCallback(
+    (otherVars: Variable[], newKey: string) => {
+      validateTimeout.start(500, () => {
+        const result = checkKeys([newKey], true)
+        if (!result.isValid) {
+          toast.error(
+            t(($) => $[`varKeyError.${result.errorMessageKey}`], {
+              ns: 'appDebug',
+              key: result.errorKey,
+            }),
+          )
+          return
+        }
+        if (otherVars.some((item) => item.variable?.trim() === newKey.trim())) {
+          toast.error(t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: newKey }))
+        }
+      })
     },
-    { wait: 500 },
+    [t, validateTimeout],
   )
 
   const handleVarNameChange = useCallback(
     (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
+      return (e: ChangeEvent<HTMLInputElement>) => {
         replaceSpaceWithUnderscoreInVarNameInput(e.target)
 
         const newKey = e.target.value
@@ -113,7 +116,7 @@ const VarList: FC<Props> = ({
               const variables = draft.map((v) => v.variable)
               let newVarName = value[value.length - 1]!
               let count = 1
-              while (variables.includes(newVarName!)) {
+              while (variables.includes(newVarName)) {
                 newVarName = `${value[value.length - 1]}_${count}`
                 count++
               }
@@ -177,7 +180,7 @@ const VarList: FC<Props> = ({
               {canDrag && (
                 <IconButton
                   {...keyboardSort.getHandleProps(index)}
-                  className="handle pointer-events-none absolute top-1 -left-6 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
+                  className="handle pointer-events-none absolute -inset-s-6 top-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
                 >
                   <span aria-hidden="true" className="i-ri-draggable size-3" />
                 </IconButton>
@@ -217,4 +220,4 @@ const VarList: FC<Props> = ({
     </>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

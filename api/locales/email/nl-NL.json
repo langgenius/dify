@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Inlogcode voor {application_title}",
+    "logo_alt": "Dify-logo",
+    "title": "Je inlogcode voor {application_title}",
+    "description": "Kopieer en plak deze code. Hij is maar 5 minuten geldig.",
+    "tips": "Als je niet hebt geprobeerd in te loggen, kun je deze e-mail negeren."
+  },
+  "invite_member": {
+    "subject": "Uitnodiging voor een werkruimte in {application_title}",
+    "logo_alt": "Dify-logo",
+    "greeting": "Hallo {to},",
+    "invitation": "{inviter_name} nodigt je uit voor onze werkruimte in {application_title}, een platform voor het ontwikkelen van apps met LLM’s. In {application_title} kun je AI-apps verkennen en samen bouwen en beheren.",
+    "instructions": "Klik op de knop hieronder om in te loggen bij {application_title} en deel te nemen aan de werkruimte.",
+    "button": "Nu inloggen",
+    "fallback": "Werkt de knop niet? Kopieer dan deze link en plak hem in je browser:",
+    "signoff": "Met vriendelijke groet,",
+    "team": "Het {application_title}-team"
+  },
+  "reset_password": {
+    "subject": "Stel je wachtwoord voor {application_title} in",
+    "logo_alt": "Dify-logo",
+    "title": "Stel je wachtwoord voor {application_title} in",
+    "description": "Kopieer en plak deze code. Hij is maar 5 minuten geldig.",
+    "tips": "Als je dit niet hebt aangevraagd, kun je deze e-mail negeren."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Stel je wachtwoord voor {application_title} opnieuw in",
+    "logo_alt": "Dify-logo",
+    "title": "Dit e-mailadres is niet geregistreerd",
+    "greeting": "Hallo,",
+    "description": "Er is gevraagd om je wachtwoord opnieuw in te stellen, maar dit e-mailadres is niet aan een account gekoppeld.",
+    "sign_up_prompt": "Registreer je hier:",
+    "sign_up_button": "Registreren",
+    "tips": "Als je deze actie niet hebt aangevraagd, kun je deze e-mail negeren.",
+    "footer": "Dit bericht is automatisch verzonden. Reageer niet op deze e-mail."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Stel je wachtwoord voor {application_title} opnieuw in",
+    "logo_alt": "Dify-logo",
+    "title": "Dit e-mailadres is niet geregistreerd",
+    "greeting": "Hallo,",
+    "description": "Er is gevraagd om je wachtwoord opnieuw in te stellen, maar dit e-mailadres is niet aan een account gekoppeld.",
+    "tips": "Als je deze actie niet hebt aangevraagd, kun je deze e-mail negeren.",
+    "footer": "Dit bericht is automatisch verzonden. Reageer niet op deze e-mail."
+  },
+  "email_register": {
+    "subject": "Maak je account bij {application_title} aan",
+    "logo_alt": "Dify-logo",
+    "title": "Registratiecode voor {application_title}",
+    "description": "Je registratiecode voor {application_title}",
+    "branded_description": "Je registratiecode",
+    "validity": "Kopieer en plak deze code. Hij is maar 5 minuten geldig.",
+    "tips": "Als je deze code niet hebt aangevraagd, kun je deze e-mail negeren.",
+    "branded_tips": "Als je deze code niet hebt aangevraagd, kun je deze e-mail negeren."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Maak je account bij {application_title} aan",
+    "logo_alt": "Dify-logo",
+    "title": "Er bestaat al een account voor dit e-mailadres",
+    "greeting": "Hallo {account_name},",
+    "description": "Er is een registratie aangevraagd, maar dit e-mailadres is al aan een account gekoppeld. Log hier in:",
+    "button": "Inloggen",
+    "fallback": "Werkt de knop niet? Kopieer dan deze link en plak hem in je browser:",
+    "reset_prompt": "Ben je je wachtwoord vergeten? Je kunt het hier opnieuw instellen:",
+    "reset_button": "Wachtwoord opnieuw instellen",
+    "tips": "Als je deze actie niet hebt aangevraagd, kun je deze e-mail negeren.",
+    "footer": "Dit bericht is automatisch verzonden. Reageer niet op deze e-mail."
+  },
+  "change_email_old": {
+    "subject": "Verifieer je huidige e-mailadres",
+    "logo_alt": "Dify-logo",
+    "title": "Bevestig je verzoek om je e-mailadres te wijzigen",
+    "details": "We hebben een verzoek ontvangen om het e-mailadres van je account bij {application_title} te wijzigen.\nGebruik de onderstaande verificatiecode om deze wijziging te bevestigen.",
+    "branded_details": "We hebben een verzoek ontvangen om het e-mailadres van je account te wijzigen.\nGebruik de onderstaande verificatiecode om deze wijziging te bevestigen.",
+    "validity": "Deze code blijft nog 5 minuten geldig:",
+    "tips": "Als je dit niet hebt aangevraagd, negeer deze e-mail dan of neem direct contact op met support."
+  },
+  "change_email_new": {
+    "subject": "Bevestig je nieuwe e-mailadres",
+    "logo_alt": "Dify-logo",
+    "title": "Bevestig je nieuwe e-mailadres",
+    "details": "Je wijzigt het e-mailadres van je account bij {application_title}.\nGebruik de onderstaande verificatiecode om deze wijziging te bevestigen.",
+    "branded_details": "Je wijzigt het e-mailadres van je account.\nGebruik de onderstaande verificatiecode om deze wijziging te bevestigen.",
+    "validity": "Deze code blijft nog 5 minuten geldig:",
+    "tips": "Als je dit niet hebt aangevraagd, negeer deze e-mail dan of neem direct contact op met support."
+  },
+  "change_email_completed": {
+    "subject": "Je e-mailadres voor inloggen is gewijzigd",
+    "logo_alt": "Dify-logo",
+    "title": "Je e-mailadres voor inloggen is gewijzigd",
+    "description": "Je kunt nu met je nieuwe e-mailadres inloggen bij {application_title}:",
+    "support_prefix": "Als je deze wijziging niet hebt doorgevoerd, stuur dan een e-mail naar ",
+    "support_suffix": ".",
+    "branded_tips": "Als je deze wijziging niet hebt doorgevoerd, negeer deze e-mail dan of neem direct contact op met support."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Bevestig de overdracht van het eigendom van je werkruimte",
+    "title": "Bevestig de overdracht van het eigendom van je werkruimte",
+    "logo_alt": "Dify-logo",
+    "request": "We hebben een verzoek ontvangen om het eigendom van je werkruimte ‘{WorkspaceName}’ over te dragen.",
+    "instructions": "Gebruik de onderstaande verificatiecode om deze actie te bevestigen.",
+    "expiration": "Deze code blijft nog 5 minuten geldig:",
+    "warning": "Let op:",
+    "immediate": "De overdracht gaat direct na bevestiging in en kan niet ongedaan worden gemaakt.",
+    "permissions": "Na de overdracht heb je geen eigenaarsrechten meer voor deze werkruimte. De ontvanger wordt de nieuwe eigenaar.",
+    "unexpected_request": "Als je dit niet hebt aangevraagd, negeer deze e-mail dan of neem direct contact op met support."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Het eigendom van de werkruimte is overgedragen",
+    "logo_alt": "Dify-logo",
+    "ownership": "Je hebt het eigendom van werkruimte ‘{WorkspaceName}’ overgedragen aan {NewOwnerEmail}.",
+    "permissions": "Je hebt geen eigenaarsrechten meer voor deze werkruimte.",
+    "support": "Als je deze overdracht niet hebt aangevraagd of je zorgen maakt over de wijziging, mail dan meteen naar support@dify.ai.",
+    "branded_support": "Als je deze overdracht niet hebt aangevraagd of je zorgen maakt over de wijziging, neem dan meteen contact op met support."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Je bent nu de eigenaar van {WorkspaceName}",
+    "logo_alt": "Dify-logo",
+    "ownership": "Je bent als nieuwe eigenaar van werkruimte ‘{WorkspaceName}’ aangewezen.",
+    "permissions": "Je hebt nu alle beheerdersrechten voor deze werkruimte.",
+    "support": "Heb je vragen? Mail naar support@dify.ai.",
+    "branded_support": "Heb je vragen? Neem contact op met support."
+  },
+  "account_deletion_success": {
+    "subject": "Je Dify.AI-account is verwijderd",
+    "logo_alt": "Dify-logo",
+    "confirmation": "We bevestigen dat je Dify.AI-account op je verzoek is verwijderd. Je hebt geen toegang meer tot je account en kunt niet meer inloggen met je oude gegevens. Wil je de diensten van Dify.AI later weer gebruiken? Dan moet je 30 dagen wachten voordat je een nieuw account kunt maken. Bedankt voor de tijd die je bij Dify.AI hebt doorgebracht. We vinden het jammer dat je vertrekt. Heb je vragen of zorgen over de verwijdering? Neem dan contact op met ons supportteam.",
+    "thanks": "Bedankt dat je deel uitmaakte van de Dify.AI-community.",
+    "signoff": "Met vriendelijke groet,",
+    "team": "Het Dify.AI-team"
+  },
+  "account_deletion_verification": {
+    "subject": "Bevestig de verwijdering van je Dify.AI-account",
+    "logo_alt": "Dify-logo",
+    "instructions": "We hebben een verzoek ontvangen om je Dify-account te verwijderen. Gebruik de onderstaande verificatiecode om je account te beveiligen en deze actie te bevestigen:",
+    "steps_title": "Zo rond je het verwijderen van je account af:",
+    "step_return": "Ga terug naar de pagina voor het verwijderen van je account op onze website.",
+    "step_enter": "Voer de bovenstaande verificatiecode in.",
+    "step_confirm": "Klik op ‘Verwijdering bevestigen’.",
+    "warning": "Let op:",
+    "expiration": "Deze code is 5 minuten geldig.",
+    "workspaces": "Werkruimten waarvan je eigenaar bent, worden ingepland voor definitieve verwijdering.",
+    "user_data": "Al je gebruikersgegevens worden ingepland voor definitieve verwijdering."
+  },
+  "workflow_comment_mention": {
+    "subject": "Je bent genoemd in een reactie op een workflow",
+    "logo_alt": "Dify-logo",
+    "greeting": "Hallo {mentioned_name},",
+    "mention": "{commenter_name} heeft je genoemd in {app_name}.",
+    "reply": "[link]Open {application_title}[/link] om op de reactie te antwoorden."
+  },
+  "log_export_ready": {
+    "subject": "De export van je logboeken is klaar",
+    "logo_alt": "Dify-logo",
+    "ready": "Je CSV-bestand is klaar om te downloaden.",
+    "app_ready": "Je CSV-bestand met de logboeken van ‘{app_name}’ is klaar om te downloaden.",
+    "button": "CSV downloaden",
+    "expiration": "Beschikbaar tot {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Dify: documenten in kennisbanken automatisch uitgeschakeld",
+    "logo_alt": "Dify-logo",
+    "document_title": "Melding over uitgeschakelde documenten",
+    "heading": "Sommige documenten in je kennisbank zijn uitgeschakeld",
+    "greeting": "Hallo {userName},",
+    "reason": "Onze excuses voor het ongemak. Om de prestaties op peil te houden, hebben we documenten in je kennisbanken uitgeschakeld die de afgelopen 30 dagen niet zijn bijgewerkt of geopend:",
+    "knowledge_detail": "Kennisbank {{dataset_name}}. Aantal documenten: {{document_count}}",
+    "reenable_hint": "Je kunt ze op elk moment weer inschakelen.",
+    "button": "Weer inschakelen in Dify",
+    "signoff": "Met vriendelijke groet,",
+    "team": "Het Dify-team"
+  },
+  "queue_monitor_alert": {
+    "subject": "Waarschuwing: limiet voor wachtende taken in de datasetwachtrij overschreden",
+    "logo_alt": "Dify-logo",
+    "title": "Waarschuwing van de wachtrijbewaking",
+    "summary": "Het systeem heeft een afwijking in een wachtrij gedetecteerd die je aandacht nodig heeft:",
+    "alert_title": "Waarschuwing over taken in de wachtrij",
+    "alert_detail": "Wachtrij ‘{queue_name}’. Wachtende taken: {queue_length} (drempel: {threshold})",
+    "steps_title": "Aanbevolen acties:",
+    "step_check": "Controleer in het systeemdashboard of de wachtrij wordt verwerkt.",
+    "step_verify": "Controleer of er knelpunten zijn in de verwerking.",
+    "step_scale": "Overweeg zo nodig extra workers in te zetten.",
+    "additional": "Aanvullende informatie:",
+    "timestamp": "Tijdstip van de waarschuwing: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Bevestig het indienen van je goedkeuringsformulier",
+    "instructions": "Gebruik deze verificatiecode om je goedkeuringsformulier in te dienen:",
+    "expiration": "Deze code verloopt over 10 minuten."
+  }
+}

@@ -8,10 +8,9 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from sqlalchemy.orm import Session
+from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
-from configs import dify_config
 from controllers.common.controller_schemas import WorkflowRunPayload as WorkflowRunPayloadBase
 from controllers.common.fields import SimpleResultResponse, WorkflowBlockingResponse
 from controllers.common.schema import (
@@ -40,15 +39,14 @@ from controllers.service_api.schema import (
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.db.session_factory import session_factory
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
 from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
-from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from fields.end_user_fields import SimpleEndUser
 from fields.member_fields import SimpleAccountResponse
@@ -58,12 +56,12 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from models.model import App, AppMode, EndUser
-from repositories.factory import DifyAPIRepositoryFactory
-from services.app_generate_service import AppGenerateService
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
-from services.billing_service import BillingService
 from services.errors.app import (
     IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
 )
@@ -271,8 +269,8 @@ class WorkflowRunDetailApi(Resource):
             raise NotWorkflowAppError()
 
         # Use repository to get workflow run
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-        workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
+        session_maker = session_factory.get_session_maker()
+        workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
         workflow_run = workflow_run_repo.get_workflow_run_by_id(
             tenant_id=app_model.tenant_id,
@@ -370,7 +368,7 @@ class WorkflowRunApi(Resource):
         streaming = payload.response_mode == "streaming"
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -381,6 +379,8 @@ class WorkflowRunApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -492,11 +492,6 @@ class WorkflowRunByIdApi(Resource):
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            billing_info = BillingService.get_info(app_model.tenant_id, exclude_vector_space=True)
-            if billing_info.subscription.plan == CloudPlan.SANDBOX:
-                raise WorkflowVersionExecutionNotAllowedError()
-
         payload = WorkflowRunPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
         args = payload.model_dump(exclude_none=True)
         trace_session_id = get_trace_session_id(request)
@@ -512,7 +507,7 @@ class WorkflowRunByIdApi(Resource):
         streaming = payload.response_mode == "streaming"
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=end_user,
@@ -523,8 +518,12 @@ class WorkflowRunByIdApi(Resource):
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except ServiceApiEndUserAuthError as error:
+            raise Forbidden(str(error)) from error
         except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
             raise TriggerWorkflowServiceModeUnavailableError() from caught_error
+        except PinnedWorkflowVersionNotAllowedError as error:
+            raise WorkflowVersionExecutionNotAllowedError() from error
         except WorkflowNotFoundError as ex:
             raise NotFound(str(ex)) from ex
         except IsDraftWorkflowError as ex:

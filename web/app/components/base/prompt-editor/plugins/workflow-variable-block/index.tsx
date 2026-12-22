@@ -1,28 +1,15 @@
 import type { WorkflowVariableBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $insertNodes,
-  COMMAND_PRIORITY_EDITOR,
-  createCommand,
-  SKIP_DOM_SELECTION_TAG,
-} from 'lexical'
+import { $insertNodes, COMMAND_PRIORITY_EDITOR, SKIP_DOM_SELECTION_TAG } from 'lexical'
 import { memo, useEffect } from 'react'
+import {
+  DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+  UPDATE_WORKFLOW_NODES_MAP,
+} from './commands'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
-export const INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand(
-  'INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND',
-)
-export const DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand(
-  'DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND',
-)
-export type UpdateWorkflowNodesMapPayload = {
-  workflowNodesMap: NonNullable<WorkflowVariableBlockType['workflowNodesMap']>
-  availableVariables: NonNullable<WorkflowVariableBlockType['variables']>
-}
-export const UPDATE_WORKFLOW_NODES_MAP = createCommand<UpdateWorkflowNodesMapPayload>(
-  'UPDATE_WORKFLOW_NODES_MAP',
-)
 const WorkflowVariableBlock = memo(
   ({
     workflowNodesMap = {},
@@ -88,5 +75,3 @@ const WorkflowVariableBlock = memo(
 WorkflowVariableBlock.displayName = 'WorkflowVariableBlock'
 
 export { WorkflowVariableBlock }
-export { WorkflowVariableBlockNode } from './node'
-export { default as WorkflowVariableBlockReplacementBlock } from './workflow-variable-block-replacement-block'

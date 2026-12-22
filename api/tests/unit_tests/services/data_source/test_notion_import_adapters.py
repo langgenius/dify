@@ -29,6 +29,8 @@ from services.data_source.notion_import_adapters import PluginNotionSourceGatewa
 from services.data_source.notion_import_application_service import NotionImportCredentialUnavailableError
 from tests.helpers.unit.core.datasource.factories import datasource_entity, provider_entity
 
+CREDENTIAL_ID = "00000000-0000-0000-0000-000000000001"
+
 type CredentialCalls = list[tuple[str, str, str, str, str]]
 
 
@@ -91,7 +93,7 @@ def _store_credentials(session_factory: sessionmaker[Session], credentials: dict
         encrypted_credentials=credentials,
         visibility=PermissionEnum.ONLY_ME,
     )
-    record.id = "credential-1"
+    record.id = CREDENTIAL_ID
     with session_factory.begin() as session:
         session.add(record)
 
@@ -213,7 +215,7 @@ def test_list_authorized_pages_groups_paginated_results_by_workspace(
     gateway = PluginNotionSourceGateway(credentials=resolver, runtime_loader=loader)
 
     workspaces = gateway.list_authorized_pages(
-        workspace_id="workspace-1", actor_id="actor-1", credential_id="credential-1"
+        workspace_id="workspace-1", actor_id="actor-1", credential_id=CREDENTIAL_ID
     )
 
     assert [workspace.workspace_id for workspace in workspaces] == ["w1", "w2"]
@@ -225,7 +227,7 @@ def test_list_authorized_pages_groups_paginated_results_by_workspace(
     assert runtime.runtime.credentials == {"integration_secret": "secret"}
     assert runtime_calls == [("actor-1", {}, DatasourceProviderType.ONLINE_DOCUMENT)]
     assert credential_calls == [
-        ("workspace-1", "actor-1", "credential-1", "notion_datasource", "langgenius/notion_datasource")
+        ("workspace-1", "actor-1", CREDENTIAL_ID, "notion_datasource", "langgenius/notion_datasource")
     ]
     assert loader_calls == [
         (
@@ -265,7 +267,7 @@ def test_list_authorized_pages_skips_unknown_page_types(
     )
 
     workspaces = gateway.list_authorized_pages(
-        workspace_id="workspace-1", actor_id="actor-1", credential_id="credential-1"
+        workspace_id="workspace-1", actor_id="actor-1", credential_id=CREDENTIAL_ID
     )
 
     assert [page.page_id for page in workspaces[0].pages] == ["known"]
@@ -278,7 +280,7 @@ def test_preview_requires_secret_and_passes_it_only_to_extractor(
 ) -> None:
     _store_credentials(sqlite_session_factory, {"integration_secret": "encrypted-secret"})
     extractor_calls: list[NotionExtractor] = []
-    factory_calls: list[tuple[str, str, str, str, Callable[[], str], str]] = []
+    factory_calls: list[tuple[str, str, str]] = []
 
     def extract(extractor: NotionExtractor) -> list[Document]:
         extractor_calls.append(extractor)
@@ -286,30 +288,15 @@ def test_preview_requires_secret_and_passes_it_only_to_extractor(
 
     def extractor_factory(
         *,
-        notion_workspace_id: str,
         notion_obj_id: str,
         notion_page_type: str,
         notion_access_token: str,
-        notion_token_loader: Callable[[], str],
-        tenant_id: str,
     ) -> NotionExtractor:
-        factory_calls.append(
-            (
-                notion_workspace_id,
-                notion_obj_id,
-                notion_page_type,
-                notion_access_token,
-                notion_token_loader,
-                tenant_id,
-            )
-        )
+        factory_calls.append((notion_obj_id, notion_page_type, notion_access_token))
         return NotionExtractor(
-            notion_workspace_id=notion_workspace_id,
             notion_obj_id=notion_obj_id,
             notion_page_type=notion_page_type,
             notion_access_token=notion_access_token,
-            notion_token_loader=notion_token_loader,
-            tenant_id=tenant_id,
         )
 
     monkeypatch.setattr(NotionExtractor, "extract", extract)
@@ -322,7 +309,7 @@ def test_preview_requires_secret_and_passes_it_only_to_extractor(
     content = gateway.preview_page(
         workspace_id="workspace-1",
         actor_id="actor-1",
-        credential_id="credential-1",
+        credential_id=CREDENTIAL_ID,
         page_id="page-1",
         page_type=NotionPageType.PAGE,
     )
@@ -331,13 +318,10 @@ def test_preview_requires_secret_and_passes_it_only_to_extractor(
     assert len(extractor_calls) == 1
     assert type(extractor_calls[0]) is NotionExtractor
     assert len(factory_calls) == 1
-    workspace_id, object_id, page_type, access_token, token_loader, tenant_id = factory_calls[0]
-    assert workspace_id == ""
+    object_id, page_type, access_token = factory_calls[0]
     assert object_id == "page-1"
     assert page_type == "page"
     assert access_token == "secret"
-    assert token_loader() == "secret"
-    assert tenant_id == "workspace-1"
 
 
 def test_preview_fails_closed_when_secret_is_missing(
@@ -354,7 +338,7 @@ def test_preview_fails_closed_when_secret_is_missing(
         gateway.preview_page(
             workspace_id="workspace-1",
             actor_id="actor-1",
-            credential_id="credential-1",
+            credential_id=CREDENTIAL_ID,
             page_id="page-1",
             page_type=NotionPageType.PAGE,
         )
@@ -372,6 +356,6 @@ def test_gateway_translates_credential_infrastructure_failure(
         gateway.list_authorized_pages(
             workspace_id="workspace-1",
             actor_id="actor-1",
-            credential_id="credential-1",
+            credential_id=CREDENTIAL_ID,
         )
     assert isinstance(error.value.__cause__, DatasourceCredentialNotFoundError)

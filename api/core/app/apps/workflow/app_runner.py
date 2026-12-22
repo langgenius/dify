@@ -1,7 +1,7 @@
 import logging
 import time
 from collections.abc import Sequence
-from typing import cast, override
+from typing import TYPE_CHECKING, cast, override
 
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import app_task_command_channel_key
@@ -34,6 +34,9 @@ from graphon.variable_loader import VariableLoader
 from libs.datetime_utils import naive_utc_now
 from models.workflow import Workflow
 
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,6 +50,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
         *,
         application_generate_entity: WorkflowAppGenerateEntity,
         queue_manager: AppQueueManager,
+        knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader,
         workflow: Workflow,
         system_user_id: str,
@@ -58,6 +62,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
     ):
         super().__init__(
             queue_manager=queue_manager,
+            knowledge_retrieval=knowledge_retrieval,
             execution_driver=execution_driver,
             variable_loader=variable_loader,
             app_id=application_generate_entity.app_config.app_id,
@@ -72,7 +77,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
 
     @override
     def prepare(self) -> PreparedWorkflowRun | None:
-        """Prepare graph execution and passive application observers."""
+        """Build the run from its selected entry, restoring that entry across pauses."""
         app_config = self.application_generate_entity.app_config
         app_config = cast(WorkflowAppConfig, app_config)
         invoke_from = self.application_generate_entity.invoke_from
@@ -87,6 +92,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
             graph_runtime_state = resume_state
             variable_pool = graph_runtime_state.variable_pool
             graph = self._init_graph(
+                connection_context=self.application_generate_entity.connection_context,
                 graph_config=self._workflow.graph_dict,
                 graph_runtime_state=graph_runtime_state,
                 workflow_id=self._workflow.id,
@@ -94,10 +100,13 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                 user_id=self.application_generate_entity.user_id,
                 user_from=user_from,
                 invoke_from=invoke_from,
-                root_node_id=self._root_node_id,
+                root_node_id=self.application_generate_entity.root_node_id or self._root_node_id,
                 app_type=get_credit_usage_app_type(app_config.app_mode),
                 trace_session_id=self.application_generate_entity.extras.get("trace_session_id"),
                 call_depth=self.application_generate_entity.call_depth,
+                capture_agent_evaluation_trace=bool(
+                    self.application_generate_entity.extras.get("capture_agent_evaluation_trace")
+                ),
             )
         elif self.application_generate_entity.single_iteration_run or self.application_generate_entity.single_loop_run:
             graph, variable_pool, graph_runtime_state = self._prepare_single_node_execution(
@@ -143,6 +152,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                 workflow_id=self._workflow.id, variable_pool=variable_pool, start_at=time.perf_counter()
             )
             graph = self._init_graph(
+                connection_context=self.application_generate_entity.connection_context,
                 graph_config=self._workflow.graph_dict,
                 graph_runtime_state=graph_runtime_state,
                 workflow_id=self._workflow.id,
@@ -154,7 +164,12 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                 app_type=get_credit_usage_app_type(app_config.app_mode),
                 trace_session_id=self.application_generate_entity.extras.get("trace_session_id"),
                 call_depth=self.application_generate_entity.call_depth,
+                capture_agent_evaluation_trace=bool(
+                    self.application_generate_entity.extras.get("capture_agent_evaluation_trace")
+                ),
             )
+
+        self.application_generate_entity.root_node_id = graph.root_node.id
 
         # RUN WORKFLOW
         # Create Redis command channel for this workflow execution

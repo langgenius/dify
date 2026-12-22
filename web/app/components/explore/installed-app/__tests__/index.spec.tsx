@@ -4,7 +4,8 @@ import type {
 } from '@dify/contracts/api/console/installed-apps/types.gen'
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
-import WebAppStoreProvider, { useWebAppStore } from '@/context/web-app-context'
+import { useWebAppStore } from '@/context/web-app-context'
+import WebAppStoreProvider from '@/context/web-app-provider'
 import { AccessMode } from '@/models/access-control'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
@@ -25,17 +26,14 @@ vi.mock('@/next/navigation', () => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const installedId = (input: { params: { installed_app_id: string } }) =>
     input.params.installed_app_id
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': (input: { query: { appId: string } }) =>
         mocks.getUserAccess(input.query.appId),
-    }),
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'enterprise.webAppAuth.getWebAppAccessMode': (input: { query: { appId: string } }) =>
         mocks.getAccessMode(input.query.appId),
       'installedApps.byInstalledAppId.get': (input) => mocks.getInstalledApp(installedId(input)),
@@ -180,6 +178,15 @@ describe('InstalledApp', () => {
         },
       }),
     )
+  })
+
+  it('opens the app without an access check when Web App auth is disabled', async () => {
+    renderInstalledApp('installed-app-123', {
+      systemFeatures: { webapp_auth: { enabled: false } },
+    })
+
+    expect(await screen.findByText('Chat App')).toBeInTheDocument()
+    expect(mocks.getUserAccess).not.toHaveBeenCalled()
   })
 
   it('does not mount the app surface before the real access query settles', async () => {

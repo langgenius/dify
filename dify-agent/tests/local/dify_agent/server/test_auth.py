@@ -1,3 +1,4 @@
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -43,15 +44,19 @@ class TestBearerTokenAuthEnabled:
         assert response.json() == {"status": "ok"}
 
 
-class TestBearerTokenAuthDisabled:
-    """Auth is a no-op when expected_token is None (backward compatibility)."""
+class TestBearerTokenAuthUnconfigured:
+    """Auth fails closed when expected_token is None or blank."""
 
-    def test_no_header_passes_when_token_unconfigured(self) -> None:
-        client = TestClient(_build_app(None))
+    @pytest.mark.parametrize("expected_token", [None, "", "   "])
+    def test_no_header_returns_503_when_token_unconfigured(self, expected_token: str | None) -> None:
+        client = TestClient(_build_app(expected_token))
         response = client.get("/protected")
-        assert response.status_code == 200
+        assert response.status_code == 503
+        assert "not configured" in response.json()["detail"]
 
-    def test_any_header_passes_when_token_unconfigured(self) -> None:
-        client = TestClient(_build_app(None))
+    @pytest.mark.parametrize("expected_token", [None, "", "   "])
+    def test_any_header_returns_503_when_token_unconfigured(self, expected_token: str | None) -> None:
+        client = TestClient(_build_app(expected_token))
         response = client.get("/protected", headers={"Authorization": "Bearer anything"})
-        assert response.status_code == 200
+        assert response.status_code == 503
+        assert "not configured" in response.json()["detail"]

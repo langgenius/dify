@@ -1,0 +1,5 @@
+{
+  "title": "Dify UI",
+  "description": "Dify UI is the design system of Dify's frontend: React primitives built on Base UI, design tokens, Tailwind CSS styles and the `cn()` utility. Components are imported from `@langgenius/dify-ui/<subpath>`.",
+  "pages": ["get-started", "foundations", "guides", "components", "utilities", "contributing"]
+}

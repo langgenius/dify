@@ -11,14 +11,15 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useMarketplace } from '@/features/marketplace/client'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { consoleQuery } from '@/service/console'
-import { useInstalledPluginList, useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { useInstalledPluginList } from '@/service/use-plugins'
 import { UpdateSettingDialog } from '../update-setting-dialog'
 import Card from './card'
 import InstallFromMarketplace from './install-from-marketplace'
 
 type DataSourcePageProps = {
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onOpenMarketplace?: () => void
   stickyToolbar?: boolean
 }
 
@@ -52,7 +53,7 @@ function DataSourceListSkeleton() {
   )
 }
 
-const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSourcePageProps) => {
+const DataSourcePage = ({ layout, stickyToolbar }: DataSourcePageProps) => {
   const { t } = useTranslation(['common', 'plugin'])
   const queryClient = useQueryClient()
   const renderI18nObject = useRenderI18nObject()
@@ -66,7 +67,6 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
     category: PluginCategoryEnum.datasource,
   })
   const pluginListWithLatestVersion = usePluginsWithLatestVersion(installedPluginList?.plugins)
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const dataSources = useMemo(() => data?.result ?? [], [data?.result])
   const dataSourcePluginDetails = useMemo(() => {
     return pluginListWithLatestVersion.filter(
@@ -92,14 +92,12 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
     })
   }, [dataSources, renderI18nObject, searchText])
   const handlePluginUpdate = useCallback(() => {
-    invalidateInstalledPluginList()
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.auth.plugin.datasource.list.get.queryKey(),
-    })
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
-    })
-  }, [queryClient, invalidateInstalledPluginList])
+    void invalidateInstalledPluginList(queryClient)
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.auth.plugin.datasource.list.get.queryKey(),
+      consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
+    ])
+  }, [queryClient])
 
   const toolbar = (
     <div
@@ -181,7 +179,6 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
           marketplace={marketplace}
           providers={dataSources}
           searchText={searchText}
-          onOpenMarketplace={onOpenMarketplace}
         />
       )}
     </>

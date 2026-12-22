@@ -8,14 +8,17 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useCallback, useId } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { AppSelector } from '@/app/components/plugins/plugin-detail-panel/app-selector'
@@ -29,10 +32,13 @@ import VarReferencePicker from '@/app/components/workflow/nodes/_base/components
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
+import { isReasoningConfigShowOnSatisfied } from '../utils/show-on'
 import {
+  coerceReasoningScalarDefault,
   createPickerProps,
   getFieldFlags,
   getFieldTitle,
+  getVarKindType,
   mergeReasoningValue,
   resolveTargetVarType,
   updateInputAutoState,
@@ -54,14 +60,14 @@ export type ReasoningConfigValue = Record<
   }
 >
 
-type Props = Readonly<{
+type Props = {
   value: ReasoningConfigValue
   onChange: (val: ReasoningConfigValue) => void
   schemas: ToolFormSchema[]
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId: string
-}>
+}
 
 export function ReasoningConfigForm({
   value,
@@ -75,6 +81,42 @@ export function ReasoningConfigForm({
 
   const { t } = useTranslation(['plugin', 'tools', 'workflowAgent'])
   const language = useLanguage()
+
+  const visibleSchemas = useMemo(
+    () => schemas.filter((s) => isReasoningConfigShowOnSatisfied(s.show_on, value)),
+    [schemas, value],
+  )
+
+  const schemasVarsKey = useMemo(() => schemas.map((s) => s.variable).join('\0'), [schemas])
+  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
+
+  useEffect(() => {
+    const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
+    const previous = previousVisibilityRef.current
+    previousVisibilityRef.current = { schemaKey: schemasVarsKey, visible: currentVisible }
+    if (!previous || previous.schemaKey !== schemasVarsKey) return
+    let patch: ReasoningConfigValue | null = null
+    for (const s of schemas) {
+      const variable = s.variable
+      const wasVisible = previous.visible.has(variable)
+      const nowVisible = currentVisible.has(variable)
+      if (wasVisible && !nowVisible) {
+        patch ??= { ...value }
+        const prevEntry = value[variable]
+        patch[variable] = {
+          auto: prevEntry?.auto ?? 0,
+          value:
+            prevEntry?.auto === 1
+              ? null
+              : {
+                  type: getVarKindType(s.type),
+                  value: coerceReasoningScalarDefault(s),
+                },
+        }
+      }
+    }
+    if (patch) onChange(patch)
+  }, [visibleSchemas, schemas, schemasVarsKey, value, onChange])
 
   const handleAutomatic = (key: string, val: boolean, type: string) => {
     onChange(updateInputAutoState(value, key, val, type))
@@ -139,18 +181,20 @@ export function ReasoningConfigForm({
       placeholder,
       options,
     } = schema
-    const auto = value[variable]?.auto
+    const entry = value[variable]
+    if (!entry) return null
+    const auto = entry.auto
     const fieldTitle = getFieldTitle(label, language)
     const tooltipText = tooltip?.[language] || tooltip?.en_US
     const tooltipContent = tooltipText && (
       <Infotip>
-        <InfotipTrigger aria-labelledby={`${fieldLabelId}-${variable}`} className="ml-0.5" />
+        <InfotipTrigger aria-labelledby={`${fieldLabelId}-${variable}`} className="ms-0.5" />
         <InfotipContent aria-labelledby={`${fieldLabelId}-${variable}`} className="w-50">
           {tooltipText}
         </InfotipContent>
       </Infotip>
     )
-    const varInput = value[variable]!.value
+    const varInput = entry.value
     const {
       isString,
       isNumber,
@@ -187,7 +231,7 @@ export function ReasoningConfigForm({
             >
               {fieldTitle}
             </span>
-            {required && <span className="ml-1 text-red-500">*</span>}
+            {required && <span className="ms-1 text-red-500">*</span>}
             {tooltipContent}
             <span className="mx-1 system-xs-regular text-text-quaternary">·</span>
             <span className="system-xs-regular text-text-tertiary">
@@ -227,7 +271,7 @@ export function ReasoningConfigForm({
             {isNumber && isConstant && (
               <Input
                 aria-label={fieldTitle}
-                className="h-8 grow"
+                className="grow"
                 type="number"
                 value={(varInput?.value as string | number) || ''}
                 onChange={(e) => handleValueChange(variable, type)(e.target.value)}
@@ -267,8 +311,11 @@ export function ReasoningConfigForm({
                   handleValueChange(variable, type)(value)
                 }}
               >
-                <SelectTrigger className="h-8 grow">
-                  {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US}
+                <SelectTrigger className="grow">
+                  <SelectValue>
+                    {selectedOption?.name ?? placeholder?.[language] ?? placeholder?.en_US ?? ''}
+                  </SelectValue>
+                  <SelectIcon />
                 </SelectTrigger>
                 <SelectContent>
                   {pickerProps.selectItems.map((item) => (
@@ -332,18 +379,12 @@ export function ReasoningConfigForm({
           </div>
         )}
         {url && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center text-xs text-text-accent"
-          >
+          <TextLink href={url} target="_blank" className="body-xs-regular">
             {t(($) => $.howToGet, { ns: 'tools' })}
-            <span aria-hidden className="ml-1 i-ri-arrow-right-up-line size-3" />
-          </a>
+          </TextLink>
         )}
       </div>
     )
   }
-  return <div className="space-y-3 px-4 py-2">{schemas.map(renderField)}</div>
+  return <div className="space-y-3 px-4 py-2">{visibleSchemas.map(renderField)}</div>
 }

@@ -19,7 +19,7 @@ describe('ChunkStructureInstruction', () => {
 
       expect(
         screen.getByRole('link', {
-          name: 'workflow.nodes.knowledgeBase.chunkStructureTip.learnMore',
+          name: 'workflow.nodes.knowledgeBase.chunkStructureTip.learnMore common.operation.opensInNewTab',
         }),
       ).toHaveAttribute(
         'href',

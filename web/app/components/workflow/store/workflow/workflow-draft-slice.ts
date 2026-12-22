@@ -1,6 +1,7 @@
 import type { Viewport } from 'reactflow'
 import type { StateCreator } from 'zustand'
 import type { Edge, EnvironmentVariable, Node } from '@/app/components/workflow/types'
+import type { RAGPipelineVariables } from '@/models/pipeline'
 import { debounce } from 'es-toolkit/compat'
 
 type DebouncedFunc = {
@@ -16,6 +17,8 @@ export type WorkflowDraftSliceShape = {
     viewport: Viewport
     features?: Record<string, any>
     environmentVariables: EnvironmentVariable[]
+    // Knowledge pipeline input fields; previewing a version replaces them too.
+    ragPipelineVariables?: RAGPipelineVariables
   }
   setBackupDraft: (backupDraft?: WorkflowDraftSliceShape['backupDraft']) => void
   debouncedSyncWorkflowDraft: DebouncedFunc
@@ -28,14 +31,17 @@ export type WorkflowDraftSliceShape = {
   setIsWorkflowDataLoaded: (loaded: boolean) => void
   nodes: Node[]
   setNodes: (nodes: Node[]) => void
+  registerPromptFlush: (flush: () => void) => () => void
+  flushPendingPrompts: () => void
   flushPendingSync: () => void
 }
 
 export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (set) => {
+  const promptFlushes = new Set<() => void>()
   // Create the debounced function and store it with access to cancel/flush methods
-  const debouncedFn = debounce((syncWorkflowDraft) => {
-    syncWorkflowDraft()
-  }, 5000)
+  const debouncedFn = debounce((syncWorkflowDraft: () => void) => syncWorkflowDraft(), 5000, {
+    maxWait: 10000,
+  })
 
   return {
     backupDraft: undefined,
@@ -56,6 +62,15 @@ export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (
     setIsWorkflowDataLoaded: (loaded) => set(() => ({ isWorkflowDataLoaded: loaded })),
     nodes: [],
     setNodes: (nodes) => set(() => ({ nodes })),
+    registerPromptFlush: (flush) => {
+      promptFlushes.add(flush)
+      return () => {
+        promptFlushes.delete(flush)
+      }
+    },
+    flushPendingPrompts: () => {
+      for (const flush of promptFlushes) flush()
+    },
     flushPendingSync: () => {
       // Flush any pending debounced sync operations
       if (debouncedFn.flush) debouncedFn.flush()

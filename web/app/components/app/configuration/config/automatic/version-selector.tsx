@@ -7,8 +7,6 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { RiArrowDownSLine } from '@remixicon/react'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 type VersionSelectorProps = {
@@ -31,13 +29,15 @@ function VersionSelector({ versionLen, value, onChange }: VersionSelectorProps) 
     <Menu>
       <MenuTrigger
         disabled={!moreThanOneVersion}
-        className="flex cursor-pointer items-center border-none bg-transparent p-0 system-xs-medium text-text-tertiary data-disabled:cursor-default data-popup-open:text-text-secondary"
+        className="flex items-center border-none bg-transparent p-0 system-xs-medium text-text-tertiary data-disabled:cursor-default data-popup-open:text-text-secondary"
       >
         <div>
           {t(($) => $['generate.version'], { ns: 'appGeneration' })} {value + 1}
           {isLatest && ` · ${t(($) => $['generate.latest'], { ns: 'appGeneration' })}`}
         </div>
-        {moreThanOneVersion && <RiArrowDownSLine className="size-3" />}
+        {moreThanOneVersion && (
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
+        )}
       </MenuTrigger>
       <MenuContent align="start" alignOffset={-12} className="w-52">
         <MenuRadioGroup
@@ -57,7 +57,7 @@ function VersionSelector({ versionLen, value, onChange }: VersionSelectorProps) 
               className="h-7 system-sm-medium text-text-secondary"
               title={option.label}
             >
-              <div className="mr-1 grow truncate px-1">{option.label}</div>
+              <div className="me-1 grow truncate px-1">{option.label}</div>
               <MenuRadioItemIndicator />
             </MenuRadioItem>
           ))}

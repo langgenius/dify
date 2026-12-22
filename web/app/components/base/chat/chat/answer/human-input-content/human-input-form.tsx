@@ -3,8 +3,7 @@ import type { HumanInputFieldValue } from './field-renderer'
 import type { HumanInputFormProps } from './type'
 import type { UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENABLE_HITL_IM } from '@/config'
 import { HumanInputSubmissionPreparationError } from '@/service/human-input-submission'
@@ -18,7 +17,7 @@ import {
   splitByOutputVar,
 } from './utils'
 
-const HumanInputFormContent = ({ formData, onSubmit }: HumanInputFormProps) => {
+const HumanInputFormContent = ({ formData, disabled = false, onSubmit }: HumanInputFormProps) => {
   const { t } = useTranslation(['common'])
   const formToken = formData.form_token
   const contentList = splitByOutputVar(formData.form_content)
@@ -57,7 +56,10 @@ const HumanInputFormContent = ({ formData, onSubmit }: HumanInputFormProps) => {
   }
 
   const isActionDisabled =
-    isSubmitting || !formToken || hasInvalidSelectOrFileInput(renderedFormInputs, inputs)
+    disabled ||
+    isSubmitting ||
+    !formToken ||
+    hasInvalidSelectOrFileInput(renderedFormInputs, inputs)
 
   return (
     <>
@@ -103,4 +105,4 @@ const HumanInputForm = (props: HumanInputFormProps) => {
   return <HumanInputFormContent {...props} />
 }
 
-export default React.memo(HumanInputForm)
+export default memo(HumanInputForm)

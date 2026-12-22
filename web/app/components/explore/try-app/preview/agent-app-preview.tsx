@@ -4,16 +4,17 @@ import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentTemplateOrchestration } from '@/features/agent-v2/template-preview'
 import { AgentTemplateGridBackground } from '@/features/agent-v2/template-preview/grid-background'
 
-type Props = Readonly<{
+type Props = {
   appDetail: TrialAppDetailResponse
   composer: AgentAppComposerResponse
-}>
+}
 
 export default function AgentAppPreview({ appDetail, composer }: Props) {
   const { t } = useTranslation(['agentV2'])
@@ -29,7 +30,7 @@ export default function AgentAppPreview({ appDetail, composer }: Props) {
         versionId={composer.active_config_snapshot?.id}
         config={composer.agent_soul}
       />
-      <div className="relative min-w-0 flex-1 overflow-hidden rounded-md bg-background-body pt-1 pr-1 pb-1 @max-[599px]/agent-preview:h-[65dvh] @max-[599px]/agent-preview:flex-none">
+      <div className="relative min-w-0 flex-1 overflow-hidden rounded-md bg-background-body pe-1 pt-1 pb-1 @max-[599px]/agent-preview:h-[65dvh] @max-[599px]/agent-preview:flex-none">
         <AgentTemplateGridBackground />
         <section
           aria-labelledby={previewHeadingId}
@@ -39,9 +40,7 @@ export default function AgentAppPreview({ appDetail, composer }: Props) {
             <h2 id={previewHeadingId} className="title-xl-semi-bold text-text-primary">
               {t(($) => $['agentDetail.configure.templatePreview.agentUI'])}
             </h2>
-            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {t(($) => $['agentDetail.configure.rightPanel.preview'])}
-            </span>
+            <Badge size="xs">{t(($) => $['agentDetail.configure.rightPanel.preview'])}</Badge>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-2xl bg-components-panel-bg p-6 shadow-xs">
             <div className="min-h-0 flex-1 overflow-y-auto wrap-break-word">
