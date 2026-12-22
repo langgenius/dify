@@ -212,7 +212,7 @@ def test_import_app_quota_allows_other_editions_available_capacity_and_overwrite
         return app
 
     monkeypatch.setattr(service, "_create_or_update_app", create_or_update)
-    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda *_args: app)
+    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda *_args, **_kwargs: app)
     pending = PendingData(
         tenant_id="tenant-1",
         account_id="account-1",
@@ -2052,7 +2052,7 @@ def test_confirmed_import_reports_creation_only_for_new_apps(
     monkeypatch.setattr("services.app_dsl_service.redis_client.delete", pending_imports.pop)
     existing = _app(mode=AppMode.WORKFLOW)
     service = AppDslService(unbound_session)
-    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda _account, _app_id: existing)
+    monkeypatch.setattr(service, "_load_app_for_overwrite", lambda *_args, **_kwargs: existing)
     monkeypatch.setattr(service, "_validate_workflow_overwrite", lambda _app, _data: None)
     monkeypatch.setattr(service, "_create_or_update_app", lambda *, app, **_kwargs: app or _app(app_id=str(uuid4())))
     pending = service.import_app(

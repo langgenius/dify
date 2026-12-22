@@ -269,6 +269,16 @@ def test_a_kept_secret_beside_an_edited_value_is_not_named() -> None:
     assert unconnected_settings(saved, sent) == []
 
 
+def test_a_group_left_out_is_kept_when_it_holds_a_secret() -> None:
+    routing = {"backend": {"token": "s3cr3t", "url": "u"}, "plain": {"depth": 1}, "timeout": 10}
+    model = {"plugin_id": "p", "model_provider": "m", "model": "x"}
+    saved = {"model": {**model, "model_settings": {"routing": routing}}}
+
+    sent = with_hidden_settings(saved, {"model": {**model, "model_settings": {"routing": {"timeout": 20}}}})
+
+    assert sent["model"]["model_settings"]["routing"] == {"backend": {"token": "s3cr3t", "url": "u"}, "timeout": 20}
+
+
 @pytest.mark.parametrize("name", ["eos_token", "stop_token", "max_token", "next_page_token"])
 def test_a_setting_named_after_a_plain_token_is_shown(name: str) -> None:
     model = {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {name: "</s>"}}

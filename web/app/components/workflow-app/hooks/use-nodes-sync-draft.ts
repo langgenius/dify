@@ -162,9 +162,11 @@ const useNodesSyncDraftBase = ({
         features: featuresPayload,
         conversation_variables: conversationVariables,
         hash: syncWorkflowDraftHash,
+        // A server from before the upgrade saves the settings above without it.
+        ...(isCollaborationEnabled ? { _is_collaborative: true } : {}),
       },
     }
-  }, [store, featuresStore, workflowStore, appMode, appId])
+  }, [store, featuresStore, workflowStore, isCollaborationEnabled, appMode, appId])
 
   const syncWorkflowDraftWhenPageClose = useCallback(() => {
     if (getNodesReadOnly()) return

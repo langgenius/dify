@@ -290,6 +290,39 @@ it('still saves a drawing that waits while the page refreshes only its stamp', a
   await waitFor(() => expect(savedNodeIds()).toEqual(['first', 'mine']))
 })
 
+it('keeps a newer import when the answer to an earlier refresh arrives late', async () => {
+  const { current, shownIds, draw } = openEditor()
+  server.import(graphOf('older'))
+  const late = current().refresh.handleRefreshWorkflowDraft(true)
+  act(() => {
+    current().workflowStore.setState({ draftReplacementId: 'import-newer' })
+  })
+  await draw('mine')
+
+  await act(async () => {
+    expect(await late).toBe(false)
+  })
+
+  expect(shownIds()).toEqual(['first', 'mine'])
+  expect(current().workflowStore.getState().isWorkflowDataLoaded).toBe(true)
+})
+
+it('tells once about an import that a tab finds when the user comes back to it', async () => {
+  const notice = vi.spyOn(toast, 'info')
+  const { current, shownIds } = openEditor()
+  server.import(graphOf('imported'))
+
+  await act(async () => {
+    await Promise.all([
+      current().refresh.handleRefreshWorkflowDraft(false, { tellIfReplaced: true }),
+      current().refresh.handleRefreshWorkflowDraft(false, { tellIfReplaced: true }),
+    ])
+  })
+
+  await waitFor(() => expect(shownIds()).toEqual(['imported']))
+  expect(notice).toHaveBeenCalledOnce()
+})
+
 it('shows an import when the page is told to refresh only its stamp', async () => {
   const { current, shownIds } = openEditor()
   server.import(graphOf('imported'))

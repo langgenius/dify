@@ -15,6 +15,7 @@ type RefreshWorkflowDraftOptions = {
   shouldApply?: () => boolean
   preserveViewport?: boolean
   onlyAfterImport?: boolean
+  tellIfReplaced?: boolean
 }
 
 export const useWorkflowRefreshDraft = () => {
@@ -41,6 +42,7 @@ export const useWorkflowRefreshDraft = () => {
         setIsWorkflowDataLoaded,
         isWorkflowDataLoaded,
         debouncedSyncWorkflowDraft,
+        draftReplacementId: replacementIdBefore,
       } = workflowStore.getState()
 
       if (!notUpdateCanvas) debouncedSyncWorkflowDraft?.cancel?.()
@@ -55,9 +57,16 @@ export const useWorkflowRefreshDraft = () => {
 
           // The canvas may keep its drawing after a refused save, but not after an import.
           const replacementId = response.graph.replacement_id ?? null
-          const isReplaced = replacementId !== workflowStore.getState().draftReplacementId
+          const { draftReplacementId } = workflowStore.getState()
+          const isReplaced = replacementId !== draftReplacementId
+          // The canvas took a newer import while this answer was on its way.
+          if (isReplaced && draftReplacementId !== replacementIdBefore) {
+            if (!options?.shouldApply) setIsWorkflowDataLoaded(true)
+            return false
+          }
           // Nobody asked for another drawing here, unlike after a restore in this page.
-          if (isReplaced && notUpdateCanvas) showDraftReplacedNotice()
+          if (isReplaced && (notUpdateCanvas || options?.tellIfReplaced))
+            showDraftReplacedNotice(replacementId)
           // `shouldApply` marks the reload that the shared graph asked for.
           const isLoadedByLeader =
             isReplaced && !options?.shouldApply && collaborationManager.requireGraphReload()

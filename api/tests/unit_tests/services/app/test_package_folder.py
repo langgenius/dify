@@ -19,7 +19,7 @@ from services.app.package_folder import (
     load_app_document,
     package_of_folder,
     path_problems,
-    with_kept_app_settings,
+    with_kept_settings,
     zip_folder,
 )
 from services.app_package_service import AppPackageService
@@ -713,9 +713,28 @@ def test_an_app_setting_left_out_is_kept() -> None:
     def edit(app: dict[str, object]) -> None:
         app["app"] = {"description": "New"}
 
-    kept = _document(with_kept_app_settings(_edited(current, edit), current)[APP_FILE])["app"]
+    kept = _document(with_kept_settings(_edited(current, edit), current)[APP_FILE])["app"]
 
     assert kept == {**_at(_document(current[APP_FILE]), "app"), "description": "New"}
+
+
+def test_workflow_settings_left_out_are_kept_and_an_empty_list_clears() -> None:
+    def fill(app: dict[str, object]) -> None:
+        _at(app, "workflow").update(
+            environment_variables=[{"id": "e", "name": "KEY"}], conversation_variables=[{"id": "c", "name": "seen"}]
+        )
+
+    current = _edited(_helper_folder(), fill)
+
+    cleared: dict[str, list[object]] = {"conversation_variables": []}
+
+    def edit(app: dict[str, object]) -> None:
+        app["workflow"] = {"graph": _at(app, "workflow", "graph"), **cleared}
+
+    kept = _document(with_kept_settings(_edited(current, edit), current)[APP_FILE])["workflow"]
+
+    assert kept == {**_at(_document(current[APP_FILE]), "workflow"), "conversation_variables": []}
+    assert with_kept_settings(current, current) == current
 
 
 def test_edit_problems_keep_the_mode_the_version_roster_links_and_shared_skills() -> None:

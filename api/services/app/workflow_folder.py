@@ -31,7 +31,7 @@ from services.app.package_folder import (
     unconnected_agent_settings,
     unpacked_folder,
     with_hidden_agent_settings,
-    with_kept_app_settings,
+    with_kept_settings,
 )
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
@@ -166,7 +166,7 @@ class WorkflowFolder(FolderKind):
         saved_folder = unpacked_folder(saved_package, like=sent_app)
         current = shown_folder(saved_folder)
         sign_ins = self._sign_ins.saved(context, app_id)
-        folder, named_accounts = without_accounts_sent(with_kept_app_settings(folder, current), current)
+        folder, named_accounts = without_accounts_sent(with_kept_settings(folder, current), current)
         sent_graph, shown_graph = folder_graph(folder), folder_graph(current)
         unreadable = unreadable_parts(sent_graph)
         tools = self._tools.defaults(context)

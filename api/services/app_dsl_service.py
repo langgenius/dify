@@ -429,6 +429,8 @@ class AppDslService:
                     raise ValueError("Current tenant is not set")
                 allow_premium_site_settings = FeatureService.can_import_premium_site_settings(tenant_id)
 
+            # Asked once, before the import writes: the answer may take a remote call.
+            rbac_allowed = bool(app_id) and self._rbac_allows_overwrite(account, app_id)
             saved_app: SavedApp | None = None
             if kept_token is not None:
                 if not app_id:
@@ -436,7 +438,9 @@ class AppDslService:
                 if status == ImportStatus.PENDING:
                     raise ValueError(f"An in-place update needs a DSL version this server reads: {imported_version}")
                 with Session(self._session.get_bind()) as read_session:
-                    target = AppDslService(read_session)._load_app_for_overwrite(account, app_id)
+                    target = AppDslService(read_session)._load_app_for_overwrite(
+                        account, app_id, rbac_allowed=rbac_allowed
+                    )
                     if target is None:
                         raise ValueError("App not found")
                     self._validate_workflow_overwrite(target, data)
@@ -453,7 +457,9 @@ class AppDslService:
                 # The normal import below reloads and rechecks the target after upload.
                 if app_id:
                     with Session(self._session.get_bind()) as authorization_session:
-                        target = AppDslService(authorization_session)._load_app_for_overwrite(account, app_id)
+                        target = AppDslService(authorization_session)._load_app_for_overwrite(
+                            account, app_id, rbac_allowed=rbac_allowed
+                        )
                         if target is None:
                             raise ValueError("App not found")
                         self._validate_workflow_overwrite(target, data)
@@ -475,7 +481,7 @@ class AppDslService:
             # If app_id is provided, check if it exists
             app = None
             if app_id:
-                app = self._load_app_for_overwrite(account, app_id)
+                app = self._load_app_for_overwrite(account, app_id, rbac_allowed=rbac_allowed)
                 if not app:
                     return Import(
                         id=import_id,
@@ -636,7 +642,8 @@ class AppDslService:
 
             app = None
             if pending_data.app_id:
-                app = self._load_app_for_overwrite(account, pending_data.app_id)
+                rbac_allowed = self._rbac_allows_overwrite(account, pending_data.app_id)
+                app = self._load_app_for_overwrite(account, pending_data.app_id, rbac_allowed=rbac_allowed)
                 if not app:
                     return Import(
                         id=import_id,
@@ -725,18 +732,23 @@ class AppDslService:
             CheckDependenciesPendingData(app_id=app_id, dependencies=dependencies).model_dump_json(),
         )
 
-    def _load_app_for_overwrite(self, account: Account, app_id: str) -> App | None:
+    def _rbac_allows_overwrite(self, account: Account, app_id: str) -> bool:
         if account.current_tenant_id is None:
             raise ValueError("Current tenant is not set")
-        if dify_config.RBAC_ENABLED and self._session.in_transaction():
+        if not dify_config.RBAC_ENABLED:
+            return True
+        if self._session.in_transaction():
             raise RuntimeError("App overwrite authorization requires a session without an active transaction")
-        rbac_allowed = not dify_config.RBAC_ENABLED or RBACService.CheckAccess.check(
+        return RBACService.CheckAccess.check(
             account.current_tenant_id,
             account.id,
             scene=RBACPermission.APP_IMPORT_EXPORT_DSL,
             resource_type=RBACResourceScope.APP,
             resource_id=app_id,
         )
+
+    def _load_app_for_overwrite(self, account: Account, app_id: str, *, rbac_allowed: bool) -> App | None:
+        """The app as it is now; its maintainer may overwrite it whatever RBAC answered."""
         app = self._session.scalar(
             select(App)
             .where(
@@ -1099,11 +1111,10 @@ class AppDslService:
                     ),
                     failure="The draft was saved, but the Agents it no longer uses could not be archived.",
                 )
-                if not import_agent_bindings:
-                    self._follow_up(
-                        lambda: app_draft_workflow_was_synced.send(app, synced_draft_workflow=draft_workflow),
-                        failure="The draft was saved, but updating its webhook triggers and tool caches failed.",
-                    )
+                self._follow_up(
+                    lambda: app_draft_workflow_was_synced.send(app, synced_draft_workflow=draft_workflow),
+                    failure="The draft was saved, but updating its webhook triggers and tool caches failed.",
+                )
             case AppMode.CHAT | AppMode.AGENT_CHAT | AppMode.COMPLETION:
                 # Initialize model config
                 model_config = data.get("model_config")

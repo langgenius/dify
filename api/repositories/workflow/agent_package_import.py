@@ -39,7 +39,7 @@ from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import (
     copy_agent_bindings,
-    exported_shared_skill_names,
+    exported_shared_skills,
     restore_package_workspace_skill_bindings,
 )
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -217,8 +217,8 @@ def _update_workflow_only_agent(
     Preconditions: ``agent`` is the step's active workflow-only Agent, locked in ``session``; ``binding`` is the
     step's draft binding. Postconditions: the Agent keeps its id, binding, home and history. Changed metadata is
     written onto it. Unchanged settings and shared skills make no new version and return the current snapshot;
-    otherwise a new version is staged and the Agent's normal draft moves onto it. Unchanged shared skills stay bound
-    by id, whatever they are called now; other ones are bound by name. Returns the snapshot the step uses and the
+    otherwise a new version is staged and the Agent's normal draft moves onto it. Shared skills it had stay bound
+    by id, whatever they are called now; new ones are bound by name. Returns the snapshot the step uses and the
     shared skills the workspace no longer has.
     """
     tenant_id = agent.tenant_id
@@ -232,7 +232,8 @@ def _update_workflow_only_agent(
         agent.icon_type = _agent_icon_type(item.metadata.icon_type)
         agent.icon, agent.icon_background = item.metadata.icon, item.metadata.icon_background
     sent_shared = [skill.name for skill in sorted(item.workspace_skills, key=lambda skill: skill.priority)]
-    same_shared = sent_shared == exported_shared_skill_names(session, agent=agent, snapshot=current)
+    kept_shared = exported_shared_skills(session, agent=agent, snapshot=current)
+    same_shared = sent_shared == list(kept_shared)
     if same_shared and AgentSoulConfig.model_validate(current.config_snapshot_dict) == item.soul:
         return current, ()
     version = save_agent_version(
@@ -279,6 +280,7 @@ def _update_workflow_only_agent(
         snapshot_id=version.id,
         workspace_skills=item.workspace_skills,
         account_id=account_id,
+        kept=kept_shared,
     )
     return version, missing
 

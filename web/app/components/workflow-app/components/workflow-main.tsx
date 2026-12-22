@@ -291,7 +291,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         replacementId !== workflowStore.getState().draftReplacementId &&
         collaborationManager.requireGraphReload()
       )
-        showDraftReplacedNotice()
+        showDraftReplacedNotice(replacementId)
       varsUpdateAppliedGenerationRef.current = snapshot.generation
       if (
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&

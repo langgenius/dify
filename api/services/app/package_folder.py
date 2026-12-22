@@ -1092,13 +1092,19 @@ class _AppSettings(BaseModel):
     use_icon_as_answer_icon: bool = False
 
 
-def with_kept_app_settings(sent: Folder, current: Folder) -> dict[str, bytes]:
-    """``sent`` with each app setting it leaves out as ``current`` has it. Both have a readable ``app.yaml``."""
-    document = load_app_document(sent)
-    settings, saved = document.get(_APP_KEY, {}), _mapping(load_app_document(current).get(_APP_KEY))
-    if not isinstance(settings, dict) or not saved.keys() - settings.keys():
-        return dict(sent)
-    return {**sent, APP_FILE: dump_yaml({**document, _APP_KEY: {**saved, **settings}})}
+def with_kept_settings(sent: Folder, current: Folder) -> dict[str, bytes]:
+    """``sent`` with each app and workflow setting it leaves out, such as its variables, as ``current`` has it.
+
+    Both have a readable ``app.yaml``. An empty setting is one the editor cleared, and stays empty.
+    """
+    document, saved = load_app_document(sent), load_app_document(current)
+    kept = {
+        section: {**_mapping(saved[section]), **settings}
+        for section in (_APP_KEY, _WORKFLOW_KEY)
+        if section in saved and isinstance(settings := document.get(section, {}), dict)
+    }
+    completed = {**document, **kept}
+    return dict(sent) if completed == document else {**sent, APP_FILE: dump_yaml(completed)}
 
 
 def _app_setting_problems(current: Mapping[str, Any], sent: Mapping[str, Any]) -> list[FolderProblem]:

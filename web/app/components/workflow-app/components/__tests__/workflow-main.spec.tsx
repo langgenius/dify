@@ -579,6 +579,7 @@ it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
     )
     expect(firstAck).toHaveBeenCalledWith({ success: true, hash: 'first-hash', updatedAt: 1 })
     expect(api.saveDraft.mock.calls[1]?.[0].body).toMatchObject({
+      _is_collaborative: true,
       hash: 'first-hash',
     })
   },

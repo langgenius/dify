@@ -6,7 +6,7 @@ defaults the editor needs, and keep the secrets the draft already stores (an exp
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -101,14 +101,16 @@ def _graph_mode(data: Mapping[str, Any], target: DslImportTarget | None) -> AppM
     return AppMode(mode)
 
 
-def _environment(workflow: Mapping[str, Any]) -> dict[str, VariableBase]:
-    items = workflow.get("environment_variables") or []
+def _variables(
+    workflow: Mapping[str, Any], key: str, build: Callable[[Mapping[str, Any]], VariableBase]
+) -> dict[str, VariableBase]:
+    items = workflow.get(key) or []
     if not isinstance(items, list) or not all(isinstance(item, Mapping) for item in items):
-        raise DslNotCheckableError("workflow.environment_variables must be a list of mappings")
+        raise DslNotCheckableError(f"workflow.{key} must be a list of mappings")
     try:
-        variables = [variable_factory.build_environment_variable_from_mapping(item) for item in items]
+        variables = [build(item) for item in items]
     except VariableError as error:
-        raise DslNotCheckableError(str(error)) from error
+        raise DslNotCheckableError(f"workflow.{key}: {error}") from error
     return {variable.name: variable for variable in variables}
 
 
@@ -137,13 +139,17 @@ class DslImportService:
     def inspect(self, context: RequestContext, yaml_content: str, app_id: str | None) -> GraphReport:
         """Every issue, errors and credential warnings alike, and the graph as the checks read it.
 
-        Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment
-        variable, ConsoleAppNotFoundError for an `app_id` outside the workspace.
+        Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment or
+        conversation variable, ConsoleAppNotFoundError for an `app_id` outside the workspace.
         """
         data = _parse(yaml_content)
         workflow = _section(data, "workflow")
         mode = _graph_mode(data, self._target(context, app_id))
-        environment = _environment(workflow)
+        environment = _variables(
+            workflow, "environment_variables", variable_factory.build_environment_variable_from_mapping
+        )
+        # The import builds these too, and refuses what cannot be built.
+        _variables(workflow, "conversation_variables", variable_factory.build_conversation_variable_from_mapping)
         with self._store.credential_check(context.active_workspace_id, environment) as resources:
             return inspect_graph(_graph(workflow), mode=mode, resources=resources)
 

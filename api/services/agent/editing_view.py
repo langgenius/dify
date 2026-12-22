@@ -97,10 +97,10 @@ def _loses_secret(saved: Any, sent: Any) -> bool:
 
 
 def _with_blanks(saved: Any, shown: Any, sent: Any) -> Any:
-    """``sent`` with the blank of each hidden value it left out, at any depth. Other values left out stay out."""
+    """``sent`` with what it left out that hides a value, at any depth, as shown. Other values left out stay out."""
     if not (isinstance(saved, Mapping) and isinstance(shown, Mapping) and isinstance(sent, Mapping)):
         return sent
-    blanks = {name: None for name in shown if name not in sent and shown[name] is None and saved[name] is not None}
+    blanks = {name: item for name, item in shown.items() if name not in sent and item != saved[name]}
     return {**{name: _with_blanks(saved.get(name), shown.get(name), item) for name, item in sent.items()}, **blanks}
 
 

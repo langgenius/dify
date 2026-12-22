@@ -36,7 +36,7 @@ from services.app.package_folder import (
     unconnected_agent_settings,
     unpacked_folder,
     with_hidden_agent_settings,
-    with_kept_app_settings,
+    with_kept_settings,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
@@ -133,7 +133,7 @@ class RosterAgentFolder(FolderKind):
         issues: list[FolderIssue] = []
         try:
             load_app_document(folder)
-            folder = with_kept_app_settings(folder, current)
+            folder = with_kept_settings(folder, current)
             issues.extend(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder))
             folder = with_hidden_agent_settings(folder, saved_folder)
             packed = package_of_folder(folder)

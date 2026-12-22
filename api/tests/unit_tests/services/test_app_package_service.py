@@ -21,6 +21,7 @@ from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_workspace_skill_reader
 from graphon.variables import SecretVariable
 from graphon.variables.segments import StringSegment
@@ -52,7 +53,11 @@ from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_package_resources import read_package_upload_files
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
-from services.agent.dsl_entities import AgentPackage
+from repositories.agent.agent_skill_bindings import (
+    exported_shared_skills,
+    restore_package_workspace_skill_bindings,
+)
+from services.agent.dsl_entities import AgentPackage, AgentPackageWorkspaceSkill
 from services.agent.errors import (
     InvalidRosterAgentPackageError,
     RosterAgentPackageExportFailedError,
@@ -66,6 +71,7 @@ from services.app_dsl_service import AppDslService, Import
 from services.app_in_place import kept_values_token
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
+from services.enterprise.rbac_service import RBACService
 from services.entities.dsl_entities import DRAFT_FOLLOW_UP_FAILED, ImportStatus, make_app_dsl
 from services.errors.app import DraftChangedError
 from services.errors.base import NoPermissionError
@@ -1865,6 +1871,47 @@ class TestInPlaceUpdateCases:
 
     @staticmethod
     @pytest.mark.usefixtures("retired")
+    def test_a_renamed_shared_skill_stays_when_another_one_is_removed(sqlite_session: Session, app_id: str) -> None:
+        binding = _bindings_by_node(sqlite_session, app_id)["node-1"]
+        kept = sqlite_session.scalars(select(Skill).where(Skill.name == "workspace")).one()
+        published = sqlite_session.get_one(SkillVersion, kept.latest_published_version_id)
+        published.manifest = published.manifest.model_copy(update={"name": "tone"})
+        current = sqlite_session.get_one(AgentConfigSnapshot, binding.current_snapshot_id)
+        agent = sqlite_session.get_one(Agent, binding.agent_id)
+        sqlite_session.add(
+            AgentSkillBindingSnapshot(
+                tenant_id="tenant-1",
+                agent_id=agent.id,
+                config_snapshot_id=current.id,
+                skill_id=kept.id,
+                priority=0,
+                created_by="account-1",
+            )
+        )
+        sqlite_session.flush()
+        shown = exported_shared_skills(sqlite_session, agent=agent, snapshot=current)
+        assert shown == {"tone": kept.id}
+        kept.name = "renamed"
+        sqlite_session.flush()
+
+        missing = restore_package_workspace_skill_bindings(
+            sqlite_session,
+            tenant_id="tenant-1",
+            agent_id=agent.id,
+            snapshot_id="next-version",
+            workspace_skills=[AgentPackageWorkspaceSkill(name=name, priority=1) for name in shown],
+            account_id="account-1",
+            kept=shown,
+        )
+        sqlite_session.flush()
+
+        now = select(AgentSkillBindingSnapshot.skill_id).where(
+            AgentSkillBindingSnapshot.config_snapshot_id == "next-version"
+        )
+        assert (missing, sqlite_session.scalars(now).all()) == ((), [kept.id])
+
+    @staticmethod
+    @pytest.mark.usefixtures("retired")
     def test_an_unchanged_folder_stores_nothing_and_makes_no_version(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str
     ) -> None:
@@ -1879,16 +1926,30 @@ class TestInPlaceUpdateCases:
     @staticmethod
     @pytest.mark.usefixtures("retired")
     def test_a_changed_skill_is_the_only_resource_stored_again(
-        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+        sqlite_session: Session,
+        storage: _MemoryStorage,
+        app_id: str,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
     ) -> None:
         old = _soul(sqlite_session, app_id)
         folder = _export_folder(sqlite_session, storage, app_id)
         path = "agents/inline-1/skills/research/scripts/run.py"
         folder[path] = b"print('changed')\n"
+        token = kept_values_token(sqlite_session, _draft(sqlite_session, app_id))
+        sqlite_session.commit()
+        synced: list[object] = []
+        config_overrides(RBAC_ENABLED=True)
+        monkeypatch.setattr(RBACService.CheckAccess, "check", lambda *_args, **_kwargs: True)
 
-        result = _save_in_place(sqlite_session, folder, app_id)
+        def listen(app: App, **_kwargs: object) -> None:
+            synced.append(app.id)
+
+        with app_draft_workflow_was_synced.connected_to(listen):
+            result = _save_in_place(sqlite_session, folder, app_id, kept_token=token)
 
         assert result.status == ImportStatus.COMPLETED, result.error
+        assert synced == [app_id]
         assert len(storage.saved) == 1
         new = _soul(sqlite_session, app_id)
         old_ids, new_ids = (

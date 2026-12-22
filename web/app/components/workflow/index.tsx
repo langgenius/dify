@@ -376,7 +376,7 @@ export const Workflow = memo(
           collaborationManager.refreshGraphSynchronously()
           setTimeout(() => handleRefreshWorkflowDraft(true), 500)
         } else {
-          setTimeout(() => handleRefreshWorkflowDraft(), 500)
+          setTimeout(() => handleRefreshWorkflowDraft(false, { tellIfReplaced: true }), 500)
         }
       }
     }, [syncWorkflowDraftWhenPageClose, handleRefreshWorkflowDraft, workflowStore])
