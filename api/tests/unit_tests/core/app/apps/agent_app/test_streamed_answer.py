@@ -14,6 +14,39 @@ from core.app.entities.task_entities import (
     MessageStreamResponse,
     PingStreamResponse,
 )
+from services.agent.streamed_answer import FileReplyText, without_transfer_links
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "[Download report.csv](https://files.example/files/agent-call/download?ticket=.test.stub)",
+            "Download report.csv",
+        ),
+        (
+            "Report: [a](/files/agent-call/download?ticket=[redacted]) and [b](https://example.org/)",
+            "Report: a and [b](https://example.org/)",
+        ),
+        ("File: https://files.example/files/agent-call/download?ticket=opaque_token", "File: "),
+        ("Finished. /files/agent-call/upload?ticket=abc Done", "Finished.  Done"),
+        (
+            "Ordinary [file](https://test.invalid/other?ticket=test).",
+            "Ordinary [file](https://test.invalid/other?ticket=test).",
+        ),
+    ],
+)
+# spec: agent-v2-conversation-runtime/download-delivered-files-from-a-parent-reply
+def test_reply_strips_only_runtime_transfers_at_any_chunk_boundary(raw: str, expected: str) -> None:
+    assert without_transfer_links(raw) == expected
+    for offset in range(len(raw) + 1):
+        stream = FileReplyText()
+        prefix = stream.push(raw[:offset])
+        assert expected.startswith(prefix)
+        assert prefix + stream.push(raw[offset:]) + stream.finish() == expected
+        assert stream.finish() == ""
+    stream = FileReplyText()
+    assert "".join(stream.push(ch) for ch in raw) + stream.finish() == expected
 
 
 @pytest.mark.parametrize("simple", [True, False])

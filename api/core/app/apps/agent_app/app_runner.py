@@ -52,7 +52,7 @@ from core.app.apps.agent_app.session_store import (
 )
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import DifyRunContext
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.entities.queue_entities import (
     QueueAgentCallEvent,
     QueueAgentMessageEvent,
@@ -85,6 +85,7 @@ from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
+from services.agent.streamed_answer import FileReplyText, without_transfer_links
 from services.agent_calls.logs import CALL_TOOL_NAMES, AgentCallThinking
 
 logger = logging.getLogger(__name__)
@@ -302,6 +303,7 @@ class _AgentProcessRecorder:
         self._knowledge_receipts: set[str] = set()
         self._run_id: str | None = None
         self._use_call_ledger = use_call_ledger
+        self.file_reply: FileReplyText | None = None
         self._call_tool_ids: set[str] = set()
         self._activities: dict[str, AgentToolActivity] = {}
         self._finished_tools: set[str] = set()
@@ -552,10 +554,16 @@ class _AgentProcessRecorder:
         if not self._use_call_ledger:
             return False
         if name in CALL_TOOL_NAMES:
+            self.begin_file_reply()
             if call_id is not None:
                 self._call_tool_ids.add(call_id)
             return True
         return call_id is not None and call_id in self._call_tool_ids
+
+    def begin_file_reply(self) -> None:
+        """Guard UI replies from the first delegation event even if the log observer is unavailable."""
+        if self.file_reply is None and self._dify_context.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
+            self.file_reply = FileReplyText()
 
     def _record_tool_call_delta(self, index: int, delta: dict[str, JsonValue]) -> None:
         """Persist partial tool input, retaining one row for each native identity."""
@@ -1013,6 +1021,8 @@ class AgentAppRunner:
                 raise AgentBackendError("Agent backend run did not complete successfully.")
 
             answer = self._terminal_output_to_answer(terminal.output)
+            if process_recorder.file_reply is not None:
+                answer = without_transfer_links(answer)
             try:
                 process_recorder.trim_answer_suffix(answer)
             except Exception:
@@ -1166,6 +1176,12 @@ class AgentAppRunner:
         last_event_id: str | None = None
 
         def persist_answer_text(content_delta: str) -> None:
+            if process_recorder.file_reply is not None:
+                content_delta = process_recorder.file_reply.push(content_delta)
+            if content_delta:
+                publish_safe_text(content_delta)
+
+        def publish_safe_text(content_delta: str) -> None:
             try:
                 process_recorder.append_answer_text(content_delta)
             except Exception:
@@ -1235,6 +1251,8 @@ class AgentAppRunner:
                         for item in internal_events
                     )
                     for change in thinking.changes(force=force):
+                        if change.files:
+                            process_recorder.begin_file_reply()
                         queue_manager.publish(QueueAgentCallEvent(data=change), PublishFrom.APPLICATION_MANAGER)
                 if terminal is not None:
                     break
@@ -1285,6 +1303,8 @@ class AgentAppRunner:
             process_recorder.finish(terminal)
         try:
             flush_pending_agent_message_text()
+            if process_recorder.file_reply is not None and (tail := process_recorder.file_reply.finish()):
+                publish_safe_text(tail)
         except GenerateTaskStoppedError:
             if terminal is not None:
                 if close_delegation is not None:

@@ -12,10 +12,14 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pydantic import BaseModel, Field, ValidationError
 
 from adapters.agent_call_launch import AgentCallLaunchGateway
+from configs import dify_config
+from core.tools.signature import bind_file_uri
 from extensions.ext_storage import storage
+from graphon.file import FileTransferMethod, get_file_type_by_mime_type
+from models.enums import MessageFileBelongsTo
 from repositories.agent_calls.files import AgentCallFileRepository, OwnedFileContent, record_id
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration, agent_app_call_root_id
-from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope
+from services.agent_calls.contracts import AgentCallError, DispatchInput, ParentScope, PrincipalKind
 from services.agent_calls.files import (
     CallFile,
     CallFileError,
@@ -25,6 +29,7 @@ from services.agent_calls.files import (
     RunFileOwner,
 )
 from services.agent_calls.ports import ParentExecutionAccess
+from services.entities.message_entities import MessageAccount, MessageActor, MessageFileRecord
 from services.errors.file import FileTooLargeError
 from services.file_upload_policy import configured_file_upload_policy
 
@@ -32,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 class _Ticket(BaseModel):
+    message_id: str | None = None
     parent_run_id: str
     run_id: str
     child_call_id: str | None = None
@@ -184,9 +190,83 @@ class AgentCallFiles:
 
     def download(self, ticket: str) -> tuple[CallFile, Iterator[bytes]]:
         """Recheck revocation and existence after authenticating an expiring link."""
+        if ticket.startswith("reply."):
+            return self._download_reply(ticket.removeprefix("reply."))
         claims, owner = self._read_ticket(ticket, purpose="download")
         content = self._repository.content(owner, claims.file_id, local_file=claims.local_file)
         return self._download_content(content)
+
+    def reply_files(
+        self, *, tenant_id: str, app_id: str, conversation_id: str, actor: MessageActor, message_ids: tuple[str, ...]
+    ) -> dict[str, list[MessageFileRecord]]:
+        """Project fresh owner-bound cards for admitted turns without copying blobs or persisting URLs."""
+        if isinstance(actor, MessageAccount):
+            principal, actor_id = PrincipalKind.ACCOUNT, actor.account_id
+        elif actor.is_web_app:
+            principal, actor_id = PrincipalKind.END_USER, actor.end_user_id
+        else:
+            return {}
+        deliveries = self._repository.reply_deliveries(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            conversation_id=conversation_id,
+            principal=principal,
+            actor_id=actor_id,
+            message_ids=message_ids,
+        )
+        cards: dict[str, list[MessageFileRecord]] = {}
+        seen: set[tuple[str, str]] = set()
+        allowed: dict[str, bool] = {}
+        for mid, owner, content in deliveries:
+            if mid not in allowed:
+                try:
+                    self._require_access(owner.scope)
+                    allowed[mid] = True
+                except AgentCallError:
+                    allowed[mid] = False
+            file = content.description
+            if (
+                allowed[mid]
+                and (mid, file.id) not in seen
+                and self._storage_status(content.storage_key) == CallLogFileAvailability.AVAILABLE
+            ):
+                seen.add((mid, file.id))
+                claims = self._ticket(owner, file.id, message_id=mid)
+                ticket = self._signer.dumps(claims.model_dump(), salt="agent-call-files:reply")
+                uri = f"/files/agent-call/download?ticket=reply.{ticket}"
+                cards.setdefault(mid, []).append(
+                    MessageFileRecord(
+                        id=file.id,
+                        filename=file.name,
+                        mime_type=file.mime_type,
+                        size=file.size,
+                        type=get_file_type_by_mime_type(file.mime_type).value,
+                        url=bind_file_uri(uri, dify_config.FILES_URL),
+                        transfer_method=FileTransferMethod.TOOL_FILE.value,
+                        belongs_to=MessageFileBelongsTo.ASSISTANT.value,
+                        upload_file_id=None,
+                    )
+                )
+        return cards
+
+    def _download_reply(self, ticket: str) -> tuple[CallFile, Iterator[bytes]]:
+        """Recheck the message and direct delivery on each read. A card never grants runtime access."""
+        claims, owner = self._read_ticket(ticket, purpose="reply")
+        scope = owner.scope
+        if not claims.message_id or not scope.conversation_id or owner.child_call_id is not None:
+            raise CallFileError("permission_denied")
+        deliveries = self._repository.reply_deliveries(
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
+            conversation_id=scope.conversation_id,
+            principal=scope.principal_kind,
+            actor_id=scope.principal_id,
+            message_ids=(claims.message_id,),
+        )
+        for _, recorded, content in deliveries:
+            if recorded == owner and content.description.id == claims.file_id:
+                return self._download_content(content)
+        raise CallFileError("permission_denied")
 
     def supplement_materials(
         self, owner: RunFileOwner, references: tuple[str, ...]

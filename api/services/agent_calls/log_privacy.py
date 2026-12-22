@@ -76,10 +76,15 @@ def _safe_text(value: str, depth: int) -> str:
         else:
             if isinstance(parsed, (dict, list)):
                 return json.dumps(sanitize_log_payload(parsed, depth=depth + 1), ensure_ascii=False)
+    return _redact_text(bounded) + ("[truncated]" if len(value) > _MAX_TEXT else "")
+
+
+def _redact_text(bounded: str) -> str:
+    """Apply the same credential patterns to a complete reply and streaming text."""
     result = _URL_USERINFO.sub(r"\1\2:[redacted]@", bounded)
     result = _BEARER.sub(r"\1 [redacted]", result)
     result = _KEY_VALUE.sub(r"\1[redacted]", result)
-    return result + ("[truncated]" if len(value) > _MAX_TEXT else "")
+    return result
 
 
 def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
@@ -100,6 +105,73 @@ def sanitize_log_payload(value: JsonValue, *, depth: int = 0) -> JsonValue:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+# The longest supported credential name is shorter than 32 characters. Keep
+# bounded, already-public context across native event pages, never secret bytes.
+_TAIL_LIMIT = 96
+_NATIVE_TAIL = "_native_log_tail"
+_NATIVE_LIMIT = "_native_log_remaining"
+
+
+def native_log_progress(previous: JsonValue, fragment: str) -> dict[str, JsonValue]:
+    """Project a delta against the last safe text of this Call, even across empty redacted pages.
+
+    The previous projection is read under the Call lock. Its private cursor
+    never enters a public event. Rendering the unconsumed suffix preserves
+    the exact same text as redacting a complete reply once.
+    """
+    remaining = _MAX_TEXT + 1
+    tail = ""
+    if isinstance(previous, dict):
+        if isinstance(prefix := previous.get(_NATIVE_TAIL), str):
+            tail = prefix[-_TAIL_LIMIT:]
+        left = previous.get(_NATIVE_LIMIT)
+        if isinstance(left, int):
+            remaining = max(0, min(_MAX_TEXT + 1, left))
+    if remaining == 0:
+        return {"text": "", _NATIVE_TAIL: "", _NATIVE_LIMIT: 0}
+    part = _safe_text(fragment[: remaining - 1], 0)
+    safe = _redact_text(tail + part) if tail else part
+    safe = _MASKED_CREDENTIAL_TAIL.sub(r"\1", safe)
+    # Never emit the overlap twice. Redactors that replace an existing
+    # prefix (e.g. incomplete userinfo) cannot safely publish a new suffix.
+    text = safe.removeprefix(tail) if safe.startswith(tail) else _REDACTED
+    if len(fragment) >= remaining:
+        text += "[truncated]"
+    return {
+        "text": text,
+        _NATIVE_TAIL: re.sub(r"\s+", " ", safe)[-_TAIL_LIMIT:],
+        _NATIVE_LIMIT: max(0, remaining - len(fragment)),
+    }
+
+
+def native_log_text(payload: JsonValue) -> str | None:
+    """Only the delta, never the internal lookbehind, is public on the wire."""
+    if isinstance(payload, dict) and _NATIVE_TAIL in payload and isinstance(text := payload.get("text"), str):
+        return text
+    return None
+
+
+def replay_native_log_progress(
+    progress: Iterable[tuple[int, JsonValue]], wanted: set[int]
+) -> tuple[dict[int, str], JsonValue]:
+    """Rebuild a legacy page and its last public cursor without disclosing private payloads.
+
+    The input starts at the first native delta of one admitted Call. A missing
+    projection or an exhausted display budget must not expose an unverified suffix.
+    """
+    projected = dict.fromkeys(wanted, "")
+    state: JsonValue = None
+    for sequence, payload in progress:
+        if not isinstance(payload, dict) or not isinstance(text := payload.get("text"), str):
+            return projected, {"text": "", _NATIVE_TAIL: "", _NATIVE_LIMIT: 0}
+        state = native_log_progress(state, text)
+        if sequence in wanted:
+            projected[sequence] = native_log_text(state) or ""
+        if state[_NATIVE_LIMIT] == 0:
+            return projected, state
+    return projected, state
 
 
 def partial_log_output(progress: Iterable[tuple[int, JsonValue]]) -> tuple[JsonValue, frozenset[int]]:

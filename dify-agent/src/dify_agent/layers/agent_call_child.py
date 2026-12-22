@@ -213,7 +213,9 @@ class Capability(AbstractCapability[Deps]):
                 description=(
                     "Deliver a file to the calling Parent. Provide either a relative workspace path "
                     "or the canonical Dify file reference returned by a tool in this run. "
-                    "When an output directory is assigned, use it for workspace paths."
+                    "When an output directory is assigned, use it for workspace paths. "
+                    "Use this tool for every file you return. Report the filename in your answer, "
+                    "never a sandbox path, download URL or transfer credential."
                 ),
                 json_schema=_ArtifactSelection.model_json_schema(),
                 takes_ctx=True,
