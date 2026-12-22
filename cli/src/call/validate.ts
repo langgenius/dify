@@ -46,6 +46,11 @@ function toDetail(error: ErrorObject): ValidationDetail {
 const PATH_SCHEMA: JsonSchema = { type: 'string' }
 const typed = new WeakMap<CatalogOp, JsonSchema>()
 
+/** An optional mapping names its files one by one. Only an op that takes a whole folder requires its mapping. */
+function namesItsFiles(schema: JsonSchema): boolean {
+  return Array.isArray(schema.anyOf) && schema.anyOf.some((option) => option?.type === 'object')
+}
+
 /** The op's input as a person types it: a file field also takes one path, of a file or a folder. */
 export function typedInputSchema(op: CatalogOp): JsonSchema {
   const cached = typed.get(op)
@@ -53,7 +58,9 @@ export function typedInputSchema(op: CatalogOp): JsonSchema {
   const properties = Object.fromEntries(
     Object.entries(propertiesOf(op.input)).map(([name, schema]) => [
       name,
-      op.bind[name] === BIND.File ? { anyOf: [PATH_SCHEMA, schema] } : schema,
+      op.bind[name] === BIND.File && !namesItsFiles(schema)
+        ? { anyOf: [PATH_SCHEMA, schema] }
+        : schema,
     ]),
   )
   const schema = { ...op.input, properties }

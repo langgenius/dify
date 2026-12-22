@@ -64,3 +64,12 @@ it('takes one path for a file field, and still refuses what is neither a path no
   expect(validateInput(schema, { app_id: 'a', files: 42 })).not.toEqual([])
   expect(validateInput(schema, { app_id: './app', files: undefined })).not.toEqual([])
 })
+
+it('takes no lone path where each file belongs to a variable', () => {
+  const schema = typedInputSchema(doc.ops['run.console_app.workflow']!)
+  const run = { app_id: 'a', inputs: {} }
+
+  expect(validateInput(schema, { ...run, files: './report.pdf' })).not.toEqual([])
+  expect(validateInput(schema, { ...run, files: { report: './report.pdf' } })).toEqual([])
+  expect(validateInput(schema, { ...run, attachments: './report.pdf' })).toEqual([])
+})

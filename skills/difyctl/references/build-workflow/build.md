@@ -47,11 +47,11 @@ For a standalone Agent, test as [agent.md](agent.md) says, then go to step 6.
    ```
 
 6. Review the slice against the plan, and `app.yaml` against the node table.
-7. Tick the slice in `plan.md` with its run ids. A new session resumes at the first unticked slice.
+7. Tick the slice in `plan.md` with its run ids, or the message ids of a standalone Agent. A new session resumes at the first unticked slice.
 
 ## When something fails
 
-Find the node that failed and what it received:
+For a standalone Agent, read the error in its answer. In a workflow or chatflow, find the node that failed and what it received:
 
 ```bash
 difyctl get run node --app-id <app_id> --run-id <run_id> --json
