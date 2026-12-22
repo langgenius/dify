@@ -1,11 +1,8 @@
 import type { AgentPresence } from '../client'
 import type { useAgentCollaboration } from '../use-agent-collaboration'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import PromptEditor from '@/app/components/base/prompt-editor'
-import { createTestQueryClient } from '@/test/query-client'
 import { AgentCollaborationContext } from '../context'
 import { AgentCollaborationSection, AgentCollaborators } from '../presence'
 import { AgentPromptPresence } from '../prompt-presence'
@@ -14,7 +11,7 @@ const alice: AgentPresence = {
   session_id: 'alice-tab',
   user_id: 'alice',
   name: 'Alice',
-  avatar: null,
+  avatar_url: null,
   section: 'skills',
   cursor: null,
 }
@@ -22,7 +19,7 @@ const bob: AgentPresence = {
   session_id: 'bob-tab',
   user_id: 'bob',
   name: 'Bob',
-  avatar: null,
+  avatar_url: null,
   section: 'prompt',
   cursor: { anchor: 3, focus: 3 },
 }
@@ -55,21 +52,18 @@ beforeEach(() => {
 })
 
 function EditorPresence({ users }: { users: AgentPresence[] }) {
-  const [client] = useState(() => createTestQueryClient())
   return (
-    <QueryClientProvider client={client}>
-      <AgentCollaborationContext value={collaboration(users)}>
-        <section aria-label="Online">
-          <AgentCollaborators />
-        </section>
-        <section aria-label="Skills">
-          <AgentCollaborationSection section="skills">
-            <AgentCollaborators section="skills" />
-            <input aria-label="Skill name" />
-          </AgentCollaborationSection>
-        </section>
-      </AgentCollaborationContext>
-    </QueryClientProvider>
+    <AgentCollaborationContext value={collaboration(users)}>
+      <section aria-label="Online">
+        <AgentCollaborators />
+      </section>
+      <section aria-label="Skills">
+        <AgentCollaborationSection section="skills">
+          <AgentCollaborators section="skills" />
+          <input aria-label="Skill name" />
+        </AgentCollaborationSection>
+      </section>
+    </AgentCollaborationContext>
   )
 }
 
@@ -90,6 +84,28 @@ it('counts tabs in the header but shows only other accounts once per section', a
   await screen.rerender(<EditorPresence users={[me, otherAlice]} />)
   expect(online.getByRole('img', { name: 'Alice' }).all()).toHaveLength(1)
   await expect.element(skills.getByRole('img', { name: 'Alice' })).toBeVisible()
+})
+
+// spec: agent-v2-authoring/a-collaborator-has-an-uploaded-profile-picture
+it('shows the other account’s picture throughout the editor and falls back to its initial', async () => {
+  const editor = { ...alice, avatar_url: '/logo/logo.svg' }
+  const screen = await render(
+    <EditorPresence users={[me, editor, bob, { ...bob, session_id: 'bob-tab-2' }]} />,
+  )
+  const online = page.getByRole('region', { name: 'Online' })
+  const skills = page.getByRole('region', { name: 'Skills' })
+  for (const group of [online, skills]) {
+    const picture = group.getByRole('img', { name: 'Alice' }).getByAltText('')
+    await expect.element(picture).toBeVisible()
+    await expect.element(picture).toHaveAttribute('src', editor.avatar_url)
+  }
+  await online.getByRole('button').click()
+  await expect
+    .element(page.getByRole('dialog').getByAltText(''))
+    .toHaveAttribute('src', editor.avatar_url)
+
+  await screen.rerender(<EditorPresence users={[alice]} />)
+  await expect.element(skills.getByRole('img', { name: 'Alice' })).toHaveTextContent('A')
 })
 
 // spec: agent-v2-authoring/more-than-three-tabs-share-an-avatar-group

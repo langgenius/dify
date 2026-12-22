@@ -13,7 +13,7 @@ export type AgentPresence = {
   session_id: string
   user_id: string
   name: string
-  avatar: string | null
+  avatar_url: string | null
   section: string | null
   cursor: { anchor: number; focus: number } | null
 }

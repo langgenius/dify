@@ -25,6 +25,13 @@ The header SHALL count each connected tab separately, including tabs belonging t
 - **WHEN** one tab disconnects
 - **THEN** the header loses one avatar and the section still shows the editor to other accounts while the remaining tab is active there
 
+#### Scenario: A collaborator has an uploaded profile picture
+
+- **GIVEN** another editor has uploaded a profile picture
+- **WHEN** the editor joins and edits a section
+- **THEN** the viewer sees that picture in the header, the section and any expanded collaborator list
+- **AND** if the picture is unavailable, the viewer sees the editor's initial without an error notification
+
 #### Scenario: An editor switches away from a tab
 
 - **WHEN** an editor switches away from the Agent tab

@@ -51,7 +51,7 @@ export class TestServer {
         session_id: request.socket.id,
         user_id: request.socket.id,
         name: request.socket.id,
-        avatar: null,
+        avatar_url: null,
         section: null,
         cursor: null,
       })

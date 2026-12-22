@@ -11,6 +11,7 @@ from services.agent.collaboration_service import AgentCollaborationInvalidUpdate
 
 AGENT_ID = "27f2b4a6-cb55-4a33-86c4-fbc2cd374c83"
 OTHER_AGENT_ID = "5cad6d61-bbfa-487c-846b-b94381bfd3d2"
+AVATAR_URL = "/console/api/accounts/account-1/avatars/trusted-avatar"
 
 
 @pytest.fixture
@@ -29,6 +30,7 @@ def transport(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     collaboration.leave.return_value = list[dict[str, object]]()
     services = MagicMock()
     services.accounts.identity.load_user.return_value = user
+    services.accounts.avatar.resolve_current_for_accounts.return_value = {"account-1": AVATAR_URL}
     services.agent_apps.collaboration = collaboration
     monkeypatch.setattr(agent, "application_services", lambda: services)
     monkeypatch.setattr(agent.sio, "app", Flask(__name__), raising=False)
@@ -91,7 +93,7 @@ def test_join_uses_authenticated_profile_and_a_durable_checkpoint(transport: Sim
                 "session_id": "tab-1",
                 "user_id": "account-1",
                 "name": "Alice",
-                "avatar": "trusted-avatar",
+                "avatar_url": AVATAR_URL,
                 "section": None,
                 "cursor": None,
             }
@@ -100,6 +102,19 @@ def test_join_uses_authenticated_profile_and_a_durable_checkpoint(transport: Sim
     transport.collaboration.synchronize.assert_called_once_with("tenant-1", "account-1", AGENT_ID)
     transport.enter_room.assert_called_once_with("tab-1", f"agent:{AGENT_ID}")
     assert transport.identity["agent_room"] == AGENT_ID
+
+
+# spec: agent-v2-authoring/a-collaborator-has-an-uploaded-profile-picture
+@pytest.mark.parametrize("avatar", [None, "missing-upload"])
+def test_join_falls_back_to_initials_for_missing_avatars(transport: SimpleNamespace, avatar: str | None) -> None:
+    transport.identity["avatar"] = avatar
+    transport.services.accounts.avatar.resolve_current_for_accounts.return_value = dict[str, str]()
+
+    result = agent.join_agent("tab-1", {"agent_id": AGENT_ID})
+
+    assert result["ok"] is True
+    assert result["users"][0]["avatar_url"] is None
+    assert "avatar" not in result["users"][0]
 
 
 @pytest.mark.parametrize("joined_room", [None, OTHER_AGENT_ID])
@@ -151,10 +166,12 @@ def test_failed_sync_never_acknowledges_or_broadcasts_the_rejected_edit(transpor
     transport.emit.assert_not_called()
 
 
+# spec: agent-v2-authoring/a-collaborator-has-an-uploaded-profile-picture
 def test_presence_uses_trusted_identity_and_keeps_the_prompt_location_out_of_draft_writes(
     transport: SimpleNamespace,
 ) -> None:
-    transport.identity["agent_room"] = AGENT_ID
+    assert agent.join_agent("tab-1", {"agent_id": AGENT_ID})["ok"] is True
+    transport.collaboration.synchronize.reset_mock()
 
     result = agent.presence_agent(
         "tab-1", {"agent_id": AGENT_ID, "section": "prompt", "cursor": {"anchor": 2, "focus": 5}}
@@ -165,10 +182,12 @@ def test_presence_uses_trusted_identity_and_keeps_the_prompt_location_out_of_dra
         "session_id": "tab-1",
         "user_id": "account-1",
         "name": "Alice",
-        "avatar": "trusted-avatar",
+        "avatar_url": AVATAR_URL,
         "section": "prompt",
         "cursor": {"anchor": 2, "focus": 5},
     }
+    transport.services.accounts.avatar.resolve_current_for_accounts.assert_called_once_with(account_ids=("account-1",))
+    transport.emit.assert_called_with("agent_presence", {"users": result["users"]}, room=f"agent:{AGENT_ID}")
     transport.collaboration.synchronize.assert_not_called()
 
 
@@ -177,6 +196,7 @@ def test_presence_uses_trusted_identity_and_keeps_the_prompt_location_out_of_dra
     [
         {"agent_id": AGENT_ID, "section": "prompt", "cursor": {"anchor": -1, "focus": 1}},
         {"agent_id": AGENT_ID, "user_id": "impersonated-account"},
+        {"agent_id": AGENT_ID, "avatar_url": "https://example.com/impersonated.png"},
         {"agent_id": AGENT_ID, "cursor": {"anchor": True, "focus": 1}},
         {"agent_id": "invalid-agent-id"},
     ],

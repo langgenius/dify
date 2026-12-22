@@ -6,12 +6,10 @@ import { AvatarGroup } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { skipToken, useQuery } from '@tanstack/react-query'
 import { uniqBy } from 'es-toolkit'
 import { useTranslation } from 'react-i18next'
 import { CollaboratorAvatar } from '@/app/components/workflow/collaboration/components/collaborator-avatar'
 import { CollaboratorPill } from '@/app/components/workflow/collaboration/components/collaborator-pill'
-import { consoleQuery } from '@/service/console'
 import {
   AgentCollaborationSectionContext,
   getOtherEditorTabs,
@@ -19,15 +17,10 @@ import {
 } from './context'
 
 function AgentCollaboratorAvatar({ user }: { user: AgentPresence }) {
-  const { data } = useQuery(
-    consoleQuery.account.avatar.get.queryOptions({
-      input: user.avatar ? { query: { avatar: user.avatar } } : skipToken,
-    }),
-  )
   return (
     <CollaboratorAvatar
       size="sm"
-      collaborator={{ id: user.user_id, name: user.name, avatarUrl: data?.avatar_url }}
+      collaborator={{ id: user.user_id, name: user.name, avatarUrl: user.avatar_url }}
     />
   )
 }

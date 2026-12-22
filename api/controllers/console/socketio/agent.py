@@ -90,7 +90,7 @@ def _handle(sid: str, operation: Callable[[], dict[str, Any]]) -> dict[str, Any]
 
 
 def _present(sid: str, identity: dict[str, Any], data: AgentPresencePayload) -> list[dict[str, Any]]:
-    """Store a validated temporary location using the authenticated user's profile."""
+    """Store and broadcast the validated location with the avatar URL resolved when this tab joined."""
     users = application_services().agent_apps.collaboration.present(
         str(identity["tenant_id"]),
         str(identity["user_id"]),
@@ -100,7 +100,7 @@ def _present(sid: str, identity: dict[str, Any], data: AgentPresencePayload) -> 
             "session_id": sid,
             "user_id": identity["user_id"],
             "name": identity.get("username", ""),
-            "avatar": identity.get("avatar"),
+            "avatar_url": identity.get("agent_avatar_url"),
             "section": data.section,
             "cursor": data.cursor.model_dump() if data.cursor else None,
         },
@@ -111,15 +111,23 @@ def _present(sid: str, identity: dict[str, Any], data: AgentPresencePayload) -> 
 
 @sio.on("agent_join")
 def join_agent(sid: str, payload: object) -> dict[str, Any]:
-    """Join after permission checks and return a durable shared checkpoint."""
+    """After admission, resolve the editor's current avatar once and return the shared checkpoint.
+
+    Missing or ineligible pictures leave the avatar URL unset so other editors can show initials.
+    """
 
     def operation() -> dict[str, Any]:
         data = AgentRoomPayload.model_validate(payload)
         identity = _identity(sid)
         if identity.get("agent_room") and identity["agent_room"] != str(data.agent_id):
             disconnect_agent(sid)
-        result = application_services().agent_apps.collaboration.synchronize(
-            str(identity["tenant_id"]), str(identity["user_id"]), str(data.agent_id)
+        services = application_services()
+        user_id = str(identity["user_id"])
+        result = services.agent_apps.collaboration.synchronize(str(identity["tenant_id"]), user_id, str(data.agent_id))
+        identity["agent_avatar_url"] = (
+            services.accounts.avatar.resolve_current_for_accounts(account_ids=(user_id,)).get(user_id)
+            if identity.get("avatar")
+            else None
         )
         identity["agent_room"] = str(data.agent_id)
         sio.save_session(sid, identity)
@@ -130,7 +138,7 @@ def join_agent(sid: str, payload: object) -> dict[str, Any]:
             **result,
             "users": users,
             "session_id": sid,
-            "user_id": identity["user_id"],
+            "user_id": user_id,
             "tenant_id": identity["tenant_id"],
         }
 
@@ -178,6 +186,7 @@ def disconnect_agent(sid: str) -> None:
             return
         agent_id = identity.pop("agent_room", None)
         if agent_id:
+            identity.pop("agent_avatar_url", None)
             sio.save_session(sid, identity)
             sio.leave_room(sid, room_name(agent_id))
             users = application_services().agent_apps.collaboration.leave(agent_id, sid)
