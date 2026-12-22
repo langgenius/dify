@@ -21,7 +21,7 @@ const SnippetRunPanel = dynamic(() => import('./snippet-run-panel'), {
 
 type SnippetWorkflowPanelProps = {
   fields: InputVar[]
-}
+} & Pick<NonNullable<PanelProps['versionHistoryPanelProps']>, 'onExportDSL'>
 
 const SnippetPanelOnRight = ({ fields }: Pick<SnippetWorkflowPanelProps, 'fields'>) => {
   const { snippetId } = useAtomValue(snippetIdentityAtom)
@@ -44,12 +44,13 @@ const SnippetPanelOnRight = ({ fields }: Pick<SnippetWorkflowPanelProps, 'fields
   )
 }
 
-const SnippetWorkflowPanel = ({ fields }: SnippetWorkflowPanelProps) => {
+const SnippetWorkflowPanel = ({ fields, onExportDSL }: SnippetWorkflowPanelProps) => {
   const versionHistoryPanelProps = useMemo(() => {
     return {
       latestVersionId: '',
+      onExportDSL,
     }
-  }, [])
+  }, [onExportDSL])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

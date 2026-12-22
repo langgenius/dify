@@ -2,11 +2,13 @@
 
 import json
 from collections.abc import Callable, Generator, Iterator
+from contextlib import nullcontext
 from typing import cast
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 from zipfile import ZipFile
 
+import httpx
 import pytest
 import yaml
 from blinker import Namespace
@@ -42,11 +44,18 @@ from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway
-from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
+from services.app.console_gateway import (
+    AppLifecycleGateway,
+    AppTransferGateway,
+    EnterpriseConsoleAppAccess,
+    require_undeployed_app,
+)
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage
+from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.entities.app_entities import (
     AppExportOptions,
@@ -60,6 +69,8 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
 )
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
+from services.errors.enterprise import EnterpriseServiceError
 from services.evaluation_service import EvaluationService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
@@ -359,12 +370,12 @@ def test_copy_finishes_transactions_before_external_access(
         calls.append("read_access")
         if missing_settings:
             raise ValueError("No settings")
-        return WebAppSettings(accessMode="private")
+        return WebAppSettings(accessMode="public")
 
     def set_access(app_id: str, access_mode: str) -> None:
         assert not copy_connections
         assert app_id == copied_id
-        assert access_mode == ("public" if missing_settings else "private")
+        assert access_mode == ("private" if missing_settings else "public")
         with sqlite_session_factory() as session:
             assert session.get(App, copied_id) is not None
         calls.append("write_access")
@@ -467,6 +478,56 @@ def test_only_cloud_version_export_consults_workspace_plan(
     gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
     assert gateway.can_export_version("workspace") is allowed
     assert calls == (["workspace"] if edition == DeploymentEdition.CLOUD else [])
+
+
+@pytest.mark.parametrize(
+    ("answer", "refusal"),
+    [
+        ({"deletable": True}, None),
+        ({"deletable": False, "reason": "deployed"}, AppStillDeployedError),
+        ({}, AppDeploymentCheckError),
+        (None, AppDeploymentCheckError),
+        ({"deletable": "yes"}, AppDeploymentCheckError),
+        (EnterpriseServiceError("down", status_code=500), AppDeploymentCheckError),
+        (httpx.ReadTimeout("slow"), AppDeploymentCheckError),
+    ],
+)
+def test_enterprise_decides_whether_an_app_is_deployed(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    answer: object,
+    refusal: type[Exception] | None,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    asked: list[tuple[str, str, object]] = []
+
+    def send(method: str, endpoint: str, *, json: object, timeout: float) -> object:
+        assert timeout <= 2
+        asked.append((method, endpoint, json))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", send)
+
+    with pytest.raises(refusal) if refusal else nullcontext():
+        require_undeployed_app("app-1")
+    assert asked == [("POST", "/app-deploy/lifecycle/app-deletable", {"appId": "app-1"})]
+
+
+@pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.CLOUD])
+def test_only_enterprise_deploys_apps(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    edition: DeploymentEdition,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=edition)
+
+    def unexpected(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Only Enterprise is asked about deployments")
+
+    monkeypatch.setattr(EnterpriseRequest, "send_request", unexpected)
+    require_undeployed_app("app-1")
 
 
 def test_access_mode_batch_validates_completeness(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:
@@ -935,11 +996,12 @@ def test_workflow_starter_draft_is_empty() -> None:
     assert console_gateway._STARTER_DRAFT_GRAPHS[AppMode.WORKFLOW] == {"nodes": [], "edges": []}
 
 
+@pytest.mark.parametrize("webapp_auth", [False, True])
 @pytest.mark.parametrize("commit_fails", [False, True])
 @pytest.mark.parametrize("entry", ["import", "confirm", "copy"])
 @pytest.mark.parametrize("status", list(ImportStatus))
 @pytest.mark.parametrize("created", [False, True])
-def test_import_creator_access_runs_after_successful_commit(
+def test_import_access_runs_after_successful_commit(
     sqlite_session_factory: sessionmaker[Session],
     copy_source: tuple[RequestContext, str],
     copy_connections: set[object],
@@ -948,6 +1010,7 @@ def test_import_creator_access_runs_after_successful_commit(
     status: ImportStatus,
     created: bool,
     commit_fails: bool,
+    webapp_auth: bool,
 ) -> None:
     context, app_id = copy_source
     result = Import(id="import", status=status, app_id=app_id, app_mode=AppMode.WORKFLOW, app_created=created)
@@ -981,7 +1044,14 @@ def test_import_creator_access_runs_after_successful_commit(
         )
         events.append("sync")
 
+    def set_access(imported_id: str, access_mode: str) -> None:
+        assert not copy_connections
+        assert (imported_id, access_mode) == (app_id, "private")
+        events.append("private")
+
     monkeypatch.setattr("services.enterprise.rbac_service.try_sync_creator_access_policy_member_bindings", sync)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(EnterpriseService.WebAppAuth, "update_app_access_mode", set_access)
     workspace_skills = build_workspace_skill_reader(database_client=sqlite_session_factory)
     gateway = AppTransferGateway(
         workspace_skills=workspace_skills,
@@ -1003,20 +1073,51 @@ def test_import_creator_access_runs_after_successful_commit(
     if commit_fails and status != ImportStatus.FAILED and not (entry == "copy" and status == ImportStatus.PENDING):
         if entry == "confirm":
             with pytest.raises(RuntimeError, match="commit failed"):
-                gateway.confirm_import(context, "import")
+                gateway.confirm_definition(context, "import")
         else:
             with pytest.raises(RuntimeError, match="commit failed"):
                 import_entry(context, AppImportParams(mode="yaml-content"))
         assert "sync" not in events
+        assert "private" not in events
         return
     if entry == "confirm":
-        returned, was_created = gateway.confirm_import(context, "import")
-        assert was_created is created
+        returned = gateway.confirm_definition(context, "import")
     else:
         returned = import_entry(context, AppImportParams(mode="yaml-content"))
     assert returned is result
     expected = created and status in (ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS)
     assert (events.count("sync") == 1) is expected
+    # A copy inherits its source app's access mode instead.
+    assert (events.count("private") == 1) is (expected and webapp_auth and entry != "copy")
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.parametrize("webapp_auth", [False, True])
+def test_non_console_import_makes_the_new_app_private(
+    app_services: AppServices,
+    copy_source: tuple[RequestContext, str],
+    monkeypatch: pytest.MonkeyPatch,
+    webapp_auth: bool,
+    confirm: bool,
+) -> None:
+    """difyctl and the enterprise inner API import through AppImportService, not the console service."""
+    context, app_id = copy_source
+    result = Import(id="import", status=ImportStatus.COMPLETED, app_id=app_id, app_created=True)
+    access_updates: list[tuple[str, str]] = []
+    monkeypatch.setattr(AppDslService, "confirm_import" if confirm else "import_app", lambda *_args, **_kwargs: result)
+    monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: webapp_auth)
+    monkeypatch.setattr(
+        EnterpriseService.WebAppAuth,
+        "update_app_access_mode",
+        lambda imported_id, access_mode: access_updates.append((imported_id, access_mode)),
+    )
+
+    if confirm:
+        app_services.imports.confirm_import(context, "import")
+    else:
+        app_services.imports.import_app(context, AppImportParams(mode="yaml-content", yaml_content="app: {}"))
+
+    assert access_updates == ([(app_id, "private")] if webapp_auth else [])
 
 
 def test_console_package_export_forwards_roster_options(
@@ -1036,7 +1137,7 @@ def test_console_package_export_forwards_roster_options(
     assert captured["preserve_agent_bindings"] is True
 
 
-@pytest.mark.parametrize("outcome", ["disabled", "write_error", "false_result"])
+@pytest.mark.parametrize("outcome", ["disabled", "write_error", "saved"])
 def test_inherit_access_preserves_copy_contract(
     monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain, outcome: str
 ) -> None:
@@ -1058,14 +1159,73 @@ def test_inherit_access_preserves_copy_contract(
         assert kwargs["json"] == {"appId": "target", "accessMode": "private_all"}
         if outcome == "write_error":
             raise error
-        return {"result": False}
+        return {"message": "success"}
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", request)
     gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
     if outcome == "write_error":
-        with pytest.raises(EnterpriseServiceError) as raised:
+        with pytest.raises(InitialAccessNotSavedError) as raised:
             gateway.inherit_access("source", "target")
-        assert raised.value is error
+        assert raised.value.__cause__ is error
     else:
         assert gateway.inherit_access("source", "target") is None
     assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
+
+
+@pytest.mark.parametrize(
+    ("rbac_enabled", "auto_include"),
+    [(False, True), (True, True), (True, False)],
+)
+def test_initialize_created_app_respects_auto_include_config(
+    rbac_domain: RBACDomain,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    rbac_enabled: bool,
+    auto_include: bool,
+) -> None:
+    config_overrides(RBAC_ENABLED=rbac_enabled, RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS=auto_include)
+    rbac_domain.transport.responses["/rbac/access-policies/creator-member-bindings"] = {
+        "data": [
+            {
+                "id": "binding-1",
+                "tenant_id": "tenant-1",
+                "resource_type": "app",
+                "resource_id": "app-1",
+                "account_id": "account-1",
+                "access_policy_id": "policy-creator",
+            }
+        ]
+    }
+    monkeypatch.setattr(console_gateway.initialize_created_app_rbac_access_task, "delay", rbac_domain.tasks.delay)
+
+    gateway = EnterpriseConsoleAppAccess(members=rbac_domain.rbac.members)
+    context = RequestContext(
+        request_id="req-1",
+        trace_id="trace-1",
+        account_id="account-1",
+        active_workspace_id="tenant-1",
+    )
+    gateway.initialize_created_app(context, "app-1")
+
+    if not rbac_enabled:
+        assert rbac_domain.transport.requests == []
+        assert rbac_domain.tasks.queued == []
+        return
+
+    whitelist = rbac_domain.transport.requests[0]
+    assert (whitelist.method, whitelist.endpoint) == ("PUT", "/rbac/apps/whitelist")
+    assert whitelist.params == {"app_id": "app-1"}
+    assert whitelist.json == {"automatic_include_workspace_members": auto_include}
+
+    if auto_include:
+        assert len(rbac_domain.transport.requests) == 1
+        assert [(item.tenant_id, item.account_id, item.resources) for item in rbac_domain.tasks.queued] == [
+            ("tenant-1", "account-1", {"app_id": "app-1"})
+        ]
+    else:
+        assert rbac_domain.tasks.queued == []
+        assert [req.endpoint for req in rbac_domain.transport.requests] == [
+            "/rbac/apps/whitelist",
+            "/rbac/access-policies/creator-member-bindings",
+            "/rbac/apps/whitelist/members/batch",
+        ]

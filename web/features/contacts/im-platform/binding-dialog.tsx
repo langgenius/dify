@@ -478,7 +478,7 @@ export function ContactImBindingContent({
         </Form>
       )}
       <AlertDialog open={replacementConfirmationOpen} onOpenChange={setReplacementConfirmationOpen}>
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $['imPlatform.bindingDialog.replaceTenantTitle'], {

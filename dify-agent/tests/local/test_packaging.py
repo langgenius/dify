@@ -24,7 +24,7 @@ SERVER_RUNTIME_DEPENDENCIES = {
     "h2>=4.0.0,<5.0.0",
     "jsonschema>=4.23.0,<5.0.0",
     "jwcrypto>=1.5.6,<2",
-    "logfire[fastapi,httpx,redis]>=4.37.0,<5.0.0",
+    "logfire[fastapi,httpx,redis]>=5.2.0,<6.0.0",
     "openshell>=0.1.3,<0.2.0",
     "pillow>=13.0.0,<14",
     "pydantic-ai-slim[anthropic,google,openai]==2.78.0",

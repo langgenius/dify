@@ -236,8 +236,11 @@ class McpProviderApi(Resource):
 
         The request's URL is validated against the server before anything is
         stored; the provider keeps its existing identity-forwarding mode.
+        A header sent back masked keeps its saved value, unless the URL
+        changes: then every header must be entered again.
         Answers 404 when `provider_id` names no provider and 400 for an
-        invalid URL or conflicting name, identifier, or server URL.
+        invalid URL, a masked header sent with a new URL, or a conflicting
+        name, identifier, or server URL.
         """
         configuration = body.configuration or MCPConfiguration()
 
@@ -251,6 +254,7 @@ class McpProviderApi(Resource):
             validation_result = MCPToolManageService.validate_server_url_standalone(
                 tenant_id=ctx.workspace.id,
                 new_server_url=body.server_url,
+                headers=body.headers or {},
                 validation_data=validation_data,
             )
 

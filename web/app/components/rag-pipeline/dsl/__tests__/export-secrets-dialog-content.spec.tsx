@@ -1,17 +1,19 @@
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import PipelineExportConfirmModal from '../export-confirm-modal'
+import { PipelineExportConfirmContent } from '../export-secrets-dialog-content'
 
 it('keeps pipeline DSL copy and the explicit secret opt-in after separating app exports', async () => {
   const user = userEvent.setup()
-  const onConfirm = vi.fn().mockResolvedValue(true)
+  const onConfirm = vi.fn()
   render(
-    <PipelineExportConfirmModal
-      isExporting={false}
-      envList={[{ name: 'TOKEN', value: 'masked' }]}
-      onConfirm={onConfirm}
-      onClose={vi.fn()}
-    />,
+    <AlertDialog open>
+      <PipelineExportConfirmContent
+        isExporting={false}
+        envList={[{ name: 'TOKEN', value: 'masked' }]}
+        onConfirm={onConfirm}
+      />
+    </AlertDialog>,
   )
 
   expect(screen.getByRole('alertdialog')).toHaveAccessibleName('workflow.env.export.title')

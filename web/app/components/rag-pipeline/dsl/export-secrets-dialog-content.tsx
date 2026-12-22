@@ -1,7 +1,7 @@
 'use client'
-import type { EnvironmentVariableItemResponse } from '@dify/contracts/api/console/apps/types.gen'
+
+import type { WorkflowEnvironmentVariableResponse } from '@dify/contracts/api/console/rag/types.gen'
 import {
-  AlertDialog,
   AlertDialogBody,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
@@ -12,32 +12,24 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type PipelineExportConfirmModalProps = {
-  envList: Pick<EnvironmentVariableItemResponse, 'name' | 'value'>[]
-  onConfirm: (includeSecret: boolean) => Promise<boolean>
+type PipelineExportConfirmContentProps = {
+  envList: Pick<WorkflowEnvironmentVariableResponse, 'name' | 'value'>[]
+  onConfirm: (includeSecret: boolean) => void
   isExporting: boolean
-  onClose: () => void
 }
 
-const PipelineExportConfirmContent = ({
+export function PipelineExportConfirmContent({
   envList,
   onConfirm,
-  onClose,
   isExporting,
-}: PipelineExportConfirmModalProps) => {
+}: PipelineExportConfirmContentProps) {
   const { t } = useTranslation(['common', 'workflow'])
 
   const [exportSecrets, setExportSecrets] = useState<boolean>(false)
   const exportButtonLabelId = useId()
-
-  const submit = useCallback(async () => {
-    if (isExporting) return
-
-    if (await onConfirm(exportSecrets)) onClose()
-  }, [exportSecrets, isExporting, onClose, onConfirm])
 
   return (
     <AlertDialogContent>
@@ -125,7 +117,7 @@ const PipelineExportConfirmContent = ({
           tone="default"
           loading={isExporting}
           aria-labelledby={exportButtonLabelId}
-          onClick={submit}
+          onClick={() => onConfirm(exportSecrets)}
         >
           <span id={exportButtonLabelId}>
             {isExporting
@@ -139,25 +131,3 @@ const PipelineExportConfirmContent = ({
     </AlertDialogContent>
   )
 }
-
-const PipelineExportConfirmModal = (props: PipelineExportConfirmModalProps) => {
-  const { envList, onClose, isExporting } = props
-  const isDialogOpen = envList.length > 0
-
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (open || isExporting) return
-
-      onClose()
-    },
-    [isExporting, onClose],
-  )
-
-  return (
-    <AlertDialog open={isDialogOpen} onOpenChange={handleOpenChange}>
-      <PipelineExportConfirmContent {...props} />
-    </AlertDialog>
-  )
-}
-
-export default PipelineExportConfirmModal

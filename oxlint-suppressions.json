@@ -849,11 +849,6 @@
       "count": 99
     }
   },
-  "web/app/components/base/chat/chat/__tests__/question.spec.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/base/chat/chat/__tests__/use-chat-layout.spec.tsx": {
     "react/refs": {
       "count": 3
@@ -993,11 +988,6 @@
     "dify/feature-boundary": {
       "count": 2
     },
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat/question.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
     }
@@ -2375,9 +2365,6 @@
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/configure.tsx": {
@@ -2874,7 +2861,7 @@
   },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 5
+      "count": 4
     }
   },
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
@@ -3103,11 +3090,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/export-confirm-modal.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/panel/input-field/editor/form/hooks.ts": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -3179,11 +3161,6 @@
   },
   "web/app/components/rag-pipeline/components/publish-as-knowledge-pipeline-modal.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/rag-pipeline-children.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3478,9 +3455,6 @@
       "count": 2
     },
     "typescript/no-floating-promises": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
       "count": 2
     }
   },
@@ -3778,14 +3752,6 @@
   },
   "web/app/components/workflow/help-line/__tests__/index.spec.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks-store/__tests__/provider.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -4335,11 +4301,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients-keyboard.browser.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -4880,9 +4841,6 @@
   "web/app/components/workflow/panel-contextmenu.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/chat-record/index.tsx": {
@@ -5014,7 +4972,7 @@
   },
   "web/app/components/workflow/panel/version-history-panel/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 5
+      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 3
