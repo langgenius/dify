@@ -1118,7 +1118,7 @@ def build_config_layer_config(
             config_version=DifyConfigVersionConfig(
                 id=config_version_id,
                 kind=config_version_kind.value,
-                writable=config_version_kind == "build_draft",
+                writable=config_version_kind == AgentConfigVersionKind.BUILD_DRAFT,
             ),
             skills=skill_configs,
             files=[
