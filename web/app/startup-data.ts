@@ -8,6 +8,8 @@ import { getRootI18n } from '@/i18n/instance'
 import { normalizeLocale } from '@/i18n/locale'
 import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
+import { consoleQuery } from '@/service/console'
+import { isUnauthorizedError } from '@/service/http-error'
 import { getQueryClient } from './get-query-client'
 
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
@@ -42,6 +44,12 @@ async function loadTranslations() {
   }
 }
 
+const loadAccount = () =>
+  Promise.all([
+    loadTranslations(),
+    settleSoon(getQueryClient().query({ ...userProfileQueryOptions(), staleTime: 'static' })),
+  ])
+
 export const systemFeaturesLoader = loadOnce(async (request) => {
   const isErrorDocument =
     document.documentElement.dataset.appUnavailable === '1' ||
@@ -60,10 +68,22 @@ export const systemFeaturesLoader = loadOnce(async (request) => {
 export const translationsLoader = loadOnce(loadTranslations)
 
 /** For routes that need a signed-in account and every translation. */
-export const accountLoader = loadOnce(() =>
+export const accountLoader = loadOnce(loadAccount)
+
+/**
+ * For the console, whose pages lay out differently depending on what the account may do. Loading the
+ * permissions here keeps actions from appearing late and moving the page.
+ */
+export const consoleLoader = loadOnce(() =>
   Promise.all([
-    loadTranslations(),
-    settleSoon(getQueryClient().query({ ...userProfileQueryOptions(), staleTime: 'static' })),
+    loadAccount(),
+    settleSoon(
+      getQueryClient().query({
+        ...consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions(),
+        staleTime: 'static',
+        retry: (failureCount, error) => !isUnauthorizedError(error) && failureCount < 3,
+      }),
+    ),
   ]),
 )
 

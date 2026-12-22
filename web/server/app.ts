@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { env } from '@/env'
 import { proxy } from '@/proxy'
-import { canonicalizeRedirectPathname } from '@/utils/url-path'
+import { canonicalizeRedirectPathname, stripBasePath } from '@/utils/url-path'
 import { injectSpaHtmlRuntime, resolveRequestLocale } from './html'
+import { injectRoutePreloads } from './route-preloads'
 import { createServerRoutesApp } from './routes'
 
 const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
@@ -79,8 +80,14 @@ export function createWebServerApp({
     const { status, headers, nonce, clientIp } = await proxy(c.req.raw)
     if (status === 503) return new Response(null, { status, headers })
 
-    const html = injectSpaHtmlRuntime(await getIndexHtml(c.req.raw), {
-      locale: resolveRequestLocale(c.req.raw.headers),
+    const locale = resolveRequestLocale(c.req.raw.headers)
+    const pathname = stripBasePath(new URL(c.req.url).pathname, basePath)
+    const template = injectRoutePreloads(
+      await getIndexHtml(c.req.raw),
+      status === 200 ? { pathname, locale } : undefined,
+    )
+    const html = injectSpaHtmlRuntime(template, {
+      locale,
       nonce,
       extraAttributes: {
         ...(basePathOption !== undefined ? { 'data-base-path': basePath } : undefined),

@@ -30,6 +30,7 @@ import { AppToaster } from './notifications/app-toaster'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
 import { resolveRootMetadata } from './root-metadata'
+import { RootHydrateFallback } from './router-helpers'
 import './styles/globals.css'
 import './styles/markdown.css'
 
@@ -163,7 +164,7 @@ export default function RootLayout() {
                   <TanStackQueryProvider>
                     <CloudAnalytics />
                     <I18nServerProvider>
-                      <Suspense fallback={<div className="min-h-dvh flex-1 bg-background-body" />}>
+                      <Suspense fallback={<RootHydrateFallback />}>
                         <DocumentMetadataSync />
                         <AppToaster timeout={5000} limit={3} />
                         <SystemFeaturesBootstrapBoundary>

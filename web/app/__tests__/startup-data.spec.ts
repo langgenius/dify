@@ -2,9 +2,15 @@ import type { LoaderFunctionArgs } from 'react-router'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getRootI18n } from '@/i18n/instance'
+import { consoleQuery } from '@/service/console'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getQueryClient } from '../get-query-client'
-import { accountLoader, namespacesLoader, systemFeaturesLoader } from '../startup-data'
+import {
+  accountLoader,
+  consoleLoader,
+  namespacesLoader,
+  systemFeaturesLoader,
+} from '../startup-data'
 
 const runLoader = async ({ loader }: typeof accountLoader, path = '/apps') => {
   if (typeof loader !== 'function') throw new TypeError('Expected a loader function')
@@ -91,6 +97,17 @@ describe('startup data loaders', () => {
     await runLoader(accountLoader)
 
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('has the permissions ready before a console page lays out', async () => {
+    fetchMock.mockImplementation(async () =>
+      json({ workspace: { permission_keys: ['app.create_and_management'] } }),
+    )
+
+    await runLoader(consoleLoader)
+
+    const { queryKey } = consoleQuery.workspaces.current.rbac.myPermissions.get.queryOptions()
+    expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
   })
 
   it('loads the namespaces a route asks for', async () => {

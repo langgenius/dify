@@ -37,27 +37,28 @@ describe('token refresh HTTP failures', () => {
 
 describe('token refresh lock', () => {
   /** Starts a refresh that never finishes, as when its page is replaced, and returns its lock. */
-  async function leaveLockBehind() {
+  async function leaveLockBehind({ isPageClosed }: { isPageClosed: boolean }) {
     vi.resetModules()
     const previousDocument = await import('./refresh-token')
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
     void previousDocument.refreshAccessTokenOrReLogin(100_000).catch(() => {})
     expect(localStorage.getItem('is_other_tab_refreshing')).toBeTruthy()
     fetchMock.mockReset().mockResolvedValue(Response.json({ result: 'success' }))
+    if (isPageClosed) window.dispatchEvent(new Event('pagehide'))
     vi.resetModules()
     return { nextDocument: await import('./refresh-token'), fetchMock }
   }
 
   it('does not wait for a lock left by the previous document of this tab', async () => {
-    const { nextDocument, fetchMock } = await leaveLockBehind()
+    const { nextDocument, fetchMock } = await leaveLockBehind({ isPageClosed: true })
 
     await expect(nextDocument.refreshAccessTokenOrReLogin(100_000)).resolves.toBeUndefined()
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
+  // A duplicated tab starts with a copy of the session storage of the tab that is refreshing.
   it('waits for a refresh in another tab instead of starting its own', async () => {
-    const { nextDocument, fetchMock } = await leaveLockBehind()
-    sessionStorage.clear()
+    const { nextDocument, fetchMock } = await leaveLockBehind({ isPageClosed: false })
 
     const refresh = nextDocument.refreshAccessTokenOrReLogin(100_000)
     await vi.advanceTimersByTimeAsync(3000)

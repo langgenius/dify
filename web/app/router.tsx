@@ -13,6 +13,7 @@ import {
 import { lazyLayout, lazyPage } from './router-lazy'
 import {
   accountLoader,
+  consoleLoader,
   namespacesLoader,
   systemFeaturesLoader,
   translationsLoader,
@@ -360,7 +361,7 @@ const rootChildren: RouteObject[] = [
 
   // (console) route group
   {
-    ...accountLoader,
+    ...consoleLoader,
     lazy: async () => ({ Component: (await import('./console-route')).ConsoleRoute }),
     handle: { routeGroup: '(console)' },
     children: withConsoleErrorBoundary([
