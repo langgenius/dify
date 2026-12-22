@@ -165,7 +165,7 @@ jobs:
       - name: Upload successful timing observations
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: api-shard-durations-unit-${{ matrix.shardIndex }}
+          name: api-unit-durations-${{ matrix.shardIndex }}-of-${{ matrix.shardTotal }}
           path: test-results/durations-*.json
           retention-days: 7
           if-no-files-found: error
@@ -266,7 +266,7 @@ jobs:
       - name: Upload successful timing observations
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: api-shard-durations-controllers-${{ matrix.shardIndex }}
+          name: api-controllers-durations-${{ matrix.shardIndex }}-of-${{ matrix.shardTotal }}
           path: test-results/durations-*.json
           retention-days: 7
           if-no-files-found: error

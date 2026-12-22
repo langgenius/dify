@@ -346,42 +346,6 @@ jobs:
     uses: ./.github/workflows/api-tests.yml
     secrets: inherit
 
-  # langgenius/dify-test-infra builds the shared timing baseline from exactly two artifacts,
-  # api-unit-durations-1 and -2, and sums them by file. Merge the shards into that contract so
-  # shard counts can change freely. Kept outside api-tests-run so it never delays API Tests.
-  api-test-timings:
-    name: Publish API Test Timings
-    needs: api-tests-run
-    if: needs.api-tests-run.result == 'success'
-    runs-on: depot-ubuntu-24.04
-    permissions: {}
-    steps:
-      - name: Download shard timings
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: api-shard-durations-*
-          path: shards
-      - name: Merge shard timings by suite
-        # Files split across shards report partial durations, so add them up.
-        run: |
-          merge='map(to_entries) | add | group_by(.key) | map({key: .[0].key, value: (map(.value) | add)}) | from_entries'
-          jq -s "$merge" shards/api-shard-durations-unit-*/*.json > durations-1.json
-          jq -s "$merge" shards/api-shard-durations-controllers-*/*.json > durations-2.json
-      - name: Upload unit timings
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: api-unit-durations-1
-          path: durations-1.json
-          retention-days: 7
-          if-no-files-found: error
-      - name: Upload controller timings
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: api-unit-durations-2
-          path: durations-2.json
-          retention-days: 7
-          if-no-files-found: error
-
   api-tests:
     name: API Tests
     if: ${{ always() }}

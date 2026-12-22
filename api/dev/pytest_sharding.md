@@ -19,10 +19,9 @@ because workers have separate Flask registries. Each suite currently uses three
 shards. When changing a shard count, update the planner's `--shard-total`, the job
 matrix, and `after_n_builds` for the `api` flag in `codecov.yml` together.
 
-Every successful shard uploads its coordinator report. The `api-test-timings` job in
-`main-ci.yml` then sums the shards of each suite and publishes two artifacts:
-`api-unit-durations-1` for unit tests and `api-unit-durations-2` for controllers. The
-updater reads exactly those two names, whatever the shard counts are. The
+Every successful shard uploads its coordinator report as
+`api-unit-durations-<index>-of-<total>` or `api-controllers-durations-<index>-of-<total>`.
+The updater reads the shard counts from these names and skips runs with a missing shard. The
 public [dify-test-infra](https://github.com/langgenius/dify-test-infra) repository
 collects complete observations from successful CI on merged Dify PRs daily at
 03:05 UTC. It averages up to five recent samples and publishes `stats/test-times.json`
