@@ -5,24 +5,16 @@ import zipfile
 import pytest
 import yaml
 
+from domain.app_folder.document import APP_FILE, FolderProblem
 from services.agent.roster_package_entities import PackageSkillScope
-from services.app.package_folder import (
-    APP_FILE,
-    ChangeKind,
-    FolderChange,
-    FolderProblem,
-    FolderRefusedError,
-    dump_yaml,
-    edit_problems,
+from services.app.package_folder import FolderRefusedError, dump_yaml, path_problems, zip_folder
+from services.app_package_service import AppPackageService
+from tests.helpers.unit.services.app_folders import (
+    app_document,
     folder_changes,
     folder_of_package,
-    load_app_document,
     package_of_folder,
-    path_problems,
-    with_kept_settings,
-    zip_folder,
 )
-from services.app_package_service import AppPackageService
 
 _SKILL_MD = b"---\nname: research\ndescription: Look things up\n---\nSearch first.\n"
 _HOUSE_STYLE_MD = b"---\nname: house-style\ndescription: How we write\n---\nShort sentences.\n"
@@ -221,7 +213,7 @@ def test_a_renamed_agent_keeps_the_folder_name_the_sent_folder_used() -> None:
     agents["helper"]["metadata"]["name"] = "Refund Desk"
     members[APP_FILE] = dump_yaml(app)
 
-    renamed = folder_of_package(zip_folder(members), like=_document(sent[APP_FILE]))
+    renamed = folder_of_package(zip_folder(members), like=sent)
     fresh = folder_of_package(zip_folder(members))
 
     unfinished = _document(sent[APP_FILE])
@@ -229,7 +221,7 @@ def test_a_renamed_agent_keeps_the_folder_name_the_sent_folder_used() -> None:
     assert isinstance(workflow, dict)
     for node in workflow["graph"]["nodes"]:
         node["data"].pop("version", None)
-    assert folder_of_package(zip_folder(members), like=unfinished) == renamed
+    assert folder_of_package(zip_folder(members), like={APP_FILE: dump_yaml(unfinished)}) == renamed
     assert "agents/helper/files/guide.txt" in renamed
     assert "agents/refund-desk/files/guide.txt" in fresh
 
@@ -443,63 +435,6 @@ def test_the_same_content_written_differently_is_no_change() -> None:
     assert folder_changes(folder, rewritten) == []
 
 
-def test_changes_name_steps_connections_settings_agents_and_files() -> None:
-    before = _helper_folder()
-
-    def edit(app: dict[str, object]) -> None:
-        graph = _graph(app)
-        _at(graph, "nodes", 0, "data")["title"] = "Refund helper"
-        graph["nodes"].append({"id": "end", "data": {"type": "end", "title": "Done"}})
-        graph["edges"].append({"source": "step-helper", "target": "end", "sourceHandle": "source"})
-        workflow = app["workflow"]
-        assert isinstance(workflow, dict)
-        workflow["environment_variables"] = [{"name": "region", "value": "eu"}]
-        app["app"] = {**app["app"], "name": "Refunds"} if isinstance(app["app"], dict) else {}
-
-    after = _edited(before, edit)
-    after["agents/helper/files/guide.txt"] = b"Returns within 60 days.\n"
-    after["agents/helper/files/faq.md"] = b"# FAQ\n"
-    del after["agents/helper/skills/research/scripts/run.py"]
-
-    assert folder_changes(before, after) == [
-        FolderChange(ChangeKind.CHANGED, "step Refund helper"),
-        FolderChange(ChangeKind.CHANGED, "app name"),
-        FolderChange(ChangeKind.ADDED, "step Done"),
-        FolderChange(ChangeKind.ADDED, "connection Refund helper -> Done"),
-        FolderChange(ChangeKind.ADDED, "environment variable region"),
-        FolderChange(ChangeKind.CHANGED, "agents/helper/files/guide.txt"),
-        FolderChange(ChangeKind.ADDED, "agents/helper/files/faq.md"),
-        FolderChange(ChangeKind.REMOVED, "agents/helper/skills/research/scripts/run.py"),
-    ]
-
-
-def test_steps_with_the_same_title_are_compared_by_id() -> None:
-    def two_steps(app: dict[str, object]) -> None:
-        graph = _graph(app)
-        graph["nodes"] = [
-            {"id": "a", "data": {"type": "end", "title": "Done"}},
-            {"id": "b", "data": {"type": "end", "title": "Done"}},
-        ]
-
-    def change_second(app: dict[str, object]) -> None:
-        _at(_graph(app), "nodes", 1, "data")["outputs"] = []
-
-    before = _edited(_helper_folder(), two_steps)
-
-    assert folder_changes(before, _edited(before, change_second)) == [FolderChange(ChangeKind.CHANGED, "step Done")]
-
-
-def test_a_branch_connection_names_its_branch() -> None:
-    def branch(app: dict[str, object]) -> None:
-        _graph(app)["edges"] = [{"source": "step-helper", "target": "step-helper", "sourceHandle": "true"}]
-
-    before = _helper_folder()
-
-    assert folder_changes(before, _edited(before, branch)) == [
-        FolderChange(ChangeKind.ADDED, "connection Agent helper -> Agent helper (true)")
-    ]
-
-
 def _roster_step(node_id: str, agent_id: str) -> dict[str, object]:
     return {
         "id": node_id,
@@ -519,7 +454,7 @@ def test_two_steps_moved_onto_one_agent_keep_both_agents_apart() -> None:
     for node in _graph(sent)["nodes"]:
         _at(node, "data", "agent_binding")["package_ref"] = "b"
 
-    names = folder_of_package(package_of_folder(current).package, like=sent)
+    names = folder_of_package(package_of_folder(current).package, like={APP_FILE: dump_yaml(sent)})
 
     agents = _document(names[APP_FILE])["agent_packages"]
     assert isinstance(agents, dict)
@@ -677,133 +612,7 @@ def test_a_skill_file_whose_name_starts_with_two_dots_is_kept() -> None:
     assert folder_of_package(package_of_folder(folder).package) == folder
 
 
-@pytest.mark.parametrize(
-    ("key", "value"),
-    [
-        ("name", None),
-        ("name", ""),
-        ("name", "x" * 256),
-        ("name", 12),
-        ("description", None),
-        ("description", ["a"]),
-        ("description", "x" * 401),
-        ("icon", 7),
-        ("icon_type", "sun"),
-        ("icon_background", "x" * 256),
-        ("use_icon_as_answer_icon", "yes"),
-        ("a_later_setting", 1),
-    ],
-)
-def test_an_app_setting_a_save_would_bend_is_a_problem_unless_the_app_already_has_it(key: str, value: object) -> None:
-    current = _helper_folder()
-
-    def edit(app: dict[str, object]) -> None:
-        app["app"] = {**_at(app, "app"), key: value}
-
-    sent = _edited(current, edit)
-
-    (problem,) = edit_problems(current, sent)
-    assert problem.message.startswith(f"app.{key}: ")
-    assert edit_problems(sent, sent) == []
-
-
-def test_an_app_setting_left_out_is_kept() -> None:
-    current = _helper_folder()
-
-    def edit(app: dict[str, object]) -> None:
-        app["app"] = {"description": "New"}
-
-    kept = _document(with_kept_settings(_edited(current, edit), current)[APP_FILE])["app"]
-
-    assert kept == {**_at(_document(current[APP_FILE]), "app"), "description": "New"}
-
-
-def test_workflow_settings_left_out_are_kept_and_an_empty_list_clears() -> None:
-    def fill(app: dict[str, object]) -> None:
-        _at(app, "workflow").update(
-            environment_variables=[{"id": "e", "name": "KEY"}], conversation_variables=[{"id": "c", "name": "seen"}]
-        )
-
-    current = _edited(_helper_folder(), fill)
-
-    cleared: dict[str, list[object]] = {"conversation_variables": []}
-
-    def edit(app: dict[str, object]) -> None:
-        app["workflow"] = {"graph": _at(app, "workflow", "graph"), **cleared}
-
-    kept = _document(with_kept_settings(_edited(current, edit), current)[APP_FILE])["workflow"]
-
-    assert kept == {**_at(_document(current[APP_FILE]), "workflow"), "conversation_variables": []}
-    assert with_kept_settings(current, current) == current
-
-
-def test_edit_problems_keep_the_mode_the_version_and_shared_skills() -> None:
-    current = _helper_folder()
-
-    def edit(app: dict[str, object]) -> None:
-        app["app"] = {"mode": "chat", "name": "Support"}
-        app["version"] = 3
-
-    sent = _edited(current, edit)
-    sent["agents/helper/workspace_skills/house-style/SKILL.md"] = (
-        b"---\nname: house-style\ndescription: x\n---\nEdited\n"
-    )
-    sent["agents/helper/workspace_skills/new-shared/SKILL.md"] = _SKILL_MD
-
-    assert edit_problems(current, sent) == [
-        FolderProblem(APP_FILE, "app.mode must stay 'workflow', the mode of this app"),
-        FolderProblem(APP_FILE, "version 3 cannot be saved here; keep the version export gave"),
-        FolderProblem(
-            "agents/helper/workspace_skills/house-style",
-            "shared skills are read only here; change them with import.skill",
-        ),
-        FolderProblem(
-            "agents/helper/workspace_skills/new-shared",
-            "shared skills are read only here; change them with import.skill",
-        ),
-    ]
-
-
-def test_dropping_a_shared_skill_and_keeping_everything_else_is_allowed() -> None:
-    current = _helper_folder()
-    sent = {path: data for path, data in current.items() if "/workspace_skills/" not in path}
-
-    assert edit_problems(current, current) == []
-    assert edit_problems(current, sent) == []
-
-
-def test_changes_tell_apart_connections_by_target_handle_and_repeated_names() -> None:
-    def two_edges(app: dict[str, object]) -> None:
-        _graph(app)["edges"] = [
-            {"source": "step-helper", "target": "step-helper", "sourceHandle": "source", "targetHandle": "a"},
-            {"source": "step-helper", "target": "step-helper", "sourceHandle": "source", "targetHandle": "b"},
-        ]
-
-    def edit_first(app: dict[str, object]) -> None:
-        _graph(app)["edges"][0]["zIndex"] = 3
-
-    before = _edited(_helper_folder(), two_edges)
-
-    assert folder_changes(before, _edited(before, edit_first)) == [
-        FolderChange(ChangeKind.CHANGED, "connection Agent helper -> Agent helper")
-    ]
-
-
-def test_true_and_one_are_different_values() -> None:
-    def flag(value: object) -> object:
-        def edit(app: dict[str, object]) -> None:
-            _at(_graph(app), "nodes", 0, "data")["retry"] = value
-
-        return edit
-
-    before = _edited(_helper_folder(), flag(1))
-
-    assert folder_changes(before, _edited(before, flag(True))) == [
-        FolderChange(ChangeKind.CHANGED, "step Agent helper")
-    ]
-
-
 def test_a_value_used_twice_is_written_so_the_package_reader_accepts_it() -> None:
     shared = {"x": 1.0, "y": 2.0}
 
-    assert load_app_document({APP_FILE: dump_yaml({"a": shared, "b": shared})}) == {"a": shared, "b": shared}
+    assert app_document({APP_FILE: dump_yaml({"a": shared, "b": shared})}) == {"a": shared, "b": shared}

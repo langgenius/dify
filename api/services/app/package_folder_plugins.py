@@ -14,12 +14,12 @@ from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     should_resolve_llm_model_selector,
 )
+from domain.app_folder.document import APP_FILE
 from domain.plugins.provider_id import is_plugin_id
 from graphon.enums import BuiltinNodeTypes
 from machinery.context import RequestContext
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.dependency_service import extract_agent_soul_dependencies
-from services.app.package_folder import APP_FILE
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.workflow.graph_check import is_canvas_note

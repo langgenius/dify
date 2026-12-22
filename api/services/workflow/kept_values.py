@@ -13,10 +13,10 @@ an ambiguous position.
 from __future__ import annotations
 
 import copy
-import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
 
+from libs.canonical_json import canonical, same_value
 from services.workflow.http_keys import key_place
 from services.workflow.tool_credentials import ToolCredentialSource
 
@@ -30,15 +30,6 @@ _IDENTITY: Final[Mapping[str, tuple[str, ...]]] = {
     "value": ("type", "provider_name", "tool_name"),
 }
 _ABSENT: Final = object()
-
-
-def canonical(value: object) -> str:
-    """A text form in which equal values are equal and ``True`` differs from ``1``."""
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=repr)
-
-
-def same_value(first: object, second: object) -> bool:
-    return canonical(first) == canonical(second)
 
 
 def _identity(key: str, item: object) -> tuple[object, ...]:

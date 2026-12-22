@@ -10,10 +10,15 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import Final, Protocol, override
 
+from domain.app_folder.agents import unconnected_agent_settings
+from domain.app_folder.comparison import folder_changes
+from domain.app_folder.document import APP_FILE, AppFolder
+from domain.app_folder.edit_rules import edit_problems
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.app_composer import DraftProblems
 from services.agent.dsl_entities import AgentPackage
+from services.agent.editing_view import refused_settings, unconnected_settings
 from services.agent.errors import (
     InvalidComposerConfigError,
     InvalidRosterAgentPackageError,
@@ -23,20 +28,17 @@ from services.agent.package_soul import SavedAgent
 from services.agent.package_store import AgentEditingFacts
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.package_folder import (
-    APP_FILE,
     ICONS_DIR,
     Folder,
     FolderRefusedError,
-    edit_problems,
-    folder_changes,
+    accepts_version,
+    folder_files,
     folder_of_package,
-    load_app_document,
     package_of_folder,
+    read_folder,
     shown_folder,
-    unconnected_agent_settings,
     unpacked_folder,
     with_hidden_agent_settings,
-    with_kept_settings,
 )
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
@@ -123,7 +125,7 @@ class RosterAgentFolder(FolderKind):
     @override
     def current(self, context: RequestContext, app_id: str) -> CurrentFolder:
         package, filename, _state = self._saved(context, app_id)
-        return CurrentFolder(filename.removesuffix(_PACKAGE_EXTENSION), folder_of_package(package))
+        return CurrentFolder(filename.removesuffix(_PACKAGE_EXTENSION), folder_files(folder_of_package(package)))
 
     @override
     def checked(self, context: RequestContext, app_id: str, folder: Folder) -> CheckedFolder:
@@ -132,21 +134,25 @@ class RosterAgentFolder(FolderKind):
         current = shown_folder(saved_folder)
         issues: list[FolderIssue] = []
         try:
-            load_app_document(folder)
-            folder = with_kept_settings(folder, current)
-            issues.extend(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder))
-            folder = with_hidden_agent_settings(folder, saved_folder)
-            packed = package_of_folder(folder)
+            edited = read_folder(folder).with_kept_settings(current)
+            issues.extend(
+                FolderIssue.of_problem(problem)
+                for problem in edit_problems(
+                    current, edited, accepts_version=accepts_version, hidden_settings=refused_settings
+                )
+            )
+            edited = with_hidden_agent_settings(edited, saved_folder)
+            packed = package_of_folder(edited)
         except FolderRefusedError as error:
             refused = [FolderIssue.of_problem(problem) for problem in error.problems]
             return CheckedFolder(FolderCheck(changes=[], issues=[*issues, *refused]), None, state.token)
-        issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
+        issues.extend(unconnected_issues(unconnected_agent_settings(edited, saved_folder, unconnected_settings)))
         validation = self._validator.validate_agent_package(packed.package)
         issues.extend(package_issues(validation.error, validation.invalid_skills, packed.sources))
         if validation.agent is None:
             return CheckedFolder(FolderCheck(changes=[], issues=issues), None, state.token)
         compared = folder_of_package(packed.package)
-        plugins = plugin_report(context, load_app_document(folder), self._plugins)
+        plugins = plugin_report(context, edited.app, self._plugins)
         issues.extend(plugins.issues)
         # Contacts are mentioned by ids the package leaves out.
         issues.extend(self._agent_issues(context, state.with_hidden(validation.agent)))
@@ -172,10 +178,10 @@ class RosterAgentFolder(FolderKind):
         ]
 
     def _identity_issues(
-        self, context: RequestContext, app_id: str, *, current: Folder, sent: Folder
+        self, context: RequestContext, app_id: str, *, current: AppFolder, sent: AppFolder
     ) -> list[FolderIssue]:
         """A name in use, and what the owner should know before saving."""
-        name = str(load_app_document(sent)["app"]["name"])
+        name = str(sent.settings["name"])
         facts = self._facts.read_editing_facts(tenant_id=context.active_workspace_id, app_id=app_id, name=name)
         found = {
             FolderIssueCode.NAME_TAKEN: (facts.name_taken, f"Another Agent is already named {name!r}"),
@@ -207,7 +213,7 @@ class RosterAgentFolder(FolderKind):
         return PackageSave(error=None, warnings=tuple(FolderIssue.of_warning(warning) for warning in warnings))
 
 
-def _identity(folder: Folder) -> list[object]:
-    settings = load_app_document(folder)["app"]
-    icons = {path: data for path, data in folder.items() if path.startswith(f"{ICONS_DIR}/")}
+def _identity(folder: AppFolder) -> list[object]:
+    settings = folder.settings
+    icons = {path: data for path, data in folder.files.items() if path.startswith(f"{ICONS_DIR}/")}
     return [*(settings.get(key) for key in _IDENTITY_SETTINGS), icons]

@@ -34,6 +34,7 @@ from core.tools.entities.tool_entities import (
     WorkflowToolParameterConfiguration,
 )
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from domain.app_folder.comparison import ChangeKind, FolderChange
 from enums import DeploymentEdition, WebAppAccessMode
 from fields.workflow_run_fields import WorkflowRunPaginationResponse
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
@@ -44,7 +45,6 @@ from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
-from services.app.package_folder import ChangeKind, FolderChange
 from services.app.package_folder_issues import FolderIssue
 from services.app.package_folder_service import FolderCheck, FolderImport
 from services.entities.app_entities import SupportedAppType

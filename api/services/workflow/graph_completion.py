@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from typing import Any, Final
 
+from domain.app_folder.comparison import CANVAS_VIEW_KEY
 from graphon.enums import BuiltinNodeTypes
+from libs.canonical_json import same_value
 from services.workflow.containers import CONTAINERS, INSIDE_MARKS, START_CANVAS_TYPES, Container, read_scopes
 from services.workflow.graph_check import is_canvas_note, shape_issues, well_formed_parts
 from services.workflow.graph_diff import DATA_UI_KEYS
 from services.workflow.http_keys import with_blank_key
-from services.workflow.kept_values import same_value
 from services.workflow.node_defaults import (
     TOOL_NODE_VERSION,
     complete_new_node_data,
@@ -37,8 +38,6 @@ _TARGET_HANDLE: Final = "target"
 _CANVAS_TYPE: Final = "custom"
 _HANDLE_KEYS: Final = frozenset({"sourceHandle", "targetHandle"})
 _EDGE_ID_PARTS: Final = ("source", "sourceHandle", "target", "targetHandle")
-# Where the canvas was left; only the canvas moves it.
-CANVAS_VIEW_KEY: Final = "viewport"
 _AUTHORED_GRAPH_KEYS: Final = frozenset({"nodes", "edges"})
 
 # What makes a saved step the same configuration, with what a step that does not say it has.

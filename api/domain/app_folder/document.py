@@ -1,0 +1,141 @@
+"""An app as a folder an agent edits: its ``app.yaml`` as a document, and the files beside it.
+
+  app.yaml                                    the App DSL; Agents' skills and files listed by name only
+  agents/<agent>/skills/<skill>/...           an Agent's own skills, unzipped
+  agents/<agent>/workspace_skills/<skill>/... shared skills the Agent uses, read only here
+  agents/<agent>/files/<file>                 an Agent's files
+  icons/<icon>                                image icons of the app and its Agents, by their package name
+
+Invariants:
+
+- An ``AppFolder`` exists only for a readable ``app.yaml``. What is inside may still be wrong: a person or an agent
+  wrote it, and every problem has to be reported. So each reader here skips what has another shape.
+- Values are kept as written, with the keys nobody knows. A change returns a new folder and never edits this one.
+"""
+
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, replace
+from typing import Any, Final, Self
+
+from domain.workflow.agent_node import iter_agent_v2_nodes
+
+type JsonMapping = Mapping[str, Any]
+
+APP_FILE: Final = "app.yaml"
+APP_KEY: Final = "app"
+MODE_KEY: Final = "mode"
+NAME_KEY: Final = "name"
+WORKFLOW_KEY: Final = "workflow"
+GRAPH_KEY: Final = "graph"
+AGENT_KEY: Final = "agent"
+AGENT_PACKAGES_KEY: Final = "agent_packages"
+PACKAGE_REF_KEY: Final = "package_ref"
+METADATA_KEY: Final = "metadata"
+SOUL_KEY: Final = "soul"
+WORKSPACE_SKILLS_KEY: Final = "workspace_skills"
+_AGENT_BINDING_KEY: Final = "agent_binding"
+_NODES_KEY: Final = "nodes"
+_ID_KEY: Final = "id"
+_DATA_KEY: Final = "data"
+
+
+@dataclass(frozen=True, slots=True)
+class FolderProblem:
+    """Why a folder cannot become a package, or cannot be saved over its app; ``path`` is the folder path."""
+
+    path: str
+    message: str
+
+
+def mapping(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def items(value: object) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def package_ref(step_data: JsonMapping) -> str | None:
+    """The Agent package a step uses; None for a step linked to a standalone Agent, or with none."""
+    reference = mapping(step_data.get(_AGENT_BINDING_KEY)).get(PACKAGE_REF_KEY)
+    return reference if isinstance(reference, str) else None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AppFolder:
+    """``app`` is the document of ``app.yaml``; ``files`` are all other files by their folder path."""
+
+    app: JsonMapping
+    files: Mapping[str, bytes]
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """The app's own settings, such as its name and mode."""
+        return mapping(self.app.get(APP_KEY))
+
+    @property
+    def graph(self) -> dict[str, Any]:
+        """The workflow graph; empty for an app that has none."""
+        return mapping(mapping(self.app.get(WORKFLOW_KEY)).get(GRAPH_KEY))
+
+    @property
+    def agent_packages(self) -> dict[str, Any]:
+        return mapping(self.app.get(AGENT_PACKAGES_KEY))
+
+    def steps(self) -> Iterator[tuple[str, dict[str, Any]]]:
+        """The id and data of every readable step, whatever its type."""
+        return ((node[_ID_KEY], node[_DATA_KEY]) for node in items(self.graph.get(_NODES_KEY)) if _is_step(node))
+
+    def agent_steps(self) -> Iterator[tuple[str, dict[str, Any]]]:
+        """The id and data of every native Agent step, with an Agent of its own or not."""
+        return ((step_id, data) for step_id, data in iter_agent_v2_nodes(self.graph) if isinstance(data, dict))
+
+    def agent_users(self) -> dict[str | None, str]:
+        """What uses each packaged Agent, with its name: every step by its id, a standalone Agent's app as None."""
+        of_app = mapping(self.app.get(AGENT_KEY)).get(PACKAGE_REF_KEY)
+        users: dict[str | None, str] = {
+            step_id: ref for step_id, data in self.agent_steps() if (ref := package_ref(data)) is not None
+        }
+        return {**users, None: of_app} if isinstance(of_app, str) else users
+
+    def with_graph(self, graph: JsonMapping) -> Self:
+        """Precondition: the app has a workflow."""
+        return self._with_app({WORKFLOW_KEY: {**self.app[WORKFLOW_KEY], GRAPH_KEY: graph}})
+
+    def with_step_data(self, change: Callable[[str, JsonMapping], JsonMapping]) -> Self:
+        """The folder with the data of each readable step replaced by ``change(step id, data)``."""
+        if not any(self.steps()):
+            return self
+        nodes = [
+            {**node, _DATA_KEY: change(node[_ID_KEY], node[_DATA_KEY])} if _is_step(node) else node
+            for node in self.graph[_NODES_KEY]
+        ]
+        return self.with_graph({**self.graph, _NODES_KEY: nodes})
+
+    def with_agent_packages(self, packages: JsonMapping) -> Self:
+        return self._with_app({AGENT_PACKAGES_KEY: packages})
+
+    def with_kept_settings(self, current: "AppFolder") -> Self:
+        """This folder with each app and workflow setting it leaves out, such as its variables, as ``current`` has it.
+
+        An empty setting is one the editor cleared, and stays empty.
+        """
+        return self._with_app(
+            {
+                section: {**mapping(current.app[section]), **sent}
+                for section in (APP_KEY, WORKFLOW_KEY)
+                if section in current.app and isinstance(sent := self.app.get(section, {}), dict)
+            }
+        )
+
+    def _with_app(self, sections: JsonMapping) -> Self:
+        return replace(self, app={**self.app, **sections})
+
+
+def _is_step(node: object) -> bool:
+    return (
+        isinstance(node, dict)
+        and isinstance(node.get(_ID_KEY), str)
+        and bool(node[_ID_KEY])
+        and isinstance(node.get(_DATA_KEY), dict)
+    )

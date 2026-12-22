@@ -1,0 +1,56 @@
+"""The app folder functions on a folder's files, which is how tests write a folder and look at one."""
+
+from collections.abc import Mapping
+
+from domain.app_folder import agents, comparison, edit_rules
+from domain.app_folder.document import JsonMapping
+from services.agent.editing_view import refused_settings, unconnected_settings
+from services.app import package_folder
+from services.app.package_folder import Folder, PackedFolder, accepts_version, folder_files, read_folder
+
+
+def app_document(files: Folder) -> JsonMapping:
+    return read_folder(files).app
+
+
+def package_of_folder(files: Folder) -> PackedFolder:
+    return package_folder.package_of_folder(read_folder(files))
+
+
+def folder_of_package(package: bytes, *, like: Folder | None = None) -> dict[str, bytes]:
+    sent = None if like is None else read_folder(like)
+    return folder_files(package_folder.folder_of_package(package, like=sent))
+
+
+def unpacked_folder(package: bytes) -> dict[str, bytes]:
+    return folder_files(package_folder.unpacked_folder(package))
+
+
+def complete_folder(sent: Folder, current: Folder) -> dict[str, bytes]:
+    return folder_files(package_folder.complete_folder(read_folder(sent), read_folder(current)))
+
+
+def with_complete_jobs(files: Folder) -> dict[str, bytes]:
+    return folder_files(package_folder.with_complete_jobs(read_folder(files)))
+
+
+def with_hidden_agent_settings(sent: Folder, saved: Folder) -> dict[str, bytes]:
+    return folder_files(package_folder.with_hidden_agent_settings(read_folder(sent), read_folder(saved)))
+
+
+def unconnected_agent_settings(files: Folder, saved: Folder) -> Mapping[str, list[str]]:
+    return agents.unconnected_agent_settings(read_folder(files), read_folder(saved), unconnected_settings)
+
+
+def folder_changes(before: Folder, after: Folder) -> list[comparison.FolderChange]:
+    return comparison.folder_changes(read_folder(before), read_folder(after))
+
+
+def edit_problems(current: Folder, sent: Folder) -> list[edit_rules.FolderProblem]:
+    return edit_rules.edit_problems(
+        read_folder(current), read_folder(sent), accepts_version=accepts_version, hidden_settings=refused_settings
+    )
+
+
+def with_kept_settings(sent: Folder, current: Folder) -> dict[str, bytes]:
+    return folder_files(read_folder(sent).with_kept_settings(read_folder(current)))

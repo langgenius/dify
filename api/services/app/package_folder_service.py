@@ -15,15 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Final, Protocol
 
+from domain.app_folder.comparison import FolderChange
+from domain.app_folder.document import APP_FILE, FolderProblem
 from machinery.context import RequestContext
-from services.app.package_folder import (
-    APP_FILE,
-    Folder,
-    FolderChange,
-    FolderProblem,
-    path_problems,
-    zip_folder,
-)
+from services.app.package_folder import Folder, path_problems, zip_folder
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.errors.app import DraftChangedError
 from services.workflow.graph_check import IssueSeverity

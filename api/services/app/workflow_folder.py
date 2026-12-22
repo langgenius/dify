@@ -13,27 +13,29 @@ from collections.abc import Collection, Mapping
 from dataclasses import replace
 from typing import Any, Protocol, override
 
+from domain.app_folder.agents import unconnected_agent_settings
+from domain.app_folder.comparison import folder_changes
+from domain.app_folder.document import APP_FILE, AppFolder
+from domain.app_folder.edit_rules import edit_problems
 from machinery.context import RequestContext
+from services.agent.editing_view import refused_settings, unconnected_settings
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.editor_notices import EditorNotices
 from services.app.package_folder import (
-    APP_FILE,
     Folder,
     FolderRefusedError,
     PackedFolder,
+    accepts_version,
     complete_folder,
-    edit_problems,
-    folder_changes,
-    folder_graph,
+    dump_yaml,
+    folder_files,
     folder_of_package,
-    load_app_document,
     package_of_folder,
+    read_folder,
     shown_folder,
-    unconnected_agent_settings,
     unpacked_folder,
     with_complete_jobs,
     with_hidden_agent_settings,
-    with_kept_settings,
 )
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
@@ -120,8 +122,8 @@ def _tool_defaults_unknown(provider_type: str) -> FolderIssue:
     )
 
 
-def _keys_after(sign_ins: SavedSignIns, *, sent: Folder, current: Folder) -> dict[str, TypedKey]:
-    shown, edited = (load_app_document(folder).get("workflow") or {} for folder in (current, sent))
+def _keys_after(sign_ins: SavedSignIns, *, sent: AppFolder, current: AppFolder) -> dict[str, TypedKey]:
+    shown, edited = (folder.app.get("workflow") or {} for folder in (current, sent))
     return keys_after(sign_ins.typed_keys, shown=shown, sent=edited)
 
 
@@ -160,56 +162,64 @@ class WorkflowFolder(FolderKind):
         package, filename, _token = self._saved(context, app_id)
         accounts = self._sign_ins.saved(context, app_id).accounts
         shown = self._references.shown(context, folder_of_package(package))
-        return CurrentFolder(filename.removesuffix(_PACKAGE_EXTENSION), with_account_lines(shown, accounts))
+        return CurrentFolder(
+            filename.removesuffix(_PACKAGE_EXTENSION), folder_files(with_account_lines(shown, accounts))
+        )
 
     @override
     def checked(self, context: RequestContext, app_id: str, folder: Folder) -> CheckedFolder:
         saved_package, _name, saved_token = self._saved(context, app_id)
         try:
-            sent_app = load_app_document(folder)
+            sent = read_folder(folder)
         except FolderRefusedError as error:
             refused = FolderCheck(changes=[], issues=[FolderIssue.of_problem(problem) for problem in error.problems])
             return CheckedFolder(refused, None, saved_token)
-        saved_folder = unpacked_folder(saved_package, like=sent_app)
+        saved_folder = unpacked_folder(saved_package, like=sent)
         current = shown_folder(saved_folder)
         shown = self._references.shown(context, current)
         sign_ins = self._sign_ins.saved(context, app_id)
-        folder, named_accounts = without_accounts_sent(with_kept_settings(folder, shown), current)
-        sent_graph = folder_graph(folder)
+        edited, named_accounts = without_accounts_sent(sent.with_kept_settings(shown), current)
+        sent_graph = edited.graph
         unreadable = unreadable_parts(sent_graph)
         tools = self._tools.defaults(context)
         step_issues: list[FolderIssue] = []
         if not unreadable:
             # First, because a step that leaves out its type or version is an Agent step only once completed.
-            keys = _keys_after(sign_ins, sent=folder, current=current)
-            folder = complete_folder(folder, shown, tool_defaults=tools.of, saved_keys=keys)
-            sign_ins = replace(sign_ins, typed_keys=_keys_after(sign_ins, sent=folder, current=current))
-            kept = kept_settings(sent_graph, completed=folder_graph(folder), shown=folder_graph(shown))
-            folder, reference_issues = self._references.found(context, folder, saved=current, shown=shown)
+            keys = _keys_after(sign_ins, sent=edited, current=current)
+            edited = complete_folder(edited, shown, tool_defaults=tools.of, saved_keys=keys)
+            sign_ins = replace(sign_ins, typed_keys=_keys_after(sign_ins, sent=edited, current=current))
+            kept = kept_settings(sent_graph, completed=edited.graph, shown=shown.graph)
+            edited, reference_issues = self._references.found(context, edited, saved=current, shown=shown)
             step_issues = [*kept_setting_issues(kept), *reference_issues]
         issues = [
-            *(FolderIssue.of_problem(problem) for problem in edit_problems(current, folder)),
+            *(
+                FolderIssue.of_problem(problem)
+                for problem in edit_problems(
+                    current, edited, accepts_version=accepts_version, hidden_settings=refused_settings
+                )
+            ),
             *account_issues(named_accounts, sign_ins.accounts),
         ]
         if not unreadable:
-            folder = with_hidden_agent_settings(folder, saved_folder)
-            issues.extend(unconnected_issues(unconnected_agent_settings(folder, saved_folder)))
+            edited = with_hidden_agent_settings(edited, saved_folder)
+            unconnected = unconnected_agent_settings(edited, saved_folder, unconnected_settings)
+            issues.extend(unconnected_issues(unconnected))
             issues.extend(_tool_defaults_unknown(provider_type) for provider_type in sorted(tools.unavailable))
             issues.extend(step_issues)
-        with_jobs = folder if unreadable else with_complete_jobs(folder)
+        with_jobs = edited if unreadable else with_complete_jobs(edited)
         packed: PackedFolder | None
         try:
             packed = package_of_folder(with_jobs)
         except FolderRefusedError as error:
             issues.extend(FolderIssue.of_problem(problem) for problem in error.problems)
             packed = None
-            compared = folder
+            compared = edited
         else:
             issues.extend(self._package_issues(packed))
-            compared = folder_of_package(packed.package, like=sent_app)
+            compared = folder_of_package(packed.package, like=sent)
         missing_plugins: tuple[str, ...] = ()
         if packed is not None and not unreadable:
-            report = plugin_report(context, load_app_document(folder), self._plugins)
+            report = plugin_report(context, edited.app, self._plugins)
             issues.extend(report.issues)
             missing_plugins = report.missing
         issues.extend(
@@ -224,25 +234,25 @@ class WorkflowFolder(FolderKind):
         return package_issues(validation.error, validation.invalid_skills, packed.sources)
 
     def _graph_issues(
-        self, context: RequestContext, app_id: str, *, sent: Folder, current: Folder, sign_ins: SavedSignIns
+        self, context: RequestContext, app_id: str, *, sent: AppFolder, current: AppFolder, sign_ins: SavedSignIns
     ) -> list[FolderIssue]:
         """What the graph check, the draft's own rules and the folder rules find in a readable, completed graph."""
         try:
-            report = self._graph.inspect(context, sent[APP_FILE].decode("utf-8"), app_id)
-        except (DslNotCheckableError, UnicodeDecodeError) as error:
+            report = self._graph.inspect(context, dump_yaml(sent.app).decode("utf-8"), app_id)
+        except DslNotCheckableError as error:
             return [FolderIssue(FolderIssueCode.APP_UNREADABLE, str(error), APP_FILE)]
         rules = (
             []
             if report.view is None
             else rule_issues(
                 graph=report.view,
-                shown=folder_graph(current),
+                shown=current.graph,
                 sign_ins=sign_ins,
             )
         )
         return [
             *(FolderIssue.of_graph(issue) for issue in report.issues),
-            *(FolderIssue.of_draft(issue) for issue in draft_structure_issues(folder_graph(sent))),
+            *(FolderIssue.of_draft(issue) for issue in draft_structure_issues(sent.graph)),
             *rules,
         ]
 

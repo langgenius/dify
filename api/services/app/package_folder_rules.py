@@ -12,9 +12,9 @@ from typing import Any, Final, Protocol
 
 from pydantic import ValidationError
 
+from domain.app_folder.document import APP_FILE
 from machinery.context import RequestContext
 from services.agent.dsl_entities import parse_agent_node_graph
-from services.app.package_folder import APP_FILE
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.workflow.containers import CONTAINERS
 from services.workflow.graph_check import GraphIssue, GraphNode, GraphView, IssueCode, shape_issues

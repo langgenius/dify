@@ -19,9 +19,11 @@ from controllers.openapi._errors import (
 )
 from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse, Hint
 from controllers.openapi.app_package import AppPackageCheckApi, AppPackageExportApi, AppPackageImportApi
+from domain.app_folder.comparison import ChangeKind, FolderChange
+from domain.app_folder.document import FolderProblem
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder import ChangeKind, Folder, FolderChange, FolderProblem
+from services.app.package_folder import Folder
 from services.app.package_folder_service import (
     FolderCheck,
     FolderExport,

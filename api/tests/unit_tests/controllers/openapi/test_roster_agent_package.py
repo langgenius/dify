@@ -18,9 +18,10 @@ from controllers.openapi.roster_agent_package import (
     RosterAgentPackageExportApi,
     RosterAgentPackageImportApi,
 )
+from domain.app_folder.comparison import ChangeKind, FolderChange
 from machinery.context import RequestContext
 from services.agent.errors import AgentNotFoundError
-from services.app.package_folder import ChangeKind, Folder, FolderChange
+from services.app.package_folder import Folder
 from services.app.package_folder_service import FolderCheck, FolderExport, FolderImport, FolderIssue, FolderIssueCode
 from services.errors.app import DraftChangedError
 from tests.unit_tests.controllers.openapi.conftest import openapi_handler

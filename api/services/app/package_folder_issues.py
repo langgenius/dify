@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
-from services.app.package_folder import APP_FILE, FolderProblem
+from domain.app_folder.document import APP_FILE, FolderProblem
 from services.entities.dsl_entities import (
     DRAFT_FOLLOW_UP_FAILED,
     OLDER_DSL_VERSION_WARNING_CODE,

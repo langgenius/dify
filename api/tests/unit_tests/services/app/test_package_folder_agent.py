@@ -4,18 +4,15 @@ import io
 
 import pytest
 
+from domain.app_folder.comparison import ChangeKind, FolderChange
+from domain.app_folder.document import APP_FILE, FolderProblem
 from services.agent.roster_package_reader import RosterAgentPackageReader
-from services.app.package_folder import (
-    APP_FILE,
-    ChangeKind,
-    FolderChange,
-    FolderProblem,
-    FolderRefusedError,
-    dump_yaml,
+from services.app.package_folder import FolderRefusedError, dump_yaml
+from tests.helpers.unit.services.app_folders import (
+    app_document,
     edit_problems,
     folder_changes,
     folder_of_package,
-    load_app_document,
     package_of_folder,
     with_hidden_agent_settings,
 )
@@ -169,7 +166,7 @@ def test_a_shared_skill_can_be_neither_edited_nor_dropped(skill: bytes | None) -
 @pytest.mark.parametrize("listed", [[], [{**_SHARED_SKILL, "priority": 5}]], ids=["emptied", "reordered"])
 def test_the_list_of_shared_skills_is_read_only(listed: list[object]) -> None:
     current = _shown(_folder())
-    document = load_app_document(current)
+    document = app_document(current)
     document["agent_packages"]["agent_1"]["workspace_skills"] = listed
 
     problems = edit_problems(current, {**current, APP_FILE: dump_yaml(document)})
@@ -179,12 +176,12 @@ def test_the_list_of_shared_skills_is_read_only(listed: list[object]) -> None:
 
 def test_a_left_out_list_of_shared_skills_is_kept() -> None:
     current = _shown(_folder())
-    document = load_app_document(current)
+    document = app_document(current)
     del document["agent_packages"]["agent_1"]["workspace_skills"]
     sent = {**current, APP_FILE: dump_yaml(document)}
 
     assert edit_problems(current, sent) == []
-    completed = load_app_document(with_hidden_agent_settings(sent, current))
+    completed = app_document(with_hidden_agent_settings(sent, current))
     assert [skill["name"] for skill in completed["agent_packages"]["agent_1"]["workspace_skills"]] == ["house-style"]
 
 
@@ -192,7 +189,7 @@ def test_what_a_package_leaves_out_beside_its_settings_reads_as_no_change() -> N
     empty: dict[str, object] = {"omitted_assets": [], "schema_version": 1, "workspace_skills": []}
     folder = {path: data for path, data in _folder().items() if not path.startswith("workspace_skills/")}
     current = _shown({**folder, APP_FILE: _document(package=empty)})
-    document = load_app_document(current)
+    document = app_document(current)
     package = document["agent_packages"]["agent_1"]
     document["agent_packages"]["agent_1"] = {"soul": package["soul"]}
 
@@ -204,9 +201,9 @@ def test_what_a_package_leaves_out_beside_its_settings_reads_as_no_change() -> N
 
 def test_the_agents_own_name_and_reference_cannot_be_sent() -> None:
     current = _shown(_folder())
-    renamed = load_app_document(current)
+    renamed = app_document(current)
     renamed["agent"]["package_ref"] = "other"
-    named_twice = load_app_document(current)
+    named_twice = app_document(current)
     named_twice["agent_packages"]["agent_1"]["metadata"] = {"name": "Other"}
 
     assert [

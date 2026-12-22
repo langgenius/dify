@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from itertools import starmap
 from typing import Any, Final, Protocol, override
 
+from domain.app_folder.document import AppFolder
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from graphon.enums import BuiltinNodeTypes
 from libs.uuid_utils import uuid_value
@@ -20,7 +21,6 @@ from machinery.context import RequestContext
 from models.agent import WorkflowAgentBindingType
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY
 from services.agent.roster_directory import RosterAgentSummary
-from services.app.package_folder import Folder, folder_graph, with_graph
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 
 _BINDING_KEY: Final = "agent_binding"
@@ -60,24 +60,24 @@ class FolderReferences:
     def __init__(self, *kinds: ReferenceKind) -> None:
         self._kinds = kinds
 
-    def shown(self, context: RequestContext, folder: Folder) -> Folder:
+    def shown(self, context: RequestContext, folder: AppFolder) -> AppFolder:
         """``folder``, made by the server from an app, as an agent gets it."""
-        graph = saved = folder_graph(folder)
+        graph = saved = folder.graph
         for kind in self._kinds:
             graph = kind.shown(context, graph)
-        return folder if graph == saved else with_graph(folder, graph)
+        return folder if graph == saved else folder.with_graph(graph)
 
     def found(
-        self, context: RequestContext, folder: Folder, *, saved: Folder, shown: Folder
-    ) -> tuple[Folder, list[FolderIssue]]:
+        self, context: RequestContext, folder: AppFolder, *, saved: AppFolder, shown: AppFolder
+    ) -> tuple[AppFolder, list[FolderIssue]]:
         """``folder`` as the app stores it, with the problems of every kind. ``shown`` is ``shown(saved)``."""
-        graph = sent = folder_graph(folder)
+        graph = sent = folder.graph
         issues: list[FolderIssue] = []
         for kind in self._kinds:
-            found = kind.found(context, graph, saved=folder_graph(saved), shown=folder_graph(shown))
+            found = kind.found(context, graph, saved=saved.graph, shown=shown.graph)
             graph = found.graph
             issues.extend(found.issues)
-        return (folder if graph == sent else with_graph(folder, graph)), issues
+        return (folder if graph == sent else folder.with_graph(graph)), issues
 
 
 class StandaloneAgents(Protocol):

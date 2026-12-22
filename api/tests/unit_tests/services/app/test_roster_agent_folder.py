@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.app_folder.document import APP_FILE
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
@@ -38,12 +39,13 @@ from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.package_store import AgentEditingFacts
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.roster_package_update import RosterAgentPackageUpdater
-from services.app.package_folder import APP_FILE, dump_yaml, load_app_document, package_of_folder
+from services.app.package_folder import dump_yaml
 from services.app.package_folder_issues import FolderIssueCode
 from services.app.package_folder_service import AppPackageFolderService, FolderCheck, FolderImport, FolderLimits
 from services.app.roster_agent_folder import RosterAgentFolder
 from services.app_package_service import AppPackageService
 from services.errors.app import DraftChangedError
+from tests.helpers.unit.services.app_folders import app_document, package_of_folder
 
 _TENANT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 _ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -299,13 +301,13 @@ def desk(sqlite_session_factory: sessionmaker[Session]) -> _Desk:
 
 
 def _with_soul(folder: Mapping[str, bytes], **settings: object) -> dict[str, bytes]:
-    document = load_app_document(dict(folder))
+    document = app_document(dict(folder))
     document["agent_packages"]["agent_1"]["soul"].update(settings)
     return {**folder, APP_FILE: dump_yaml(document)}
 
 
 def _with_app(folder: Mapping[str, bytes], **settings: object) -> dict[str, bytes]:
-    document = load_app_document(dict(folder))
+    document = app_document(dict(folder))
     document["app"].update(settings)
     return {**folder, APP_FILE: dump_yaml(document)}
 
@@ -618,7 +620,7 @@ def test_a_tool_whose_secret_was_denied_is_reported_when_it_is_enabled(desk: _De
 
 def test_a_folder_without_its_agent_is_refused(desk: _Desk) -> None:
     app_id = desk.add_agent()
-    document = load_app_document(desk.export(app_id))
+    document = dict(app_document(desk.export(app_id)))
     del document["agent"], document["agent_packages"]
 
     check = desk.check(app_id, {APP_FILE: dump_yaml(document)})

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from services.app.package_folder import APP_FILE, Folder, folder_graph, with_graph
+from domain.app_folder.document import APP_FILE, AppFolder
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_rules import StepAccount
 from services.workflow.step_accounts import without_accounts
@@ -18,37 +18,26 @@ from services.workflow.step_accounts import without_accounts
 ACCOUNT_LINE_KEY: Final = "account"
 
 
-def with_account_lines(folder: Folder, accounts: Mapping[str, StepAccount]) -> Folder:
-    """``folder`` with the account of each step in ``accounts``, by step id, written into the step.
-
-    Precondition: ``folder`` is one the server made, so its ``app.yaml`` is readable.
-    """
-    if not accounts:
-        return folder
-    graph = folder_graph(folder)
-    nodes = [
-        {**node, "data": {**node["data"], ACCOUNT_LINE_KEY: accounts[node["id"]].label}}
-        if node["id"] in accounts
-        else node
-        for node in graph["nodes"]
-    ]
-    return with_graph(folder, {**graph, "nodes": nodes})
+def with_account_lines(folder: AppFolder, accounts: Mapping[str, StepAccount]) -> AppFolder:
+    """``folder`` with the account of each step in ``accounts``, by step id, written into the step."""
+    return folder.with_step_data(
+        lambda step_id, data: {**data, ACCOUNT_LINE_KEY: accounts[step_id].label} if step_id in accounts else data
+    )
 
 
-def without_accounts_sent(folder: Folder, shown: Folder) -> tuple[Folder, dict[str, list[object]]]:
+def without_accounts_sent(folder: AppFolder, shown: AppFolder) -> tuple[AppFolder, dict[str, list[object]]]:
     """``folder`` without the accounts its steps name, and what each step named, by step id.
 
     ``shown`` is the app's folder as it is now, which tells the type of a step that leaves it out.
-    Precondition: both have a readable ``app.yaml``.
     """
-    graph = folder_graph(folder)
+    graph = folder.graph
     nodes = graph.get("nodes")
     if not isinstance(nodes, list):
         return folder, {}
-    types = {node["id"]: node["data"].get("type") for node in folder_graph(shown)["nodes"]}
+    types = {step_id: data.get("type") for step_id, data in shown.steps()}
     named: dict[str, list[object]] = {}
     bare = [_bare(node, types, named) for node in nodes]
-    return (with_graph(folder, {**graph, "nodes": bare}), named) if bare != nodes else (folder, named)
+    return (folder.with_graph({**graph, "nodes": bare}), named) if bare != nodes else (folder, named)
 
 
 def _bare(node: object, types: Mapping[str, object], named: dict[str, list[object]]) -> object:

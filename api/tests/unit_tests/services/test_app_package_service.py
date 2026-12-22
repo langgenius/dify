@@ -22,6 +22,7 @@ from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from domain.app_folder.document import APP_FILE
 from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_workspace_skill_reader
 from graphon.variables import SecretVariable, StringVariable
@@ -67,7 +68,6 @@ from services.agent.errors import (
 from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
 from services.agent.package_store import PackageUploadFile
 from services.agent.workspace_skills import WorkspaceSkillReader
-from services.app.package_folder import APP_FILE, folder_of_package, package_of_folder, with_complete_jobs
 from services.app_dsl_service import AppDslService, Import
 from services.app_in_place import kept_values_token
 from services.app_package_service import AppPackageManifest, AppPackageService
@@ -79,6 +79,7 @@ from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_upload_file, make_workflow
+from tests.helpers.unit.services.app_folders import folder_of_package, package_of_folder, with_complete_jobs
 
 """Workflow packages restore node-owned Agents and assets across workspaces."""
 

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
+from domain.app_folder.document import APP_FILE
 from enums import CloudPlan, DeploymentEdition
 from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
@@ -54,7 +55,6 @@ from services.app.console_gateway import (
 from services.app.console_service import ConsoleAppNotFoundError, InvalidAppAccessModesError
 from services.app.export_service import AppExportService
 from services.app.initial_access import InitialAccessNotSavedError
-from services.app.package_folder import APP_FILE
 from services.app.package_folder_service import FolderIssue, FolderIssueCode, PackageSave
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService, PreparedAppPackage

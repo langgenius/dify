@@ -7,26 +7,13 @@ from dataclasses import dataclass, field
 import pytest
 import yaml
 
+from domain.app_folder.comparison import ChangeKind, FolderChange
+from domain.app_folder.document import APP_FILE, FolderProblem
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder import (
-    APP_FILE,
-    ChangeKind,
-    FolderChange,
-    FolderProblem,
-    FolderRefusedError,
-    complete_folder,
-    dump_yaml,
-    folder_changes,
-    folder_of_package,
-    package_of_folder,
-    unconnected_agent_settings,
-    unpacked_folder,
-    with_complete_jobs,
-    with_hidden_agent_settings,
-)
+from services.app.package_folder import FolderRefusedError, dump_yaml
 from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.app.package_folder_references import FolderReferences, LinkedAgents, SearchedKnowledge
 from services.app.package_folder_rules import SavedSignIns, StepAccount
@@ -48,6 +35,16 @@ from services.workflow.graph_check import GraphIssue, GraphReport, IssueCode, Is
 from services.workflow.graph_completion import ToolDefaults
 from services.workflow.http_keys import TypedKey, typed_key, without_typed_key
 from services.workflow.kept_values import step_identity
+from tests.helpers.unit.services.app_folders import (
+    complete_folder,
+    folder_changes,
+    folder_of_package,
+    package_of_folder,
+    unconnected_agent_settings,
+    unpacked_folder,
+    with_complete_jobs,
+    with_hidden_agent_settings,
+)
 from tests.helpers.unit.services.roster_agents import RosterAgentsInMemory, make_roster_agent_summary
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
@@ -1397,7 +1394,8 @@ def test_a_key_is_dropped_when_the_variable_behind_its_address_changes_and_the_s
         document["workflow"]["graph"]["edges"].append({"source": "start", "target": "call"})
         return {**_folder(), APP_FILE: dump_yaml(document)}
 
-    whole = {"headers": "", "params": "", "body": {"type": "none", "data": []}}
+    body: dict[str, object] = {"type": "none", "data": list[object]()}
+    whole = {"headers": "", "params": "", "body": body}
     call = {**_http("typed"), **whole, "url": "{{#env.HOST#}}/v1"}
     key = typed_key(call)
     assert key is not None
