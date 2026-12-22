@@ -1,10 +1,7 @@
 import json
-from typing import cast
-
 import click
 import sqlalchemy as sa
 from sqlalchemy import select, update
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -569,18 +566,15 @@ def _update_upload_file_storage_types(
     """Update storage types for successfully migrated upload files."""
 
     with session_factory.begin() as session:
-        updated = cast(
-            CursorResult,
-            session.execute(
-                update(UploadFile)
-                .where(
-                    UploadFile.storage_type == source_storage_type,
-                    UploadFile.key.in_(keys),
-                )
-                .values(storage_type=target_storage_type)
-            ),
-        ).rowcount
-    return updated
+        result = session.execute(
+            update(UploadFile)
+            .where(
+                UploadFile.storage_type == source_storage_type,
+                UploadFile.key.in_(keys),
+            )
+            .values(storage_type=target_storage_type)
+        )
+        return result.rowcount or 0
 
 
 @click.command(
