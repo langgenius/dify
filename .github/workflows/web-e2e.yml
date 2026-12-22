@@ -34,6 +34,9 @@ jobs:
           # Web test and style jobs already save this pnpm store; avoid duplicate uploads.
           cache-save: 'false'
 
+      - name: Setup API contracts
+        uses: ./.github/actions/setup-contracts
+
       - name: Validate all active Cucumber scenarios
         working-directory: ./e2e
         run: vp run check:scenarios
@@ -93,6 +96,9 @@ jobs:
         uses: ./.github/actions/setup-web
         with:
           run-install: 'false'
+
+      - name: Setup API contracts
+        uses: ./.github/actions/setup-contracts
 
       - name: Setup UV and Python
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -170,6 +176,9 @@ jobs:
         uses: ./.github/actions/setup-web
         with:
           run-install: 'false'
+
+      - name: Setup API contracts
+        uses: ./.github/actions/setup-contracts
 
       - name: Setup UV and Python
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0

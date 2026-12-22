@@ -37,6 +37,8 @@ on:
         default: false
 
 permissions:
+  # Finds the OpenAPI documents another job of this run exports.
+  actions: read
   checks: write
   statuses: write
   contents: read
@@ -189,6 +191,7 @@ jobs:
     name: Web Build and Bundle Analysis
     if: ${{ !inputs.skip-checks && inputs.classification-succeeded && inputs.run-web-style }}
     permissions:
+      actions: read
       contents: read
       pull-requests: write
     uses: ./.github/workflows/web-bundle-size.yml
@@ -203,6 +206,7 @@ jobs:
       run:
         working-directory: ./web
     permissions:
+      actions: read
       checks: write
       pull-requests: read
 
@@ -222,6 +226,9 @@ jobs:
 
       - name: Setup web environment
         uses: ./.github/actions/setup-web
+
+      - name: Setup API contracts
+        uses: ./.github/actions/setup-contracts
 
       - name: Check generated i18n types
         run: vp run i18n:check-types
@@ -288,6 +295,7 @@ jobs:
     if: ${{ !inputs.skip-checks && (!inputs.classification-succeeded || inputs.run-ts-common-style) }}
     runs-on: depot-ubuntu-24.04-4
     permissions:
+      actions: read
       checks: write
       pull-requests: read
 
@@ -306,6 +314,9 @@ jobs:
 
       - name: Setup web environment
         uses: ./.github/actions/setup-web
+
+      - name: Setup API contracts
+        uses: ./.github/actions/setup-contracts
 
       - name: Restore static check task cache
         id: static-check-cache

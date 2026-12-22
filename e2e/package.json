@@ -27,7 +27,7 @@
     "e2e:web:build": "node ./scripts/setup.ts web-build",
     "seed": "node ./scripts/run-cucumber.ts --seed-only",
     "test:unit": "vp test run",
-    "type-check": "tsrs --noEmit"
+    "type-check": "tsrs --runExternalCode --noEmit"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",

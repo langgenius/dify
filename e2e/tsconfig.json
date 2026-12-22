@@ -5,6 +5,8 @@
     "allowJs": false,
     "lib": ["ES2023", "DOM"],
     "module": "NodeNext",
+    // The content mapper declares the contract modules in files that must not become modules.
+    "moduleDetection": "auto",
     "moduleResolution": "NodeNext",
     "types": ["node", "@playwright/test", "@cucumber/cucumber"],
     "verbatimModuleSyntax": true
@@ -17,5 +19,14 @@
     "./.auth",
     "./cucumber-report",
     "./.logs"
+  ],
+  "contentMappers": [
+    {
+      "package": "../packages/openapi-content-mapper",
+      "extensions": [".openapi-types"],
+      "options": {
+        "sources": ["../packages/contracts/surfaces/*.openapi-types"]
+      }
+    }
   ]
 }

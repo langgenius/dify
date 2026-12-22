@@ -553,18 +553,19 @@ Existing oRPC Links and interceptors require explicit transport adapters; query 
 
 ## Repository setup
 
-The Dify workspace configures TypeScript 7.1, VS Code and Vite to support
-future OpenAPI imports. Production Console and Marketplace calls continue to use
-their existing oRPC clients. Application transports, query-policy migration and
-business call-site changes are deferred.
+Dify uses this package in two places. `@dify/contracts` provides its API types through
+`.openapi-types` sources and renders its runtime modules from the same schemas, so no generated
+code is tracked; see its [README]. Web compiles `consoleClient` and
+`consoleQuery` from the contract's routes with the Vite plugin; see the
+[Console service].
 
 The repository Console source descriptor lives in
 `examples/repository/console.openapi-source`. Its command exports community Console
 and FastOpenAPI schemas from local Python code into memory, then composes them with
 the retained Enterprise and App Deploy snapshots. Community specifications and the
 composed document are not committed or written during workspace installation.
-Ordinary installation and production application builds do not execute the exporter;
-consuming the experimental Console source requires Python dependencies:
+This example infers types directly from the specification and is not used by the application.
+It requires Python dependencies:
 
 ```sh
 uv sync --project api --frozen
@@ -572,13 +573,11 @@ pnpm --filter @dify/openapi-content-mapper build
 pnpm --filter @dify/openapi-content-mapper check:console
 ```
 
-No running API, database or private source checkout is needed. CI installs the
-Python environment before the standalone Console checks. `compose:console` now
-prints the composed OpenAPI JSON to stdout instead of creating a file.
+No running API, database or private source checkout is needed. `compose:console` prints
+the composed OpenAPI JSON to stdout.
 
 Open [the real Dify type examples] to inspect dataset
-models, list/create inputs and outputs, multipart file uploads, and compatibility
-aliases retaining existing contracts names and request envelopes. The example
+models, list/create inputs and outputs, and multipart file uploads. The example
 imports `Schemas`, `Inputs` and `Outputs` from the live Console source descriptor;
 its sample values do not send requests. Check all repository examples with:
 
@@ -596,12 +595,9 @@ per-operation type-difference baseline. It does not run in CI, so run it locally
 contract changes. Standalone fixtures verify bundle pruning, error maps and
 workspace editor support without importing a production mapper client. The broader
 `test:repository` suite also needs the ignored API specifications generated with
-`pnpm --dir packages/contracts gen-api-contract`.
+`pnpm --dir packages/contracts gen-api-openapi`.
 
-Regenerate existing oRPC contracts when backend schemas change. Enterprise snapshot
-regeneration still uses the matching source checkout through
-`DIFY_ENTERPRISE_SERVER`; those snapshots remain tracked because community checkouts
-cannot regenerate them. Inspect the comparison report before accepting intentional
+Inspect the comparison report before accepting intentional
 baseline changes with `compare:orpc -- --console --update-baseline`.
 
 ## Development and release
@@ -634,9 +630,11 @@ The default tag is `beta`. Publication is manual; merging changes or creating a 
 This package retains the repository's modified Apache 2.0 terms, including its additional conditions. See [LICENSE]; it is not licensed under unmodified Apache-2.0 or MIT.
 
 [CHANGELOG]: CHANGELOG.md
+[Console service]: ../../web/service/console/README.md
 [Development and release]: #development-and-release
 [LICENSE]: LICENSE
 [Petstore type examples]: examples/petstore/types.ts
+[README]: ../contracts/README.md
 [VS Code extension]: ./vscode/README.md
 [repository compatibility example]: examples/repository/compatibility.ts
 [the real Dify type examples]: examples/repository/types.ts

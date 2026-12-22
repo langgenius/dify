@@ -131,13 +131,12 @@
     "type-check:contracts": "tsrs --runExternalCode --noEmit -p examples/repository/tsconfig.json",
     "test": "node --test --test-concurrency=1 test/*.test.mjs",
     "demo": "node --import ./dist/tooling/register.js examples/petstore/demo.ts",
-    "test:repository": "node --test integration/*.test.mjs",
-    "test:contracts": "node --test integration/contracts-types.test.mjs",
-    "compare:orpc": "node integration/compare-orpc.mjs",
-    "check:orpc": "node integration/compare-orpc.mjs --check",
+    "test:repository": "node --import @dify/contracts/register --test integration/*.test.mjs",
+    "compare:orpc": "node --import @dify/contracts/register integration/compare-orpc.mjs",
+    "check:orpc": "node --import @dify/contracts/register integration/compare-orpc.mjs --check",
     "prepack": "pnpm run build",
     "test:package": "node --test integration/package.mjs",
-    "check:console": "node integration/compare-orpc.mjs --console --check"
+    "check:console": "node --import @dify/contracts/register integration/compare-orpc.mjs --console --check"
   },
   "dependencies": {
     "@orpc/client": "catalog:",

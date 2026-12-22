@@ -1,10 +1,21 @@
 {
   "extends": "@dify/tsconfig/node.json",
-  "include": ["*.ts", "generated/**/*.ts"],
+  "include": ["*.ts", "scripts/*.ts"],
   "exclude": ["node_modules"],
   "compilerOptions": {
+    // The content mapper declares the contract modules in files that must not become modules.
+    "moduleDetection": "auto",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "allowImportingTsExtensions": true
-  }
+  },
+  "contentMappers": [
+    {
+      "package": "../openapi-content-mapper",
+      "extensions": [".openapi-types"],
+      "options": {
+        "sources": ["./surfaces/*.openapi-types"]
+      }
+    }
+  ]
 }

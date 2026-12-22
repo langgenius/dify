@@ -1,4 +1,5 @@
 import type { IConfiguration } from '@cucumber/cucumber'
+import '@dify/contracts/register'
 import './scripts/env-register.ts'
 
 const hasCliTags = process.argv.some((arg) => arg === '--tags' || arg.startsWith('--tags='))

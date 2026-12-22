@@ -33,11 +33,29 @@ RUN corepack install
 RUN pnpm install --frozen-lockfile --ignore-scripts
 
 
+# export the OpenAPI documents that the API contracts are rendered from
+# The result is platform independent, so a multi-platform build runs this stage once.
+FROM --platform=$BUILDPLATFORM python:3.13-slim-bookworm AS schemas
+RUN pip install --no-cache-dir uv==0.13.4
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git g++ libmpfr-dev libmpc-dev
+WORKDIR /app
+COPY api/pyproject.toml api/uv.lock api/
+COPY api/providers api/providers
+COPY dify-agent/pyproject.toml dify-agent/README.md dify-agent/
+COPY dify-agent/src dify-agent/src
+RUN uv sync --project api --frozen --no-dev --group evaluation
+COPY api api
+RUN uv run --project api --frozen --no-sync python api/dev/export_contract_documents.py > /openapi-documents.json
+
+
 # build resources
 FROM base AS builder
 WORKDIR /app
 COPY --from=packages /app/ .
 COPY . .
+COPY --from=schemas /openapi-documents.json /openapi-documents.json
+ENV DIFY_OPENAPI_DOCUMENTS=/openapi-documents.json
 
 WORKDIR /app/web
 ENV NODE_OPTIONS="--max-old-space-size=4096"
