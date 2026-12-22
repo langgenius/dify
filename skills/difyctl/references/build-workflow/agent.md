@@ -26,7 +26,7 @@ agent_packages:
 ```
 
 - `package_ref` is the name under `agent_packages`, and the folder name under `agents/`. Never rename it. A later export may write it in another form (`travel_desk` as `travel-desk`); your own folder stays right.
-- `agent_task` says what to do in this run. `soul.prompt.system_prompt` says who the Agent is.
+- `agent_task` says what to do in this run. An export repeats it in `agent_job.workflow_prompt`: edit `agent_task`, which wins. `soul.prompt.system_prompt` says who the Agent is.
 - In a run the Agent sees `{{#…#}}` as written, with the values listed beside the task. That is not a broken reference.
 - Later steps read its reply as `{{#writer.text#}}`.
 - A step can use a standalone Agent instead, which other apps can share. It then needs no entry in `agent_packages`:
@@ -38,9 +38,9 @@ agent_packages:
   ```
 
   - Take `app_id` from `difyctl get roster_agent --name <name> --json`, or from the answer that created the Agent. Never guess one. `app_id` decides; `name` is only there to read.
-  - The step runs the Agent's published version. If it was never published, the check says `agent_unusable`: ask the human before you publish it.
+  - The step runs the Agent's published version. If it was never published, the check says `agent_unusable`: ask the human before you publish it. When you build both, take the Agent through all four phases first, in its own working folder.
   - A link that shows an `agent_id` instead is to an Agent that is not shared with you. Leave it as it is.
-  - Change that Agent in its own folder, never here. A change goes live, once published, in every app that uses it: tell the human.
+  - Change that Agent in its own folder, never here. A change goes live, once published, in every app that uses it, before those apps are tested with it: tell the human, and run their cases right after.
   - If you don't know yet which Agent to use, write only `name`. The step is then saved without an Agent and can't run, and the check says `agent_not_chosen`. Ask the human which one they want.
   - Ask the human whether to share one Agent or give the step its own (`inline_agent`) when the plan doesn't say.
 

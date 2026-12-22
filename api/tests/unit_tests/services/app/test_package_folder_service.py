@@ -202,10 +202,10 @@ class _SignIns:
 
 
 class _KnowledgeBases:
-    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
+    def usable(self, context: RequestContext, references: Collection[str]) -> Mapping[str, str]:
         assert context == _CONTEXT
         assert references
-        return ()
+        return {}
 
 
 _DESK = make_roster_agent_summary(agent_id="agent-1", app_id="11111111-1111-4111-8111-111111111111", name="Desk")

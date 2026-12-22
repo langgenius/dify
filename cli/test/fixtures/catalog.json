@@ -3476,6 +3476,370 @@
       "method": "GET",
       "path": "/openapi/v1/apps/{app_id}/webapp/agent",
       "summary": "An agent app's web app: on or off, its URL token and page settings"
+    },
+    "create.dataset": {
+      "bind": {
+        "description": "body",
+        "embedding_model": "body",
+        "embedding_model_provider": "body",
+        "external_knowledge_api_id": "body",
+        "external_knowledge_id": "body",
+        "indexing_technique": "body",
+        "name": "body",
+        "permission": "body",
+        "provider": "body",
+        "retrieval_model": "body",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "write",
+      "examples": [
+        {
+          "input": {
+            "indexing_technique": "high_quality",
+            "name": "product-docs"
+          },
+          "title": "A product docs base"
+        }
+      ],
+      "input": {
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "Knowledge base description",
+            "maxLength": 400,
+            "title": "Description",
+            "type": "string"
+          },
+          "embedding_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Embedding model name. Use the `model` field from [Get Available Models](/api-reference/models/get-available-models) with `model_type=text-embedding`.",
+            "title": "Embedding Model"
+          },
+          "embedding_model_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Embedding model provider. Use the `provider` field from [Get Available Models](/api-reference/models/get-available-models) with `model_type=text-embedding`.",
+            "title": "Embedding Model Provider"
+          },
+          "external_knowledge_api_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "External knowledge API id (required when `provider` is `external`).",
+            "title": "External Knowledge Api Id"
+          },
+          "external_knowledge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "External knowledge base id (required when `provider` is `external`).",
+            "title": "External Knowledge Id"
+          },
+          "indexing_technique": {
+            "anyOf": [
+              {
+                "description": "How a knowledge base indexes its documents.",
+                "enum": ["high_quality", "economy"],
+                "title": "DatasetIndexingTechnique",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`high_quality` uses embedding models; `economy` uses keyword indexing."
+          },
+          "name": {
+            "description": "Knowledge base name",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permission": {
+            "anyOf": [
+              {
+                "description": "Who can reach a knowledge base.",
+                "enum": ["only_me", "all_team_members", "partial_members"],
+                "title": "DatasetPermission",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Legacy dataset permission. Only `only_me` and `all_team_members` are supported when RBAC is disabled. Ignored when RBAC is enabled."
+          },
+          "provider": {
+            "default": "vendor",
+            "description": "`vendor` for internal knowledge bases, `external` for external ones.",
+            "enum": ["vendor", "external"],
+            "title": "DatasetProvider",
+            "type": "string"
+          },
+          "retrieval_model": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Retrieval model configuration as a JSON object.",
+            "title": "Retrieval Model"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "name"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets",
+      "summary": "Create a knowledge base"
+    },
+    "create.dataset_document": {
+      "bind": {
+        "dataset_id": "path",
+        "doc_form": "body",
+        "doc_language": "body",
+        "embedding_model": "body",
+        "embedding_model_provider": "body",
+        "indexing_technique": "body",
+        "name": "body",
+        "process_rule": "body",
+        "retrieval_model": "body",
+        "text": "body",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "write",
+      "examples": [
+        {
+          "input": {
+            "dataset_id": "<dataset_id>",
+            "name": "guide.md",
+            "text": "# Guide\nDeploy with Docker."
+          },
+          "title": "Create a document from raw text"
+        }
+      ],
+      "input": {
+        "properties": {
+          "dataset_id": {
+            "type": "string"
+          },
+          "doc_form": {
+            "anyOf": [
+              {
+                "description": "Chunking shape of a document.",
+                "enum": ["text_model", "hierarchical_model", "qa_model"],
+                "title": "DocumentForm",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`text_model` for standard chunking, `hierarchical_model` for parent-child, `qa_model` for question-answer pairs. Defaults to the knowledge base's form."
+          },
+          "doc_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Language of the document.",
+            "title": "Doc Language"
+          },
+          "embedding_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Embedding Model"
+          },
+          "embedding_model_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Embedding Model Provider"
+          },
+          "indexing_technique": {
+            "anyOf": [
+              {
+                "description": "How a knowledge base indexes its documents.",
+                "enum": ["high_quality", "economy"],
+                "title": "DatasetIndexingTechnique",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Required for the first document when the knowledge base has no technique; later documents inherit the knowledge base's."
+          },
+          "name": {
+            "description": "Document name.",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "process_rule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Processing rules for chunking as a JSON object.",
+            "title": "Process Rule"
+          },
+          "retrieval_model": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Retrieval model configuration.",
+            "title": "Retrieval Model"
+          },
+          "text": {
+            "description": "Document text content.",
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["dataset_id", "workspace_id", "name", "text"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText",
+      "summary": "Create a document from text"
+    },
+    "get.dataset_document": {
+      "bind": {
+        "dataset_id": "path",
+        "limit": "query",
+        "page": "query",
+        "query": "query",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "effect": "read",
+      "examples": [
+        {
+          "input": {
+            "dataset_id": "<dataset_id>",
+            "query": "guide"
+          },
+          "title": "Find documents by name"
+        }
+      ],
+      "input": {
+        "properties": {
+          "dataset_id": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "title": "Page",
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "description": "Words to match in the document name",
+            "title": "Query",
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": ["dataset_id", "workspace_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "list",
+      "method": "GET",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets/{dataset_id}/documents",
+      "summary": "Documents in a knowledge base"
     }
   }
 }

@@ -14,14 +14,14 @@ def test_a_plain_id_and_an_exported_reference_both_resolve() -> None:
     exported = AppDslService.encrypt_dataset_id(dataset_id=_MINE, tenant_id=_CONTEXT.active_workspace_id)
     gateway = KnowledgeBaseGateway(datasets=ListedDatasets([_MINE]))
 
-    assert gateway.usable(_CONTEXT, [_MINE, exported, _OTHERS, "product docs"]) == {_MINE, exported}
+    assert gateway.usable(_CONTEXT, [_MINE, exported, _OTHERS, "product docs"]) == {_MINE: exported, exported: exported}
 
 
 def test_names_alone_need_no_lookup() -> None:
-    assert KnowledgeBaseGateway(datasets=ListedDatasets([_MINE])).usable(_CONTEXT, ["product docs"]) == frozenset()
+    assert KnowledgeBaseGateway(datasets=ListedDatasets([_MINE])).usable(_CONTEXT, ["product docs"]) == {}
 
 
 def test_more_knowledge_bases_than_one_listing_returns_are_all_looked_up() -> None:
     ids = [str(UUID(int=number)) for number in range(1, 151)]
 
-    assert KnowledgeBaseGateway(datasets=ListedDatasets(ids)).usable(_CONTEXT, ids) == set(ids)
+    assert KnowledgeBaseGateway(datasets=ListedDatasets(ids)).usable(_CONTEXT, ids).keys() == set(ids)

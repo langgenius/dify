@@ -131,20 +131,21 @@ class _Knowledge:
     mine: Collection[str]
     asked: list[Collection[str]] = field(default_factory=list)
 
-    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
+    def usable(self, context: RequestContext, references: Collection[str]) -> Mapping[str, str]:
         assert context == _CONTEXT
         self.asked.append(references)
-        return [reference for reference in references if reference in self.mine]
+        return {reference: f"exported {reference}" for reference in references if reference in self.mine}
 
 
-def test_only_knowledge_bases_the_caller_cannot_use_are_reported_and_all_are_saved() -> None:
+def test_knowledge_bases_are_saved_as_an_export_writes_them_and_one_the_caller_cannot_use_is_reported() -> None:
     data = {"type": "knowledge-retrieval", "dataset_ids": ["mine", "theirs", 7]}
     graph = {"nodes": [{"id": "search", "data": data}]}
     knowledge = _Knowledge(mine=["mine"])
 
     found = SearchedKnowledge(knowledge_bases=knowledge).found(_CONTEXT, graph, saved=graph, shown=graph)
 
-    assert found.graph == graph
+    saved = {**data, "dataset_ids": ["exported mine", "theirs", 7]}
+    assert found.graph == {"nodes": [{"id": "search", "data": saved}]}
     assert [(issue.code, issue.loc) for issue in found.issues] == [
         (FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE, ("nodes", "search", "data", "dataset_ids", 1))
     ]

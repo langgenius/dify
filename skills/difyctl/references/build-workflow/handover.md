@@ -11,7 +11,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
 
    Fix every item in `issues`. If `tested` fails, run the draft again. Go on only when `ready` is true. It means the last test ended without an error; it does not read the outputs, and an earlier case that failed does not show. A tool that returned an error as text is a fault: tell the human before you ask to publish.
 
-3. Stop at the human gate. Show in plain words: the `changes` against the published version (`agent_binding` in `fields` means an Agent's own settings changed, but not which; it never lists changed variables. Name both from your own edits), the `checks`, the acceptance results, the "Changes during build" list, and anything still open.
+3. Stop at the human gate. Show in plain words: the `changes` against the published version (`agent_binding` in `fields` means an Agent's own settings changed, but not which; it never lists changed variables. Name both from your own edits. For a standalone Agent it can also mean only that the Agent was published again since: the live app already runs that version), the `checks`, the acceptance results, the "Changes during build" list, and anything still open.
 4. On a yes, publish. Show any `warning` in the result. Then confirm the row whose `id` is the result's `version_id` shows `current: true`:
 
    ```bash

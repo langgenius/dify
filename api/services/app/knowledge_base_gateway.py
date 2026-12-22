@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from itertools import batched
 from typing import Final, Protocol, override
 
@@ -25,7 +25,7 @@ class KnowledgeBaseGateway(KnowledgeBases):
         self._datasets = datasets
 
     @override
-    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
+    def usable(self, context: RequestContext, references: Collection[str]) -> Mapping[str, str]:
         workspace_id = context.active_workspace_id
         ids = {ref: AppDslService.decrypt_dataset_id(encrypted_data=ref, tenant_id=workspace_id) for ref in references}
         known = sorted({dataset_id for dataset_id in ids.values() if dataset_id})
@@ -37,4 +37,8 @@ class KnowledgeBaseGateway(KnowledgeBases):
                 context, DatasetListFilter(ids=list(batch), limit=_LOOKUP_BATCH, for_selection=True)
             )["data"]
         }
-        return frozenset(reference for reference, dataset_id in ids.items() if dataset_id in accessible)
+        return {
+            reference: AppDslService.encrypt_dataset_id(dataset_id=dataset_id, tenant_id=workspace_id)
+            for reference, dataset_id in ids.items()
+            if dataset_id is not None and dataset_id in accessible
+        }

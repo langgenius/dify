@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import starmap
 from typing import Any, Final, Protocol, override
 
 from domain.workflow.agent_node import iter_agent_v2_nodes
@@ -269,16 +270,19 @@ def _link_problem(step_id: str, binding: Mapping[str, Any], agent: RosterAgentSu
 
 
 class KnowledgeBases(Protocol):
-    def usable(self, context: RequestContext, references: Collection[str]) -> Collection[str]:
-        """Those of ``references``, as an app folder writes them, that name a knowledge base the caller may use."""
+    def usable(self, context: RequestContext, references: Collection[str]) -> Mapping[str, str]:
+        """Those of ``references`` that name a knowledge base the caller may use, each with the form an export writes.
+
+        A reference is a plain id, as ``get.knowledge_base`` lists it, or already that form.
+        """
         ...
 
 
 class SearchedKnowledge(ReferenceKind):
     """The knowledge bases a step searches, listed by id in ``dataset_ids``.
 
-    A folder writes them as every app export does, and every import reads that form, so nothing is rewritten here. One
-    the caller cannot use is saved, as on the canvas, and reported.
+    A folder may write a plain id or the form an app export gives it. The second is what is saved and compared, so the
+    same knowledge base is never a change. One the caller cannot use is saved as sent, as on the canvas, and reported.
     """
 
     def __init__(self, *, knowledge_bases: KnowledgeBases) -> None:
@@ -292,9 +296,22 @@ class SearchedKnowledge(ReferenceKind):
     def found(self, context: RequestContext, graph: _Graph, *, saved: _Graph, shown: _Graph) -> FoundReferences:
         searched = list(_searched(graph))
         references = {reference for _, _, reference in searched}
-        usable = self._knowledge_bases.usable(context, references) if references else ()
+        usable = self._knowledge_bases.usable(context, references) if references else {}
+        listed: dict[str, dict[int, str]] = {}
+        for step_id, index, reference in searched:
+            listed.setdefault(step_id, {})[index] = usable.get(reference, reference)
         return FoundReferences(
-            graph,
+            _with_step_data(
+                graph,
+                lambda step_id, data: (
+                    {
+                        **data,
+                        _DATASET_IDS_KEY: list(starmap(listed[step_id].get, enumerate(data[_DATASET_IDS_KEY]))),
+                    }
+                    if step_id in listed
+                    else data
+                ),
+            ),
             tuple(
                 FolderIssue.of_step(
                     FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE,
