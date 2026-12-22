@@ -306,6 +306,25 @@ function SkillBuilderEmptyIcon() {
   )
 }
 
+function findFallbackModel(
+  textGenerationModelList: ProviderWithModelsResponse[],
+): SkillBuilderModel | undefined {
+  for (const provider of textGenerationModelList) {
+    if (provider.status !== ModelStatusEnum.active) continue
+
+    const model = provider.models.find((model) => model.status === ModelStatusEnum.active)
+    if (model) {
+      return {
+        provider: provider.provider,
+        model: model.model,
+        model_settings: { temperature: 0.7 },
+      }
+    }
+  }
+
+  return undefined
+}
+
 type SkillBuilderPanelProps = {
   detail: SkillDetailResponse
   onDraftDetailChange: (detail: SkillDetailResponse) => void
@@ -367,22 +386,10 @@ function SkillBuilderSession({
         select: (response) => response.data,
       }),
     )
-  const fallbackModel = useMemo<SkillBuilderModel | undefined>(() => {
-    for (const provider of textGenerationModelList) {
-      if (provider.status !== ModelStatusEnum.active) continue
-
-      const model = provider.models.find((model) => model.status === ModelStatusEnum.active)
-      if (model) {
-        return {
-          provider: provider.provider,
-          model: model.model,
-          model_settings: { temperature: 0.7 },
-        }
-      }
-    }
-
-    return undefined
-  }, [textGenerationModelList])
+  const fallbackModel = useMemo(
+    () => findFallbackModel(textGenerationModelList),
+    [textGenerationModelList],
+  )
   const defaultBuilderModel = defaultTextGenerationModel
     ? {
         provider: defaultTextGenerationModel.provider.provider,

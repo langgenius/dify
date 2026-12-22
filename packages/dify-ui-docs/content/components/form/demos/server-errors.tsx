@@ -43,7 +43,7 @@ export function FormServerErrorsDemo() {
     try {
       const result = await saveCredentials(values, controller.signal)
       if (result.code === 'invalid_api_key') {
-        setErrors({ apiKey: 'OpenAI rejected this key. Check that it is active.' })
+        setErrors({ apiKey: 'The provider rejected this key. Check that it is active.' })
         setStatus('idle')
         return
       }
@@ -57,7 +57,7 @@ export function FormServerErrorsDemo() {
 
   return (
     <Form<CredentialValues>
-      aria-label="OpenAI credentials"
+      aria-label="Model provider credentials"
       className="grid w-full max-w-96 gap-4"
       errors={errors}
       onChange={() => {
@@ -70,7 +70,7 @@ export function FormServerErrorsDemo() {
         <Input
           type="url"
           required
-          defaultValue="https://api.openai.com/v1"
+          defaultValue="https://api.example.com/v1"
           placeholder="https://api.example.com/v1"
           autoComplete="off"
           autoCapitalize="none"
@@ -79,13 +79,13 @@ export function FormServerErrorsDemo() {
         />
         <FieldError match="valueMissing">Enter the API base URL.</FieldError>
         <FieldError match="typeMismatch">
-          Enter a valid URL, such as https://api.openai.com/v1.
+          Enter a valid URL, such as https://api.example.com/v1.
         </FieldError>
       </Field>
       <Field name="apiKey" validate={(value) => (value ? null : 'Enter an API key.')}>
         <FieldLabel>API key</FieldLabel>
         <Input
-          defaultValue="openai-key-2291"
+          defaultValue="provider-key-2291"
           placeholder="sk-…"
           autoComplete="off"
           autoCapitalize="none"

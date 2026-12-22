@@ -409,7 +409,7 @@ const ModelModal = ({
           else closeConfirmDelete()
         }}
       >
-        <AlertDialogContent backdropProps={{ forceRender: true }}>
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}

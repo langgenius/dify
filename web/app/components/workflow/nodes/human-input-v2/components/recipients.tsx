@@ -11,27 +11,29 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxItem,
-  ComboboxItemIndicator,
+  ComboboxItemText,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
-  ComboboxRow,
+  ComboboxSeparator,
   ComboboxStatus,
-  ComboboxTrigger,
   ComboboxValue,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { createPreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { keepPreviousData, skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceAvatar } from '@/app/components/base/workspace-avatar'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
@@ -51,6 +53,7 @@ import {
   hasDuplicateRecipients,
   replaceContactRecipient,
 } from '../recipient-utils'
+import { ContactOptionItem } from './contact-option-item'
 import { InitiatorAvatar, RecipientAvatar } from './recipient-avatar'
 import { RecipientContactPreview } from './recipient-contact-preview'
 
@@ -62,14 +65,28 @@ type RecipientsProps = {
   isTriggerMode: boolean
   availableNodes?: Node[]
 }
-type SourceFilter = 'all' | 'workspace' | 'organization' | 'external'
+type SourceFilter = 'all' | ContactOption['type']
 type RecipientItem = {
   key: string
   label: string
   recipient: HumanInputV2Recipient
   contact?: ContactOption
 }
-const sourceFilters: SourceFilter[] = ['all', 'workspace', 'organization', 'external']
+type PickerAction = { key: string; action: 'add-email' | 'retry' | 'load-more'; label: string }
+type PickerItem = RecipientItem | PickerAction
+const recipientTintClassName: Partial<Record<HumanInputV2Recipient['type'], string>> = {
+  initiator:
+    'border-util-colors-indigo-indigo-200 bg-util-colors-indigo-indigo-100 system-xs-medium text-util-colors-indigo-indigo-700',
+  all_workspace_contacts:
+    'border-util-colors-indigo-indigo-200 bg-util-colors-indigo-indigo-100 system-xs-medium text-util-colors-indigo-indigo-700',
+  dynamic_email: 'border-transparent bg-util-colors-blue-blue-50 text-text-accent',
+}
+const actionIconClassName: Record<PickerAction['action'], string> = {
+  'add-email': 'i-ri-mail-add-line',
+  'load-more': 'i-ri-arrow-down-line',
+  retry: 'i-ri-refresh-line',
+}
+const sourceFilters: SourceFilter[] = ['all', 'workspace', 'platform', 'external']
 const getContactLabel = (contact: ContactOption) =>
   contact.email ? `${contact.name} · ${contact.email}` : contact.name
 
@@ -95,6 +112,7 @@ const RecipientsContent = ({
   const [source, setSource] = useState<SourceFilter>('all')
   const [emailError, setEmailError] = useState(false)
   const [highlighted, setHighlighted] = useState<string>()
+  const [previewHandle] = useState(() => createPreviewCardHandle<ContactOption>())
   const inputRef = useRef<HTMLInputElement>(null)
   const activeSourceRef = useRef<HTMLButtonElement>(null)
   const variableTriggerRef = useRef<HTMLButtonElement>(null)
@@ -102,12 +120,16 @@ const RecipientsContent = ({
   const contactIds = value.flatMap((recipient) =>
     recipient.type === 'contact' ? [recipient.contact_id] : [],
   )
-  const resolved = useQuery(getContactRecipientQueryOptions(workspaceId, contactIds))
+  const resolved = useQuery({
+    ...getContactRecipientQueryOptions(workspaceId, contactIds),
+    placeholderData: keepPreviousData,
+  })
+  const isLookupComplete = resolved.isSuccess && !resolved.isPlaceholderData
   const features = useQuery(
     consoleQuery.features.get.queryOptions({ select: selectIMCentrallyManaged, retry: false }),
   )
   const centrallyManaged = features.isSuccess && features.data
-  const activeSource = source === 'organization' && !centrallyManaged ? 'all' : source
+  const activeSource = source === 'platform' && !centrallyManaged ? 'all' : source
   const operation = consoleQuery.workspaces.current.humanInput.v2.contactOptions.get
   const searchInput = workspaceId
     ? (page: number) => ({ query: { keyword, page, limit: 20 } })
@@ -126,7 +148,7 @@ const RecipientsContent = ({
       retry: false,
     }),
   )
-  const { selectedItems, results, itemMap, items } = useMemo(() => {
+  const { selectedItems, results, options, itemMap, items } = useMemo(() => {
     const contacts = search.data?.pages.flatMap((page) => page.data) ?? []
     const selectedContacts = resolved.data?.data ?? []
     const contactMap = new Map(
@@ -137,7 +159,7 @@ const RecipientsContent = ({
         case 'contact':
           return contactMap.has(recipient.contact_id)
             ? getContactLabel(contactMap.get(recipient.contact_id)!)
-            : resolved.isSuccess
+            : isLookupComplete
               ? t(($) => $['details.notFound'], { ns: 'contacts' })
               : t(
                   ($) =>
@@ -186,11 +208,7 @@ const RecipientsContent = ({
           : []
     const results: RecipientItem[] = [
       ...contacts
-        .filter(
-          (contact) =>
-            activeSource === 'all' ||
-            contact.type === (activeSource === 'organization' ? 'platform' : activeSource),
-        )
+        .filter((contact) => activeSource === 'all' || contact.type === activeSource)
         .map((contact) => ({
           key: `contact:${contact.id}`,
           label: getContactLabel(contact),
@@ -201,20 +219,64 @@ const RecipientsContent = ({
         .filter(
           (recipient) =>
             !query.trim() ||
-            labelFor(recipient).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+            // A name match must not take Enter from contacts that have not loaded.
+            (search.data &&
+              labelFor(recipient).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
         )
         .map((recipient) => ({ key: recipient.type, label: labelFor(recipient), recipient })),
     ]
-    const itemMap = new Map([...results, ...selectedItems].map((item) => [item.key, item]))
-    const items = createComboboxItems([...itemMap.values()], {
+    const email = query.trim().toLocaleLowerCase()
+    const exactMatch = results.find(
+      ({ contact }) => email && contact?.email?.toLocaleLowerCase() === email,
+    )
+    const options: PickerItem[] = [
+      ...(exactMatch ? [exactMatch] : []),
+      ...(query.includes('@') && !exactMatch
+        ? [
+            {
+              key: 'add-email',
+              action: 'add-email' as const,
+              label: t(($) => $['nodes.humanInputV2.recipients.addEmail'], {
+                ns: 'workflow',
+                email: query.trim(),
+              }),
+            },
+          ]
+        : []),
+      ...results.filter((item) => item !== exactMatch),
+      ...(search.isError
+        ? [
+            {
+              key: 'retry',
+              action: 'retry' as const,
+              label: t(($) => $['operation.retry'], { ns: 'common' }),
+            },
+          ]
+        : search.hasNextPage
+          ? [
+              {
+                // A key per page keeps the highlight in place instead of following the action.
+                key: `load-more:${search.data?.pages.length}`,
+                action: 'load-more' as const,
+                label: t(($) => $['common.loadMore'], { ns: 'workflow' }),
+              },
+            ]
+          : []),
+    ]
+    const itemMap = new Map<string, PickerItem>(
+      [...options, ...selectedItems].map((item) => [item.key, item]),
+    )
+    const items = createComboboxItems<PickerItem, string>([...itemMap.values()], {
       getValue: (item) => item.key,
       getLabel: (item) => item.label,
     })
-    return { selectedItems, results, itemMap, items }
+    return { selectedItems, results, options, itemMap, items }
   }, [
     search.data,
+    search.isError,
+    search.hasNextPage,
     resolved.data,
-    resolved.isSuccess,
+    isLookupComplete,
     resolved.isError,
     value,
     activeSource,
@@ -262,13 +324,6 @@ const RecipientsContent = ({
     : t(($) => $['nodes.humanInputV2.recipients.allWorkspaceContactsDescription'], {
         ns: 'workflow',
       })
-  const commit = (next: HumanInputV2Recipient[]) => {
-    if (readonly) return
-    onChange(next)
-    setQuery('')
-    setEmailError(false)
-    setOpen(false)
-  }
   const addEmail = () => {
     const additions: HumanInputV2Recipient[] = query
       .split(',')
@@ -279,13 +334,46 @@ const RecipientsContent = ({
     ) {
       setEmailError(true)
       inputRef.current?.focus()
-      return
+      return false
     }
-    commit([...value, ...additions])
-    inputRef.current?.focus()
+    onChange([...value, ...additions])
+    return true
   }
-  const infoName = (name: string) =>
-    t(($) => $['nodes.humanInputV2.recipients.contactInfo'], { ns: 'workflow', name })
+  const sourceLabel = (source: ContactOption['type']) =>
+    source === 'platform'
+      ? t(($) => $['type.platform'], { ns: 'contacts' })
+      : t(($) => $[`nodes.humanInputV2.recipients.contactSource.${source}`], { ns: 'workflow' })
+  const findConflict = (contact: ContactOption) =>
+    findConflictingContact(value, contact, selectedContacts)
+  const isAdded = (recipient: HumanInputV2Recipient) =>
+    value.some(
+      (selected) => getRecipientCanonicalKey(selected) === getRecipientCanonicalKey(recipient),
+    )
+  const isDisabled = (item: PickerItem) =>
+    'action' in item
+      ? item.action !== 'add-email' && search.isFetchingNextPage
+      : isAdded(item.recipient) || isUnavailableInitiator(item.recipient)
+  const choose = (item: PickerItem) => {
+    if ('action' in item) {
+      if (item.action === 'add-email') return addEmail()
+      if (item.action === 'load-more' || search.isFetchNextPageError) void search.fetchNextPage()
+      else void search.refetch()
+      return false
+    }
+    const conflict = item.contact && findConflict(item.contact)
+    onChange(
+      item.contact && conflict
+        ? replaceContactRecipient(value, conflict.id, item.contact.id)
+        : addRecipient(value, item.recipient),
+    )
+    return true
+  }
+  const submitQuery = () => {
+    if (isDebouncing || search.isPending) return query.includes('@') && addEmail()
+    const item = options[0]
+    if (!item) return addEmail()
+    return !isDisabled(item) && choose(item)
+  }
   const inputHint = t(($) => $['nodes.humanInputV2.recipients.selectionHint'], {
     ns: 'workflow',
     count: value.length,
@@ -312,25 +400,21 @@ const RecipientsContent = ({
           </InfotipContent>
         </Infotip>
       </div>
-      <Combobox<string, true, RecipientItem>
+      <Combobox<string, true, PickerItem>
         multiple
-        grid
+        autoHighlight
         modal={false}
         readOnly={readonly}
         items={items}
-        filteredItems={isDebouncing ? [] : results}
+        filteredItems={isDebouncing ? [] : options}
         filter={null}
         value={selectedKeys}
         inputValue={query}
         open={open}
         onOpenChange={(next, details) => {
-          if (readonly) return
-
           setOpen(next)
-          if (!next) {
-            setQuery('')
-            if (details.reason === 'escape-key') inputRef.current?.focus({ preventScroll: true })
-          }
+          if (!next && details.reason === 'escape-key')
+            inputRef.current?.focus({ preventScroll: true })
         }}
         onInputValueChange={(next) => {
           setQuery(next)
@@ -346,29 +430,15 @@ const RecipientsContent = ({
           if (added) {
             const item = itemMap.get(added)
             if (!item) return
-            if (isUnavailableInitiator(item.recipient)) {
-              details.cancel()
-              return
-            }
-            if (
-              item.contact &&
-              findConflictingContact(
-                value,
-                { id: item.contact.id, email: item.contact.email ?? '' },
-                selectedContacts.map((contact) => ({ ...contact, email: contact.email ?? '' })),
-              )
-            )
-              return
-            commit(addRecipient(value, item.recipient))
+            if (!choose(item)) details.cancel()
           } else {
             onChange(
               selectedItems.filter((item) => next.includes(item.key)).map((item) => item.recipient),
             )
-            if (details.reason !== 'item-press') setOpen(false)
           }
         }}
       >
-        <ComboboxInputGroup className="min-h-20 flex-col items-stretch py-2 data-readonly:opacity-70">
+        <ComboboxInputGroup className="min-h-20 flex-col items-stretch pb-1.25 data-readonly:opacity-70">
           <ComboboxValue<string, true>>
             {() => (
               <ComboboxChips
@@ -389,173 +459,140 @@ const RecipientsContent = ({
                         getRecipientCanonicalKey(other) === getRecipientCanonicalKey(recipient),
                     ) !== index ||
                     (recipient.type === 'contact' &&
-                      resolved.isSuccess &&
+                      isLookupComplete &&
                       !(resolved.data?.data ?? []).some(
                         (contact) => contact.id === recipient.contact_id,
                       ))
-                  const recipientDetails =
-                    recipient.type === 'onetime_email'
-                      ? {
-                          title: t(($) => $['nodes.humanInputV2.recipients.emailLabel'], {
-                            ns: 'workflow',
-                          }),
-                          description: recipient.email,
-                        }
-                      : recipient.type === 'all_workspace_contacts'
-                        ? {
-                            title: item.label,
-                            description: t(
-                              ($) =>
-                                $['nodes.humanInputV2.recipients.allWorkspaceContactsDescription'],
-                              { ns: 'workflow' },
-                            ),
-                          }
-                        : undefined
                   return (
-                    <ComboboxChip
-                      key={item.key}
-                      onKeyDown={(event) => {
-                        // The chip owns keys only while the chip itself is focused. Its
-                        // information button and portalled content own their own commands.
-                        if (event.target !== event.currentTarget) event.preventBaseUIHandler()
-                      }}
-                      aria-label={item.label}
-                      aria-description={
-                        readonly
-                          ? undefined
-                          : t(($) => $['nodes.humanInputV2.recipients.removeHint'], {
+                    <Tooltip key={item.key} disabled={!item.contact}>
+                      <TooltipTrigger
+                        render={
+                          <ComboboxChip
+                            {...(readonly && item.contact && { role: 'group', tabIndex: 0 })}
+                            aria-label={
+                              item.contact
+                                ? `${item.label} · ${sourceLabel(item.contact.type)}`
+                                : item.label
+                            }
+                            aria-description={
+                              readonly
+                                ? undefined
+                                : t(($) => $['nodes.humanInputV2.recipients.removeHint'], {
+                                    ns: 'workflow',
+                                  })
+                            }
+                            aria-invalid={invalid || undefined}
+                            aria-describedby={
+                              [
+                                initiatorUnavailable
+                                  ? initiatorUnavailableId
+                                  : invalid
+                                    ? `${nodeId}-invalid-${index}`
+                                    : undefined,
+                                recipient.type === 'contact' && !item.contact
+                                  ? `${nodeId}-contact-${index}`
+                                  : undefined,
+                              ]
+                                .filter(Boolean)
+                                .join(' ') || undefined
+                            }
+                            className={cn(
+                              'gap-1 rounded-full ps-1',
+                              recipientTintClassName[recipient.type],
+                            )}
+                          />
+                        }
+                      >
+                        {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
+                        {recipient.type === 'onetime_email' && !invalid && (
+                          <RecipientAvatar
+                            identity={recipient.email.trim().toLocaleLowerCase()}
+                            name={recipient.email}
+                            size="xxs"
+                          />
+                        )}
+                        {invalid && (
+                          <span className="i-ri-error-warning-fill size-3.5 shrink-0" aria-hidden />
+                        )}
+                        {item.contact && (
+                          <RecipientAvatar
+                            identity={item.contact.id}
+                            name={item.contact.name}
+                            avatar={item.contact.avatar_url}
+                            size="xxs"
+                          />
+                        )}
+                        {recipient.type === 'all_workspace_contacts' && workspaceName && (
+                          <span aria-hidden>
+                            <WorkspaceAvatar
+                              name={workspaceName}
+                              size="xs"
+                              className="size-4 rounded-full"
+                            />
+                          </span>
+                        )}
+                        {recipient.type === 'dynamic_email' ? (
+                          <VariableLabelInEditor
+                            variables={recipient.selector}
+                            nodeType={
+                              availableNodes.find((node) => node.id === recipient.selector[0])?.data
+                                .type
+                            }
+                            nodeTitle={
+                              availableNodes.find((node) => node.id === recipient.selector[0])?.data
+                                .title
+                            }
+                          />
+                        ) : (
+                          <ComboboxChipText>{item.contact?.name ?? item.label}</ComboboxChipText>
+                        )}
+                        {recipient.type === 'all_workspace_contacts' &&
+                          workspaceContactCount !== undefined && (
+                            <span className="system-xs-regular text-text-tertiary">
+                              {workspaceContactCount}
+                            </span>
+                          )}
+                        {invalid && !initiatorUnavailable && (
+                          <span id={`${nodeId}-invalid-${index}`} className="sr-only">
+                            {invalidMessage}
+                          </span>
+                        )}
+                        {recipient.type === 'contact' && !item.contact && (
+                          <span id={`${nodeId}-contact-${index}`} className="sr-only">
+                            {recipient.contact_id}
+                          </span>
+                        )}
+                        {!readonly && (
+                          <ComboboxChipRemove
+                            aria-label={t(($) => $['nodes.humanInputV2.recipients.remove'], {
                               ns: 'workflow',
-                            })
-                      }
-                      aria-invalid={invalid || undefined}
-                      aria-describedby={
-                        [
-                          initiatorUnavailable
-                            ? initiatorUnavailableId
-                            : invalid
-                              ? `${nodeId}-invalid-${index}`
-                              : undefined,
-                          recipient.type === 'contact' && !item.contact
-                            ? `${nodeId}-contact-${index}`
-                            : undefined,
-                        ]
-                          .filter(Boolean)
-                          .join(' ') || undefined
-                      }
-                      className={cn(
-                        'rounded-full aria-invalid:bg-state-destructive-hover aria-invalid:text-text-destructive data-[recipient-type=dynamic_email]:bg-util-colors-blue-blue-50 data-[recipient-type=dynamic_email]:text-text-accent data-[recipient-type=initiator]:bg-util-colors-indigo-indigo-100 data-[recipient-type=initiator]:text-util-colors-indigo-indigo-700',
-                        recipient.type === 'all_workspace_contacts' &&
-                          'bg-util-colors-indigo-indigo-100 text-util-colors-indigo-indigo-700',
-                      )}
-                      data-recipient-type={recipient.type}
-                    >
-                      {recipient.type === 'initiator' && <InitiatorAvatar size="xxs" />}
-                      {recipient.type === 'onetime_email' && !invalid && (
-                        <RecipientAvatar
-                          identity={recipient.email.trim().toLocaleLowerCase()}
-                          name={recipient.email}
-                          size="xxs"
-                        />
-                      )}
-                      {invalid && (
-                        <span className="i-ri-error-warning-fill size-3.5 shrink-0" aria-hidden />
-                      )}
-                      {item.contact && (
-                        <RecipientAvatar
-                          identity={item.contact.id}
-                          name={item.contact.name}
-                          avatar={item.contact.avatar_url}
-                          size="xxs"
-                        />
-                      )}
-                      {recipient.type === 'all_workspace_contacts' && workspaceName && (
-                        <span aria-hidden>
-                          <WorkspaceAvatar
-                            name={workspaceName}
-                            size="xs"
-                            className="size-4 rounded-full"
+                              recipient: item.label,
+                            })}
                           />
-                        </span>
-                      )}
-                      {recipient.type === 'dynamic_email' ? (
-                        <VariableLabelInEditor
-                          variables={recipient.selector}
-                          nodeType={
-                            availableNodes.find((node) => node.id === recipient.selector[0])?.data
-                              .type
-                          }
-                          nodeTitle={
-                            availableNodes.find((node) => node.id === recipient.selector[0])?.data
-                              .title
-                          }
-                        />
-                      ) : (
-                        <span className="max-w-65 truncate">
-                          {item.contact?.name ?? item.label}
-                        </span>
-                      )}
-                      {recipient.type === 'all_workspace_contacts' &&
-                        workspaceContactCount !== undefined && <span>{workspaceContactCount}</span>}
-                      {invalid && !initiatorUnavailable && (
-                        <span id={`${nodeId}-invalid-${index}`} className="sr-only">
-                          {invalidMessage}
-                        </span>
-                      )}
-                      {recipient.type === 'contact' && !item.contact && (
-                        <span id={`${nodeId}-contact-${index}`} className="sr-only">
-                          {recipient.contact_id}
-                        </span>
-                      )}
+                        )}
+                      </TooltipTrigger>
                       {item.contact && (
-                        <RecipientContactPreview contact={item.contact}>
-                          <IconButton size="xs" aria-label={infoName(item.contact.name)}>
-                            <span className="i-ri-information-line size-3" aria-hidden />
-                          </IconButton>
-                        </RecipientContactPreview>
+                        <TooltipContent className="flex items-center gap-1">
+                          <span className="min-w-24 wrap-anywhere">{item.label}</span>
+                          <Badge size="xs">{sourceLabel(item.contact.type)}</Badge>
+                        </TooltipContent>
                       )}
-                      {!invalid && recipientDetails && (
-                        <Infotip>
-                          <InfotipTrigger
-                            aria-label={infoName(item.label)}
-                            iconVariant="information"
-                            size="sm"
-                            className="m-0.5"
-                          />
-                          <InfotipContent side="left" align="start">
-                            <InfotipTitle className="wrap-anywhere">
-                              {recipientDetails.title}
-                            </InfotipTitle>
-                            <p className="wrap-anywhere">{recipientDetails.description}</p>
-                          </InfotipContent>
-                        </Infotip>
-                      )}
-                      {!readonly && (
-                        <ComboboxChipRemove
-                          aria-label={t(($) => $['nodes.humanInputV2.recipients.remove'], {
-                            ns: 'workflow',
-                            recipient: item.label,
-                          })}
-                        />
-                      )}
-                    </ComboboxChip>
+                    </Tooltip>
                   )
                 })}
                 {!readonly && (
                   <ComboboxInput
                     ref={inputRef}
+                    type="search"
+                    className="[&::-webkit-search-cancel-button]:appearance-none"
                     aria-label={t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
                       ns: 'workflow',
                     })}
                     aria-describedby={`${nodeId}-selection-hint${emailError ? ` ${nodeId}-recipient-email-error` : ''}`}
                     aria-invalid={emailError}
-                    placeholder={
-                      value.length
-                        ? ''
-                        : t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
-                            ns: 'workflow',
-                          })
-                    }
-                    className="min-w-4 py-0.5"
+                    placeholder={t(($) => $['nodes.humanInputV2.recipients.placeholder'], {
+                      ns: 'workflow',
+                    })}
                     onKeyDown={(event) => {
                       if (isImeComposing(event)) return
                       if (
@@ -572,44 +609,20 @@ const RecipientsContent = ({
                         event.preventDefault()
                         variableTriggerRef.current?.click()
                       }
+                      if (event.key === 'Enter' && event.repeat) {
+                        event.preventDefault()
+                        event.preventBaseUIHandler()
+                        return
+                      }
                       if (
                         event.key === 'Enter' &&
+                        !(event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) &&
                         query.trim() &&
-                        (!open || !highlighted) &&
-                        !event.defaultPrevented
+                        (!open || !highlighted)
                       ) {
                         event.preventDefault()
-                        const candidate =
-                          !query.includes(',') &&
-                          !isDebouncing &&
-                          !search.isFetching &&
-                          !search.isError &&
-                          results.find(
-                            (item) =>
-                              !value.some(
-                                (recipient) =>
-                                  getRecipientCanonicalKey(recipient) ===
-                                  getRecipientCanonicalKey(item.recipient),
-                              ) &&
-                              (!query.includes('@') ||
-                                item.contact?.email?.toLocaleLowerCase() ===
-                                  query.trim().toLocaleLowerCase()),
-                          )
-                        if (candidate && isUnavailableInitiator(candidate.recipient)) return
-                        if (
-                          candidate &&
-                          (!candidate.contact ||
-                            !findConflictingContact(
-                              value,
-                              { id: candidate.contact.id, email: candidate.contact.email ?? '' },
-                              selectedContacts.map((contact) => ({
-                                ...contact,
-                                email: contact.email ?? '',
-                              })),
-                            ))
-                        )
-                          commit(addRecipient(value, candidate.recipient))
-                        else addEmail()
+                        if (!submitQuery()) event.preventBaseUIHandler()
+                        else if (!open) setQuery('')
                       }
                     }}
                   />
@@ -642,23 +655,22 @@ const RecipientsContent = ({
             </p>
           )}
           {!readonly && (
-            <div className="flex items-center gap-1 pt-1">
-              <ComboboxTrigger
-                aria-haspopup="grid"
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      inputRef.current?.focus()
-                    }}
-                  >
-                    <span className="i-ri-account-circle-line size-3.5" aria-hidden />
-                    {t(($) => $['nodes.humanInputV2.recipients.addContact'], { ns: 'workflow' })}
-                  </Button>
-                }
-              />
+            <div className="-ms-1.25 me-0.25 mt-auto flex items-center gap-1 pt-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-text-tertiary"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setOpen(true)
+                  inputRef.current?.focus()
+                }}
+              >
+                <span className="i-ri-account-circle-line size-3.5" aria-hidden />
+                {t(($) => $['nodes.humanInputV2.recipients.addContact'], { ns: 'workflow' })}
+              </Button>
               <VarReferencePicker
+                className="flex"
                 nodeId={nodeId}
                 readonly={readonly}
                 value={[]}
@@ -667,7 +679,12 @@ const RecipientsContent = ({
                   variable.type === VarType.string || variable.type === VarType.secret
                 }
                 trigger={
-                  <Button ref={variableTriggerRef} variant="ghost" size="sm">
+                  <Button
+                    ref={variableTriggerRef}
+                    variant="ghost"
+                    size="sm"
+                    className="text-text-tertiary"
+                  >
                     <span
                       className="i-custom-vender-line-others-global-variable size-3.5"
                       aria-hidden
@@ -678,15 +695,13 @@ const RecipientsContent = ({
                   </Button>
                 }
                 onChange={(selector) => {
-                  if (Array.isArray(selector))
-                    commit(addRecipient(value, { type: 'dynamic_email', selector }))
+                  if (!Array.isArray(selector)) return
+                  onChange(addRecipient(value, { type: 'dynamic_email', selector }))
+                  setQuery('')
+                  setEmailError(false)
+                  setOpen(false)
                 }}
               />
-              {!open && query.includes('@') && (
-                <Button size="sm" onClick={addEmail}>
-                  {t(($) => $['nodes.humanInputV2.recipients.addEmail'], { ns: 'workflow' })}
-                </Button>
-              )}
               <Infotip>
                 <InfotipTrigger
                   className="ms-auto"
@@ -703,12 +718,7 @@ const RecipientsContent = ({
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner align="start">
-            <ComboboxPopup
-              className="nokey"
-              onFocus={(event) => {
-                if (event.target instanceof HTMLButtonElement) event.preventBaseUIHandler()
-              }}
-            >
+            <ComboboxPopup className="nokey">
               <SegmentedControl<SourceFilter>
                 aria-label={t(($) => $['nodes.humanInputV2.recipients.contactSourceLabel'], {
                   ns: 'workflow',
@@ -716,30 +726,37 @@ const RecipientsContent = ({
                 value={activeSource}
                 onValueChange={setSource}
                 onKeyDown={(event) => {
-                  if (event.key === 'Tab' && event.shiftKey) {
-                    event.preventDefault()
-                    inputRef.current?.focus()
-                  }
+                  if (event.key !== 'Tab') return
+                  inputRef.current?.focus()
+                  if (event.shiftKey) event.preventDefault()
                 }}
-                className="m-1 shrink-0 overflow-x-auto"
+                className="m-1 max-w-[calc(100%-0.5rem)] shrink-0 self-start overflow-x-auto"
               >
                 {sourceFilters
-                  .filter((filter) => filter !== 'organization' || centrallyManaged)
+                  .filter((filter) => filter !== 'platform' || centrallyManaged)
                   .map((filter) => (
                     <SegmentedControlItem
                       key={filter}
                       value={filter}
                       ref={filter === activeSource ? activeSourceRef : undefined}
                     >
-                      {filter === 'organization'
-                        ? t(($) => $['type.platform'], { ns: 'contacts' })
-                        : t(($) => $[`nodes.humanInputV2.recipients.contactSource.${filter}`], {
+                      {filter === 'all'
+                        ? t(($) => $['nodes.humanInputV2.recipients.contactSource.all'], {
                             ns: 'workflow',
-                          })}
+                          })
+                        : sourceLabel(filter)}
                     </SegmentedControlItem>
                   ))}
               </SegmentedControl>
-              <ComboboxStatus>
+              <ComboboxStatus
+                className={cn(
+                  !isDebouncing &&
+                    !search.isPending &&
+                    !search.isError &&
+                    (results.length > 0 || query.includes('@')) &&
+                    'sr-only',
+                )}
+              >
                 {isDebouncing || search.isPending
                   ? t(($) => $['nodes.humanInputV2.recipients.loading'], { ns: 'workflow' })
                   : search.isError
@@ -752,94 +769,99 @@ const RecipientsContent = ({
                         count: results.length,
                       })}
               </ComboboxStatus>
-              <ComboboxList<RecipientItem>
-                onKeyDown={(event) => {
-                  if (event.target instanceof HTMLButtonElement) event.preventBaseUIHandler()
-                }}
-              >
-                {(item, index) => {
-                  const { contact } = item
-                  const isInitiator = item.recipient.type === 'initiator'
-                  const isWorkspace = item.recipient.type === 'all_workspace_contacts'
-                  const isSpecialRecipient = isInitiator || isWorkspace
-                  const initiatorUnavailable = isUnavailableInitiator(item.recipient)
-                  const optionLabelId = isSpecialRecipient
-                    ? `${nodeId}-${item.key}-option-label`
-                    : undefined
-                  const optionDescriptionId = isSpecialRecipient
-                    ? `${nodeId}-${item.key}-option-description`
-                    : undefined
-                  const showWorkspaceCount = isWorkspace && workspaceContactCount !== undefined
-                  const workspaceCountId = `${nodeId}-workspace-option-count`
-                  const added = value.some(
-                    (recipient) =>
-                      getRecipientCanonicalKey(recipient) ===
-                      getRecipientCanonicalKey(item.recipient),
-                  )
-                  const conflict =
-                    contact &&
-                    findConflictingContact(
-                      value,
-                      { id: contact.id, email: contact.email ?? '' },
-                      selectedContacts.map((contact) => ({
-                        ...contact,
-                        email: contact.email ?? '',
-                      })),
+              <ComboboxList<PickerItem>>
+                {(item) => {
+                  const disabled = isDisabled(item)
+                  if ('action' in item) {
+                    return (
+                      <ComboboxItem<string>
+                        key={item.key}
+                        value={item.key}
+                        disabled={disabled}
+                        className="flex"
+                      >
+                        <span className="flex size-6 shrink-0 items-center justify-center">
+                          {disabled ? (
+                            <SpinnerIcon />
+                          ) : (
+                            <span
+                              className={cn(
+                                'size-4 text-text-tertiary',
+                                actionIconClassName[item.action],
+                              )}
+                              aria-hidden
+                            />
+                          )}
+                        </span>
+                        <ComboboxItemText>{item.label}</ComboboxItemText>
+                      </ComboboxItem>
                     )
+                  }
+                  if (item.contact) {
+                    const conflict = disabled ? undefined : findConflict(item.contact)
+                    return (
+                      <ContactOptionItem
+                        key={item.key}
+                        value={item.key}
+                        contact={item.contact}
+                        previewHandle={previewHandle}
+                        added={disabled}
+                        sourceLabel={sourceLabel(item.contact.type)}
+                        conflictMessage={
+                          conflict &&
+                          t(($) => $['nodes.humanInputV2.recipients.duplicateSource'], {
+                            ns: 'workflow',
+                            name: conflict.name,
+                            source: sourceLabel(conflict.type),
+                          })
+                        }
+                      />
+                    )
+                  }
+                  const isInitiator = item.recipient.type === 'initiator'
+                  const initiatorUnavailable = isUnavailableInitiator(item.recipient)
+                  const optionLabelId = `${nodeId}-${item.key}-option-label`
+                  const optionDescriptionId = `${nodeId}-${item.key}-option-description`
+                  const workspaceCountId = `${nodeId}-workspace-option-count`
+                  const showWorkspaceCount = !isInitiator && workspaceContactCount !== undefined
                   return (
-                    <ComboboxRow
-                      key={item.key}
-                      className={cn(
-                        'flex items-center gap-1',
-                        isSpecialRecipient &&
-                          results[index - 1]?.recipient.type === 'contact' &&
-                          'relative mt-1 pt-1 before:pointer-events-none before:absolute before:-inset-s-1 before:-inset-e-1 before:top-0 before:border-t before:border-divider-subtle',
-                      )}
-                    >
+                    <Fragment key={item.key}>
+                      {results[results.indexOf(item) - 1]?.contact && <ComboboxSeparator />}
                       <ComboboxItem<string>
                         value={item.key}
-                        disabled={initiatorUnavailable || added || !!conflict}
+                        disabled={disabled}
                         aria-labelledby={optionLabelId}
                         aria-describedby={
                           showWorkspaceCount
                             ? `${optionDescriptionId} ${workspaceCountId}`
                             : optionDescriptionId
                         }
-                        className={cn(
-                          'min-w-0 grow',
-                          isSpecialRecipient && 'py-1 pe-3',
-                          initiatorUnavailable && 'data-disabled:opacity-100',
-                        )}
+                        className="group/special py-1 pe-3 data-disabled:opacity-100"
                       >
-                        <span className="flex min-w-0 items-center gap-2">
-                          {contact && (
-                            <RecipientAvatar
-                              identity={contact.id}
-                              name={contact.name}
-                              avatar={contact.avatar_url}
-                              size="sm"
-                            />
+                        <span
+                          className={cn(
+                            'flex min-w-0 items-center gap-2',
+                            !initiatorUnavailable && 'group-data-disabled/special:opacity-50',
                           )}
-                          {isInitiator && (
+                        >
+                          {isInitiator ? (
                             <InitiatorAvatar
                               size="sm"
                               className={initiatorUnavailable ? 'opacity-30' : undefined}
                             />
-                          )}
-                          {isWorkspace && (
+                          ) : (
                             <WorkspaceAvatar name={workspaceName} className="rounded-full" />
                           )}
                           <span className="min-w-0">
-                            <span className="flex items-center gap-0.5">
+                            <span className="flex items-center gap-1">
                               <span
                                 id={optionLabelId}
                                 className={cn(
-                                  'block truncate system-sm-medium',
-                                  isSpecialRecipient && 'text-util-colors-indigo-indigo-700',
+                                  'truncate system-sm-medium text-util-colors-indigo-indigo-700',
                                   initiatorUnavailable && 'text-text-disabled',
                                 )}
                               >
-                                {contact?.name ?? item.label}
+                                {item.label}
                               </span>
                               {showWorkspaceCount && (
                                 <Badge id={workspaceCountId} size="xs">
@@ -847,79 +869,27 @@ const RecipientsContent = ({
                                 </Badge>
                               )}
                             </span>
-                            {isSpecialRecipient && (
-                              <span
-                                id={optionDescriptionId}
-                                className="block system-xs-regular wrap-break-word text-text-tertiary"
-                              >
-                                {isInitiator
-                                  ? initiatorOptionDescription
-                                  : workspaceOptionDescription}
-                              </span>
-                            )}
-                            {contact?.email && (
-                              <span className="block truncate system-xs-regular text-text-tertiary">
-                                {contact.email}
-                              </span>
-                            )}
-                          </span>
-                          {conflict && (
-                            <span className="sr-only">
-                              {t(($) => $['nodes.humanInputV2.recipients.emailAlreadySelected'], {
-                                ns: 'workflow',
-                              })}
+                            <span
+                              id={optionDescriptionId}
+                              className="block system-xs-regular wrap-break-word text-text-tertiary"
+                            >
+                              {isInitiator
+                                ? initiatorOptionDescription
+                                : workspaceOptionDescription}
                             </span>
-                          )}
+                          </span>
                         </span>
-                        <ComboboxItemIndicator />
+                        {isAdded(item.recipient) && (
+                          <span className="system-xs-regular text-text-tertiary">
+                            {t(($) => $['nodes.humanInputV2.recipients.added'], { ns: 'workflow' })}
+                          </span>
+                        )}
                       </ComboboxItem>
-                      {contact && (
-                        <div role="gridcell" className="shrink-0 pe-1">
-                          <RecipientContactPreview
-                            contact={contact}
-                            conflictingContact={conflict}
-                            onReplace={
-                              conflict
-                                ? () => {
-                                    commit(replaceContactRecipient(value, conflict.id, contact.id))
-                                    inputRef.current?.focus()
-                                  }
-                                : undefined
-                            }
-                          >
-                            <IconButton aria-label={infoName(contact.name)}>
-                              <span className="i-ri-information-line size-4" aria-hidden />
-                            </IconButton>
-                          </RecipientContactPreview>
-                        </div>
-                      )}
-                    </ComboboxRow>
+                    </Fragment>
                   )
                 }}
               </ComboboxList>
-              {query.includes('@') && (
-                <Button size="sm" onClick={addEmail}>
-                  {t(($) => $['nodes.humanInputV2.recipients.addEmail'], { ns: 'workflow' })}
-                </Button>
-              )}
-              {search.isError && (
-                <Button size="sm" onClick={() => void search.refetch()}>
-                  {t(($) => $['operation.retry'], { ns: 'common' })}
-                </Button>
-              )}
-              {(search.hasNextPage || (search.data?.pages.length ?? 0) > 1) && (
-                <Button
-                  size="sm"
-                  loading={search.isFetchingNextPage}
-                  aria-disabled={!search.hasNextPage || search.isFetchingNextPage}
-                  onClick={() => {
-                    if (search.hasNextPage && !search.isFetchingNextPage)
-                      void search.fetchNextPage()
-                  }}
-                >
-                  {t(($) => $['common.loadMore'], { ns: 'workflow' })}
-                </Button>
-              )}
+              <RecipientContactPreview handle={previewHandle} getSourceLabel={sourceLabel} />
             </ComboboxPopup>
           </ComboboxPositioner>
         </ComboboxPortal>

@@ -1,5 +1,6 @@
 'use client'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { LangGeniusVersionInfo } from '@/context/app-context-types'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import {
@@ -16,9 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import Link from '@/next/link'
 
-type AccountAboutDialogProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type AccountAboutDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   langGeniusVersionInfo: LangGeniusVersionInfo
   deploymentEdition: DeploymentEdition
 }

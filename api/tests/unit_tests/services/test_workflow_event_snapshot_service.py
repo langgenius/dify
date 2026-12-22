@@ -1511,6 +1511,7 @@ def _build_paused_snapshot_events(
     forms: Mapping[str, HumanInputFormStatus],
     *,
     pause_reason_form_ids: Sequence[str] | None = None,
+    surface: HumanInputSurface = HumanInputSurface.CONSOLE,
 ) -> list[Mapping[str, Any]]:
     for form_id, status in forms.items():
         _persist_human_input_form(session_maker, form_id=form_id, node_id=f"node-{form_id}", status=status)
@@ -1529,7 +1530,7 @@ def _build_paused_snapshot_events(
         pause_entity=pause_entity,
         resumption_context=_build_resumption_context("task-ctx", pause_reasons=pause_entity.pause_reasons),
         session_maker=session_maker,
-        human_input_surface=HumanInputSurface.CONSOLE,
+        human_input_surface=surface,
         node_executions={},
     )
 
@@ -1614,6 +1615,17 @@ def test_snapshot_replays_waiting_form_and_pause(sqlite_session_factory: session
     assert _event_types(events)[-2:] == [StreamEvent.HUMAN_INPUT_REQUIRED, StreamEvent.WORKFLOW_PAUSED]
     assert events[-2]["data"]["form_id"] == "form-1"
     assert [reason["form_id"] for reason in events[-1]["data"]["reasons"]] == ["form-1"]
+
+
+@pytest.mark.parametrize("surface", list(HumanInputSurface))
+def test_published_app_surfaces_replay_a_pause_without_token_usage(
+    sqlite_session_factory: sessionmaker[Session], surface: HumanInputSurface
+) -> None:
+    events = _build_paused_snapshot_events(
+        sqlite_session_factory, {"form-1": HumanInputFormStatus.WAITING}, surface=surface
+    )
+    hidden = surface in {HumanInputSurface.WEB_APP, HumanInputSurface.OPENAPI}
+    assert ("total_tokens" not in events[-1]["data"]) is hidden
 
 
 def test_snapshot_replays_only_waiting_forms_when_mixed(sqlite_session_factory: sessionmaker[Session]) -> None:
