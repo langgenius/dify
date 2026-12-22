@@ -51,6 +51,7 @@ class _WebAppGrant(BaseModel):
     tenant_id: str
     app_id: str
     end_user_id: str
+    run_gateway: Literal["dify", "enterprise"] = "dify"
 
 
 class _ServiceAPIGrant(BaseModel):
@@ -59,6 +60,7 @@ class _ServiceAPIGrant(BaseModel):
     form_token: str
     tenant_id: str
     app_id: str
+    run_gateway: Literal["dify", "enterprise"] = "dify"
 
 
 _Grant = _PublicGrant | _WebAppGrant | _ServiceAPIGrant
@@ -83,18 +85,39 @@ class HumanInputV2FileUploadService:
     def issue_public_upload_token(self, form_token: str) -> HumanInputUploadToken:
         return self._issue_upload_token(_PublicGrant(form_token=form_token))
 
-    def issue_web_app_upload_token(self, *, actor: WebAppFormActor, form_token: str) -> HumanInputUploadToken:
+    def issue_web_app_upload_token(
+        self,
+        *,
+        actor: WebAppFormActor,
+        form_token: str,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+    ) -> HumanInputUploadToken:
         """Require the read/submit passport actor; issue only an upload grant for its active delivery."""
         return self._issue_upload_token(
             _WebAppGrant(
-                form_token=form_token, tenant_id=actor.tenant_id, app_id=actor.app_id, end_user_id=actor.end_user_id
+                form_token=form_token,
+                tenant_id=actor.tenant_id,
+                app_id=actor.app_id,
+                end_user_id=actor.end_user_id,
+                run_gateway=expected_run_gateway,
             )
         )
 
-    def issue_service_api_upload_token(self, *, actor: ServiceAPIFormActor, form_token: str) -> HumanInputUploadToken:
+    def issue_service_api_upload_token(
+        self,
+        *,
+        actor: ServiceAPIFormActor,
+        form_token: str,
+        expected_run_gateway: Literal["dify", "enterprise"] = "dify",
+    ) -> HumanInputUploadToken:
         """Require the read/submit app actor; issue an upload grant preserving the original file owner."""
         return self._issue_upload_token(
-            _ServiceAPIGrant(form_token=form_token, tenant_id=actor.tenant_id, app_id=actor.app_id)
+            _ServiceAPIGrant(
+                form_token=form_token,
+                tenant_id=actor.tenant_id,
+                app_id=actor.app_id,
+                run_gateway=expected_run_gateway,
+            )
         )
 
     def _authorize_grant(self, grant: _Grant) -> Form:
@@ -108,12 +131,14 @@ class HumanInputV2FileUploadService:
                     session,
                     actor=WebAppFormActor(TenantId(grant.tenant_id), grant.app_id, grant.end_user_id),
                     token_hash=token_hash,
+                    expected_run_gateway=grant.run_gateway,
                 ).form
             else:
                 form = self._forms._authorize_service_api(
                     session,
                     actor=ServiceAPIFormActor(TenantId(grant.tenant_id), grant.app_id),
                     token_hash=token_hash,
+                    expected_run_gateway=grant.run_gateway,
                 ).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED, form_id=form.id)

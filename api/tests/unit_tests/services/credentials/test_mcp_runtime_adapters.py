@@ -180,6 +180,9 @@ def test_legacy_and_header_credentials_do_not_proactively_refresh(record: MCPCre
     runtime = MCPProviderCredentialRuntime()
     assert not runtime.needs_refresh(record, now=1000)
     record.data["credentials"].update(expires_in=120, expires_at=900)
+    record.data["identity_mode"] = "idp_token"
+    assert not runtime.needs_refresh(record, now=1000)
+    record.data["identity_mode"] = "off"
     record.data["headers"] = {"Authorization": "static"}
     assert not runtime.needs_refresh(record, now=1000)
 

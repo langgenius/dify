@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import NotFound
 
 from controllers.inner_api.app.trigger_native import DeploymentSubscriptions, NativeTriggerStates
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -168,6 +169,7 @@ def test_native_state_and_subscription_deletion(
         NativeTriggerNode("disabled", "trigger-schedule", "", ""),
         NativeTriggerNode("plugin", "trigger-plugin", subscription_id, "provider"),
         NativeTriggerNode("wrong-provider", "trigger-plugin", subscription_id, "other"),
+        NativeTriggerNode("malformed-sub", "trigger-plugin", "not-a-uuid", "provider"),
         NativeTriggerNode("unknown", "trigger-webhook", "", ""),
     ]
     repo = EnterpriseAppRepository(session_factory=sqlite_session_factory, app_web_url="", service_api_url="")
@@ -179,8 +181,22 @@ def test_native_state_and_subscription_deletion(
     assert states["plugin"].enabled is None
     assert states["plugin"].authorized is True
     assert states["wrong-provider"].authorized is False
+    assert states["malformed-sub"].authorized is False
     sqlite_session.delete(subscription)
     sqlite_session.commit()
     assert repo.native_trigger_states(tenant_id, app_id, nodes)["plugin"].authorized is False
-    with pytest.raises(ValueError, match="app not found"):
+    with pytest.raises(LookupError, match="app not found"):
         repo.native_trigger_states(str(uuid4()), app_id, nodes)
+
+
+def test_native_endpoint_maps_missing_app_to_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(_tenant: str, _app: str, _nodes: list[NativeTriggerNode]) -> dict[str, NativeTriggerState]:
+        raise LookupError("app not found in tenant")
+
+    monkeypatch.setattr(
+        "controllers.inner_api.app.trigger_native.application_services",
+        lambda: SimpleNamespace(apps=SimpleNamespace(enterprise=SimpleNamespace(native_trigger_states=missing))),
+    )
+    with app.test_request_context(json={"tenant_id": str(uuid4()), "nodes": []}):
+        with pytest.raises(NotFound):
+            inspect.unwrap(NativeTriggerStates.post)(NativeTriggerStates(), uuid4())

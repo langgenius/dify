@@ -27,14 +27,19 @@ from controllers.inner_api.wraps import enterprise_inner_api_only
 from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
 from controllers.web.human_input_form import HumanInputUploadTokenResponse
 from core.db.session_factory import session_factory
-from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation, build_service_api_form_presentation
 from fields.base import ResponseModel
-from fields.human_input_v2 import HumanInputFormDefinitionResponse, build_service_api_form_definition
+from fields.human_input_v2 import (
+    HumanInputFormDefinitionResponse,
+    ResolvedForm,
+    build_resolved_form_response,
+    build_service_api_form_definition,
+)
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
@@ -218,7 +223,7 @@ class PrepareHumanInputForm(Resource):
             )
         except LookupError as error:
             raise NotFound(str(error)) from error
-        except ValueError as error:
+        except (ValueError, HumanInputDeliveryError) as error:
             raise BadRequest(str(error)) from error
 
 
@@ -295,20 +300,27 @@ class ExpireHumanInputForms(Resource):
         return {}
 
 
-def _form_service(app_id: str, token: str, query: FormQuery):
-    """Authorize the caller through the same public form service and grant checks."""
+def _form_service(app_id: str, token: str, query: FormQuery, *, record_view: bool = False):
+    """Authorize the Enterprise caller through the public form service without touching native Dify forms."""
     tenant_id = _tenant_id(app_id)
     service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
     if query.caller == "service_api":
-        resolve_service_api_end_user_id(tenant_id=tenant_id, app_id=app_id, user=query.end_user_id)
-        actor = ServiceAPIFormActor(tenant_id, app_id)
-        form = service.get_service_api_form(actor=actor, form_token=token)
-    else:
-        actor = WebAppFormActor(tenant_id, app_id, query.end_user_id)
-        form = service.get_web_app_form(actor=actor, form_token=token)
-    if form.run_gateway != "enterprise":
-        raise NotFound("Form not found")
-    return service, actor, form
+        service_actor = ServiceAPIFormActor(tenant_id, app_id)
+        form = (
+            service.get_service_api_form(actor=service_actor, form_token=token, expected_run_gateway="enterprise")
+            if record_view
+            else service.authorize_service_api_form(
+                actor=service_actor, form_token=token, expected_run_gateway="enterprise"
+            )
+        )
+        return service, service_actor, form
+    web_actor = WebAppFormActor(tenant_id, app_id, query.end_user_id)
+    form = (
+        service.get_web_app_form(actor=web_actor, form_token=token, expected_run_gateway="enterprise")
+        if record_view
+        else service.authorize_web_app_form(actor=web_actor, form_token=token, expected_run_gateway="enterprise")
+    )
+    return service, web_actor, form
 
 
 def _raise_form_error(error: HumanInputFormError, query: FormQuery, version: str, app_id: str) -> NoReturn:
@@ -345,7 +357,7 @@ class GetHumanInputForm(Resource):
         except ValidationError as error:
             raise BadRequest(str(error)) from error
         try:
-            _, _, form = _form_service(app_id, form_token, query)
+            _, _, form = _form_service(app_id, form_token, query, record_view=True)
         except HumanInputFormError as error:
             _raise_form_error(error, query, "2", app_id)
         if query.caller == "service_api":
@@ -353,7 +365,7 @@ class GetHumanInputForm(Resource):
         if form.form_version == "2":
             return {
                 "form_version": "2",
-                "resolved_form": form.resolved_form.model_dump(mode="json"),
+                "resolved_form": build_resolved_form_response(form.resolved_form).model_dump(mode="json"),
                 "expiration_time": to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
             }
         presentation = build_form_presentation(form.resolved_form)
@@ -392,9 +404,13 @@ class CreateHumanInputUploadToken(Resource):
             version = form.form_version
             uploads = build_file_upload_service()
             if isinstance(actor, ServiceAPIFormActor):
-                grant = uploads.issue_service_api_upload_token(actor=actor, form_token=form_token)
+                grant = uploads.issue_service_api_upload_token(
+                    actor=actor, form_token=form_token, expected_run_gateway="enterprise"
+                )
             else:
-                grant = uploads.issue_web_app_upload_token(actor=actor, form_token=form_token)
+                grant = uploads.issue_web_app_upload_token(
+                    actor=actor, form_token=form_token, expected_run_gateway="enterprise"
+                )
         except HumanInputFormError as error:
             _raise_form_error(error, query, version, app_id)
         except InvalidUploadTokenError as error:
@@ -435,10 +451,15 @@ class SubmitHumanInputForm(Resource):
                     form_token=form_token,
                     action=payload.action,
                     inputs=payload.inputs,
+                    expected_run_gateway="enterprise",
                 )
             else:
                 service.submit_web_app_form(
-                    actor=actor, form_token=form_token, action=payload.action, inputs=payload.inputs
+                    actor=actor,
+                    form_token=form_token,
+                    action=payload.action,
+                    inputs=payload.inputs,
+                    expected_run_gateway="enterprise",
                 )
         except HumanInputFormError as error:
             _raise_form_error(error, payload, version, app_id)

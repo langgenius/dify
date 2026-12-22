@@ -56,6 +56,8 @@ from services.app_definition_query_service import (
 from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
+from services.errors.app import AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError
 from services.file_adapters import build_file_service
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -66,6 +68,16 @@ from services.workflow_test_execution import require_workflow_test_credentials
 from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
 
 logger = logging.getLogger(__name__)
+_BUILT_IN_SUSPENSION_INVOKE_SOURCES = frozenset(
+    {
+        InvokeFrom.SERVICE_API,
+        InvokeFrom.MCP,
+        InvokeFrom.OPENAPI,
+        InvokeFrom.WEB_APP,
+        InvokeFrom.EXPLORE,
+        InvokeFrom.TRIGGER,
+    }
+)
 
 
 class _UserType(StrEnum):
@@ -740,6 +752,37 @@ def _resume_app_execution(
         )
         return
 
+    def _fail_rejected_pause(error: str) -> None:
+        failed_run = workflow_run_repo.fail_workflow_pause(
+            tenant_id=workflow_run.tenant_id,
+            app_id=workflow_run.app_id,
+            workflow_run_id=workflow_run_id,
+            pause_id=pause_entity.id,
+            error=error,
+        )
+        if failed_run is not None:
+            response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+                task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
+            )
+            app_mode = (
+                AppMode.ADVANCED_CHAT
+                if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
+                else AppMode.WORKFLOW
+            )
+            topic = MessageBasedAppGenerator.get_response_topic(app_mode, workflow_run_id)
+            topic.publish(response.model_dump_json().encode())
+            try:
+                workflow_run_repo.delete_workflow_pause(pause_entity)
+            except Exception:
+                logger.exception("Failed to clean rejected workflow pause %s", pause_entity.id)
+
+    if generate_entity.invoke_from in _BUILT_IN_SUSPENSION_INVOKE_SOURCES:
+        try:
+            ensure_built_in_not_suspended(tenant_id=app_model.tenant_id, app_id=app_model.id)
+        except (AppDeploymentSuspendedError, AppDeploymentSuspensionCheckError) as exc:
+            _fail_rejected_pause(str(exc))
+            return
+
     if (
         generate_entity.connection_context is not None
         or workflow_run.connection_context is not None
@@ -779,28 +822,7 @@ def _resume_app_execution(
                 repository=EndUserConnectionRepository(session_factory=session_factory),
             )
         except (ConnectionError, ServiceApiEndUserAuthError) as exc:
-            failed_run = workflow_run_repo.fail_workflow_pause(
-                tenant_id=workflow_run.tenant_id,
-                app_id=workflow_run.app_id,
-                workflow_run_id=workflow_run_id,
-                pause_id=pause_entity.id,
-                error=str(exc),
-            )
-            if failed_run is not None:
-                response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
-                    task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
-                )
-                app_mode = (
-                    AppMode.ADVANCED_CHAT
-                    if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
-                    else AppMode.WORKFLOW
-                )
-                topic = MessageBasedAppGenerator.get_response_topic(app_mode, workflow_run_id)
-                topic.publish(response.model_dump_json().encode())
-                try:
-                    workflow_run_repo.delete_workflow_pause(pause_entity)
-                except Exception:
-                    logger.exception("Failed to clean rejected workflow pause %s", pause_entity.id)
+            _fail_rejected_pause(str(exc))
             return
     # TODO: Remove legacy task recovery 30 days after the last legacy writer is retired.
     task_id = workflow_run.task_id

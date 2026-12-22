@@ -66,8 +66,8 @@ def boundary(request: pytest.FixtureRequest) -> _Boundary:
         read, write = client.get_object, client.put_object_from_string
         missing = BceServerError("Missing object", status_code=404, code="NoSuchKey")
         failure = BceServerError("Access denied", status_code=403, code="AccessDenied")
-        existing = BceServerError("Existing object", status_code=409, code="ObjectAlreadyExists")
-        condition = {"user_headers": {"x-bce-forbid-overwrite": "true"}}
+        existing = None
+        condition = None
     elif request.param == "cos":
         cos = object.__new__(TencentCosStorage)
         cos.bucket_name, cos.client = "keys", client
@@ -160,6 +160,17 @@ def test_obs_checks_status_before_reading_body(status: int, code: str, missing: 
     with pytest.raises(OSError, match="File not found|read failed") as captured:
         storage.load_once("private.pem")
     assert isinstance(captured.value, FileNotFoundError) is missing
+
+
+@pytest.mark.parametrize("storage_cls", [AwsS3Storage, OracleOCIStorage])
+def test_s3_compatible_conditional_request_conflict_reports_existing(
+    storage_cls: type[AwsS3Storage | OracleOCIStorage],
+) -> None:
+    storage = object.__new__(storage_cls)
+    storage.bucket_name = "keys"
+    storage.client = MagicMock()
+    storage.client.put_object.side_effect = ClientError({"Error": {"Code": "ConditionalRequestConflict"}}, "PutObject")
+    assert not storage.save_if_absent("private.pem", b"candidate")
 
 
 @pytest.mark.parametrize("code", ["NoSuchBucket", "not_found"])

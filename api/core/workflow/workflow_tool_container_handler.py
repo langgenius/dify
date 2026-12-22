@@ -55,6 +55,7 @@ from graphon.runtime.container_state import (
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from services.enterprise.app_deploy_suspension import ensure_built_in_not_suspended
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 
@@ -329,6 +330,7 @@ class WorkflowToolContainerHandler:
         source = self._sources.get(payload.source_workflow_id)
         if source is None or source.app_id != payload.source_app_id:
             raise ValueError("Workflow Tool source was not found")
+        ensure_built_in_not_suspended(tenant_id=run_context.tenant_id, app_id=source.app_id)
         graph_config = source.graph_config
         root_node_id = get_default_root_node_id(graph_config)
 

@@ -19,6 +19,7 @@ from services.trigger.app_deploy_dispatch import (
 from services.workflow.entities import PluginTriggerDispatchData
 
 logger = logging.getLogger(__name__)
+MAX_CONFLICT_REQUERIES = 5
 TASK_OPTIONS = {
     "queue": "triggered_workflow_dispatcher",
     "acks_late": True,
@@ -32,7 +33,7 @@ TASK_OPTIONS = {
 
 
 @shared_task(**TASK_OPTIONS)
-def dispatch_deployed_triggers(payload: dict[str, Any]) -> None:
+def dispatch_deployed_triggers(payload: dict[str, Any], requery_attempt: int = 0) -> None:
     """Validate the original dispatch and enqueue every admitted target separately.
 
     Missing dispatches complete; conflicts and transient failures retry without
@@ -47,11 +48,14 @@ def dispatch_deployed_triggers(payload: dict[str, Any]) -> None:
         raise
     if response is not None:
         for target in PluginTargets.model_validate(response).data:
-            invoke_deployed_trigger.delay(dispatch, target.model_dump(mode="json"))
+            if requery_attempt > 0:
+                invoke_deployed_trigger.delay(dispatch, target.model_dump(mode="json"), requery_attempt)
+            else:
+                invoke_deployed_trigger.delay(dispatch, target.model_dump(mode="json"))
 
 
 @shared_task(**TASK_OPTIONS)
-def invoke_deployed_trigger(payload: dict[str, Any], target_payload: dict[str, Any]) -> None:
+def invoke_deployed_trigger(payload: dict[str, Any], target_payload: dict[str, Any], requery_attempt: int = 0) -> None:
     """Invoke one target and enqueue its success or failure independently.
 
     A plugin failure cannot prevent sibling targets from executing. Result
@@ -67,12 +71,15 @@ def invoke_deployed_trigger(payload: dict[str, Any], target_payload: dict[str, A
         logger.exception(
             "Deployed plugin trigger failed: trigger=%s revision=%s", target.trigger_id, target.revision_id
         )
-        result["error"] = str(exc)
-    submit_deployed_trigger_result.delay(result)
+        result["error"] = str(exc) or type(exc).__name__
+    if requery_attempt > 0:
+        submit_deployed_trigger_result.delay(result, requery_attempt)
+    else:
+        submit_deployed_trigger_result.delay(result)
 
 
 @shared_task(**TASK_OPTIONS)
-def submit_deployed_trigger_result(payload: dict[str, Any]) -> None:
+def submit_deployed_trigger_result(payload: dict[str, Any], requery_attempt: int = 0) -> None:
     """Deliver one immutable result; requery admission if its revision conflicts.
 
     Missing targets complete and transient errors retry this result alone.
@@ -82,6 +89,19 @@ def submit_deployed_trigger_result(payload: dict[str, Any]) -> None:
         enterprise_request("/app-deploy/triggers/plugin/results", payload)
     except EnterpriseServiceError as exc:
         if exc.status_code == 409:
-            dispatch_deployed_triggers.delay(PluginTriggerDispatchData.model_validate(payload).model_dump(mode="json"))
+            if requery_attempt >= MAX_CONFLICT_REQUERIES:
+                logger.exception(
+                    "Deployed plugin trigger conflict requery limit exhausted (%s): trigger=%s revision=%s",
+                    MAX_CONFLICT_REQUERIES,
+                    payload.get("trigger_id"),
+                    payload.get("revision_id"),
+                )
+                return
+            next_attempt = requery_attempt + 1
+            countdown = min(30 * (2**requery_attempt), 120)
+            dispatch_deployed_triggers.apply_async(
+                args=(PluginTriggerDispatchData.model_validate(payload).model_dump(mode="json"), next_attempt),
+                countdown=countdown,
+            )
         else:
             raise

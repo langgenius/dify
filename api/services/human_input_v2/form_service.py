@@ -288,7 +288,7 @@ class HumanInputFormService:
                 )
                 if debug_channels == ():
                     raise HumanInputDeliveryError("Debug Mode requires at least one test channel")
-                form = repository.create_form(
+                form, was_created = repository.create_form_if_absent(
                     FormCreateParams(
                         workflow_run_id=self._context.workflow_run_id,
                         node_execution_id=node_execution_id,
@@ -304,37 +304,48 @@ class HumanInputFormService:
                         owner_ref=self._context.owner_ref,
                     )
                 )
-                resolved_recipients = self._resolve_recipients(
-                    session=session, node_data=node_data, variable_pool=variable_pool
-                )
-                # AppDeploy always supplies a runtime invocation source, including triggers without an initiator.
-                backstage = (
-                    form.form_kind == HumanInputFormKind.RUNTIME
-                    and form.run_gateway == "enterprise"
-                    and form.form_version == "1"
-                )
-                if not resolved_recipients and not backstage:
-                    raise HumanInputDeliveryError("No one can approve this step.")
-                recipient_repo = SQLAlchemyRecipientRepository(session, self._context.tenant_id, form.id)
-                recipients = recipient_repo.create_recipients(resolved_recipients)
-                if backstage:
-                    (recipient,) = recipient_repo.create_recipients(
-                        [RecipientCreateParams(subject=BackstageRecipientSubject(form.app_id), sources=(), name=None)]
+                if not was_created:
+                    existing = form
+                    if existing.status == HumanInputFormStatus.WAITING:
+                        delivery = SQLAlchemyDeliveryRepository(session).get_initiator_delivery(
+                            tenant_id=self._context.tenant_id, form_id=existing.id
+                        )
+                else:
+                    resolved_recipients = self._resolve_recipients(
+                        session=session, node_data=node_data, variable_pool=variable_pool
                     )
-                    token_value = generate_form_link_token().get_secret_value()
-                    SQLAlchemyDeliveryRepository(session).create_delivery(
-                        tenant_id=form.tenant_id,
-                        form_id=form.id,
-                        params=DeliveryCreateParams(
-                            recipient_id=recipient.id,
-                            token_hash=hashlib.sha256(token_value.encode()).hexdigest(),
-                            auth_type=SubmissionAuthType.CONSOLE,
-                            target_snapshot=BackstageSnapshot(
-                                protected_form_token=encrypter.encrypt_token(str(form.tenant_id), token_value)
+                    # AppDeploy always supplies a runtime invocation source, including triggers without an initiator.
+                    backstage = (
+                        form.form_kind == HumanInputFormKind.RUNTIME
+                        and form.run_gateway == "enterprise"
+                        and form.form_version == "1"
+                    )
+                    if not resolved_recipients and not backstage:
+                        raise HumanInputDeliveryError("No one can approve this step.")
+                    recipient_repo = SQLAlchemyRecipientRepository(session, self._context.tenant_id, form.id)
+                    recipients = recipient_repo.create_recipients(resolved_recipients)
+                    if backstage:
+                        (recipient,) = recipient_repo.create_recipients(
+                            [
+                                RecipientCreateParams(
+                                    subject=BackstageRecipientSubject(form.app_id), sources=(), name=None
+                                )
+                            ]
+                        )
+                        token_value = generate_form_link_token().get_secret_value()
+                        SQLAlchemyDeliveryRepository(session).create_delivery(
+                            tenant_id=form.tenant_id,
+                            form_id=form.id,
+                            params=DeliveryCreateParams(
+                                recipient_id=recipient.id,
+                                token_hash=hashlib.sha256(token_value.encode()).hexdigest(),
+                                auth_type=SubmissionAuthType.CONSOLE,
+                                target_snapshot=BackstageSnapshot(
+                                    protected_form_token=encrypter.encrypt_token(str(form.tenant_id), token_value)
+                                ),
                             ),
-                        ),
-                    )
-                created = CreatedForm(form, recipients, template, debug_channels, backstage_delivered=backstage)
+                        )
+                    created = CreatedForm(form, recipients, template, debug_channels, backstage_delivered=backstage)
         if created is not None:
             return created
         assert existing is not None

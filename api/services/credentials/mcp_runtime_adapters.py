@@ -34,7 +34,7 @@ class MCPProviderCredentialRuntime:
         Header credentials never use OAuth expiry, and no state is changed.
         """
         entity = self._entity(record)
-        if entity.headers:
+        if entity.headers or entity.identity_mode != IdentityMode.OFF:
             return False
         credentials = entity.decrypt_credentials()
         expires_at = credentials.get("expires_at")

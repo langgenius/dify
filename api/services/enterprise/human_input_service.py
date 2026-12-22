@@ -25,15 +25,14 @@ from factories.human_input_v2_form_presentation import (
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc, to_utc_timestamp
 from libs.helper import to_timestamp
+from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
 from models.human_input import RecipientType
 from models.model import App, EndUser
 from models.utils.file_input_compat import restore_input_files
-from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.human_input_v2.delivery_repository import Delivery, DeliveryTargetType, SubmissionAuthType
 from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
-from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.entities.file_grant_entities import FileGrantOwnerRequest, FileGrantOwnerResult
 from services.errors.file_grant import AppNotFoundError, InvalidSubjectError
 from services.file_grant_service import FileGrantService
@@ -235,19 +234,43 @@ class AppDeployHumanInputService:
 def resolve_service_api_end_user_id(*, tenant_id: TenantId, app_id: str, user: str) -> str:
     """Resolve a native Service API user, serializing AppDeploy's first provisioning.
 
-    Require a persisted App in the trusted tenant. Concurrent prepare/submit
-    requests must receive the same UUID even when the native repository has no
-    unique session constraint; failures release the lock without accepting a form.
+    Require a persisted App in the trusted tenant. Perform lookup, upgrade, and
+    creation on the same session that holds the App row lock so pool checkouts
+    cannot nest or deadlock under concurrency.
     """
+    normalized_user_id = user or DEFAULT_END_USER_SESSION_ID
     with session_factory.create_session() as session, session.begin():
         app = session.scalar(select(App.id).where(App.id == app_id, App.tenant_id == tenant_id).with_for_update())
         if app is None:
             raise LookupError("App not found")
-        return (
-            AppScopedEndUserService(end_users=AppScopedEndUserRepo(session_factory=session_factory.get_session_maker()))
-            .get_or_create_end_user(str(tenant_id), app_id, user)
-            .id
-        )
+        candidates = session.scalars(
+            select(EndUser).where(
+                EndUser.tenant_id == str(tenant_id),
+                EndUser.app_id == app_id,
+                EndUser.session_id == normalized_user_id,
+                EndUser.account_id.is_(None),
+            )
+        ).all()
+        # An AppDeploy row is never a legacy row this service may upgrade.
+        candidates = [candidate for candidate in candidates if candidate.type != EndUserType.APP_DEPLOY]
+        end_user = next((candidate for candidate in candidates if candidate.type == EndUserType.SERVICE_API), None)
+        end_user = end_user or next(iter(candidates), None)
+        if end_user is None:
+            end_user = EndUser(
+                tenant_id=str(tenant_id),
+                app_id=app_id,
+                type=EndUserType.SERVICE_API,
+                _is_anonymous=normalized_user_id == DEFAULT_END_USER_SESSION_ID,
+                session_id=normalized_user_id,
+                external_user_id=normalized_user_id,
+            )
+            session.add(end_user)
+            session.flush()
+            return end_user.id
+        if end_user.type != EndUserType.SERVICE_API:
+            end_user.type = EndUserType.SERVICE_API
+            session.flush()
+        return end_user.id
 
 
 def _legacy_recipient(delivery: Delivery) -> RecipientType:

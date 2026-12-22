@@ -14,6 +14,7 @@ from controllers.inner_api.wraps import enterprise_inner_api_only
 from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from services.account_errors import AccountNotFoundError
 from services.enterprise.trigger_creator import TriggerCreatorService
 
 
@@ -56,7 +57,7 @@ class TriggerCreator(Resource):
                 trigger_type=payload.trigger_type,
                 subscription_id=str(payload.subscription_id) if payload.subscription_id else "",
             )
-        except LookupError as exc:
+        except (LookupError, AccountNotFoundError) as exc:
             raise NotFound(str(exc)) from exc
         return TriggerCreatorResponse.model_validate(
             {"created_by": actor.id, "created_by_role": actor.role}

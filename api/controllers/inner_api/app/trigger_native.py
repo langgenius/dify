@@ -5,7 +5,7 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, ValidationError
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import setup_required
@@ -90,9 +90,12 @@ class NativeTriggerStates(Resource):
             payload = NativeTriggerStatesPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
             raise BadRequest(str(exc)) from exc
-        states = application_services().apps.enterprise.native_trigger_states(
-            str(payload.tenant_id), str(app_id), [NativeTriggerNode(**node.model_dump()) for node in payload.nodes]
-        )
+        try:
+            states = application_services().apps.enterprise.native_trigger_states(
+                str(payload.tenant_id), str(app_id), [NativeTriggerNode(**node.model_dump()) for node in payload.nodes]
+            )
+        except LookupError as exc:
+            raise NotFound(str(exc)) from exc
         return NativeTriggerStatesResponse(
             data={
                 key: NativeTriggerStateResponse(enabled=value.enabled, authorized=value.authorized)

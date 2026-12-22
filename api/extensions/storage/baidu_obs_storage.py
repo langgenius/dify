@@ -38,21 +38,6 @@ class BaiduObsStorage(BaseStorage):
         )
 
     @override
-    def save_if_absent(self, filename: str, data: bytes) -> bool:
-        """Require BOS no-overwrite support; atomically preserve an existing object."""
-        try:
-            self.client.put_object_from_string(
-                self.bucket_name, filename, data, user_headers={"x-bce-forbid-overwrite": "true"}
-            )
-        except BceServerError as error:
-            if error.code == "ObjectAlreadyExists":
-                return False
-            raise OSError("BOS atomic creation failed") from None
-        except BceError:
-            raise OSError("BOS atomic creation failed") from None
-        return True
-
-    @override
     def load_once(self, filename: str) -> bytes:
         try:
             response = self.client.get_object(bucket_name=self.bucket_name, key=filename)

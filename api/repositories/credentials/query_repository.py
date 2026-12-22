@@ -8,7 +8,7 @@ from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
-from core.entities.mcp_provider import MCPProviderEntity
+from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from libs.datetime_utils import naive_utc_now
 from models.credential_permission import CredentialPermission, CredentialType
 from models.enums import PermissionEnum
@@ -17,7 +17,7 @@ from models.provider import ProviderCredential, ProviderModelCredential
 from models.provider_ids import ModelProviderID
 from models.tools import BuiltinToolProvider, MCPToolProvider
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
-from services.credentials.mcp_runtime import MCPCredentialRecord
+from services.credentials.mcp_runtime import MCPCredentialRecord, MCPCredentialUnavailableError
 from services.credentials.query import (
     CredentialQuery,
     DatasourceCredentialListItem,
@@ -221,6 +221,8 @@ class CredentialQueryRepository(CredentialQuery):
             )
             if row is None:
                 return None
+            if row.identity_mode not in (IdentityMode.OFF.value, IdentityMode.IDP_TOKEN.value):
+                raise MCPCredentialUnavailableError("Unsupported MCP identity mode.")
             return MCPCredentialRecord(
                 id=row.id,
                 workspace_id=workspace_id,

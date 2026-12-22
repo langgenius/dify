@@ -120,6 +120,7 @@ class TestEnsureBuiltInNotSuspended:
             _FakeResponse(503, {"error": "down"}),
             _FakeResponse(200, invalid_json=True),
             _FakeResponse(200, ["not", "an", "object"]),
+            _FakeResponse(200, {}),
             _FakeResponse(200, {"suspended": "false"}),
         ],
     )
@@ -577,3 +578,173 @@ def test_plugin_backwards_invocation_blocks_suspended_built_in_app(mocker: Mocke
         )
 
     end_users.get_or_create_end_user.assert_not_called()
+
+
+def test_workflow_tool_invoke_blocks_when_suspended(mocker: MockerFixture) -> None:
+    import core.tools.workflow_as_tool.tool as workflow_tool_module
+    from core.tools.__base.tool_runtime import ToolRuntime
+    from core.tools.entities.common_entities import I18nObject
+    from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
+    from core.tools.errors import ToolInvokeError
+    from core.tools.workflow_as_tool.tool import WorkflowTool
+
+    tool = WorkflowTool(
+        workflow_app_id="app-1",
+        workflow_id="wf-1",
+        workflow_as_tool_id="tool-1",
+        version="1",
+        workflow_call_depth=1,
+        entity=ToolEntity(
+            identity=ToolIdentity(author="t", name="t", label=I18nObject(en_US="t"), provider="p"),
+            parameters=[],
+            description=None,
+            has_runtime_parameters=False,
+        ),
+        runtime=ToolRuntime(tenant_id="tenant-1", invoke_from=InvokeFrom.SERVICE_API),
+    )
+    mocker.patch.object(tool, "_get_app", return_value=SimpleNamespace(id="app-1", tenant_id="tenant-1"))
+    get_workflow = mocker.patch.object(tool, "_get_workflow")
+    check = mocker.patch.object(
+        workflow_tool_module,
+        "ensure_built_in_not_suspended",
+        side_effect=AppDeploymentSuspendedError("App is paused"),
+    )
+
+    with pytest.raises(ToolInvokeError, match="App is paused"):
+        list(tool.invoke(session=MagicMock(), user_id="user-1", tool_parameters={}))
+
+    check.assert_called_once_with(tenant_id="tenant-1", app_id="app-1")
+    get_workflow.assert_not_called()
+
+
+def test_workflow_tool_container_handler_blocks_when_suspended(mocker: MockerFixture) -> None:
+    import core.workflow.workflow_tool_container_handler as container_handler_module
+    from core.workflow.workflow_tool_container_handler import (
+        WorkflowToolContainerHandler,
+        WorkflowToolContainerPayload,
+    )
+
+    parent_node = SimpleNamespace(run_context={})
+    parent_frame = SimpleNamespace(graph=SimpleNamespace(nodes={"node-1": parent_node}))
+    source = SimpleNamespace(app_id="child-app", workflow_id="child-wf", graph_config={})
+    handler = WorkflowToolContainerHandler(
+        frame_registry={"root": parent_frame},  # type: ignore[arg-type]
+        sources={"child-wf": source},  # type: ignore[arg-type]
+        hidden_event_listener=MagicMock(),
+        event_listener_factory=MagicMock(),
+        execution_context_factory=MagicMock(),
+    )
+    mocker.patch.object(
+        container_handler_module,
+        "resolve_dify_run_context",
+        return_value=SimpleNamespace(tenant_id="tenant-1"),
+    )
+    check = mocker.patch.object(
+        container_handler_module,
+        "ensure_built_in_not_suspended",
+        side_effect=AppDeploymentSuspendedError("Child app paused"),
+    )
+    run_state = SimpleNamespace(frame_id="root", node_id="node-1", invocation_id="inv-1")
+    payload = WorkflowToolContainerPayload(
+        source_app_id="child-app",
+        source_workflow_id="child-wf",
+        source_workflow_version="1",
+        call_depth=1,
+        inputs={},
+        inputs_for_log={},
+        files=[],
+    )
+
+    with pytest.raises(AppDeploymentSuspendedError, match="Child app paused"):
+        handler._create_frame(
+            run_state=run_state,  # type: ignore[arg-type]
+            payload=payload,
+            frame_id="frame-1",
+        )
+
+    check.assert_called_once_with(tenant_id="tenant-1", app_id="child-app")
+
+
+def test_resume_app_execution_blocks_suspended_served_run_and_skips_debugger(mocker: MockerFixture) -> None:
+    import tasks.app_generate.workflow_execute_task as execute_task_module
+    from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
+
+    workflow_run = SimpleNamespace(
+        id="run-1",
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id="wf-1",
+        created_by="user-1",
+        connection_context=None,
+        task_id="task-1",
+    )
+    workflow = SimpleNamespace(id="wf-1", graph_dict={})
+    app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1")
+    user = SimpleNamespace(id="user-1")
+
+    session = MagicMock()
+    session.__enter__.return_value = session
+    session.__exit__.return_value = False
+    session.get.side_effect = [workflow_run, workflow, app_model]
+
+    mocker.patch.object(execute_task_module, "db", SimpleNamespace(engine=MagicMock()))
+    mocker.patch.object(execute_task_module, "sessionmaker", return_value=MagicMock())
+    mocker.patch.object(execute_task_module, "_reconcile_trigger_result", return_value=False)
+    mocker.patch.object(execute_task_module, "Session", return_value=session)
+    mocker.patch.object(execute_task_module, "_resolve_user_for_run", return_value=user)
+    topic = MagicMock()
+    mocker.patch.object(execute_task_module.MessageBasedAppGenerator, "get_response_topic", return_value=topic)
+    mocker.patch.object(
+        execute_task_module.WorkflowResponseConverter,
+        "workflow_run_result_to_finish_response",
+        return_value=SimpleNamespace(model_dump_json=lambda: "{}"),
+    )
+    check = mocker.patch.object(
+        execute_task_module,
+        "ensure_built_in_not_suspended",
+        side_effect=AppDeploymentSuspendedError("App is paused"),
+    )
+
+    pause_entity = SimpleNamespace(
+        id="pause-1",
+        get_state=lambda: b"{}",
+    )
+    generate_entity = MagicMock(spec=WorkflowAppGenerateEntity)
+    generate_entity.invoke_from = InvokeFrom.SERVICE_API
+    generate_entity.task_id = "task-1"
+    generate_entity.connection_context = None
+    mocker.patch.object(
+        execute_task_module.WorkflowResumptionContext,
+        "loads",
+        return_value=SimpleNamespace(
+            serialized_graph_runtime_state="{}",
+            get_response_stream_filter=lambda: None,
+            get_generate_entity=lambda: generate_entity,
+        ),
+    )
+    mocker.patch.object(execute_task_module.RuntimeState, "from_snapshot", return_value=MagicMock())
+
+    workflow_run_repo = MagicMock()
+    workflow_run_repo.get_workflow_pause.return_value = pause_entity
+    workflow_run_repo.fail_workflow_pause.return_value = workflow_run
+    mocker.patch.object(
+        execute_task_module.WorkflowRepositoryFactory,
+        "create_api_workflow_run_repository",
+        return_value=workflow_run_repo,
+    )
+
+    execute_task_module._resume_app_execution(
+        {"workflow_run_id": "run-1"},
+        knowledge_retrieval=MagicMock(),
+    )
+
+    check.assert_called_once_with(tenant_id="tenant-1", app_id="app-1")
+    workflow_run_repo.fail_workflow_pause.assert_called_once_with(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_run_id="run-1",
+        pause_id="pause-1",
+        error="App is paused",
+    )
+    workflow_run_repo.delete_workflow_pause.assert_called_once_with(pause_entity)
+    topic.publish.assert_called_once_with(b"{}")

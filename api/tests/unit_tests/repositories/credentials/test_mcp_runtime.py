@@ -7,6 +7,28 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.tools import MCPToolProvider
 from repositories.credentials.query_repository import CredentialQueryRepository
+from services.credentials.mcp_runtime import MCPCredentialUnavailableError
+
+
+@pytest.mark.parametrize("sqlite_session", [(MCPToolProvider,)], indirect=True)
+def test_mcp_unknown_identity_mode_raises_unavailable(sqlite_engine: Engine, sqlite_session: Session) -> None:
+    row = MCPToolProvider(
+        name="MCP",
+        server_identifier="server",
+        server_url="encrypted-url",
+        server_url_hash="hash",
+        icon="",
+        tenant_id="tenant",
+        user_id="user",
+        encrypted_credentials='{"access_token":"old"}',
+        authed=True,
+        identity_mode="future_mode",
+    )
+    sqlite_session.add(row)
+    sqlite_session.commit()
+    repository = CredentialQueryRepository(session_factory=sessionmaker(sqlite_engine))
+    with pytest.raises(MCPCredentialUnavailableError):
+        repository.get_mcp_credential(workspace_id="tenant", provider="server", credential_id=row.id)
 
 
 @pytest.mark.parametrize("sqlite_session", [(MCPToolProvider,)], indirect=True)

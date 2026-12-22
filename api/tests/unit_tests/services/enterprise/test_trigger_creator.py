@@ -33,6 +33,26 @@ def test_schedule_without_account_fails():
         service.resolve(tenant_id="tenant", app_id="app", trigger_type="trigger-schedule", subscription_id="")
 
 
+def test_trigger_creator_controller_maps_missing_account_to_not_found(monkeypatch):
+    import inspect
+    from uuid import uuid4
+
+    from flask import Flask
+    from werkzeug.exceptions import NotFound
+
+    from controllers.inner_api.app.trigger_creator import TriggerCreator
+
+    flask_app = Flask(__name__)
+    monkeypatch.setattr("controllers.inner_api.app.trigger_creator.application_services", Mock())
+    monkeypatch.setattr(
+        "controllers.inner_api.app.trigger_creator.TriggerCreatorService.resolve",
+        Mock(side_effect=AccountNotFoundError("Account not found")),
+    )
+    with flask_app.test_request_context(json={"tenant_id": str(uuid4()), "trigger_type": "trigger-schedule"}):
+        with pytest.raises(NotFound):
+            inspect.unwrap(TriggerCreator.post)(TriggerCreator(), uuid4())
+
+
 def test_webhook_uses_app_scoped_trigger_user():
     service, users = service_with_rows("app")
     actor = service.resolve(tenant_id="tenant", app_id="app", trigger_type="trigger-webhook", subscription_id="")

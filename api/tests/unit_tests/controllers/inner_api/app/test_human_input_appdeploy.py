@@ -25,7 +25,7 @@ from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.external_api import ExternalApi
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.enums import EndUserType
-from models.human_input_v2 import HumanInputDelivery
+from models.human_input_v2 import AuditEventType, HumanInputAuditEvent, HumanInputDelivery
 from models.model import AppMode, EndUser
 from models.workflow import WorkflowRun
 from repositories.file.file_grant_repository import FileGrantRepository
@@ -40,8 +40,10 @@ from services.human_input_file_upload_service import InvalidUploadTokenError
 from services.human_input_v2.file_upload_service import V2_UPLOAD_TOKEN_PREFIX, HumanInputV2FileUploadService
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
+    HumanInputFormErrorCode,
     HumanInputSubmissionService,
     ServiceAPIFormActor,
+    WebAppFormActor,
 )
 from services.remote_file_service import RemoteFileService
 from services.workflow_run_service import WorkflowRunService
@@ -182,6 +184,33 @@ def test_prepare_replay_submit_and_expire(
         assert definition.json["inputs"][0]["default"] is None
     else:
         assert definition.json["form_version"] == version
+        if version == "2":
+            paragraph_parts = [
+                part for part in definition.json["resolved_form"]["parts"] if part["type"] == "paragraph_input"
+            ]
+            assert len(paragraph_parts) == 1
+            assert "default_value" in paragraph_parts[0]
+            assert "resolved_default_value" not in paragraph_parts[0]
+            assert "default_config" not in paragraph_parts[0]
+    # Native Dify Service API and Web App endpoints must not accept Enterprise forms.
+    native_service = HumanInputSubmissionService(session_factory=sqlite_session_factory)
+    with pytest.raises(HumanInputFormError) as native_api_err:
+        native_service.get_service_api_form(actor=ServiceAPIFormActor(TenantId(tenant.id), app.id), form_token=token)
+    assert native_api_err.value.code == HumanInputFormErrorCode.NOT_FOUND
+    with pytest.raises(HumanInputFormError) as native_web_err:
+        native_service.get_web_app_form(
+            actor=WebAppFormActor(TenantId(tenant.id), app.id, end_user.id), form_token=token
+        )
+    assert native_web_err.value.code == HumanInputFormErrorCode.NOT_FOUND
+    with sqlite_session_factory() as session:
+        views_after_get = [
+            ev
+            for ev in session.scalars(
+                select(HumanInputAuditEvent).where(HumanInputAuditEvent.form_id == persisted.id)
+            ).all()
+            if ev.payload.type == AuditEventType.FORM_VIEW
+        ]
+    assert len(views_after_get) == 1
     files = build_file_service(session_factory=sqlite_session_factory)
     uploads = HumanInputV2FileUploadService(
         session_factory=sqlite_session_factory, files=files, remote_files=RemoteFileService(files=files)
@@ -198,6 +227,15 @@ def test_prepare_replay_submit_and_expire(
         )
     upload_response = client.post(upload_path, json=upload_body, headers=headers)
     assert upload_response.status_code == 200, upload_response.json
+    with sqlite_session_factory() as session:
+        views_after_upload_token = [
+            ev
+            for ev in session.scalars(
+                select(HumanInputAuditEvent).where(HumanInputAuditEvent.form_id == persisted.id)
+            ).all()
+            if ev.payload.type == AuditEventType.FORM_VIEW
+        ]
+    assert len(views_after_upload_token) == 1
     grant = upload_response.json["upload_token"]
     assert grant.startswith(V2_UPLOAD_TOKEN_PREFIX)
     assert upload_response.json["expires_at"] == int(

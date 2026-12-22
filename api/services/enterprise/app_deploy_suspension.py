@@ -125,16 +125,15 @@ def ensure_built_in_not_suspended(*, tenant_id: str, app_id: str) -> None:
         )
         raise AppDeploymentSuspensionCheckError()
 
-    suspended = payload.get("suspended", False)
-    if not isinstance(suspended, bool):
+    if "suspended" not in payload or not isinstance(payload["suspended"], bool):
         logger.warning(
-            "Built-in suspension check returned non-boolean suspended field: tenant_id=%s app_id=%s",
+            "Built-in suspension check returned missing or non-boolean suspended field: tenant_id=%s app_id=%s",
             tenant_id,
             app_id,
         )
         raise AppDeploymentSuspensionCheckError()
 
-    if suspended:
+    if payload["suspended"]:
         raise AppDeploymentSuspendedError()
 
 

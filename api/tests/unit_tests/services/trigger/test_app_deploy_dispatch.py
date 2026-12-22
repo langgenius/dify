@@ -64,11 +64,13 @@ def test_dispatch_fans_out_independent_targets(monkeypatch, payload, target):
     assert enqueue.call_args_list[0].args[1]["node"] == target["node"]
 
 
-@pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("failure", [False, True, "empty"])
 def test_target_submits_variables_or_error_independently(monkeypatch, payload, target, failure):
     invoke = Mock(return_value={"variables": {"count": 17}, "cancelled": False})
-    if failure:
+    if failure is True:
         invoke.side_effect = ValueError("plugin failed")
+    elif failure == "empty":
+        invoke.side_effect = TimeoutError()
     enqueue = Mock()
     triggers = SimpleNamespace(subscriptions=Mock(), events=Mock())
     monkeypatch.setattr(tasks, "application_services", lambda: SimpleNamespace(triggers=triggers))
@@ -81,8 +83,11 @@ def test_target_submits_variables_or_error_independently(monkeypatch, payload, t
     assert result["event_key"] == "event-key"
     assert result["admission_epoch"] == "7"
     assert "node" not in result
-    if failure:
+    if failure is True:
         assert result["error"] == "plugin failed"
+        assert "variables" not in result
+    elif failure == "empty":
+        assert result["error"] == "TimeoutError"
         assert "variables" not in result
     else:
         assert result["variables"] == {"count": 17}
@@ -170,14 +175,21 @@ def test_missing_completes(monkeypatch, payload, task):
     task.run(payload)
 
 
-def test_result_conflict_requeries_original_dispatch(monkeypatch, payload):
+def test_result_conflict_requeries_original_dispatch_with_bound(monkeypatch, payload):
     monkeypatch.setattr(tasks, "enterprise_request", Mock(side_effect=EnterpriseAPIError(status_code=409)))
     enqueue = Mock()
-    monkeypatch.setattr(tasks.dispatch_deployed_triggers, "delay", enqueue)
+    monkeypatch.setattr(tasks.dispatch_deployed_triggers, "apply_async", enqueue)
     tasks.submit_deployed_trigger_result.run(
         payload | {"trigger_id": "trigger", "admission_epoch": "7", "variables": {}}
     )
-    enqueue.assert_called_once_with(payload)
+    enqueue.assert_called_once_with(args=(payload, 1), countdown=30)
+
+    enqueue.reset_mock()
+    tasks.submit_deployed_trigger_result.run(
+        payload | {"trigger_id": "trigger", "admission_epoch": "7", "variables": {}},
+        requery_attempt=tasks.MAX_CONFLICT_REQUERIES,
+    )
+    enqueue.assert_not_called()
 
 
 def test_admission_conflict_retries(monkeypatch, payload):

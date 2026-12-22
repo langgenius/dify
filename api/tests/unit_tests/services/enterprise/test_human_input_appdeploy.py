@@ -319,3 +319,100 @@ def test_expire_only_expires_waiting_enterprise_forms(
 
     with pytest.raises(LookupError, match="App not found"):
         service.expire(str(uuid4()), run_id)
+
+
+def test_create_form_if_absent_and_concurrent_prepare_do_not_duplicate_deliveries(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uuid import uuid4
+
+    from cryptography.fernet import Fernet
+
+    from core.helper import encrypter
+    from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
+    from graphon.runtime import VariablePool
+    from models.human_input_v2 import HumanInputDelivery, HumanInputRecipient
+    from services.human_input_v2.form_service import CreatedForm, FormExecutionContext, HumanInputFormService
+
+    cipher = Fernet(Fernet.generate_key())
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda _, token: cipher.encrypt(token.encode()).decode())
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda _, token: cipher.decrypt(token.encode()).decode())
+
+    tenant_id = TenantId(str(uuid4()))
+    app_id = str(uuid4())
+    run_id = str(uuid4())
+    now = naive_utc_now()
+    params = FormCreateParams(
+        workflow_run_id=run_id,
+        node_execution_id="exec-race-repo",
+        resolved_form=ResolvedForm(title="Race", parts=(), actions=(), legacy_form_content=""),
+        expiration_time=now + timedelta(hours=1),
+        global_timeout_deadline=now + timedelta(days=1),
+        run_gateway="enterprise",
+        form_version="1",
+        owner_ref={"node_id": "review"},
+    )
+    with sqlite_session_factory.begin() as session:
+        repo = SQLAlchemyFormRepository(session, tenant_id, app_id)
+        first, created_first = repo.create_form_if_absent(params)
+        second, created_second = repo.create_form_if_absent(params)
+    assert created_first is True
+    assert created_second is False
+    assert second.id == first.id
+
+    service = HumanInputFormService(
+        session_factory=sqlite_session_factory,
+        context=FormExecutionContext(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            workflow_run_id=run_id,
+            global_timeout_deadline=now + timedelta(days=1),
+            initiator=None,
+            debugging_account_id=None,
+            run_gateway="enterprise",
+            form_version="1",
+            owner_ref={"node_id": "review"},
+        ),
+    )
+    node_data = HumanInputNodeData.model_validate(
+        {
+            "title": "Approve",
+            "form_content": "Review",
+            "inputs": [],
+            "user_actions": [{"id": "approve", "title": "Approve"}],
+            "timeout": 1,
+            "timeout_unit": "hour",
+            "recipients_spec": [],
+            "message_template": {"subject": "Approve", "body": "Review {{#url#}}"},
+            "debug_mode": {"enabled": False, "channels": []},
+        }
+    )
+    winner = service.prepare_form(
+        node_execution_id="exec-race-service",
+        node_data=node_data,
+        variable_pool=VariablePool(),
+    )
+    assert isinstance(winner, CreatedForm)
+
+    # Simulate a concurrent prepare that read `get_form() -> None` before the winner committed.
+    monkeypatch.setattr(SQLAlchemyFormRepository, "get_form", lambda *_args, **_kwargs: None)
+    loser = service.prepare_form(
+        node_execution_id="exec-race-service",
+        node_data=node_data,
+        variable_pool=VariablePool(),
+    )
+    assert isinstance(loser, PreparedForm)
+    assert loser.form.id == winner.form.id
+
+    from sqlalchemy import select
+
+    with sqlite_session_factory() as session:
+        recipients = session.scalars(
+            select(HumanInputRecipient).where(HumanInputRecipient.form_id == winner.form.id)
+        ).all()
+        deliveries = session.scalars(
+            select(HumanInputDelivery).where(HumanInputDelivery.form_id == winner.form.id)
+        ).all()
+    assert len(recipients) == 1
+    assert len(deliveries) == 1

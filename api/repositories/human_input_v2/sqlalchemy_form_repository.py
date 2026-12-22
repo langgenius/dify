@@ -352,6 +352,11 @@ class SQLAlchemyFormRepository(FormRepository):
 
     @override
     def create_form(self, params: FormCreateParams) -> Form:
+        form, _ = self.create_form_if_absent(params)
+        return form
+
+    def create_form_if_absent(self, params: FormCreateParams) -> tuple[Form, bool]:
+        """Atomically create a runtime form or reuse the concurrent winner, reporting whether this call created it."""
         execution_ids = (params.workflow_run_id, params.node_execution_id)
         if params.form_kind == HumanInputFormKind.RUNTIME:
             if any(identifier is None for identifier in execution_ids):
@@ -423,7 +428,7 @@ class SQLAlchemyFormRepository(FormRepository):
             query = query.where(HumanInputForm.id == form_id)
         # A locking read also sees the concurrent winner under MySQL REPEATABLE READ.
         record = self._session.scalars(query.with_for_update()).one()
-        return _form_from_record(record)
+        return _form_from_record(record), record.id == form_id
 
     def _lock_form(self, form_id: str) -> HumanInputForm | None:
         if self._session.get_bind().dialect.name == "sqlite":

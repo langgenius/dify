@@ -86,7 +86,7 @@ class AwsS3Storage(BaseStorage):
         try:
             self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data, IfNoneMatch="*")
         except ClientError as error:
-            if error.response.get("Error", {}).get("Code") == "PreconditionFailed":
+            if error.response.get("Error", {}).get("Code") in {"PreconditionFailed", "ConditionalRequestConflict"}:
                 return False
             raise OSError("S3 atomic creation failed") from None
         except BotoCoreError:

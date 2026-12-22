@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from itertools import starmap
 from typing import override
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
@@ -184,7 +185,7 @@ class EnterpriseAppRepository(EnterpriseAppStore):
         with self._session_factory() as session:
             owned = session.scalar(sa.select(App.id).where(App.id == app_id, App.tenant_id == tenant_id))
             if owned is None:
-                raise ValueError("app not found in tenant")
+                raise LookupError("app not found in tenant")
             rows = session.execute(
                 sa.select(AppTrigger.node_id, AppTrigger.trigger_type, AppTrigger.status).where(
                     AppTrigger.tenant_id == tenant_id,
@@ -193,15 +194,28 @@ class EnterpriseAppRepository(EnterpriseAppStore):
                 )
             ).all()
             statuses = {(row.node_id, row.trigger_type): row.status for row in rows}
-            subscriptions = set(
-                session.execute(
-                    sa.select(TriggerSubscription.id, TriggerSubscription.provider_id).where(
-                        TriggerSubscription.tenant_id == tenant_id,
-                        TriggerSubscription.id.in_([node.subscription_id for node in nodes if node.subscription_id]),
+            valid_subscription_ids: list[str] = []
+            for node in nodes:
+                if node.subscription_id:
+                    try:
+                        UUID(node.subscription_id)
+                    except ValueError:
+                        pass
+                    else:
+                        valid_subscription_ids.append(node.subscription_id)
+            subscriptions: set[tuple[str, str]] = (
+                set(
+                    session.execute(
+                        sa.select(TriggerSubscription.id, TriggerSubscription.provider_id).where(
+                            TriggerSubscription.tenant_id == tenant_id,
+                            TriggerSubscription.id.in_(valid_subscription_ids),
+                        )
                     )
+                    .tuples()
+                    .all()
                 )
-                .tuples()
-                .all()
+                if valid_subscription_ids
+                else set()
             )
             return {
                 node.node_id: NativeTriggerState(
