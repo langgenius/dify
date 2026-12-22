@@ -100,7 +100,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           placeholder="Search components, guides and props"
           spellCheck={false}
           enterKeyHint="go"
-          className="h-full p-0 text-base text-text-primary"
+          className="h-full p-0 text-base"
           onKeyDown={(event) => {
             const item = highlightedRef.current
             if (event.key !== 'Enter' || isComposing(event)) return
@@ -146,10 +146,10 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
             </p>
           </StateMessage>
         )}
-        <AutocompleteList className="max-h-none scroll-py-0 overflow-visible px-2 pt-0 pb-2 empty:hidden">
+        <AutocompleteList className="max-h-none overflow-visible px-2 pt-0 pb-2 empty:hidden">
           {(group: SearchResultGroup) => (
             <AutocompleteGroup key={group.id} items={group.items} className="pt-2">
-              <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5 pb-1.5 normal-case">
+              <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5">
                 <span className="truncate">{group.label}</span>
                 {group.meta !== '' && (
                   <span className="shrink-0 text-text-quaternary">{group.meta}</span>

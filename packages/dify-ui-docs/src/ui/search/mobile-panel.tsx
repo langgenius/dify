@@ -109,10 +109,10 @@ function MobileNavPanel({
           aria-hidden="true"
           className="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-state-base-handle [@media(max-height:27rem)]:mb-1.5"
         />
-        <AutocompleteInputGroup className="h-11 gap-2.5 rounded-xl border-0 ps-3.5 pe-1.5 transition-[background-color] duration-150 ease-out hover:bg-components-input-bg-normal [@media(max-height:27rem)]:h-10">
+        <AutocompleteInputGroup size="lg" onMouseDown={(event) => event.preventBaseUIHandler()}>
           <span
             aria-hidden="true"
-            className="i-ri-search-line size-4.5 shrink-0 text-text-tertiary"
+            className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
           />
           <AutocompleteInput
             ref={inputRef}
@@ -128,7 +128,7 @@ function MobileNavPanel({
               prefetchSearchIndex()
               onExpand()
             }}
-            className="h-full p-0 text-base select-text"
+            className="text-base select-text"
             onKeyDown={(event) => {
               if (event.key === 'Escape' && isComposing(event)) {
                 event.stopPropagation()
@@ -143,17 +143,7 @@ function MobileNavPanel({
               else onSearchNavigate(item.url)
             }}
           />
-          {query !== '' && (
-            <AutocompleteClear
-              aria-label="Clear search"
-              className={cn(
-                'relative size-8 rounded-lg text-text-quaternary transition-[transform,background-color,color] duration-100 ease-out [-webkit-tap-highlight-color:transparent] after:absolute after:-inset-1.5 active:scale-95 active:bg-state-base-active motion-reduce:transition-none motion-reduce:active:scale-100',
-                'hover:text-text-tertiary focus-visible:bg-transparent focus-visible:text-text-quaternary',
-              )}
-            >
-              <span aria-hidden="true" className="i-ri-close-circle-fill size-4.5" />
-            </AutocompleteClear>
-          )}
+          <AutocompleteClear aria-label="Clear search" />
         </AutocompleteInputGroup>
       </div>
 
@@ -222,14 +212,14 @@ function MobileNavPanel({
                       </button>
                     </StateMessage>
                   )}
-                  <AutocompleteList className="max-h-none scroll-py-0 overflow-visible px-2 pt-0 pb-2 empty:hidden">
+                  <AutocompleteList className="max-h-none overflow-visible px-2 pt-0 pb-2 empty:hidden">
                     {(group: SearchResultGroup) => (
                       <AutocompleteGroup
                         key={group.id}
                         items={group.items}
                         className="pt-2 first:pt-1"
                       >
-                        <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5 px-3 pb-1.5 normal-case">
+                        <AutocompleteGroupLabel className="flex min-w-0 items-baseline gap-1.5">
                           <span className="truncate">{group.label}</span>
                           {group.meta !== '' && (
                             <span className="shrink-0 text-text-quaternary">{group.meta}</span>

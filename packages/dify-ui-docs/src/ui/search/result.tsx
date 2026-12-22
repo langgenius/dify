@@ -36,11 +36,9 @@ function SearchResultItem({ item, query, variant = 'desktop', onNavigate }: Sear
         />
       }
       className={cn(
-        'group/item scroll-my-2 gap-3 data-highlighted:active:bg-state-base-active',
+        'group/item scroll-my-2 gap-3',
         'forced-colors:data-highlighted:outline-2 forced-colors:data-highlighted:-outline-offset-2 forced-colors:data-highlighted:outline-[Highlight] forced-colors:data-highlighted:outline-solid',
-        mobile
-          ? 'min-h-11 touch-manipulation rounded-xl px-3 py-2 [-webkit-tap-highlight-color:transparent] active:bg-state-base-active'
-          : 'min-h-10',
+        mobile ? 'min-h-11' : 'min-h-10',
       )}
     >
       <span
