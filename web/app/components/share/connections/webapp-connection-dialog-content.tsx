@@ -1,23 +1,17 @@
 'use client'
 
 import type { ComponentProps } from 'react'
-import ConfigureConnectionsDialog from './configure-connections-dialog'
-import { useOptionalWebAppConnections } from './use-connections'
+import { ConfigureConnectionsDialogContent } from './configure-connections-dialog-content'
+import { useWebAppConnections } from './use-connections'
 
-export default function WebAppConnectionDialog({
-  handle,
+export function WebAppConnectionDialogContent({
   finalFocus,
   isResponding = false,
-}: Pick<
-  ComponentProps<typeof ConfigureConnectionsDialog>,
-  'handle' | 'isResponding' | 'finalFocus'
->) {
-  const state = useOptionalWebAppConnections()
-  if (!state || state.status === 'inactive' || state.status === 'sign-in-required') return null
+}: Pick<ComponentProps<typeof ConfigureConnectionsDialogContent>, 'isResponding' | 'finalFocus'>) {
+  const state = useWebAppConnections()
 
   return (
-    <ConfigureConnectionsDialog
-      handle={handle}
+    <ConfigureConnectionsDialogContent
       finalFocus={finalFocus}
       services={state.services}
       onConnect={state.onConnect}

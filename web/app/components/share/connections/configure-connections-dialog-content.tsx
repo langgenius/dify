@@ -1,10 +1,9 @@
 'use client'
 
-import type { DialogContentProps, DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import type { ConnectionLoadStateProps } from './connection-load-state'
 import {
-  Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
@@ -27,7 +26,6 @@ type Props = Omit<
   | 'className'
   | 'showMissingConnectionWarning'
 > & {
-  handle: DialogHandle<unknown>
   finalFocus?: DialogContentProps['finalFocus']
   isResponding?: boolean
   disabled?: boolean
@@ -38,8 +36,7 @@ type ApiKeyEditor = {
   serviceId: string
 } & ({ mode: 'add' } | { mode: 'replace'; connectionId: string; name: string })
 
-export default function ConfigureConnectionsDialog({
-  handle,
+export function ConfigureConnectionsDialogContent({
   finalFocus,
   services,
   onConnect,
@@ -53,7 +50,6 @@ export default function ConfigureConnectionsDialog({
   loadState,
 }: Props) {
   const { t } = useTranslation(['share', 'common'])
-  const [open, setOpen] = useState(false)
   const [apiKeyEditor, setApiKeyEditor] = useState<ApiKeyEditor | null>(null)
   const [apiKeyEditorOpen, setApiKeyEditorOpen] = useState(false)
   const configurationTitleRef = useRef<HTMLHeadingElement>(null)
@@ -84,17 +80,7 @@ export default function ConfigureConnectionsDialog({
   }
 
   return (
-    <Dialog
-      handle={handle}
-      open={open}
-      onOpenChange={setOpen}
-      onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) {
-          setApiKeyEditor(null)
-          setApiKeyEditorOpen(false)
-        }
-      }}
-    >
+    <>
       <DialogContent className="w-160" finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle tabIndex={-1} ref={configurationTitleRef}>
@@ -148,6 +134,6 @@ export default function ConfigureConnectionsDialog({
           disabled={actionsDisabled || (apiKeyEditor.mode === 'replace' && !onReplace)}
         />
       )}
-    </Dialog>
+    </>
   )
 }
