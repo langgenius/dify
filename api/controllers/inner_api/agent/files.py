@@ -24,7 +24,6 @@ from core.tools.signature import bind_file_uri
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
-from models.enums import InvokeFrom
 from services.errors.agent_inner import (
     AgentFileDownloadUnavailableError,
     AgentFileTenantNotFoundError,
@@ -45,7 +44,17 @@ class AgentFileDownloadRequestPayload(BaseModel):
     tenant_id: str
     user_id: str
     user_from: Literal["account", "end-user"]
-    invoke_from: InvokeFrom
+    invoke_from: Literal[
+        "service-api",
+        "openapi",
+        "web-app",
+        "trigger",
+        "explore",
+        "debugger",
+        "published",
+        "validation",
+        "mcp",
+    ]
     file: RequestDownloadFileMapping
     for_frontend: bool = True
 

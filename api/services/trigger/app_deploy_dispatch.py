@@ -9,9 +9,10 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
-from extensions.ext_application_services import application_services
 from services.enterprise.base import EnterpriseRequest
 from services.errors.enterprise import EnterpriseServiceError
+from services.trigger.event_service import TriggerEventService
+from services.trigger.subscription_query_service import TriggerSubscriptionQueryService
 from services.workflow.entities import PluginTriggerDispatchData
 
 
@@ -47,7 +48,13 @@ def enterprise_request(endpoint: str, payload: dict[str, Any]) -> Any:
         raise
 
 
-def invoke_target(dispatch: PluginTriggerDispatchData, target: PluginTarget) -> dict[str, Any]:
+def invoke_target(
+    dispatch: PluginTriggerDispatchData,
+    target: PluginTarget,
+    *,
+    subscriptions: TriggerSubscriptionQueryService,
+    events: TriggerEventService,
+) -> dict[str, Any]:
     """Invoke admitted raw DSL node data using a tenant-scoped subscription.
 
     Accept the original node.data object, including unknown DSL fields, directly.
@@ -62,13 +69,10 @@ def invoke_target(dispatch: PluginTriggerDispatchData, target: PluginTarget) -> 
         or node.event_name not in dispatch.events
     ):
         raise ValueError("Target does not match plugin dispatch")
-    triggers = application_services().triggers
-    subscription = triggers.subscriptions.get_for_execution(
+    subscription = subscriptions.get_for_execution(
         tenant_id=dispatch.tenant_id, subscription_id=dispatch.subscription_id
     )
     if subscription is None or subscription.provider_id != dispatch.provider_id:
         raise ValueError("Subscription not found")
-    prepared = triggers.events.prepare(
-        subscription=subscription, event_name=node.event_name, request_id=dispatch.request_id
-    )
-    return triggers.events.invoke(event=prepared, user_id=subscription.user_id, node_data=node).model_dump(mode="json")
+    prepared = events.prepare(subscription=subscription, event_name=node.event_name, request_id=dispatch.request_id)
+    return events.invoke(event=prepared, user_id=subscription.user_id, node_data=node).model_dump(mode="json")

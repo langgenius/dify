@@ -7,6 +7,7 @@ import httpx
 from celery import shared_task
 from kombu.exceptions import OperationalError
 
+from extensions.ext_application_services import application_services
 from services.errors.enterprise import EnterpriseServiceError
 from services.trigger.app_deploy_dispatch import (
     PluginTarget,
@@ -60,7 +61,8 @@ def invoke_deployed_trigger(payload: dict[str, Any], target_payload: dict[str, A
     target = PluginTarget.model_validate(target_payload)
     result = dispatch.model_dump(mode="json") | target.model_dump(exclude={"node"})
     try:
-        result.update(invoke_target(dispatch, target))
+        triggers = application_services().triggers
+        result.update(invoke_target(dispatch, target, subscriptions=triggers.subscriptions, events=triggers.events))
     except Exception as exc:
         logger.exception(
             "Deployed plugin trigger failed: trigger=%s revision=%s", target.trigger_id, target.revision_id
