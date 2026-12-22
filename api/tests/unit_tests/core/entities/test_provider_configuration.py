@@ -1148,6 +1148,8 @@ class TestEntitiesProviderConfigurationCases:
         credential_id = credential.id
 
         with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            with pytest.raises(ValueError, match="Provider record not found"):
+                configuration.switch_active_provider_credential(credential_id)
             configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
             configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
 
@@ -1169,6 +1171,8 @@ class TestEntitiesProviderConfigurationCases:
         credential_id = _model_credential(sqlite_provider_session, name="Assigned").id
 
         with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            with pytest.raises(ValueError, match="custom model record not found"):
+                configuration.switch_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
             configuration.switch_custom_model_credential(
                 ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
             )
