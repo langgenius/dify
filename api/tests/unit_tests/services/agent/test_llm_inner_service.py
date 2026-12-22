@@ -17,12 +17,12 @@ from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_entities import (
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     SystemConfiguration,
 )
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
+from enums.provider import ProviderQuotaType
 from extensions.application_services.agent import build_agent_llm_inner_service
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage

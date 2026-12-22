@@ -13,7 +13,6 @@ from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.entities.provider_entities import (
     CustomConfiguration,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     SystemConfiguration,
@@ -34,6 +33,7 @@ from core.plugin.entities.request import (
 )
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, UserPromptMessage

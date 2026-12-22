@@ -16,12 +16,12 @@ from tenacity import retry, retry_if_exception, stop_after_attempt, wait_fixed
 from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
-from core.entities.provider_entities import ProviderQuotaType
 from enums import (
     CloudPlan,
     DeploymentEdition,
 )
 from enums.creator import CreatorUserRole
+from enums.provider import ProviderQuotaType
 from events.tenant_event import tenant_was_created
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import RateLimiter, TokenManager
