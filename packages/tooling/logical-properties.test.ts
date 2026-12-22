@@ -91,6 +91,7 @@ it('checks prefixed class name variables and props but leaves React Flow handles
   try {
     for (const source of [
       "const rowClassName = 'pl-2'",
+      "const rowClassName = { compact: 'pl-2' }",
       '<Row labelClassName="pl-2" />',
       "<Row labelClassName={compact ? 'pl-2' : 'ps-3'} />",
     ]) {

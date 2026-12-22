@@ -97,7 +97,11 @@ export const lintConfig = {
       // places node handles by physical side in both directions.
       selectors: {
         extends: [
-          { kind: 'variable', name: '^\\w+ClassNames?$', match: [{ type: 'strings' }] },
+          {
+            kind: 'variable',
+            name: '^\\w+ClassNames?$',
+            match: [{ type: 'strings' }, { type: 'objectValues' }],
+          },
           { kind: 'attribute', name: '^(?!handleClassName$)\\w+ClassNames?$' },
           {
             kind: 'attribute',

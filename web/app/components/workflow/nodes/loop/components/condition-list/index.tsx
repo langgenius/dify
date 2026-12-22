@@ -70,7 +70,7 @@ const ConditionList = ({
   const conditionItemClassName = useMemo(() => {
     if (!isSubVariable) return ''
     if (conditions.length < 2) return ''
-    return logicalOperator === LogicalOperator.and ? 'pl-[51px]' : 'pl-[42px]'
+    return logicalOperator === LogicalOperator.and ? 'ps-[51px]' : 'ps-[42px]'
   }, [conditions.length, isSubVariable, logicalOperator])
 
   return (
