@@ -13,7 +13,6 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Engine
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
-from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
@@ -192,7 +191,6 @@ def test_is_global_timeout_uses_created_at() -> None:
     assert task_module._is_global_timeout(form, 60, now=now) is False
 
     assert task_module._is_global_timeout(form, 0, now=now) is False
-
 
 
 def test_pause_reason_form_joins_cast_form_id_for_postgresql(
