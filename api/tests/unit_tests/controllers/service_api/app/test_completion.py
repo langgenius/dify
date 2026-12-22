@@ -13,8 +13,7 @@ Focus on:
 
 import sys
 import uuid
-from collections.abc import Iterator
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from functools import wraps
 from inspect import unwrap
