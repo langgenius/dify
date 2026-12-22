@@ -67,6 +67,7 @@ from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.statistics_service import AgentStatisticsService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
@@ -379,10 +380,10 @@ def build_agent_invite_options_service(
 
 def build_agent_observability(
     *, database_client: sessionmaker[Session]
-) -> tuple[AgentObservability, AgentLogCommandService]:
-    """Wire separate Agent log queries and commands using the supplied session factory."""
+) -> tuple[AgentObservability, AgentLogCommandService, AgentStatisticsService]:
+    """Share the workspace-scoped repository across log queries, read receipts and statistics."""
     repository = SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
-    return repository, AgentLogCommandService(store=repository)
+    return repository, AgentLogCommandService(store=repository), AgentStatisticsService(store=repository)
 
 
 def build_agent_difyctl_pat_service(

@@ -2797,15 +2797,17 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:agent-observability-query-boundary]
-name = Agent observability contracts and log commands are framework and persistence neutral
+name = Agent observability contracts, log commands and statistics are framework and persistence neutral
 type = forbidden
 source_modules =
     services.agent.observability_contracts
     services.agent.log_command_service
+    services.agent.statistics_service
 forbidden_modules =
     configs
     controllers
     extensions
+    fields
     flask
     models
     repositories
@@ -2819,6 +2821,7 @@ type = forbidden
 source_modules =
     repositories.agent.agent_observability_repository
 forbidden_modules =
+    fields
     services.agent
 allow_indirect_imports = True
 ignore_imports =
