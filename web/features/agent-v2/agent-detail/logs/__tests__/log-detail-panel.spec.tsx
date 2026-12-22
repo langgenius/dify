@@ -218,4 +218,11 @@ describe('AgentLogDetailPanel', () => {
     ).not.toBeInTheDocument()
     expect(mocks.feedbackMutationFn).not.toHaveBeenCalled()
   })
+
+  it('does not render the question edit button in read-only log details', async () => {
+    renderPanel(webappLog, webappMessages)
+
+    expect(await screen.findByText('Question')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  })
 })

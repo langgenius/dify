@@ -30,6 +30,7 @@ from services.knowledge_agent.errors import (
     InvalidTokenExpiryError,
     InvalidTokenNameError,
     KnowledgeAgentError,
+    KnowledgeBasesBlockedError,
 )
 from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS
 from tests.helpers.unit.knowledge_agent import (
@@ -293,3 +294,40 @@ def test_the_bases_of_a_connection_are_narrowed_before_anything_is_looked_up(wor
     world.spaces.readable_ids.update({"kb-handbook", "kb-finance"})
     world.spaces.blocked_ids.add("kb-finance")
     assert world.policy.knowledge_bases_for(principal) == {"kb-handbook"}
+
+
+# -- An agent signed in as the member, with no connection of its own ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("workspace_on", "knowledge_base", "refusal"),
+    [
+        (True, "kb-handbook", None),
+        (True, "kb-board", KnowledgeBasesBlockedError),
+        (False, "kb-handbook", AgentAccessDisabledError),
+        # Not refused as blocked: that would tell the member a base they cannot see exists.
+        (True, "kb-hidden-and-blocked", None),
+        (True, "kb-unknown", None),
+    ],
+)
+def test_a_signed_in_agent_follows_the_workspace_and_knowledge_base_switches(
+    world: World, workspace_on: bool, knowledge_base: str, refusal: type[KnowledgeAgentError] | None
+) -> None:
+    world.spaces.blocked_ids.add("kb-hidden-and-blocked")
+    world.agent_connections.update_workspace_settings(console(world, world.admin), enabled=workspace_on)
+
+    def ask() -> None:
+        world.policy.require_open_to_agents(
+            tenant_id=world.tenant, account_id=world.member, control_space_id=knowledge_base
+        )
+
+    if refusal is None:
+        ask()
+        return
+    with pytest.raises(refusal):
+        ask()
+
+
+def test_the_deployment_switch_only_covers_connections_not_a_signed_in_agent(world: World) -> None:
+    world.deployment.on = False
+    world.policy.require_open_to_agents(tenant_id=world.tenant, account_id=world.member, control_space_id="kb-handbook")

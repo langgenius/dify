@@ -8,16 +8,6 @@ import type {
   WorkflowToolProviderResponse,
 } from '../types'
 import type { WorkflowToolDrawerPayload } from '@/app/components/tools/workflow-tool'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -120,7 +110,6 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
     CustomCollectionBackend | WorkflowToolProviderResponse | null
   >(null)
   const [isShowEditCollectionToolModal, setIsShowEditCustomCollectionModal] = useState(false)
-  const [showConfirmDelete, setShowConfirmDelete] = useState(false)
 
   const getCustomProvider = useCallback(
     (isActive: () => boolean = () => true): Promise<boolean> => {
@@ -244,32 +233,6 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
       if (reloaded) setReadyProviderKey(reloadKey)
       setSettledKey(reloadKey)
     }
-  }
-  const { mutate: removeCustomTool, isPending: isDeletingCustomTool } = useMutation(
-    consoleQuery.workspaces.current.toolProvider.api.delete.post.mutationOptions({
-      onSuccess: () => {
-        setIsShowEditCustomCollectionModal(false)
-        setShowConfirmDelete(false)
-        onRefreshData()
-      },
-    }),
-  )
-  const { mutate: removeWorkflowTool, isPending: isDeletingWorkflowTool } = useMutation(
-    consoleQuery.workspaces.current.toolProvider.workflow.delete.post.mutationOptions({
-      onSuccess: () => {
-        setWorkflowToolDrawerOpen(false)
-        setShowConfirmDelete(false)
-        onRefreshData()
-      },
-    }),
-  )
-  const isDeleting = isDeletingCustomTool || isDeletingWorkflowTool
-  const handleConfirmDelete = () => {
-    if (!canManageTools || isDeleting) return
-    if (collection.type === CollectionType.custom)
-      removeCustomTool({ body: { provider: collection.name } })
-    else if (collection.type === CollectionType.workflow)
-      removeWorkflowTool({ body: { workflow_tool_id: collection.id } })
   }
 
   // ToolList
@@ -551,7 +514,10 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
           payload={customCollection}
           onHide={() => setIsShowEditCustomCollectionModal(false)}
           onEdit={doUpdateCustomToolCollection}
-          onRemove={() => setShowConfirmDelete(true)}
+          onRemoved={() => {
+            setIsShowEditCustomCollectionModal(false)
+            onRefreshData()
+          }}
         />
       )}
       {canManageTools && (
@@ -559,39 +525,13 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
           open={workflowToolDrawerOpen}
           payload={customCollection as unknown as WorkflowToolDrawerPayload}
           onHide={() => setWorkflowToolDrawerOpen(false)}
-          onRemove={() => setShowConfirmDelete(true)}
+          onRemoved={() => {
+            setWorkflowToolDrawerOpen(false)
+            onRefreshData()
+          }}
           onSave={updateWorkflowToolProvider}
         />
       )}
-      <AlertDialog
-        open={showConfirmDelete}
-        onOpenChange={(open, eventDetails) => {
-          if (!open && isDeleting) {
-            eventDetails.cancel()
-            return
-          }
-          if (!open) setShowConfirmDelete(false)
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['createTool.deleteToolConfirmTitle'], { ns: 'tools' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['createTool.deleteToolConfirmContent'], { ns: 'tools' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={isDeleting}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={isDeleting} onClick={handleConfirmDelete}>
-              {t(($) => $['operation.confirm'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   )
 }

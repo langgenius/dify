@@ -126,7 +126,7 @@ class KnowledgeAgentTokensApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Personal token created", console_ns.models[KnowledgeAgentTokenCreatedResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(require_browser_session=True)
     @knowledge_fs_enabled
     def post(self, request_context: RequestContext):
         """Create a personal token for chosen knowledge bases; the token is shown once."""

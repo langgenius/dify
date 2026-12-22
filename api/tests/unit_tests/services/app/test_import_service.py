@@ -24,14 +24,16 @@ class _Imports:
     def import_dsl(
         self, context: RequestContext, params: AppImportParams, *, preserve_agent_bindings: bool = False
     ) -> Import:
+        del context, preserve_agent_bindings
         assert self.told == [], "the pages are told after the save"
         return Import(id="import-1", status=self.status, app_id=params.app_id)
 
     def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
+        del context
         return Import(id=import_id, status=ImportStatus.COMPLETED, app_id="app-2")
 
     def check_dependencies(self, context: RequestContext, app_id: str) -> CheckDependenciesResult:
-        raise AssertionError(app_id)
+        raise AssertionError(context, app_id)
 
     def draft_imported(self, app_id: str) -> None:
         self.told.append(app_id)

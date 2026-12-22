@@ -115,7 +115,9 @@ redeemed twice, a revoked record is written to again, a per-tenant limit is exce
 `api/tests/unit_tests/repositories/oauth/test_access_token_repository.py` ›
 `test_a_stale_expiry_never_retires_the_token_a_refresh_just_rotated_in`;
 `api/tests/unit_tests/repositories/oauth/test_grant_repository.py` ›
-`test_every_write_of_a_grant_takes_the_grant_row_first`; CI workflow
+`test_every_write_of_a_grant_takes_the_grant_row_first`;
+`api/tests/unit_tests/services/workspace/test_provisioning_service.py` ›
+`test_provisioning_reserves_requested_workspace_id_before_preparation`; CI workflow
 `.github/workflows/mysql-transaction-tests.yml`.
 
 ### DIFY-DATA-06 — Serialise first-time creation of shared state, and tell the loser to retry

@@ -19,12 +19,15 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDetail } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createDeferred } from '@/test/deferred'
+import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { renderWorkflowEditor } from '@/test/workflow-editor'
 import WorkflowPanel from '../workflow-panel'
 
 const api = vi.hoisted(() => ({
+  exportDSL: vi.fn<typeof consoleClient.apps.byAppId.export.get>(),
   externalTrace: vi.fn<typeof consoleClient.apps.byAppId.traceRuns.bySourceKind.bySourceId.get>(),
   run: vi.fn<typeof fetchRunDetail>(),
   tracing: vi.fn<typeof fetchTracingList>(),
@@ -65,6 +68,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.export.get': api.exportDSL,
       'apps.byAppId.workflows.get': api.history,
       'apps.byAppId.workflows.byWorkflowId.patch': api.update,
       'apps.byAppId.workflows.byWorkflowId.delete': api.remove,
@@ -167,6 +171,7 @@ function setup(
 }
 let originalUrl: string
 beforeEach(() => {
+  api.exportDSL.mockReset().mockResolvedValue({ data: 'kind: app' })
   api.externalTrace.mockReset().mockResolvedValue({
     status: 'accepted',
     source_kind: 'workflow',
@@ -289,6 +294,31 @@ it('edits and deletes an older version through this app’s real history actions
     }),
   )
   await waitFor(() => expect(screen.queryByText('Renamed release')).not.toBeInTheDocument())
+})
+
+it('exports a specific workflow version and ignores concurrent export clicks', async () => {
+  const downloads = captureDownloads()
+  const pendingExport = createDeferred<{ data: string }>()
+  api.exportDSL.mockReturnValueOnce(pendingExport.promise)
+  const { user } = setup({ showWorkflowVersionHistoryPanel: true }, 'workflow', {
+    appDetail: { name: 'My App' },
+  })
+  await screen.findByText('First release')
+  await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  await waitFor(() =>
+    expect(api.exportDSL).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: 'app-123' },
+      query: { include_secret: false, workflow_id: 'release-1' },
+    }),
+  )
+  await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
+  expect(api.exportDSL).toHaveBeenCalledTimes(1)
+  await act(async () => pendingExport.resolve({ data: 'kind: app' }))
+  await waitFor(() => expect(downloads).toHaveLength(1))
+  expect(downloads[0]!.filename).toBe('My App.yml')
+  expect(await downloads[0]!.blob.text()).toBe('kind: app')
 })
 
 it('reopens a closed message log on its default detail tab', async () => {

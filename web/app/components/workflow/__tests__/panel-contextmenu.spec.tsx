@@ -19,11 +19,18 @@ const copied = createNode({
   data: { ...codeDefault.defaultValue, type: BlockEnum.Code, title: 'Copied code' },
 })
 
-function setup(options: Parameters<typeof renderWorkflowEditor>[1] = {}) {
+function setup(
+  options: Parameters<typeof renderWorkflowEditor>[1] & {
+    includeExportHandler?: boolean
+    includeImportHandler?: boolean
+  } = {},
+) {
+  const { includeExportHandler = true, includeImportHandler = true, ...renderOptions } = options
   const user = userEvent.setup()
   const run = vi.fn()
   const preview = vi.fn()
-  const exportDSL = vi.fn(async () => {})
+  const exportDSL = vi.fn()
+  const importDSL = vi.fn()
   let flow: ReturnType<typeof useStoreApi>
   function Menu() {
     flow = useStoreApi()
@@ -41,7 +48,11 @@ function setup(options: Parameters<typeof renderWorkflowEditor>[1] = {}) {
     }, [catalog, hooksStore])
     return (
       <ContextMenu open={open} onOpenChange={setOpen}>
-        <PanelContextmenu onClose={() => setOpen(false)} />
+        <PanelContextmenu
+          onClose={() => setOpen(false)}
+          onExportDSL={includeExportHandler ? exportDSL : undefined}
+          onImportDSL={includeImportHandler ? importDSL : undefined}
+        />
       </ContextMenu>
     )
   }
@@ -49,14 +60,13 @@ function setup(options: Parameters<typeof renderWorkflowEditor>[1] = {}) {
     nodes: [],
     edges: [],
     historyStore: { nodes: [], edges: [] },
-    ...options,
-    initialStoreState: { contextMenuTarget: { type: 'panel' }, ...options.initialStoreState },
+    ...renderOptions,
+    initialStoreState: { contextMenuTarget: { type: 'panel' }, ...renderOptions.initialStoreState },
     hooksStoreProps: {
-      // Execution and DSL export are supplied by the owning app or snippet editor.
+      // Execution is supplied by the owning app or snippet editor.
       handleStartWorkflowRun: run,
       handleWorkflowStartRunInChatflow: preview,
-      exportCheck: exportDSL,
-      ...options.hooksStoreProps,
+      ...renderOptions.hooksStoreProps,
     },
   })
   return {
@@ -65,6 +75,7 @@ function setup(options: Parameters<typeof renderWorkflowEditor>[1] = {}) {
     run,
     preview,
     exportDSL,
+    importDSL,
     nodes: () => flow.getState().getNodes(),
   }
 }
@@ -132,15 +143,18 @@ it('dispatches export to the owning editor', async () => {
   expect(exportDSL).toHaveBeenCalledOnce()
 })
 
-it('opens app import but omits that action for snippets', async () => {
-  const { user, store, unmount } = setup()
+it('omits export when the owning editor does not provide an export handler', async () => {
+  setup({ includeExportHandler: false })
+  await screen.findByRole('menu')
+  expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
+})
+
+it('dispatches import to the owning editor and omits it when no handler is provided', async () => {
+  const { user, importDSL, unmount } = setup()
   await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
-  expect(store.getState().showImportDSLModal).toBe(true)
+  expect(importDSL).toHaveBeenCalledOnce()
   unmount()
-  setup({
-    resource: { kind: 'snippet', snippetId: 'snippet-1' },
-    hooksStoreProps: { fileSettings: {} },
-  })
+  setup({ includeImportHandler: false })
   expect(await screen.findByRole('menuitem', { name: 'app.exportApp' })).toBeVisible()
   expect(screen.queryByRole('menuitem', { name: 'app.importApp' })).not.toBeInTheDocument()
 })

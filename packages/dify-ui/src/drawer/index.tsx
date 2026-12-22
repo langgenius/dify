@@ -4,7 +4,11 @@ import { Drawer as BaseDrawer } from '@base-ui/react/drawer'
 import { cn } from '../cn'
 import { focusRingClassName } from '../internal/focus'
 import { backdropPositionClassName } from '../internal/overlay'
-import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
+import {
+  OverlayModalityProvider,
+  SharedBackdropProvider,
+  useOverlayModality,
+} from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const DrawerProvider = BaseDrawer.Provider
@@ -69,11 +73,11 @@ type DrawerVirtualKeyboardProviderProps = BaseDrawer.VirtualKeyboardProvider.Pro
 type DrawerBackdropProps = BaseDrawer.Backdrop.Props
 
 function DrawerBackdrop({ className, forceRender, ...props }: DrawerBackdropProps) {
-  const { modal, nestedInNonModal } = useOverlayModality()
+  const { needsBackdrop } = useOverlayModality()
 
   return (
     <BaseDrawer.Backdrop
-      forceRender={forceRender ?? (modal && nestedInNonModal)}
+      forceRender={forceRender ?? needsBackdrop}
       className={(state) =>
         cn(
           backdropPositionClassName,
@@ -132,7 +136,7 @@ function DrawerPopup({ children, className, ...props }: DrawerPopupProps) {
       {...props}
     >
       <div className="relative flex min-h-0 flex-auto flex-col overflow-hidden rounded-[inherit]">
-        {children}
+        <SharedBackdropProvider>{children}</SharedBackdropProvider>
       </div>
     </BaseDrawer.Popup>
   )

@@ -3,6 +3,7 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxEmpty,
   ComboboxInput,
   ComboboxInputGroup,
@@ -13,6 +14,7 @@ import {
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
+  ComboboxTrigger,
   ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
@@ -57,7 +59,7 @@ export function ComboboxMultipleChipsDemo() {
         value={reviewers}
         onValueChange={setReviewers}
       >
-        <ComboboxInputGroup className="items-start py-1">
+        <ComboboxInputGroup>
           <ComboboxValue<Member, true>>
             {(selected) => {
               const selectedMembers = selected ?? []
@@ -71,15 +73,16 @@ export function ComboboxMultipleChipsDemo() {
                       key={member.value}
                       aria-description="Press Backspace or Delete to remove"
                     >
-                      <span className="max-w-32 truncate">{member.label}</span>
+                      <ComboboxChipText>{member.label}</ComboboxChipText>
                       <ComboboxChipRemove aria-label={`Remove ${member.label}`} />
                     </ComboboxChip>
                   ))}
-                  <ComboboxInput placeholder="e.g. Nora Park" className="min-w-24 py-0.5" />
+                  <ComboboxInput placeholder="e.g. Nora Park" />
                 </ComboboxChips>
               )
             }}
           </ComboboxValue>
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>
