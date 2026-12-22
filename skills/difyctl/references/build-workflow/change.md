@@ -36,7 +36,7 @@ Use this path when the app already exists. It reuses the four phases.
    ```
 
 4. If `difyctl/<app-slug>/` has no `spec.md`, the app was built elsewhere. Rebuild a baseline spec from the folder: the graph, the requirements you can infer, the inputs and outputs. The human confirms it.
-5. Run the draft once on an existing case before you edit, so you can tell an old fault from a new one. Report an old fault; don't fix it unasked. Where an Agent has no draft tests, run the live one.
+5. Run the draft once on an existing case before you edit, so you can tell an old fault from a new one. Skip it when you ran the cases on this same version in this session. Report an old fault; don't fix it unasked. Where an Agent has no draft tests, run the live one.
 6. Write the change as a "Change" section in the spec: new, changed and removed requirements and cases. Existing cases become regression cases.
 7. Plan only what changes, in slices as usual, and build as in [build.md](build.md).
 8. At the end, run every old case again, and prove that nothing else changed: export into a new `after/` and run `diff -r before after`. Don't compare with `app/`: an export writes out every default. Then hand over as usual.

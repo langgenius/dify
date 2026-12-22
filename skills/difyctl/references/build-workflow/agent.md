@@ -25,11 +25,11 @@ agent_packages:
     soul: { ... }
 ```
 
-- `package_ref` is the name under `agent_packages`, and the folder name under `agents/`. Never rename it.
+- `package_ref` is the name under `agent_packages`, and the folder name under `agents/`. Never rename it. A later export may write it in another form (`travel_desk` as `travel-desk`); your own folder stays right.
 - `agent_task` says what to do in this run. `soul.prompt.system_prompt` says who the Agent is.
 - In a run the Agent sees `{{#…#}}` as written, with the values listed beside the task. That is not a broken reference.
 - Later steps read its reply as `{{#writer.text#}}`.
-- A step with `binding_type: roster_agent` uses a standalone Agent. Leave the binding as it is, and change that Agent in its own folder.
+- A step with `binding_type: roster_agent` uses a standalone Agent. Leave the binding as it is, and change that Agent in its own folder. You can't make such a link: only a person can, on the canvas. When the human wants a step to use a standalone Agent, ask: either they link it, or the step gets its own copy (`inline_agent`), which must then be changed separately.
 
 ## Settings under `soul`
 

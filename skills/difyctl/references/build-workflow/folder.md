@@ -14,7 +14,7 @@ Only files that belong to the app go in this folder. Keep notes, plans and copie
 
 ## Rules for editing
 
-- **Write only what you decide.** A setting you leave out keeps its saved value, or gets the default on a new step. The server also adds positions, connection ids and default handles. It never moves a step it has placed. When new steps make the canvas hard to read, set `position: {}` on the steps after them, and they are placed again.
+- **Write only what you decide.** A setting you leave out keeps its saved value, or gets the default on a new step. The server also adds positions, connection ids and default handles. It never moves a step it has placed. When new steps make the canvas hard to read, set `position: {}` on the steps after them, and they are placed again. Take that line out after the import: while it is there, the step can show up in `changes`.
 - To empty a setting, write it empty (`[]`, `""`). Leaving it out does not clear it. A list you do write is the whole list: an entry missing from it is removed. So is `workflow.features`: edit it as exported, since a feature left out of it is switched off.
 - **Never change the id of an existing step.** The id is how the server finds the saved step with its account and history. A new step gets any unique id, such as `search_web`.
 - To remove a step, delete it and its connections. The same for an Agent: delete its settings and its files.
