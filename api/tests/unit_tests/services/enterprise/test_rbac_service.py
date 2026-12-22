@@ -1401,6 +1401,22 @@ class TestCreatorDatasetAccess:
         assert mock_send.call_count == (1 if failure_stage == "sync" else 2)
         assert "Failed to sync creator access" in caplog.text
 
+    @pytest.mark.parametrize("failure_stage", ["sync", "append"])
+    def test_strict_remote_failures_propagate(
+        self,
+        mock_send: MagicMock,
+        config_overrides: Callable[..., None],
+        failure_stage: str,
+    ) -> None:
+        config_overrides(RBAC_ENABLED=True)
+        error = RuntimeError("RBAC unavailable")
+        mock_send.side_effect = [error] if failure_stage == "sync" else [{"data": [self.binding()]}, error]
+
+        with pytest.raises(RuntimeError, match="RBAC unavailable"):
+            svc.sync_creator_access_policy_member_bindings("tenant-1", "creator-1", "dataset", "dataset-1")
+
+        assert mock_send.call_count == (1 if failure_stage == "sync" else 2)
+
     def test_only_matching_policies_are_appended_once(
         self, mock_send: MagicMock, config_overrides: Callable[..., None]
     ) -> None:
@@ -1441,4 +1457,25 @@ class TestCreatorAppAccess:
         assert mock_send.call_args.args == ("POST", "/rbac/apps/whitelist/members/batch")
         assert mock_send.call_args.kwargs["json"] == {
             "data": [{"app_id": "app-1", "account_ids": ["creator-1"], "policy_id": "creator-policy"}]
+        }
+
+
+class TestCreatorAgentAccess:
+    binding = staticmethod(TestCreatorDatasetAccess.binding)
+
+    def test_agent_creator_is_appended_with_returned_policy(
+        self, mock_send: MagicMock, config_overrides: Callable[..., None]
+    ) -> None:
+        config_overrides(RBAC_ENABLED=True)
+        mock_send.side_effect = [
+            {"data": [self.binding(resource_type="agent", resource_id="agent-1")]},
+            dict[str, str](),
+        ]
+        svc.try_sync_creator_access_policy_member_bindings(
+            "tenant-1", "creator-1", svc.RBACResourceType.AGENT, "agent-1"
+        )
+        assert mock_send.call_count == 2
+        assert mock_send.call_args.args == ("POST", "/rbac/agents/whitelist/members/batch")
+        assert mock_send.call_args.kwargs["json"] == {
+            "data": [{"agent_id": "agent-1", "account_ids": ["creator-1"], "policy_id": "creator-policy"}]
         }

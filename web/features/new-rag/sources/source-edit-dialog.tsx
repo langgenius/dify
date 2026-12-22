@@ -13,8 +13,8 @@ import type { SourceEditValues } from './source-list-model'
 import type { CrawlPreviewPage, Source, SourceSyncPolicy } from './source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -27,7 +27,7 @@ import isEqual from 'fast-deep-equal'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleClient, consoleQuery } from '@/service/console'
-import { getRequestErrorMessage } from '@/service/http-error'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ConnectedSourceEditForm } from './setup/connected-source-configuration'
 import { CrawlPreviewPageSelection } from './setup/crawl-selection'
 import { WebsiteDatasourceParameterForm } from './setup/datasource-parameter-form'
@@ -67,7 +67,7 @@ type ConnectedSourceDraft =
   | NewKnowledgeOnlineDriveSourceDraft
 
 function sourceWebsiteParameters(source: Source): DatasourceParameters {
-  const parameters = { ...(datasourceParameterRecord(source.metadata.parameters) ?? {}) }
+  const parameters = { ...datasourceParameterRecord(source.metadata.parameters) }
   if (parameters.url === undefined) {
     const normalizedUrl = normalizeWebsiteSourceUrl(source.uri)
     if (normalizedUrl) parameters.url = normalizedUrl.toString()
@@ -131,43 +131,39 @@ function connectedDraftFromSource(source: Source): ConnectedSourceDraft | undefi
   }
 }
 
-export function SourceEditDialog({
+export function SourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
-  open,
   pending,
   source,
 }: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
-  open: boolean
   pending: boolean
   source: Source
 }) {
   const connectedDraft = connectedDraftFromSource(source)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
-        <SourceEditDialogContent
-          connectedDraft={connectedDraft}
-          controlSpaceId={controlSpaceId}
-          onEdit={onEdit}
-          onOpenChange={onOpenChange}
-          pending={pending}
-          source={source}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
+      <SourceEditSession
+        connectedDraft={connectedDraft}
+        controlSpaceId={controlSpaceId}
+        onClose={onClose}
+        onEdit={onEdit}
+        pending={pending}
+        source={source}
+      />
+    </DialogContent>
   )
 }
 
-function SourceEditDialogContent(props: {
+function SourceEditSession(props: {
   connectedDraft?: ConnectedSourceDraft
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -180,31 +176,35 @@ function SourceEditDialogContent(props: {
 function ConnectedSourceEditDialogContent({
   controlSpaceId,
   initialDraft,
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
   controlSpaceId: string
   initialDraft: ConnectedSourceDraft
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
   const { t: tCommon } = useTranslation(['common'])
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
+  const describeRequestError = useRequestErrorDescriber()
   const datasourcePluginsQuery = useQuery(
     consoleQuery.rag.pipelines.datasourcePlugins.get.queryOptions({}),
   )
   const {
     data: connectionsData,
+    error: connectionsQueryError,
     fetchNextPage,
     hasNextPage,
     isError: connectionsError,
     isFetchNextPageError,
     isFetchingNextPage,
     isPending: connectionsPending,
+    isRefetching: connectionsRefetching,
+    refetch: refetchConnections,
   } = useInfiniteQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.get.infiniteOptions({
       // Failures, including a failed next page, are shown inline with a retry.
@@ -297,7 +297,7 @@ function ConnectedSourceEditDialogContent({
           : { items: submission.selection, kind: 'online_drive' },
       syncPolicy,
     })
-    if (accepted) onOpenChange(false)
+    if (accepted) onClose()
     return accepted
   }
 
@@ -327,15 +327,18 @@ function ConnectedSourceEditDialogContent({
           <div className="py-8">
             <p role="alert" className="system-sm-regular text-text-destructive">
               {datasourcePluginsQuery.isError || connectionsError
-                ? t(($) => $.providerLoadFailed)
+                ? describeRequestError(
+                    datasourcePluginsQuery.error ?? connectionsQueryError,
+                    t(($) => $.providerLoadFailed),
+                  )
                 : t(($) => $.providerUnavailable, { ns: 'knowledgeSources' })}
             </p>
-            {isFetchNextPageError && !connection && (
+            {connectionsError && !connection && (
               <Button
                 className="mt-3"
                 disabled={pending}
-                loading={isFetchingNextPage}
-                onClick={() => void fetchNextPage()}
+                loading={isFetchingNextPage || connectionsRefetching}
+                onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetchConnections())}
                 type="button"
               >
                 {tCommon(($) => $['operation.retry'])}
@@ -348,16 +351,16 @@ function ConnectedSourceEditDialogContent({
             initialDraft={initialDraft}
             previewBinding={previewBinding}
             providerOption={installedProviderOption}
-            onCancel={() => onOpenChange(false)}
+            onCancel={onClose}
             onSubmit={submitEdit}
           />
         )}
       </DialogBody>
       {(loading || unavailable) && (
         <DialogFooter>
-          <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+          <DialogClose render={<Button disabled={pending} type="button" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       )}
     </>
@@ -365,13 +368,13 @@ function ConnectedSourceEditDialogContent({
 }
 
 function BasicSourceEditDialogContent({
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -398,10 +401,10 @@ function BasicSourceEditDialogContent({
       await onEdit({
         expectedVersion: initialSource.version,
         name,
-        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours as number),
+        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
-      onOpenChange(false)
+      onClose()
   }
 
   return (
@@ -450,9 +453,9 @@ function BasicSourceEditDialogContent({
         />
       </DialogBody>
       <DialogFooter>
-        <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+        <DialogClose render={<Button disabled={pending} type="button" />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!nextName.trim() || !customIntervalValid}
           loading={pending}
@@ -475,19 +478,20 @@ function cancelPreviewJob(jobId: string | undefined) {
 
 function WebsiteSourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const [initialSource] = useState(source)
   const providerName = sourceProviderDetails(initialSource).name ?? ''
   const providerKey = metadataString(initialSource.metadata, 'providerKey')
@@ -502,10 +506,13 @@ function WebsiteSourceEditDialogContent({
   )
   const {
     data: connectionsData,
+    error: connectionsError,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
+    isRefetching: connectionsRefetching,
+    refetch: refetchConnections,
   } = useInfiniteQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceConnections.get.infiniteOptions({
       // Failures, including a failed next page, are shown inline with a retry.
@@ -536,7 +543,7 @@ function WebsiteSourceEditDialogContent({
   const [selectedPageIds, setSelectedPageIds] = useState<Set<string>>(() => new Set())
   const [previewing, setPreviewing] = useState(false)
   const [previewRequested, setPreviewRequested] = useState(false)
-  const [previewError, setPreviewError] = useState<{ message?: string } | false>(false)
+  const [previewError, setPreviewError] = useState<{ error?: unknown } | false>(false)
   const previewAttemptRef = useRef(0)
   const previewJobIdRef = useRef<string | undefined>(undefined)
   const providerOptions = useMemo(
@@ -691,8 +698,7 @@ function WebsiteSourceEditDialogContent({
         })),
       )
     } catch (error) {
-      if (previewAttemptRef.current === attempt)
-        setPreviewError({ message: getRequestErrorMessage(error) })
+      if (previewAttemptRef.current === attempt) setPreviewError({ error })
     } finally {
       if (previewAttemptRef.current === attempt) setPreviewing(false)
     }
@@ -721,10 +727,10 @@ function WebsiteSourceEditDialogContent({
               ...(normalizedUrl ? { uri: normalizedUrl.toString() } : {}),
             }
           : {}),
-        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours as number),
+        syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
-      onOpenChange(false)
+      onClose()
   }
 
   const sourceNameField = (
@@ -795,16 +801,19 @@ function WebsiteSourceEditDialogContent({
           ) : (
             <div>{sourceNameField}</div>
           )}
-          {initialSource.connectionId && !connection && isFetchNextPageError && (
+          {initialSource.connectionId && !connection && connectionsError && (
             <div className="mt-4">
               <p role="alert" className="system-sm-regular text-text-destructive">
-                {t(($) => $.providerLoadFailed)}
+                {describeRequestError(
+                  connectionsError,
+                  t(($) => $.providerLoadFailed),
+                )}
               </p>
               <Button
                 className="mt-3"
                 disabled={pending}
-                loading={isFetchingNextPage}
-                onClick={() => void fetchNextPage()}
+                loading={isFetchingNextPage || connectionsRefetching}
+                onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetchConnections())}
                 type="button"
               >
                 {tCommon(($) => $['operation.retry'])}
@@ -827,7 +836,10 @@ function WebsiteSourceEditDialogContent({
               )}
               {previewError && (
                 <p role="alert" className="mt-2 system-sm-regular text-text-destructive">
-                  {previewError.message ?? t(($) => $.providerLoadFailed)}
+                  {describeRequestError(
+                    previewError.error,
+                    t(($) => $.providerLoadFailed),
+                  )}
                 </p>
               )}
               {previewPages.length > 0 && (
@@ -868,9 +880,9 @@ function WebsiteSourceEditDialogContent({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+          <DialogClose render={<Button disabled={pending} type="button" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
           <Button
             disabled={
               !nextName.trim() ||

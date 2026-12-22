@@ -10,7 +10,7 @@ import type { TriggerNodeType } from '@/app/components/workflow/types'
 import type { StreamCallbacks, StreamRequest } from '@/service/event-stream'
 import { noop } from 'es-toolkit/function'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
-import { TriggerType } from '@/app/components/workflow/header/test-run-menu'
+import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { toFeaturesData, toGraphNodes } from '@/app/components/workflow/utils/published-workflow'
 import { toast } from '@/app/notifications'
@@ -77,7 +77,7 @@ const debugLabelMap: Record<DebuggableTriggerType, string> = {
   [TriggerType.Schedule]: 'Schedule',
 }
 
-const createRunningWorkflowState = () => {
+export const createRunningWorkflowState = () => {
   return {
     result: {
       status: WorkflowRunningStatus.Running,

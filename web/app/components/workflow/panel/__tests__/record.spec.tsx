@@ -2,9 +2,8 @@ import type { EventEmitterValue } from '@/context/event-emitter'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import { act, screen, waitFor } from '@testing-library/react'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { useReactFlow } from 'reactflow'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { getRunOwnerId } from '@/service/log'
 import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
@@ -95,8 +94,7 @@ describe('Record', () => {
 
       expect(screen.getByText(/^Test Run/)).toBeInTheDocument()
       const run = screen.getByTestId('run')
-      if (appId) expect(run).toHaveAttribute('data-app-id', appId)
-      else expect(run).not.toHaveAttribute('data-app-id')
+      expect(run.getAttribute('data-app-id')).toBe(appId ?? null)
       expect(run).toHaveAttribute('data-run-owner', owner)
       expect(run).toHaveAttribute('data-run-id', 'run-1')
     },

@@ -3,8 +3,8 @@
 Workspace Skills are reusable resources shared across Agents in a tenant. This
 service owns their metadata, editable draft files, immutable published versions,
 and direct Agent bindings. Publishing creates a new version hash code for audit.
-Bound Agents read workspace Skills through ``agent_skill_bindings`` at runtime;
-the Skill lifecycle must not mutate Agent ``config_skills`` snapshots or drafts.
+The selected Agent draft or snapshot determines workspace Skill membership.
+Skill publication updates content without changing the Agent's bindings.
 Draft binary files reference ToolFile records so upload, preview, publish, and
 Agent consumption all use the same storage model.
 """
@@ -77,7 +77,6 @@ from models.agent_config_entities import (
     AgentSoulModelConfig,
     AgentSoulModelSettings,
     AgentSoulPromptConfig,
-    validate_config_skill_name,
 )
 from models.agent_soul_state import agent_soul_has_model
 from models.enums import TagType
@@ -85,7 +84,6 @@ from models.model import App, Tag, TagBinding
 from models.provider_ids import ModelProviderID
 from models.skill import (
     AgentSkillBinding,
-    AgentSkillBindingSnapshot,
     Skill,
     SkillDraftFile,
     SkillFileKind,
@@ -95,9 +93,16 @@ from models.skill import (
     SkillVersionManifestFile,
 )
 from models.tools import ToolFile
-from repositories.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
-from services.agent.roster_service import AgentRosterService
-from services.file_service import FileService
+from repositories.agent.agent_runtime_app import create_hidden_backing_app
+from repositories.agent.agent_skill_bindings import (
+    copy_agent_bindings,
+    publish_agent_bindings,
+    read_workspace_skill_sources,
+)
+from repositories.tag_repository import replace_skill_tag_bindings
+from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
+from services.agent.workspace_skills import resolve_workspace_skills, validate_skill_name
+from services.file_upload_policy import is_file_size_within_limit
 
 logger = logging.getLogger(__name__)
 
@@ -554,20 +559,6 @@ class PublishedSkillArchive:
 
 
 @dataclass(frozen=True, slots=True)
-class RuntimeAgentSkillArchive:
-    skill_id: str
-    version_id: str
-    tool_file_id: str
-    storage_key: str
-    name: str
-    display_name: str
-    description: str
-    priority: int
-    size: int
-    hash: str
-
-
-@dataclass(frozen=True, slots=True)
 class _BinaryArchiveEntry:
     path: str
     payload: bytes
@@ -637,16 +628,6 @@ def _skill_too_large_error() -> SkillManagementServiceError:
         SkillServiceErrorCode.SKILL_TOO_LARGE,
         f"skill is over {_size_text(dify_config.SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES)} uncompressed",
     )
-
-
-def validate_skill_name(name: str) -> str:
-    """Validate the PRD Skill name using the existing config-skill name baseline."""
-    normalized = validate_config_skill_name(name)
-    if normalized.startswith("-") or normalized.endswith("-") or "--" in normalized:
-        raise ValueError("skill name must not start/end with '-' or contain consecutive '-'")
-    if "_" in normalized:
-        raise ValueError("skill name must use '-' instead of '_'")
-    return normalized
 
 
 def validate_skill_description(description: str) -> str:
@@ -772,7 +753,7 @@ class SkillManagementService:
     ) -> dict[str, Any]:
         """Store one draft file payload as a ToolFile for later ``upsert_tool_file`` operations."""
         extension = posixpath.splitext(filename)[1].lstrip(".").lower()
-        if not FileService.is_file_size_within_limit(extension=extension, file_size=len(content)):
+        if not is_file_size_within_limit(extension=extension, file_size=len(content)):
             raise SkillManagementServiceError(
                 "skill_assistant_attachment_too_large",
                 "Skill Builder attachment exceeds the configured file size limit",
@@ -1673,7 +1654,8 @@ class SkillManagementService:
                     session.commit()
                     return app, query
 
-            app = AgentRosterService(session).create_hidden_backing_app_for_workflow_agent(
+            app = create_hidden_backing_app(
+                session,
                 tenant_id=tenant_id,
                 account_id=user_id,
                 name="Skill Authoring Assistant",
@@ -2418,178 +2400,49 @@ class SkillManagementService:
         include_draft: bool = False,
         config_snapshot_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Return workspace Skills from the Agent draft or a published snapshot."""
-        return [
-            {
-                "id": item.skill_id,
-                "name": item.name,
-                "file_id": item.tool_file_id,
-                "description": item.description,
-                "size": item.size,
-                "hash": item.hash,
-                "mime_type": _ZIP_MIME_TYPE,
-            }
-            for item in self.list_runtime_agent_skill_archives(
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                include_draft=include_draft,
-                config_snapshot_id=config_snapshot_id,
-            )
-        ]
+        """Keep the runtime and Workflow publication callers on their existing transaction.
 
-    def list_runtime_agent_skill_archives(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        include_draft: bool = False,
-        config_snapshot_id: str | None = None,
-    ) -> list[RuntimeAgentSkillArchive]:
-        """Return export-ready workspace Skill archives with published identity compatibility."""
-
-        with self._session_scope() as session:
-            binding_model = AgentSkillBinding if include_draft else AgentSkillBindingSnapshot
-            conditions = [
-                binding_model.tenant_id == tenant_id,
-                binding_model.agent_id == agent_id,
-                Skill.tenant_id == tenant_id,
-                Agent.tenant_id == tenant_id,
-            ]
-            if not include_draft:
-                if config_snapshot_id is None:
-                    conditions.append(AgentSkillBindingSnapshot.config_snapshot_id == Agent.active_config_snapshot_id)
-                else:
-                    conditions.append(AgentSkillBindingSnapshot.config_snapshot_id == config_snapshot_id)
-            rows = list(
-                session.execute(
-                    select(binding_model, Skill, SkillVersion, ToolFile)
-                    .join(Skill, Skill.id == binding_model.skill_id)
-                    .join(SkillVersion, SkillVersion.id == Skill.latest_published_version_id)
-                    .join(Agent, Agent.id == binding_model.agent_id)
-                    .join(
-                        ToolFile,
-                        (ToolFile.id == SkillVersion.archive_tool_file_id) & (ToolFile.tenant_id == tenant_id),
-                    )
-                    .where(*conditions)
-                    .order_by(Skill.name)
-                )
-            )
-
-        return [
-            RuntimeAgentSkillArchive(
-                skill_id=skill.id,
-                version_id=version.id,
-                tool_file_id=version.archive_tool_file_id,
-                storage_key=tool_file.file_key,
-                name=published_name,
-                display_name=published_display_name,
-                description=published_description,
-                priority=binding.priority,
-                size=version.archive_size,
-                hash=version.hash_code,
-            )
-            for binding, skill, version, tool_file in rows
-            for published_name, published_display_name, published_description in [
-                self._published_skill_identity(skill, version)
-            ]
-        ]
-
-    def pull_runtime_agent_skill(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        name: str,
-        include_draft: bool = False,
-    ) -> PublishedSkillArchive:
-        """Pull one bound published workspace Skill by Skill name."""
-        normalized_name = validate_skill_name(name)
-        with self._session_scope() as session:
-            binding_model = AgentSkillBinding if include_draft else AgentSkillBindingSnapshot
-            conditions = [
-                binding_model.tenant_id == tenant_id,
-                binding_model.agent_id == agent_id,
-                Skill.tenant_id == tenant_id,
-                Agent.tenant_id == tenant_id,
-            ]
-            if not include_draft:
-                conditions.append(AgentSkillBindingSnapshot.config_snapshot_id == Agent.active_config_snapshot_id)
-            rows = session.execute(
-                select(Skill, SkillVersion)
-                .join(binding_model, binding_model.skill_id == Skill.id)
-                .join(SkillVersion, SkillVersion.id == Skill.latest_published_version_id)
-                .join(Agent, Agent.id == binding_model.agent_id)
-                .where(*conditions)
-            )
-            row = next(
-                (
-                    (skill, version)
-                    for skill, version in rows
-                    if self._published_skill_identity(skill, version)[0] == normalized_name
-                ),
-                None,
-            )
-            if row is None:
-                raise SkillManagementServiceError("skill_not_found", "skill not found", status_code=404)
-            skill, version = row
-            tool_file_id = version.archive_tool_file_id
-            published_name, published_display_name, published_description = self._published_skill_identity(
-                skill, version
-            )
-            archive_bytes = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=tool_file_id)
-            archive_bytes = self._normalize_published_archive_identity(
-                archive_bytes,
-                name=published_name,
-                display_name=published_display_name,
-                description=published_description,
-            )
-            filename = f"{published_name}.zip"
-        return PublishedSkillArchive(
-            filename=filename,
-            mime_type=_ZIP_MIME_TYPE,
-            payload=archive_bytes,
+        Use the same detached selection and archive resolution as Agent assets.
+        An enclosing Workflow publication owns its session and must see staged bindings.
+        """
+        selection = WorkspaceSkillSelection(
+            tenant_id=tenant_id,
+            agent_id=agent_id,
+            include_draft=include_draft,
+            config_snapshot_id=config_snapshot_id,
         )
+        with self._session_scope() as session:
+            sources = read_workspace_skill_sources(session, selection)
+        return [
+            skill.as_config_item()
+            for skill, _ in resolve_workspace_skills(sources, load_archive=storage.load_once, codec=self)
+        ]
 
     @classmethod
-    def _published_skill_identity(cls, skill: Skill, version: SkillVersion) -> tuple[str, str, str]:
-        """Return metadata from the published snapshot, falling back for old versions."""
-        manifest = version.manifest
-        if manifest.name is not None:
-            display_name = manifest.display_name or " ".join(part.capitalize() for part in manifest.name.split("-"))
-            return manifest.name, display_name, manifest.description or ""
-
+    def read_legacy_identity(cls, payload: bytes) -> SkillIdentity | None:
+        """Recover the published identity from the supplied archive, or None for unavailable metadata."""
         try:
-            archive_bytes = cls._load_tool_file_bytes(
-                tenant_id=skill.tenant_id,
-                file_id=version.archive_tool_file_id,
-            )
-            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
                 cls._validate_archive_limits(archive)
                 content = archive.read(_SKILL_MD).decode("utf-8")
             frontmatter = cls._parse_frontmatter(content)
         except (OSError, UnicodeDecodeError, ValueError, KeyError, zipfile.BadZipFile, SkillManagementServiceError):
-            return skill.name, skill.display_name, skill.description
+            return None
 
         name = frontmatter.get("name")
-        description = frontmatter.get("description")
         if not isinstance(name, str) or not name:
-            return skill.name, skill.display_name, skill.description
-        return (
+            return None
+        description = frontmatter.get("description")
+        return SkillIdentity(
             name,
             cls._display_name_from_frontmatter(metadata=frontmatter, name=name),
-            (description if isinstance(description, str) else ""),
+            description if isinstance(description, str) else "",
         )
 
     @classmethod
-    def _normalize_published_archive_identity(
-        cls,
-        archive_bytes: bytes,
-        *,
-        name: str,
-        display_name: str,
-        description: str,
-    ) -> bytes:
-        """Keep the runtime archive metadata aligned with its published manifest."""
+    def normalize_published_archive(cls, archive_bytes: bytes, identity: SkillIdentity) -> bytes:
+        """Align a readable runtime archive with its published identity, leaving invalid bytes unchanged."""
+        name, display_name, description = identity.name, identity.display_name, identity.description
         try:
             with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                 cls._validate_archive_limits(archive)
@@ -3409,7 +3262,7 @@ class SkillManagementService:
 
     @staticmethod
     def _sync_skill_tag_bindings(
-        session,
+        session: Session,
         *,
         tenant_id: str,
         user_id: str,
@@ -3417,46 +3270,13 @@ class SkillManagementService:
         tags: list[str],
     ) -> None:
         normalized_tags = SkillManagementService._normalize_tags(tags)
-        session.execute(
-            delete(TagBinding).where(
-                TagBinding.tenant_id == tenant_id,
-                TagBinding.target_id == skill_id,
-                TagBinding.tag_id.in_(select(Tag.id).where(Tag.tenant_id == tenant_id, Tag.type == TagType.SKILL)),
-            )
+        replace_skill_tag_bindings(
+            session,
+            workspace_id=tenant_id,
+            actor_id=user_id,
+            skill_id=skill_id,
+            names=normalized_tags,
         )
-        if not normalized_tags:
-            return
-
-        existing_tags = list(
-            session.scalars(
-                select(Tag).where(
-                    Tag.tenant_id == tenant_id,
-                    Tag.type == TagType.SKILL,
-                    func.lower(Tag.name).in_([tag.casefold() for tag in normalized_tags]),
-                )
-            )
-        )
-        tag_by_key = {tag.name.casefold(): tag for tag in existing_tags}
-        for tag_name in normalized_tags:
-            tag = tag_by_key.get(tag_name.casefold())
-            if tag is None:
-                tag = Tag(
-                    tenant_id=tenant_id,
-                    type=TagType.SKILL,
-                    name=tag_name,
-                    created_by=user_id,
-                )
-                session.add(tag)
-                session.flush()
-                tag_by_key[tag_name.casefold()] = tag
-            session.add(
-                TagBinding(
-                    tenant_id=tenant_id,
-                    tag_id=tag.id,
-                    target_id=skill_id,
-                    created_by=user_id,
-                )
-            )
 
     @staticmethod
     def _require_skill(session, *, tenant_id: str, skill_id: str) -> Skill:
@@ -3511,7 +3331,19 @@ class SkillManagementService:
             display_name = skill.display_name
             description = skill.description
         else:
-            name, display_name, description = cls._published_skill_identity(skill, version)
+            manifest = version.manifest
+            identity = SkillIdentity.from_manifest(
+                name=manifest.name, display_name=manifest.display_name, description=manifest.description
+            )
+            if identity is None:
+                try:
+                    payload = cls._load_tool_file_bytes(tenant_id=skill.tenant_id, file_id=version.archive_tool_file_id)
+                except SkillManagementServiceError:
+                    identity = None
+                else:
+                    identity = cls.read_legacy_identity(payload)
+            identity = identity or SkillIdentity(skill.name, skill.display_name, skill.description)
+            name, display_name, description = identity.name, identity.display_name, identity.description
         return {
             "id": skill.id,
             "priority": binding.priority,

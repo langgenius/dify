@@ -47,7 +47,7 @@ const ConditionString = ({
       <div className="ms-1 me-1.5 h-4 w-px bg-divider-regular"></div>
       {valueMethod === 'variable' && !isCommonVariable && (
         <ConditionVariableSelector
-          valueSelector={value ? value!.split('.') : []}
+          valueSelector={value ? value.split('.') : []}
           onChange={handleVariableValueChange}
           nodesOutputVars={nodesOutputVars}
           availableNodes={availableNodes}

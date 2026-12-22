@@ -1,5 +1,4 @@
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
-import type { Locale } from '@/i18n/locale'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { TransferMethod } from '@/types/app'
@@ -362,7 +361,7 @@ describe('human-input utils', () => {
       const twoMinutesAgo = now - 2 * 60 * 1000
 
       expect(getRelativeTime(twoMinutesAgo, 'en-US')).toBe('2 minutes ago')
-      expect(getRelativeTime(twoMinutesAgo, 'es-ES' as Locale)).toBe('2 minutes ago')
+      expect(getRelativeTime(twoMinutesAgo, 'es-ES')).toBe('2 minutes ago')
     })
 
     it('should compare utc timestamp against current time', () => {

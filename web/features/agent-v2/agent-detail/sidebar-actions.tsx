@@ -11,7 +11,7 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { toast } from '@/app/notifications'
@@ -22,6 +22,7 @@ import { DuplicateAgentDialogContent } from '@/features/agent-v2/roster/componen
 import { EditAgentDialogContent } from '@/features/agent-v2/roster/components/edit-agent-dialog'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
 type AgentDetailSidebarActionAgent = AgentFormSource &
   Pick<AgentAppPartial, 'app_id' | 'permission_keys'>
@@ -30,6 +31,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   const { t } = useTranslation(['agentRoster', 'agentV2'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tApp } = useTranslation(['app'])
+  const describeRequestError = useRequestErrorDescriber()
   const [editDialog] = useState(() => createDialogHandle())
   const [duplicateDialog] = useState(() => createDialogHandle())
   const [deleteDialog] = useState(() => createAlertDialogHandle())
@@ -40,6 +42,8 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
   )
   const agentUpdate = useMutation(consoleQuery.agent.byAgentId.put.mutationOptions())
   const agentCopy = useMutation(consoleQuery.agent.byAgentId.copy.post.mutationOptions())
+  const editPreparingRef = useRef(false)
+  const duplicatePreparingRef = useRef(false)
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const router = useRouter()
   const capabilities = getAgentACLCapabilities(agent.permission_keys)
@@ -128,7 +132,11 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
           handle={editDialog}
           disablePointerDismissal
           onOpenChange={(open, details) => {
-            if (!open && agentUpdate.isPending && details.reason !== 'imperative-action')
+            if (
+              !open &&
+              (agentUpdate.isPending || editPreparingRef.current) &&
+              details.reason !== 'imperative-action'
+            )
               details.cancel()
           }}
           onOpenChangeComplete={(open) => {
@@ -138,6 +146,9 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
           <EditAgentDialogContent
             agent={agent}
             pending={agentUpdate.isPending}
+            onPreparingChange={(preparing) => {
+              editPreparingRef.current = preparing
+            }}
             onSubmit={(body) => {
               if (agentUpdate.isPending) return
               agentUpdate.mutate(
@@ -153,7 +164,11 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
           handle={duplicateDialog}
           disablePointerDismissal
           onOpenChange={(open, details) => {
-            if (!open && agentCopy.isPending && details.reason !== 'imperative-action')
+            if (
+              !open &&
+              (agentCopy.isPending || duplicatePreparingRef.current) &&
+              details.reason !== 'imperative-action'
+            )
               details.cancel()
           }}
           onOpenChangeComplete={(open) => {
@@ -163,6 +178,9 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
           <DuplicateAgentDialogContent
             agent={agent}
             pending={agentCopy.isPending}
+            onPreparingChange={(preparing) => {
+              duplicatePreparingRef.current = preparing
+            }}
             onSubmit={(body) => {
               if (agentCopy.isPending) return
               agentCopy.mutate(
@@ -188,7 +206,14 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
             <DeleteAgentForm
               agentName={agent.name}
               isPending={deletion.isPending}
-              error={deletion.isError ? t(($) => $['roster.deleteFailed']) : undefined}
+              error={
+                deletion.isError
+                  ? describeRequestError(
+                      deletion.error,
+                      t(($) => $['roster.deleteFailed']),
+                    )
+                  : undefined
+              }
               onSubmit={() => {
                 if (deletion.isPending) return
                 deletion.mutate(

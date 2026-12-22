@@ -89,6 +89,7 @@ function RemoteModelChangeFixture() {
   return (
     <>
       <button
+        type="button"
         onClick={() =>
           setInputs({
             ...inputs,
@@ -193,12 +194,12 @@ it('retains a remote model change without writing back its default prompts', asy
 
   expect(screen.getByRole('status', { name: 'Model mode' })).toHaveTextContent('chat')
   expect(
-    JSON.parse(screen.getByRole('status', { name: 'Saved remote prompts' }).textContent!),
+    JSON.parse(screen.getByRole('status', { name: 'Saved remote prompts' }).textContent),
   ).toEqual(remotePrompts)
   expect(editorTexts()).toEqual(initialPrompts.map((prompt) => prompt.text))
 })
 
-it('reorders messages without moving past the leading system prompt', async () => {
+it('keeps the system prompt first and removes the intended message after reordering', async () => {
   const user = userEvent.setup()
   renderPromptConfig(<Fixture />)
   const savedPrompts = screen.getByRole('status', { name: 'Saved prompts' })
@@ -211,12 +212,16 @@ it('reorders messages without moving past the leading system prompt', async () =
   expect(editorTexts()).toEqual(['System instruction', 'Assistant answer', 'User question'])
   expect(savedPrompts).toHaveTextContent(JSON.stringify(initialPrompts))
   await user.keyboard('{Enter}')
-  expect(JSON.parse(savedPrompts.textContent!)).toEqual([
+  expect(JSON.parse(savedPrompts.textContent)).toEqual([
     initialPrompts[0],
     initialPrompts[2],
     initialPrompts[1],
   ])
   expect(screen.getAllByRole('button', { name: /common.sort.handle/ })[1]).toHaveFocus()
+
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.remove' })[1]!)
+  expect(JSON.parse(savedPrompts.textContent)).toEqual([initialPrompts[0], initialPrompts[2]])
+  expect(editorTexts()).toEqual(['System instruction', 'Assistant answer'])
 })
 
 it('only writes default prompts without IDs after completing a reorder', async () => {
@@ -229,14 +234,14 @@ it('only writes default prompts without IDs after completing a reorder', async (
   for (let index = 0; index < 20 && document.activeElement !== handle; index++) await user.tab()
   expect(handle).toHaveFocus()
   await user.keyboard('{Enter}{ArrowDown}{Escape}')
-  expect(JSON.parse(savedPrompts.textContent!)).toEqual(initial)
+  expect(JSON.parse(savedPrompts.textContent)).toEqual(initial)
   await user.keyboard('{Enter}{ArrowDown}{Enter}')
-  const reordered = JSON.parse(savedPrompts.textContent!) as PromptItem[]
+  const reordered = JSON.parse(savedPrompts.textContent) as PromptItem[]
   expect(reordered).toEqual(
     [initial[0], initial[2], initial[1]].map((prompt) => ({ ...prompt, id: expect.any(String) })),
   )
   expect(new Set(reordered.map((prompt) => prompt.id)).size).toBe(initial.length)
   expect(editorTexts()).toEqual(['System instruction', 'Assistant answer', 'User question'])
   await user.keyboard('{Enter}{ArrowUp}{Enter}')
-  expect(JSON.parse(savedPrompts.textContent!)).toEqual([reordered[0], reordered[2], reordered[1]])
+  expect(JSON.parse(savedPrompts.textContent)).toEqual([reordered[0], reordered[2], reordered[1]])
 })

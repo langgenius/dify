@@ -20,9 +20,7 @@ const AccessControlDialog = ({ className, children, show, onClose }: DialogProps
 
   return (
     <Dialog open={show} disablePointerDismissal onOpenChange={(open) => !open && close()}>
-      <DialogContent
-        className={cn('min-h-[min(20.1875rem,calc(100dvh-2rem))] w-150 transition-all', className)}
-      >
+      <DialogContent className={cn('min-h-[min(20.1875rem,calc(100dvh-2rem))] w-150', className)}>
         <DialogClose
           render={
             <IconButton

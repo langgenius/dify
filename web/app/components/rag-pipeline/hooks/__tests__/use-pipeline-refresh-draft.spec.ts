@@ -1,8 +1,9 @@
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { act, waitFor } from '@testing-library/react'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
+import { createHttpError } from '@/service/http-error'
 import { createDeferred } from '@/test/deferred'
 import { createRagPipelineSliceSlice } from '../../store'
 import { usePipelineRefreshDraft } from '../use-pipeline-refresh-draft'
@@ -35,11 +36,13 @@ const createDraft = (overrides: Record<string, unknown> = {}) => ({
 const renderRefreshDraft = () =>
   renderWorkflowCanvasHook(() => usePipelineRefreshDraft(), {
     resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+    injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
     initialStoreState: { syncWorkflowDraftHash: 'old-hash' },
   })
 
 describe('usePipelineRefreshDraft', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('marks the draft as syncing until the server draft replaces the canvas and pipeline state', async () => {
     const draft = createDraft({
       rag_pipeline_variables: [{ variable: 'query', type: 'text-input' }],
@@ -103,5 +106,25 @@ describe('usePipelineRefreshDraft', () => {
 
     await waitFor(() => expect(store.getState().isSyncingWorkflowDraft).toBe(false))
     expect(store.getState()).toMatchObject({ envSecrets: {}, environmentVariables: [] })
+  })
+
+  it('reports a failed refresh and keeps the current canvas', async () => {
+    const toastError = vi.spyOn(toast, 'error')
+    mockFetchWorkflowDraft.mockRejectedValue(
+      createHttpError(
+        { status: 500, statusText: '', headers: new Headers() },
+        { message: 'Draft unavailable' },
+      ),
+    )
+    const { result, store } = renderRefreshDraft()
+
+    act(() => result.current.handleRefreshWorkflowDraft())
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledExactlyOnceWith('Draft unavailable'))
+    expect(store.getState()).toMatchObject({
+      isSyncingWorkflowDraft: false,
+      syncWorkflowDraftHash: 'old-hash',
+    })
+    expect(mockHandleUpdateWorkflowCanvas).not.toHaveBeenCalled()
   })
 })

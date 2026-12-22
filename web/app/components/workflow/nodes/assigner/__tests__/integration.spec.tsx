@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useNodes, useReactFlow } from 'reactflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
-import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store'
+import { fullWorkflowAccessControl } from '@/app/components/workflow/hooks-store/store'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
@@ -179,7 +179,7 @@ describe('Assigner panel integration', () => {
     const { getData } = renderPanel([
       operation({ variable_selector: ['conversation', 'settings'], value: '{"a":1}' }),
     ])
-    const editor = screen.getByTestId('monaco-editor')
+    const editor = await screen.findByTestId('monaco-editor')
     await user.clear(editor)
     await user.paste('{"a":2}')
     expect(getData().items[0]?.value).toBe('{"a":2}')

@@ -45,6 +45,17 @@ describe('freshness policies', () => {
     expect(options).toMatchObject({ staleTime: 0, gcTime: 0 })
   })
 
+  it('revalidates document segments whenever the chunk list mounts', () => {
+    const options =
+      consoleQuery.datasets.byDatasetId.documents.byDocumentId.segments.get.queryOptions({
+        input: {
+          params: { dataset_id: 'dataset-1', document_id: 'document-1' },
+          query: { page: 1, limit: 10, keyword: '', enabled: 'all' },
+        },
+      })
+    expect(options).toMatchObject({ refetchOnMount: 'always' })
+  })
+
   it('lets a call site override the shared freshness', () => {
     const options = consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
       input: { params: { token_id: 'token-1' } },

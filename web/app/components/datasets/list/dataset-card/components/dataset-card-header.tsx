@@ -1,10 +1,14 @@
 import type { DatasetCardItem } from '../types'
 import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
+import {
+  KnowledgeCardHeader,
+  KnowledgeCardHeading,
+  KnowledgeCardTitle,
+} from '@/app/components/base/knowledge-card'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import { DOC_FORM_ICON_CLASS_WITH_BG, DOC_FORM_TEXT } from '@/models/datasets'
 
@@ -19,6 +23,7 @@ const isChunkingMode = (value: string | null): value is ChunkingMode => {
 type DatasetCardHeaderProps = {
   dataset: DatasetCardItem
   nameId?: string
+  nameTitle?: string
 }
 
 // DocModeInfo component - placed before usage
@@ -51,7 +56,7 @@ const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocMode
 
   const indexingText = dataset.indexing_technique
     ? formatIndexingTechniqueAndMethod(
-        dataset.indexing_technique as 'economy' | 'high_quality',
+        dataset.indexing_technique,
         retrievalSearchMethod as Parameters<typeof formatIndexingTechniqueAndMethod>[1],
       )
     : ''
@@ -89,7 +94,7 @@ const DocModeInfo = ({ dataset, isExternalProvider, isShowDocModeInfo }: DocMode
 }
 
 // Main DatasetCardHeader component
-const DatasetCardHeader = ({ dataset, nameId }: DatasetCardHeaderProps) => {
+const DatasetCardHeader = ({ dataset, nameId, nameTitle }: DatasetCardHeaderProps) => {
   const isExternalProvider = dataset.provider === EXTERNAL_PROVIDER
   const docForm = isChunkingMode(dataset.doc_form) ? dataset.doc_form : null
   const retrievalSearchMethod =
@@ -120,12 +125,7 @@ const DatasetCardHeader = ({ dataset, nameId }: DatasetCardHeaderProps) => {
   }, [dataset.icon_info])
 
   return (
-    <div
-      className={cn(
-        'flex items-center gap-x-3 ps-4 pe-14 pt-4 pb-2',
-        !dataset.embedding_available && 'opacity-30',
-      )}
-    >
+    <KnowledgeCardHeader>
       <div className="relative shrink-0">
         <AppIcon size="large" icon={iconInfo} />
         {(isShowChunkingModeIcon || isExternalProvider) && (
@@ -134,22 +134,18 @@ const DatasetCardHeader = ({ dataset, nameId }: DatasetCardHeaderProps) => {
           </div>
         )}
       </div>
-      <div className="flex grow flex-col gap-y-1 overflow-hidden py-px">
-        <div
-          id={nameId}
-          className="truncate system-md-semibold text-text-secondary"
-          title={dataset.name}
-        >
+      <KnowledgeCardHeading>
+        <KnowledgeCardTitle id={nameId} title={nameTitle}>
           {dataset.name}
-        </div>
+        </KnowledgeCardTitle>
         <DocModeInfo
           dataset={dataset}
           isExternalProvider={isExternalProvider}
           isShowDocModeInfo={isShowDocModeInfo}
         />
-      </div>
-    </div>
+      </KnowledgeCardHeading>
+    </KnowledgeCardHeader>
   )
 }
 
-export default React.memo(DatasetCardHeader)
+export default memo(DatasetCardHeader)

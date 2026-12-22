@@ -1,29 +1,120 @@
 import type { consoleClient } from '@/service/console'
-import { userEvent } from 'vite-plus/test/browser'
+import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { IntegrationUtilityActions } from '@/app/components/integrations/sidebar-actions'
+import { consoleQuery } from '@/service/console'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
-import DebugInfo from '../debug-info'
+import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 
 type DebugKey = Awaited<ReturnType<typeof consoleClient.workspaces.current.plugin.debuggingKey.get>>
 
-async function setup(debugKey: DebugKey | Promise<DebugKey>) {
+async function setup(
+  debugKey: DebugKey | Promise<DebugKey>,
+  options: ConsoleQueryTestOptions = { features: { plugin_debug_enabled: true } },
+) {
   const fake = installFakeApi({
     console: {
-      workspaces: { current: { plugin: { debuggingKey: { get: () => debugKey } } } },
+      workspaces: {
+        current: {
+          plugin: {
+            debuggingKey: { get: () => debugKey },
+            permission: {
+              fetch: {
+                get: () => ({ install_permission: 'everyone', debug_permission: 'everyone' }),
+              },
+            },
+          },
+        },
+      },
     },
   })
   onTestFinished(fake)
-  const { wrapper: Providers } = createConsoleQueryWrapper()
+  const { wrapper: Providers } = createConsoleQueryWrapper({
+    ...options,
+    workspacePermissionKeys: options.workspacePermissionKeys ?? ['plugin.debug'],
+    systemFeatures: { rbac_enabled: true, ...options.systemFeatures },
+  })
+  const onUrlUpdate = vi.fn()
   const screen = await render(
     <Providers>
-      <DebugInfo />
+      <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
+        <IntegrationUtilityActions />
+      </QueryTestingAdapter>
       <button type="button">After debug info</button>
     </Providers>,
   )
-  return { screen, getDebugKey: fake.console.workspaces.current.plugin.debuggingKey.get }
+  return {
+    screen,
+    onUrlUpdate,
+    getDebugKey: fake.console.workspaces.current.plugin.debuggingKey.get,
+  }
 }
+
+const debugKey = {
+  host: '127.0.0.1',
+  port: 5001,
+  key: '12345678abcdefghijklmnopqrst87654321',
+}
+
+// spec: plugin-management/cloud-offers-an-upgrade-for-unavailable-remote-debugging
+it.each(['system', 'workspace', 'entitlement'])(
+  'opens pricing without requesting a key when the Cloud %s flag denies debugging',
+  async (denial) => {
+    const queryClient = createConsoleQueryClient()
+    const systemFeatures = {
+      deployment_edition: 'CLOUD' as const,
+      ...(denial === 'system' && { can_debug_plugin: false }),
+    }
+    const features = {
+      ...createFeaturesFixture({ plugin_debug_enabled: denial !== 'entitlement' }),
+      ...(denial === 'workspace' && { can_debug_plugin: false }),
+    }
+    queryClient.setQueryData(consoleQuery.features.get.queryKey(), features)
+    const { screen, getDebugKey, onUrlUpdate } = await setup(debugKey, {
+      systemFeatures,
+      queryClient,
+    })
+    const trigger = screen.getByRole('button', { name: /plugin\.debugInfo\.title/ })
+    await expect.element(trigger).toBeVisible()
+    expect(getDebugKey).not.toHaveBeenCalled()
+    await trigger.getByText('billing.upgradeBtn.encourageShort').click()
+    await expect.poll(() => onUrlUpdate.mock.lastCall?.[0].searchParams.get('pricing')).toBe('open')
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+    expect(getDebugKey).not.toHaveBeenCalled()
+  },
+)
+
+// spec: plugin-management/non-cloud-deployments-hide-unavailable-remote-debugging
+it('preserves both Debugging and Upgrade in the accessible name on Cloud at mobile width', async () => {
+  await page.viewport(390, 844)
+  const { screen, getDebugKey } = await setup(debugKey, {
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: { plugin_debug_enabled: false },
+  })
+  const trigger = screen.getByRole('button', {
+    name: 'plugin.debugInfo.title billing.upgradeBtn.encourageShort',
+  })
+  await expect.element(trigger).toBeVisible()
+  expect(getDebugKey).not.toHaveBeenCalled()
+})
+
+it('hides debugging outside Cloud when the system switch denies access', async () => {
+  const systemFeatures = { deployment_edition: 'ENTERPRISE' as const, can_debug_plugin: false }
+  const { screen, getDebugKey } = await setup(debugKey, {
+    systemFeatures,
+    features: { plugin_debug_enabled: true },
+  })
+  await userEvent.tab()
+  await expect.element(screen.getByRole('button', { name: 'After debug info' })).toHaveFocus()
+  await expect
+    .element(screen.getByRole('button', { name: /plugin.debugInfo.title/ }))
+    .not.toBeInTheDocument()
+  expect(getDebugKey).not.toHaveBeenCalled()
+})
 
 it('disables debugging when credentials cannot be loaded', async () => {
   const pending = createDeferred<DebugKey>()
@@ -43,11 +134,7 @@ it('disables debugging when credentials cannot be loaded', async () => {
 })
 
 it('opens masked debug metadata from the keyboard and returns focus after dismissal', async () => {
-  const { screen } = await setup({
-    host: '127.0.0.1',
-    port: 5001,
-    key: '12345678abcdefghijklmnopqrst87654321',
-  })
+  const { screen } = await setup(debugKey)
   const trigger = screen.getByRole('button', { name: 'plugin.debugInfo.title' })
   await expect.element(trigger).toBeEnabled()
   await userEvent.tab()
@@ -65,7 +152,7 @@ it('opens masked debug metadata from the keyboard and returns focus after dismis
     .element(popup.getByText('12345678abcdefghijklmnopqrst87654321'))
     .not.toBeInTheDocument()
   await expect
-    .element(popup.getByRole('link', { name: 'plugin.debugInfo.viewDocs' }))
+    .element(popup.getByRole('link', { name: /^plugin\.debugInfo\.viewDocs\b/ }))
     .toHaveAttribute(
       'href',
       'https://docs.dify.ai/en/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin',

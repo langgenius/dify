@@ -1,16 +1,15 @@
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
-import type { UserProfileWithMeta } from '@/features/account-profile/client'
 import { QueryClient } from '@tanstack/react-query'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
 import appAnnotation from '@/i18n/locales/en-US/app-annotation.json'
 import appDebug from '@/i18n/locales/en-US/app-debug.json'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
-import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { installFakeApi } from '@/test/fake-api'
@@ -59,10 +58,7 @@ async function renderAnnotations(filterOnEdit = false) {
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const accountProfile = seedAccountProfileQuery(client)
-  client.setQueryData<UserProfileWithMeta>(
-    consoleQuery.account.profile.get.queryKey(),
-    accountProfile,
-  )
+  client.setQueryData(userProfileQueryOptions().queryKey, accountProfile)
   onTestFinished(
     installFakeApi({
       console: {

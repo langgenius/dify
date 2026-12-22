@@ -1,4 +1,4 @@
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -11,21 +11,23 @@ import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/compo
 import { useCollaboration } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
 import { getNodeEditors } from '@/app/components/workflow/collaboration/utils/node-editors'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
 import { useNodeIterationInteractions } from '@/app/components/workflow/nodes/iteration/use-interactions'
 import { useNodeLoopInteractions } from '@/app/components/workflow/nodes/loop/use-interactions'
 import CopyID from '@/app/components/workflow/nodes/tool/components/copy-id'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, ControlMode, NodeRunningStatus } from '@/app/components/workflow/types'
-import { hasErrorHandleNode, hasRetryNode } from '@/app/components/workflow/utils'
+import { hasRetryNode } from '@/app/components/workflow/utils/node'
+import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
-import { useToolIcon } from '../../hooks/use-tool-icon'
+import { useToolIconSources } from '../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import AddVariablePopupWithPosition from './components/add-variable-popup-with-position'
-import EntryNodeContainer, { StartNodeTypeEnum } from './components/entry-node-container'
+import EntryNodeContainer from './components/entry-node-container'
+import { StartNodeTypeEnum } from './components/entry-node-container.types'
 import ErrorHandleOnNode from './components/error-handle/error-handle-on-node'
 import NodeControl from './components/node-control'
 import { NodeSourceHandle, NodeTargetHandle } from './components/node-handle'
@@ -51,14 +53,14 @@ type BaseNodeProps = {
   data: NodeProps['data']
 }
 
-const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
+const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   const { t } = useTranslation(['workflow', 'plugin', 'workflowLogic'])
   const nodeRef = useRef<HTMLDivElement>(null)
   const { nodesReadOnly } = useNodesReadOnly()
 
   const { handleNodeIterationChildSizeChange } = useNodeIterationInteractions()
   const { handleNodeLoopChildSizeChange } = useNodeLoopInteractions()
-  const toolIcon = useToolIcon(data)
+  const toolIcons = useToolIconSources(data)
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -67,6 +69,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const { nodePanelPresence } = useCollaboration(appId, canEdit)
   const controlMode = useStore((s) => s.controlMode)
+  const renderNodeDecoration = useHooksStore((s) => s.renderNodeDecoration)
   const isContextMenuTarget = useStore(
     (s) => s.contextMenuTarget?.type === 'node' && s.contextMenuTarget.nodeId === id,
   )
@@ -149,6 +152,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
         height: isContainerNode(data.type) ? data.height : 'auto',
       }}
     >
+      {renderNodeDecoration?.(id)}
       {pluginInstallLocked && (
         <button
           type="button"
@@ -186,7 +190,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
           data._isBundled && 'shadow-lg!',
         )}
       >
-        {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} nodeData={data} />}
+        {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} />}
         {data.type === BlockEnum.Iteration && <NodeResizer nodeId={id} nodeData={data} />}
         {data.type === BlockEnum.Loop && <NodeResizer nodeId={id} nodeData={data} />}
         {!data._runningStatus && !nodesReadOnly && !data._isCandidate && (
@@ -220,7 +224,7 @@ const BaseNode: FC<BaseNodeProps> = ({ id, data, children }) => {
           )}
         >
           <div className="me-1 flex min-w-0 grow items-center">
-            <BlockIcon className="me-2 shrink-0" type={data.type} size="md" toolIcon={toolIcon} />
+            <BlockIcon className="me-2 shrink-0" type={data.type} size="md" {...toolIcons} />
             <div className="flex min-w-0 grow items-center system-sm-semibold-uppercase text-text-primary">
               <div title={data.title} className="min-w-0 grow truncate">
                 {data.title}

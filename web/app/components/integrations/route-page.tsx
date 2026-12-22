@@ -1,8 +1,8 @@
 'use client'
 
 import IntegrationsPage from '@/app/components/integrations'
-import { getIntegrationRouteTargetBySlug } from '@/app/components/integrations/routes'
 import { usePathname } from '@/next/navigation'
+import { getIntegrationRouteTargetBySlug } from './routes'
 
 export function IntegrationsRoutePage() {
   const pathname = usePathname()

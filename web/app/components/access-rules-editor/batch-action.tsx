@@ -86,8 +86,12 @@ export default function AccessRulesBatchAction({
       </div>
       <AlertDialog
         open={isDeleteConfirmOpen}
-        onOpenChange={(open) => {
-          if (!isDeleting) setIsDeleteConfirmOpen(open)
+        onOpenChange={(open, details) => {
+          if (!open && isDeleting) {
+            details.cancel()
+            return
+          }
+          setIsDeleteConfirmOpen(open)
         }}
       >
         <AlertDialogContent>

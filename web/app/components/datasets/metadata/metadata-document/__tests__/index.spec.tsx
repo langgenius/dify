@@ -100,16 +100,17 @@ describe('Document metadata', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it.each([undefined, false, true])(
-    'gates editing on the explicit ACL grant (%s)',
-    async (canEdit) => {
-      render(<MetadataDocument {...props} canEdit={canEdit} />)
-      await screen.findByText('Original')
-      const edit = screen.queryByRole('button', { name: 'common.operation.edit' })
-      if (canEdit) expect(edit).toBeInTheDocument()
-      else expect(edit).not.toBeInTheDocument()
-    },
-  )
+  it.each([undefined, false])('withholds editing when canEdit is %s', async (canEdit) => {
+    render(<MetadataDocument {...props} canEdit={canEdit} />)
+    await screen.findByText('Original')
+    expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  })
+
+  it('allows editing when canEdit is true', async () => {
+    render(<MetadataDocument {...props} canEdit />)
+    await screen.findByText('Original')
+    expect(screen.getByRole('button', { name: 'common.operation.edit' })).toBeInTheDocument()
+  })
 
   it('withholds editing when embeddings are unavailable', async () => {
     state.embeddingAvailable = false

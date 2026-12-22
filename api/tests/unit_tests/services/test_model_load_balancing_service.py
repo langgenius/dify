@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import Engine, event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from constants import HIDDEN_VALUE
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
@@ -218,13 +218,14 @@ def test_enable_disable_persists_provider_model_setting(
     enabled: bool,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _config(sqlite_session, name="primary")
     _config(sqlite_session, name="secondary")
     configuration = _provider_configuration()
     configurations = ProviderConfigurations(tenant_id="tenant-1")
     configurations[str(ModelProviderID("openai"))] = configuration
-    manager = ProviderManager(cast(ModelRuntime, object()))
+    manager = ProviderManager(cast(ModelRuntime, object()), session_maker=sqlite_session_factory)
     manager._configurations_cache["tenant-1"] = configurations
     svc = ModelLoadBalancingService()
     monkeypatch.setattr(svc, "_get_provider_manager", lambda _tenant_id: manager)
@@ -307,6 +308,29 @@ def test_get_configs_inserts_inherit_and_filters_tenant_provider_and_source(
     )
     assert persisted is not None
     assert persisted.tenant_id == "tenant-1"
+
+
+def test_reading_by_a_short_provider_name_saves_one_inherit_entry_under_the_full_name(
+    monkeypatch: pytest.MonkeyPatch, service: ServiceFixture, sqlite_session: Session
+) -> None:
+    svc, _, configuration = service
+    configuration.provider.provider = "langgenius/openai/openai"
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
+    )
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.LBModelManager.get_config_in_cooldown_and_ttl",
+        lambda **_kwargs: (False, 0),
+    )
+
+    for _ in range(2):
+        svc.get_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, config_from="predefined-model", session=sqlite_session
+        )
+
+    saved = sqlite_session.scalars(select(LoadBalancingModelConfig)).all()
+    assert [(entry.name, entry.provider_name) for entry in saved] == [("__inherit__", "langgenius/openai/openai")]
 
 
 def test_get_configs_returns_empty_for_noncustom_provider(

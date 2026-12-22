@@ -5,6 +5,7 @@ from pydantic import Field, field_validator
 
 from fields.app_fields import Tag
 from fields.base import ResponseModel
+from fields.conversation_fields import AgentThought
 from libs.helper import to_timestamp
 from models.agent import (
     AgentConfigDraftType,
@@ -158,6 +159,8 @@ class AgentLogConversationItemResponse(ResponseModel):
     conversation_id: str
     title: str | None = None
     end_user_id: str | None = None
+    end_user_session_id: str | None = None
+    account_id: str | None = None
     message_count: int
     user_rate: float | None = None
     operation_rate: float | None = None
@@ -180,7 +183,8 @@ class AgentLogFeedbackResponse(ResponseModel):
 
 
 class AgentLogMessageItemResponse(ResponseModel):
-    id: str
+    # Console exposes the same identifier under both names.
+    id: str = Field(validation_alias="message_id")
     message_id: str
     conversation_id: str
     query: str
@@ -191,6 +195,7 @@ class AgentLogMessageItemResponse(ResponseModel):
     from_account_id: str | None = None
     feedback_enabled: bool = False
     feedbacks: list[AgentLogFeedbackResponse] = Field(default_factory=list)
+    agent_thoughts: list[AgentThought] = Field(default_factory=list)
     message_tokens: int
     answer_tokens: int
     total_tokens: int

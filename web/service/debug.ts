@@ -51,12 +51,6 @@ const toGenRes = (value: unknown): GenRes & { code?: string } => {
   }
 }
 
-export const stopChatMessageResponding = async (appId: string, taskId: string) => {
-  return consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post({
-    params: { app_id: appId, task_id: taskId },
-  })
-}
-
 /** Streams a debug completion for a Console app. */
 export const appCompletionMessagesSender =
   (appId: string): StreamSender =>
@@ -177,16 +171,4 @@ export const fetchPromptTemplate = ({
       },
     })
     .then(toPromptTemplates)
-}
-
-export const fetchTextGenerationMessage = ({
-  appId,
-  messageId,
-}: {
-  appId: string
-  messageId: string
-}) => {
-  return consoleClient.apps.byAppId.messages.byMessageId.get({
-    params: { app_id: appId, message_id: messageId },
-  })
 }

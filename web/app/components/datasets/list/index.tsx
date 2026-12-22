@@ -2,12 +2,13 @@
 
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
-import { useBoolean } from 'ahooks'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { parseAsStringLiteral, useQueryState } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+// Components
+import FilterEmptyState from '@/app/components/base/filter-empty-state'
 import {
   activeStepByStepTourGuideGroupAtom,
   activeStepByStepTourGuideIndexAtom,
@@ -30,14 +31,12 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
-// Components
-import FilterEmptyState from '../../base/filter-empty-state'
 import { creatorIdsParser } from '../creator-filter-query'
 import Datasets from './datasets'
 import DatasetFirstEmptyState from './first-empty-state'
 import DatasetListHeader from './header'
 import { KnowledgeListTitleBar } from './title-bar'
-import { useDatasetList, useInvalidDatasetList } from './use-dataset-list'
+import { useDatasetList } from './use-dataset-list'
 
 const knowledgeViewParser = parseAsStringLiteral(['classic', 'agent']).withDefault('classic')
 
@@ -46,8 +45,7 @@ function LegacyList() {
   const { push } = useRouter()
   const isCurrentWorkspaceOwner = useAtomValue(isCurrentWorkspaceOwnerAtom)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
-  const [includeAll, { toggle: toggleIncludeAll }] = useBoolean(false)
-  const invalidDatasetList = useInvalidDatasetList()
+  const [includeAll, setIncludeAll] = useState(false)
   useDocumentTitle(t(($) => $.knowledge, { ns: 'dataset' }))
 
   const [keywords, setKeywords] = useState('')
@@ -142,7 +140,7 @@ function LegacyList() {
         onCreateFromPipeline={() => push('/datasets/create-from-pipeline')}
         onConnectDataset={() => push('/datasets/connect')}
         onCreatorsChange={(value) => void setCreatorIDs(value)}
-        onIncludeAllChange={toggleIncludeAll}
+        onIncludeAllChange={() => setIncludeAll((prev) => !prev)}
         onKeywordsChange={setKeywords}
         onOpenTagManagement={() => setShowTagManagementDialog(true)}
         onTagsChange={setTagFilterValue}
@@ -188,7 +186,6 @@ function LegacyList() {
         type="knowledge"
         show={showTagManagementDialog}
         onClose={() => setShowTagManagementDialog(false)}
-        onTagsChange={invalidDatasetList}
       />
     </div>
   )

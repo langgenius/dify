@@ -5,10 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from dify_agent.client import Client
 
+from clients.agent_backend import factory as agent_backend_factory
 from clients.agent_backend.factory import create_agent_backend_client, create_agent_backend_run_client
 from configs import dify_config
-from services.agent import home_snapshot_service, sandbox_file_gateway, workspace_service
-from tests.helpers.unit.config_override import apply_config_overrides
+from core.agent.workspace import AgentWorkspaceError
+from services.agent import sandbox_file_gateway
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 
 
 @pytest.mark.parametrize(
@@ -56,13 +58,13 @@ def test_create_agent_backend_run_client_forwards_stream_read_timeout(create_cli
     ("factory", "module", "extra_kwargs"),
     [
         (
-            home_snapshot_service.AgentHomeSnapshotService._client,
-            home_snapshot_service,
+            agent_backend_factory.create_home_snapshot_client,
+            agent_backend_factory,
             {"timeout": dify_config.AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS},
         ),
         (
-            workspace_service.AgentWorkspaceService._client,
-            workspace_service,
+            agent_backend_factory.create_workspace_client,
+            agent_backend_factory,
             {"timeout": dify_config.AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS},
         ),
         (
@@ -100,3 +102,26 @@ def test_default_agent_backend_clients_forward_authentication(
             **extra_kwargs,
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("factory", "error", "message"),
+    [
+        (
+            agent_backend_factory.create_home_snapshot_client,
+            agent_backend_factory.AgentHomeSnapshotUnavailableError,
+            "Dify Agent backend is required for Home Snapshot operations",
+        ),
+        (
+            agent_backend_factory.create_workspace_client,
+            AgentWorkspaceError,
+            "Dify Agent backend is required for Workspace operations",
+        ),
+    ],
+)
+def test_resource_clients_report_missing_agent_backend(
+    factory: Callable[[], Client], error: type[RuntimeError], message: str
+) -> None:
+    """Preserve the configured backends' operation-specific errors without creating a client."""
+    with config_overrides_context(AGENT_BACKEND_BASE_URL=""), pytest.raises(error, match=message):
+        factory()

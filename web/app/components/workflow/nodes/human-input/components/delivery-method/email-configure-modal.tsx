@@ -1,9 +1,11 @@
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -13,7 +15,6 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Input } from '@langgenius/dify-ui/input'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiBugLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -24,9 +25,7 @@ import Recipient from './recipient'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type EmailConfigureModalProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+type EmailConfigureModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   onConfirm: (data: EmailConfig) => void
   config?: EmailConfig
   nodesOutputVars?: NodeOutPutVar[]
@@ -175,7 +174,10 @@ const EmailConfigureModal = ({
             </div>
             <div className="flex items-start justify-between gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3 ps-2.5 shadow-xs">
               <div className="rounded-sm border border-divider-regular bg-components-icon-bg-orange-dark-solid p-0.5">
-                <RiBugLine className="size-3.5 text-text-primary-on-surface" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-bug-line size-3.5 text-text-primary-on-surface"
+                />
               </div>
               <div className="grow space-y-1">
                 <label
@@ -211,9 +213,9 @@ const EmailConfigureModal = ({
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button className="w-18" onClick={() => onOpenChange(false)}>
+            <DialogClose render={<Button className="w-18" />}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Button>
+            </DialogClose>
             <Button variant="primary" className="w-18" type="submit">
               {t(($) => $['operation.save'], { ns: 'common' })}
             </Button>

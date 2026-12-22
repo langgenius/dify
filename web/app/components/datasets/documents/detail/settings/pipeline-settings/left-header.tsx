@@ -1,6 +1,5 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Effect from '@/app/components/base/effect'
 import { useRouter } from '@/next/navigation'
@@ -39,4 +38,4 @@ const LeftHeader = ({ title }: LeftHeaderProps) => {
   )
 }
 
-export default React.memo(LeftHeader)
+export default memo(LeftHeader)

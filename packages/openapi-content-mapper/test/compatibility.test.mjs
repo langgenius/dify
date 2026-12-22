@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise public native imports, query callbacks and Standard Schema error validation. */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -8,7 +7,6 @@ import { isDefinedError, ORPCError, safe } from '@orpc/client'
 import { MutationObserver, QueryClient } from '@tanstack/query-core'
 import { createClient } from '../dist/index.js'
 import '../dist/tooling/register.js'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 test('operation defaults preserve keys, overrides and awaited mutation callbacks; errors stay typed and validated', async () => {
   const dir = mkdtempSync(join(import.meta.dirname, '.compat-'))

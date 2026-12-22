@@ -1,0 +1,32 @@
+{
+  "start_at": 0.0,
+  "node_run_steps": 0,
+  "llm_usage": {
+    "prompt_tokens": 0,
+    "prompt_unit_price": "0.0",
+    "prompt_price_unit": "0.0",
+    "prompt_price": "0.0",
+    "completion_tokens": 0,
+    "completion_unit_price": "0.0",
+    "completion_price_unit": "0.0",
+    "completion_price": "0.0",
+    "total_tokens": 0,
+    "total_price": "0.0",
+    "currency": "USD",
+    "latency": 0.0,
+    "time_to_first_token": null,
+    "time_to_generate": null
+  },
+  "outputs": {},
+  "variable_pool": {
+    "variable_dictionary": {}
+  },
+  "ready_queue": "{\"version\":\"2.0\",\"items\":[]}",
+  "graph_execution": "{\"version\":\"2.0\",\"workflow_id\":\"legacy-workflow\",\"started\":true,\"completed\":false,\"aborted\":false,\"paused\":true,\"pause_reasons\":[{\"TYPE\":\"external_wait\",\"wait_id\":\"invocation-0\",\"node_id\":\"agent\",\"node_title\":\"External agent\",\"execution_id\":\"execution-0\",\"frame_id\":\"iteration:0\"},{\"TYPE\":\"external_wait\",\"wait_id\":\"invocation-1\",\"node_id\":\"agent\",\"node_title\":\"External agent\",\"execution_id\":\"execution-1\",\"frame_id\":\"iteration:1\"},{\"TYPE\":\"hitl_required\",\"session_id\":\"approval-session\",\"node_id\":\"approval\",\"node_title\":\"Approval\"}],\"error\":null,\"exceptions_count\":0,\"node_executions\":[{\"frame_id\":\"iteration:0\",\"node_id\":\"agent\",\"retry_count\":0,\"execution_id\":\"execution-0\"},{\"frame_id\":\"iteration:1\",\"node_id\":\"agent\",\"retry_count\":0,\"execution_id\":\"execution-1\"}]}",
+  "deferred_ready_tasks": "{\"version\":\"2.0\",\"items\":[]}",
+  "container_runs": [],
+  "container_frames": [],
+  "graph_node_states": {},
+  "graph_edge_states": {},
+  "version": "3.0"
+}

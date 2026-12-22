@@ -9,9 +9,10 @@ import pytest
 from faker import Faker
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models import EndUser, Workflow, WorkflowAppLog, WorkflowRun
-from models.enums import CreatorUserRole, EndUserType
+from models.enums import EndUserType
 from models.workflow import WorkflowAppLogCreatedFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
@@ -612,7 +613,7 @@ class TestWorkflowAppLogQueryService:
         db_session_with_containers.commit()
 
         # Create workflow runs with different timestamps
-        base_time = datetime.now(UTC)
+        base_time = datetime.now(UTC).replace(microsecond=0)
         timestamps = [
             base_time - timedelta(hours=3),  # 3 hours ago
             base_time - timedelta(hours=2),  # 2 hours ago

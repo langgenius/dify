@@ -5,12 +5,18 @@ import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -25,17 +31,10 @@ import { useTranslation } from 'react-i18next'
 import { CheckboxList } from '@/app/components/base/checkbox-list'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FormItemValidateStatusEnum, FormTypeEnum } from '@/app/components/base/form/types'
+import { secretInputProps } from '@/app/components/base/secret-input/secret-input-props'
+import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { triggerPluginDynamicOptionsQueryOptions } from '@/service/trigger-queries'
-
-const getExtraProps = (type: FormTypeEnum) => {
-  switch (type) {
-    case FormTypeEnum.secretInput:
-      return { type: 'password', autoComplete: 'off' }
-    default:
-      return { type: 'text' }
-  }
-}
 
 const getTranslatedContent = ({
   content,
@@ -290,7 +289,7 @@ const BaseField = ({
     onBlur: field.handleBlur,
     disabled,
     placeholder: translatedPlaceholder,
-    ...getExtraProps(formItemType),
+    ...(formItemType === FormTypeEnum.secretInput ? secretInputProps : {}),
   }
 
   const content = (
@@ -345,8 +344,11 @@ const BaseField = ({
                   )}
                 >
                   <InputGroupInput {...textInputProps} />
-                  <InputGroupAddon align="inline-end" className="pe-0.5">
-                    <CopyFeedback content={stringValue ?? ''} className="hover:bg-transparent" />
+                  <InputGroupAddon align="inline-end">
+                    <CopyFeedback
+                      content={stringValue ?? ''}
+                      render={(props) => <InputGroupButton {...props} />}
+                    />
                   </InputGroupAddon>
                 </InputGroup>
               ) : (
@@ -418,6 +420,7 @@ const BaseField = ({
                     }
                   </SelectValue>
                 )}
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent
                 className={cn('bg-components-panel-bg-blur', !isDynamicSelect && 'max-h-80')}
@@ -545,14 +548,9 @@ const BaseField = ({
         </div>
       )}
       {url && (
-        <a
-          className="mt-4 flex items-center system-xs-regular text-text-accent"
-          href={url}
-          target="_blank"
-        >
-          <span className="break-all">{translatedHelp}</span>
-          <div className="ms-1 i-ri-external-link-line size-3 shrink-0" />
-        </a>
+        <TextLink className="mt-4 block body-xs-regular break-all" href={url} target="_blank">
+          {translatedHelp}
+        </TextLink>
       )}
     </>
   )

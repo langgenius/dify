@@ -225,7 +225,7 @@ export default function IpPoliciesPage() {
           : t(($) => $['settings.ipPolicyAddEntry'], { ns: 'common' })}
       </>
     )
-    const size = isEmptyAction ? undefined : 'small'
+    const size = isEmptyAction ? undefined : 'sm'
     if (!entitled) {
       return (
         <Button
@@ -436,7 +436,7 @@ export default function IpPoliciesPage() {
               </div>
             </ScrollAreaContent>
           </ScrollAreaViewport>
-          <ScrollAreaScrollbar orientation="horizontal" className="bottom-0">
+          <ScrollAreaScrollbar orientation="horizontal">
             <ScrollAreaThumb />
           </ScrollAreaScrollbar>
         </ScrollArea>

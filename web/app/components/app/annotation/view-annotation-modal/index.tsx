@@ -2,12 +2,12 @@
 import type { Annotation } from '@dify/contracts/api/console/apps/types.gen'
 import type { AnnotationEditorProps } from '../edit-annotation-modal/annotation-editor'
 import {
-  DialogBody,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+  SheetBody,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,7 +20,7 @@ type AnnotationDetailsProps = {
   appId: string
   item: Annotation
   isPending: boolean
-  isError: boolean
+  error: unknown
   onSave: AnnotationEditorProps['onSave']
   onRemoved: () => void
 }
@@ -29,7 +29,7 @@ export default function AnnotationDetails({
   appId,
   item,
   isPending,
-  isError,
+  error,
   onSave,
   onRemoved,
 }: AnnotationDetailsProps) {
@@ -38,17 +38,17 @@ export default function AnnotationDetails({
   const [tab, setTab] = useState('annotation')
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>
+      <SheetHeader>
+        <SheetTitle>
           {t(($) => $['viewModal.annotatedResponse'], { ns: 'appAnnotation' })}
-        </DialogTitle>
-        <DialogHeaderCloseButton
+        </SheetTitle>
+        <SheetHeaderCloseButton
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
           disabled={isPending}
         />
-      </DialogHeader>
+      </SheetHeader>
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-        <TabsList className="mx-6 shrink-0">
+        <TabsList className="mx-4 shrink-0">
           <TabsTab value="annotation">
             {t(($) => $['viewModal.annotatedResponse'], { ns: 'appAnnotation' })}
           </TabsTab>
@@ -57,23 +57,23 @@ export default function AnnotationDetails({
           </TabsTab>
           <TabsIndicator />
         </TabsList>
-        <DialogBody>
+        <SheetBody>
           <TabsPanel value="annotation" keepMounted>
             <AnnotationEditor
               question={item.question ?? ''}
               answer={item.answer ?? ''}
               isPending={isPending}
-              isError={isError}
+              error={error}
               onSave={onSave}
             />
           </TabsPanel>
           <TabsPanel value="history">
             <AnnotationHitHistory appId={appId} annotationId={item.id} />
           </TabsPanel>
-        </DialogBody>
+        </SheetBody>
       </Tabs>
       {tab === 'annotation' && (
-        <DialogFooter>
+        <SheetFooter>
           <RemoveAnnotationDialog
             appId={appId}
             annotationId={item.id}
@@ -89,7 +89,7 @@ export default function AnnotationDetails({
                 )
               : '-'}
           </span>
-        </DialogFooter>
+        </SheetFooter>
       )}
     </>
   )

@@ -1,17 +1,32 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.account import Account, AccountIntegrate, AccountStatus, InvitationCode, InvitationCodeStatus
-from models.enums import CreatorUserRole
+from enums.creator import CreatorUserRole
+from models.account import (
+    Account,
+    AccountIntegrate,
+    AccountStatus,
+    InvitationCode,
+    InvitationCodeStatus,
+    Tenant,
+    TenantAccountJoin,
+    TenantAccountRole,
+    TenantStatus,
+)
 from models.model import UploadFile
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from services.account_email import normalize_email
 from services.account_errors import AvatarFileNotFoundError
-from services.entities.account_entities import AccountInitialization, AccountPasswordDigest, AccountProfileChanges
+from services.entities.account_entities import (
+    AccountEmailResetStatus,
+    AccountInitialization,
+    AccountPasswordDigest,
+    AccountProfileChanges,
+)
 from services.entities.account_login_entities import (
     AccountSessionPreparation,
     PasswordLoginCompletion,
@@ -32,6 +47,110 @@ def _persist_account(session: Session) -> Account:
     session.add(account)
     session.commit()
     return account
+
+
+@pytest.mark.parametrize(
+    ("workspace_status", "role", "identity_exists"),
+    [
+        (TenantStatus.NORMAL, TenantAccountRole.OWNER, True),
+        (TenantStatus.ARCHIVE, TenantAccountRole.OWNER, False),
+        (TenantStatus.NORMAL, TenantAccountRole.ADMIN, False),
+    ],
+)
+def test_workspace_identity_requires_an_active_owner_membership(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    workspace_status: TenantStatus,
+    role: TenantAccountRole,
+    identity_exists: bool,
+) -> None:
+    account = _persist_account(sqlite_session)
+    workspace = Tenant(name="Workspace", status=workspace_status)
+    workspace.id = "workspace-1"
+    sqlite_session.add_all(
+        [
+            workspace,
+            TenantAccountJoin(tenant_id=workspace.id, account_id=account.id, role=role),
+        ]
+    )
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    identity = repository.get_workspace_identity(account.id, workspace.id)
+
+    assert (identity is not None) is identity_exists
+    if identity is not None:
+        assert identity.current_tenant_id == workspace.id
+        assert identity.role == TenantAccountRole.OWNER
+
+
+@pytest.mark.parametrize("role", [None, TenantAccountRole.NORMAL, TenantAccountRole.OWNER])
+@pytest.mark.parametrize("status", [TenantStatus.NORMAL, TenantStatus.ARCHIVE])
+def test_profile_flags_are_scoped_to_existing_memberships(
+    sqlite_session_factory: sessionmaker[Session], role: TenantAccountRole | None, status: TenantStatus
+) -> None:
+    origin = datetime(2020, 1, 1)
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="User", email="user@example.com", first_workspace_created_at=origin)
+        other = Account(name="Other", email="other@example.com")
+        tenant = Tenant(name="Team", status=status)
+        foreign = Tenant(name="Foreign")
+        session.add_all([account, other, tenant, foreign])
+        session.add(TenantAccountJoin(account_id=other.id, tenant_id=foreign.id, role=TenantAccountRole.OWNER))
+        if role is not None:
+            session.add(TenantAccountJoin(account_id=account.id, tenant_id=tenant.id, role=role))
+        account_id = account.id
+
+    profile = SQLAlchemyAccountRepository(sqlite_session_factory).get_profile(account_id)
+
+    assert profile is not None
+    assert profile.has_owned_tenant is (role == TenantAccountRole.OWNER)
+    assert profile.has_tenant is (role is not None)
+    assert profile.first_workspace_created_at == origin
+
+
+def test_profile_ignores_dangling_memberships(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="User", email="user@example.com")
+        session.add(account)
+        session.add(TenantAccountJoin(account_id=account.id, tenant_id="missing", role=TenantAccountRole.OWNER))
+        account_id = account.id
+
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    profile = repository.get_profile(account_id)
+
+    assert profile is not None
+    assert profile.has_owned_tenant is False
+    assert profile.has_tenant is False
+    assert repository.get_profile("missing") is None
+
+
+@pytest.mark.parametrize("status", [AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED])
+def test_end_user_handoffs_preserve_earliest_time_for_only_the_verified_account(
+    sqlite_session_factory: sessionmaker[Session], status: AccountStatus
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="User", email="user@example.com", status=status)
+        other = Account(name="Other", email="other@example.com")
+        session.add_all([account, other])
+        account_id, other_id = account.id, other.id
+
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+    start = datetime(2026, 11, 24, 10, tzinfo=UTC)
+    earlier = start - timedelta(minutes=1)
+    for event, expected in (
+        (start, start),
+        (start + timedelta(minutes=1), start),
+        (earlier, earlier),
+        (earlier, earlier),
+    ):
+        repository.record_end_user_handoff(account_id, occurred_at=event)
+        with sqlite_session_factory() as session:
+            account = session.get_one(Account, account_id)
+            assert account.be_end_user_at == expected.replace(tzinfo=None)
+            assert account.status == status
+            assert account.first_workspace_created_at is None
+            assert session.get_one(Account, other_id).be_end_user_at is None
 
 
 def test_update_profile_persists_multiple_fields(
@@ -235,6 +354,7 @@ def test_account_repository_finds_authentication_snapshot_with_normalized_fallba
         ("ACCOUNT@EXAMPLE.COM", "older"),
     ],
 )
+# spec: account-email-identity/exact-address-wins-then-the-oldest-equivalent-account
 def test_account_repository_prefers_exact_authentication_match_then_oldest_normalized_account(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -391,6 +511,7 @@ def test_account_repository_finds_mixed_case_sso_email_from_lowercase_input(
     ("email", "expected_name"),
     [("USER@EXAMPLE.COM", "Older"), ("user@example.com", "Newer")],
 )
+# spec: account-email-identity/exact-address-wins-then-the-oldest-equivalent-account
 def test_account_repository_prefers_exact_email_then_oldest_normalized_match(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -570,7 +691,7 @@ def test_account_repository_updates_email_and_removes_integrations_atomically(
     integration_id = integration.id
     repository = SQLAlchemyAccountRepository(sqlite_session_factory)
 
-    assert repository.email_exists("new@example.com") is False
+    assert repository.email_in_use("new@example.com", account_id="account-1") is False
     result = repository.reset_email(
         "account-1",
         expected_old_email="account@example.com",
@@ -600,3 +721,81 @@ def test_has_active_email_is_case_insensitive_and_excludes_inactive_accounts(
     assert repository.has_active_email(" active@example.COM ") is True
     assert repository.has_active_email("banned@example.com") is False
     assert repository.has_active_email("") is False
+
+
+def _persist_other_account(session: Session, email: str, *, normalized: bool = True) -> None:
+    other = Account(name="Other", email=email, normalized_email=normalize_email(email) if normalized else None)
+    other.id = "account-2"
+    session.add(other)
+    session.commit()
+
+
+@pytest.mark.parametrize(
+    ("other_email", "normalized", "new_email"),
+    [
+        ("taken@example.com", True, "taken@example.com"),
+        ("john.doe@gmail.com", True, "johndoe+work@gmail.com"),
+        ("L231532@example.com", False, "l231532@example.com"),
+    ],
+)
+# spec: account-email-identity/address-equivalent-to-another-account-is-refused
+def test_email_change_rejects_address_held_by_another_account(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    other_email: str,
+    normalized: bool,
+    new_email: str,
+) -> None:
+    _persist_account(sqlite_session)
+    _persist_other_account(sqlite_session, other_email, normalized=normalized)
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert repository.email_in_use(new_email, account_id="account-1") is True
+    result = repository.reset_email("account-1", expected_old_email="account@example.com", new_email=new_email)
+
+    assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(Account, "account-1")
+    assert persisted is not None
+    assert persisted.email == "account@example.com"
+
+
+# spec: account-email-identity/own-provider-alias-is-allowed
+def test_email_change_allows_own_provider_alias(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    account = Account(name="Gmail", email="john.doe@gmail.com", normalized_email=normalize_email("john.doe@gmail.com"))
+    account.id = "account-1"
+    sqlite_session.add(account)
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert repository.email_in_use("johndoe+new@gmail.com", account_id="account-1") is False
+    result = repository.reset_email(
+        "account-1", expected_old_email="john.doe@gmail.com", new_email="johndoe+new@gmail.com"
+    )
+
+    assert result.status == AccountEmailResetStatus.UPDATED
+
+
+@pytest.mark.parametrize("stored_email", ["account@example.com", "Account@Example.com"])
+# spec: account-email-identity/current-address-is-refused-and-linked-sign-ins-are-kept
+def test_email_change_rejects_own_current_address_and_keeps_integrations(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], stored_email: str
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.email = stored_email
+    sqlite_session.add(
+        AccountIntegrate(
+            account_id="account-1", provider="google", open_id="google-user", encrypted_token="encrypted-token"
+        )
+    )
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert repository.email_in_use("account@example.com", account_id="account-1") is True
+    result = repository.reset_email("account-1", expected_old_email=stored_email, new_email="account@example.com")
+
+    assert result.status == AccountEmailResetStatus.EMAIL_IN_USE
+    sqlite_session.expire_all()
+    assert sqlite_session.query(AccountIntegrate).filter_by(account_id="account-1").count() == 1

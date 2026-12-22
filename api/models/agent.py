@@ -7,12 +7,13 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
+from enums.agent import AgentConfigDraftType
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 
 from .agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from .base import DefaultFieldsDCMixin, TypeBase
-from .types import EnumText, JSONModelColumn, LongText, StringUUID
+from .types import AdjustedJSON, EnumText, JSONModelColumn, LongText, StringUUID
 
 
 class AgentKind(StrEnum):
@@ -24,6 +25,8 @@ class AgentKind(StrEnum):
 
     # Native Agent backed by the Dify Agent runtime/protocol.
     DIFY_AGENT = "dify_agent"
+    # External A2A asset, without a Native Soul, runtime App or Sandbox.
+    EXTERNAL_A2A = "external_a2a"
 
 
 class AgentScope(StrEnum):
@@ -108,15 +111,6 @@ AGENT_APP_VERSION_OPERATIONS = frozenset(
         AgentConfigRevisionOperation.RESTORE_VERSION,
     }
 )
-
-
-class AgentConfigDraftType(StrEnum):
-    """Editable Agent Soul draft workspace type."""
-
-    # Shared Agent Console draft edited by users before publishing.
-    DRAFT = "draft"
-    # Per-editor build draft mutated during debug/build mode.
-    DEBUG_BUILD = "debug_build"
 
 
 class WorkflowAgentBindingType(StrEnum):
@@ -259,6 +253,8 @@ class Agent(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     updated_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     archived_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+    difyctl_pat_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
+    difyctl_pat_encrypted: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None, repr=False)
 
 
 class AgentHomeSnapshot(TypeBase, kw_only=True):
@@ -509,6 +505,12 @@ class WorkflowAgentNodeBinding(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True
     agent_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     current_snapshot_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     node_job_config: Mapped[Any] = mapped_column(JSONModelColumn(WorkflowNodeJobConfig), nullable=False)
+    # External jobs never coerce through Native Soul/snapshot configuration.
+    binding_epoch: Mapped[str | None] = mapped_column(String(64), default=None)
+    external_job_config: Mapped[dict[str, Any]] = mapped_column(
+        AdjustedJSON(), default_factory=dict, server_default=sa.text("('{}')")
+    )
+    original_reference: Mapped[dict[str, Any] | None] = mapped_column(AdjustedJSON(), default=None)
     created_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     updated_by: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 

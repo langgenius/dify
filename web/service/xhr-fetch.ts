@@ -5,8 +5,13 @@ type UploadProgress = {
 
 export type OnUploadProgress = (progress: UploadProgress) => void
 
-function abortReason(signal: AbortSignal) {
-  return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError')
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason
+  if (reason instanceof Error) return reason
+  return new DOMException(
+    typeof reason === 'string' && reason ? reason : 'The operation was aborted.',
+    'AbortError',
+  )
 }
 
 function parseResponseHeaders(xhr: XMLHttpRequest) {

@@ -3,11 +3,11 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from '#i18n'
 import Line from './line'
 
-type Props = Readonly<{
+type Props = {
   text?: string
   lightCard?: boolean
   className?: string
-}>
+}
 
 const Empty = ({ text, lightCard, className }: Props) => {
   const { t } = useTranslation(['plugin'])

@@ -53,11 +53,13 @@ export function useQueryImageUploads() {
         {
           signal: controller.signal,
           context: {
-            onUploadProgress: ({ loaded, total }) =>
-              update({
-                id: item.id,
-                progress: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0,
-              }),
+            onUploadProgress: ({ loaded, total }) => {
+              if (total > 0)
+                update({
+                  id: item.id,
+                  progress: Math.min(100, Math.round((loaded / total) * 100)),
+                })
+            },
           },
         },
       )

@@ -1,6 +1,5 @@
 'use client'
 import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { RetrievalConfig } from '@/types/app'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
@@ -14,11 +13,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
+import { TextLink } from '@/app/components/base/text-link'
 import EconomicalRetrievalMethodConfig from '@/app/components/datasets/common/economical-retrieval-method-config'
 import {
   MultimodalRetrievalGuidance,
@@ -27,10 +27,9 @@ import {
 import RetrievalMethodConfig from '@/app/components/datasets/common/retrieval-method-config'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { useDocLink } from '@/context/i18n'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import Link from '@/next/link'
 import { indexMethodIcon } from '../../icons'
-import { IndexingType } from '../hooks'
 import s from '../index.module.css'
 import { OptionCard } from './option-card'
 
@@ -56,7 +55,7 @@ type IndexingModeSectionProps = {
   onQAConfirmDialogConfirm: () => void
 }
 
-export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
+export const IndexingModeSection = ({
   indexType,
   hasSetIndexType,
   docForm,
@@ -72,7 +71,7 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
   onRetrievalConfigChange,
   onQAConfirmDialogClose,
   onQAConfirmDialogConfirm,
-}) => {
+}: IndexingModeSectionProps) => {
   const { t } = useTranslation(['datasetCreation', 'datasetSettings'])
   const docLink = useDocLink()
 
@@ -130,13 +129,10 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
               <div className="flex flex-wrap items-center gap-y-1">
                 {t(($) => $['stepTwo.qualified'], { ns: 'datasetCreation' })}
                 <Badge
-                  className={cn(
-                    'ms-1 h-4.5',
-                    !hasSetIndexType && indexType === IndexingType.QUALIFIED
-                      ? 'border-text-accent-secondary text-text-accent-secondary'
-                      : '',
-                  )}
-                  uppercase
+                  tone={
+                    !hasSetIndexType && indexType === IndexingType.QUALIFIED ? 'accent' : 'neutral'
+                  }
+                  className="ms-1"
                 >
                   {t(($) => $['stepTwo.recommend'], { ns: 'datasetCreation' })}
                 </Badge>
@@ -183,9 +179,9 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
       {hasSetIndexType && indexType === IndexingType.ECONOMICAL && (
         <div className="mt-2 system-xs-medium text-text-tertiary">
           {t(($) => $['stepTwo.indexSettingTip'], { ns: 'datasetCreation' })}
-          <Link className="text-text-accent" href={`/datasets/${datasetId}/settings`}>
+          <TextLink render={<Link href={`/datasets/${datasetId}/settings`} />}>
             {t(($) => $['stepTwo.datasetSettingLink'], { ns: 'datasetCreation' })}
-          </Link>
+          </TextLink>
         </div>
       )}
 
@@ -216,9 +212,9 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
           {isModelAndRetrievalConfigDisabled && (
             <div className="mt-2 system-xs-medium text-text-tertiary">
               {t(($) => $['stepTwo.indexSettingTip'], { ns: 'datasetCreation' })}
-              <Link className="text-text-accent" href={`/datasets/${datasetId}/settings`}>
+              <TextLink render={<Link href={`/datasets/${datasetId}/settings`} />}>
                 {t(($) => $['stepTwo.datasetSettingLink'], { ns: 'datasetCreation' })}
-              </Link>
+              </TextLink>
             </div>
           )}
         </div>
@@ -234,14 +230,12 @@ export const IndexingModeSection: FC<IndexingModeSectionProps> = ({
               {t(($) => $['form.retrievalSetting.title'], { ns: 'datasetSettings' })}
             </h2>
             <div className="body-xs-regular text-text-tertiary">
-              <a
+              <TextLink
                 target="_blank"
-                rel="noopener noreferrer"
                 href={docLink('/use-dify/knowledge/create-knowledge/setting-indexing-methods')}
-                className="text-text-accent"
               >
                 {t(($) => $['form.retrievalSetting.learnMore'], { ns: 'datasetSettings' })}
-              </a>
+              </TextLink>
               {t(($) => $['form.retrievalSetting.longDescription'], { ns: 'datasetSettings' })}
             </div>
           </div>

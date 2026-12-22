@@ -1,9 +1,9 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { ActionItem, AppSearchResult, SearchQueryOptions } from './types'
+import { AppTypeIcon } from '@/app/components/app/type-selector'
+import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
 import { getRedirectionPath } from '@/utils/app-redirection'
-import { AppTypeIcon } from '../../app/type-selector'
-import AppIcon from '../../base/app-icon'
 
 function getAppPath(app: AppPartial) {
   return getRedirectionPath({

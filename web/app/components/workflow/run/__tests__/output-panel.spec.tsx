@@ -106,11 +106,11 @@ describe('OutputPanel', () => {
 
   // TODO: OutputPanel pre-serializes the object before CodeEditor serializes it again.
   // Remove `.fails` when the editor receives the original object and exposes semantic JSON.
-  it.fails('renders structured outputs inside the code editor when height is available', () => {
+  it.fails('renders structured outputs inside the code editor when height is available', async () => {
     const outputs = { answer: 'hello', score: 1 }
     render(<OutputPanel height={200} outputs={outputs} />)
 
-    const editor = screen.getByTestId<HTMLInputElement>('monaco-editor')
+    const editor = await screen.findByTestId<HTMLInputElement>('monaco-editor')
     expect(editor).toHaveAttribute('readonly')
     expect(JSON.parse(editor.value)).toEqual(outputs)
   })

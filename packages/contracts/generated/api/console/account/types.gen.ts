@@ -88,6 +88,7 @@ export type AccountResponse = {
   readonly avatar_url: string | null
   created_at?: number | null
   email: string
+  first_workspace_created_at?: number | null
   id: string
   interface_language?: string | null
   interface_theme?: string | null
@@ -232,6 +233,16 @@ export type AccountIntegrateListResponse = {
   data: Array<AccountIntegrateResponse>
 }
 
+export type AccountMcpServerResponse = {
+  mcp_enabled: boolean
+  mcp_url: string
+}
+
+export type AccountMcpConnectionsResponse = {
+  data: Array<AccountMcpConnectionResponse>
+  limit: number
+}
+
 export type AccountPasswordPayload = {
   new_password: string
   password?: string | null
@@ -305,6 +316,24 @@ export type PersonalAccessTokenUpdatePayload = {
   workspace_scope?: PersonalAccessTokenWorkspaceScopePayload | null
 }
 
+export type AccountProfileResponse = {
+  avatar?: string | null
+  readonly avatar_url: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  has_owned_tenant?: boolean | null
+  has_tenant?: boolean | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
+}
+
 export type AccountProfilePatchPayload = {
   avatar?: string
   interface_language?: string
@@ -327,6 +356,16 @@ export type AccountIntegrateResponse = {
   is_bound: boolean
   link?: string | null
   provider: string
+}
+
+export type AccountMcpConnectionResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at?: string | null
+  name: string
+  scopes: Array<string>
+  workspace_id: string | null
 }
 
 export type PersonalAccessTokenResourceResponse = {
@@ -384,6 +423,24 @@ export type AccountResponseWritable = {
   avatar?: string | null
   created_at?: number | null
   email: string
+  first_workspace_created_at?: number | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
+}
+
+export type AccountProfileResponseWritable = {
+  avatar?: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  has_owned_tenant?: boolean | null
+  has_tenant?: boolean | null
   id: string
   interface_language?: string | null
   interface_theme?: string | null
@@ -719,6 +776,70 @@ export type GetAccountIntegratesResponses = {
 export type GetAccountIntegratesResponse =
   GetAccountIntegratesResponses[keyof GetAccountIntegratesResponses]
 
+export type GetAccountMcpServerData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/account/mcp-server'
+}
+
+export type GetAccountMcpServerErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountMcpServerError = GetAccountMcpServerErrors[keyof GetAccountMcpServerErrors]
+
+export type GetAccountMcpServerResponses = {
+  200: AccountMcpServerResponse
+}
+
+export type GetAccountMcpServerResponse =
+  GetAccountMcpServerResponses[keyof GetAccountMcpServerResponses]
+
+export type GetAccountMcpServerConnectionsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/account/mcp-server/connections'
+}
+
+export type GetAccountMcpServerConnectionsErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountMcpServerConnectionsError =
+  GetAccountMcpServerConnectionsErrors[keyof GetAccountMcpServerConnectionsErrors]
+
+export type GetAccountMcpServerConnectionsResponses = {
+  200: AccountMcpConnectionsResponse
+}
+
+export type GetAccountMcpServerConnectionsResponse =
+  GetAccountMcpServerConnectionsResponses[keyof GetAccountMcpServerConnectionsResponses]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/account/mcp-server/connections/{grant_id}'
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdError =
+  DeleteAccountMcpServerConnectionsByGrantIdErrors[keyof DeleteAccountMcpServerConnectionsByGrantIdErrors]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponses = {
+  204: void
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponse =
+  DeleteAccountMcpServerConnectionsByGrantIdResponses[keyof DeleteAccountMcpServerConnectionsByGrantIdResponses]
+
 export type PostAccountPasswordData = {
   body: AccountPasswordPayload
   path?: never
@@ -927,7 +1048,7 @@ export type GetAccountProfileErrors = {
 export type GetAccountProfileError = GetAccountProfileErrors[keyof GetAccountProfileErrors]
 
 export type GetAccountProfileResponses = {
-  200: AccountResponse
+  200: AccountProfileResponse
 }
 
 export type GetAccountProfileResponse = GetAccountProfileResponses[keyof GetAccountProfileResponses]

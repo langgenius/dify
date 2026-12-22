@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { renderEditor as render } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
@@ -78,12 +79,23 @@ const setup = () => {
   const onCancel = vi.fn()
   const onBackup = vi.fn()
   const onImport = vi.fn()
-  const view = render(
-    <UpdateDSLModal onCancel={onCancel} onBackup={onBackup} onImport={onImport} />,
-    {
-      resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
-    },
-  )
+  function Harness() {
+    const [open, setOpen] = useState(true)
+    return (
+      <UpdateDSLModal
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen)
+          if (!nextOpen) onCancel()
+        }}
+        onBackup={onBackup}
+        onImport={onImport}
+      />
+    )
+  }
+  const view = render(<Harness />, {
+    resource: { kind: 'knowledge-pipeline', pipelineId: 'test-pipeline-id' },
+  })
   return { ...view, onCancel, onBackup, onImport, user: userEvent.setup() }
 }
 const importButton = () =>
@@ -192,36 +204,40 @@ it('keeps the selected file after an import failure and allows retry', async () 
   expect(mockImportDSL).toHaveBeenCalledTimes(2)
 })
 
-it.each(['Cancel', 'Confirm'] as const)(
-  'shows mismatched versions and handles %s before applying the import',
-  async (action) => {
-    mockImportDSL.mockResolvedValue({
-      id: 'import-id',
-      status: DSLImportStatus.PENDING,
-      pipeline_id: 'test-pipeline-id',
-      imported_dsl_version: '1.0.0',
-      current_dsl_version: '2.0.0',
-    })
-    const { user, onImport, onCancel } = setup()
-    await selectFile(user)
-    await user.click(importButton())
-    const dialog = await screen.findByRole('alertdialog', {
-      name: 'app.newApp.appCreateDSLErrorTitle',
-    })
-    expect(within(dialog).getByText('1.0.0')).toBeInTheDocument()
-    expect(within(dialog).getByText('2.0.0')).toBeInTheDocument()
-    expect(onImport).not.toHaveBeenCalled()
-    await user.click(within(dialog).getByRole('button', { name: `app.newApp.${action}` }))
-    if (action === 'Cancel') {
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      expect(mockImportDSLConfirm).not.toHaveBeenCalled()
-      expect(onImport).not.toHaveBeenCalled()
-    } else {
-      await waitFor(() => expect(onCancel).toHaveBeenCalledOnce())
-      expect(mockImportDSLConfirm).toHaveBeenCalledExactlyOnceWith({
-        params: { import_id: 'import-id' },
-      })
-      expect(onImport).toHaveBeenCalledOnce()
-    }
-  },
-)
+async function openVersionMismatchDialog() {
+  mockImportDSL.mockResolvedValue({
+    id: 'import-id',
+    status: DSLImportStatus.PENDING,
+    pipeline_id: 'test-pipeline-id',
+    imported_dsl_version: '1.0.0',
+    current_dsl_version: '2.0.0',
+  })
+  const { user, onImport, onCancel } = setup()
+  await selectFile(user)
+  await user.click(importButton())
+  const dialog = await screen.findByRole('alertdialog', {
+    name: 'app.newApp.appCreateDSLErrorTitle',
+  })
+  expect(within(dialog).getByText('1.0.0')).toBeInTheDocument()
+  expect(within(dialog).getByText('2.0.0')).toBeInTheDocument()
+  expect(onImport).not.toHaveBeenCalled()
+  return { user, dialog, onImport, onCancel }
+}
+
+it('closes the version mismatch dialog on Cancel without confirming the import', async () => {
+  const { user, dialog, onImport } = await openVersionMismatchDialog()
+  await user.click(within(dialog).getByRole('button', { name: 'app.newApp.Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(mockImportDSLConfirm).not.toHaveBeenCalled()
+  expect(onImport).not.toHaveBeenCalled()
+})
+
+it('confirms the version mismatch dialog and completes the import', async () => {
+  const { user, dialog, onImport, onCancel } = await openVersionMismatchDialog()
+  await user.click(within(dialog).getByRole('button', { name: 'app.newApp.Confirm' }))
+  await waitFor(() => expect(onCancel).toHaveBeenCalledOnce())
+  expect(mockImportDSLConfirm).toHaveBeenCalledExactlyOnceWith({
+    params: { import_id: 'import-id' },
+  })
+  expect(onImport).toHaveBeenCalledOnce()
+})

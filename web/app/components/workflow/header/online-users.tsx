@@ -6,11 +6,10 @@ import type { OnlineUser } from '../collaboration/types/collaboration'
 import { AvatarGroup } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { queryOptions, skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -24,7 +23,7 @@ import {
   collaborationUpgradeOpenedAtom,
 } from '../collaboration/upgrade-state'
 import { getUserColor } from '../collaboration/utils/user-color'
-import { useHooksStore } from '../hooks-store'
+import { useHooksStore } from '../hooks-store/store'
 
 const OnlineUsers = () => {
   const { t } = useTranslation(['billing', 'workspaceMembers', 'workflowComments', 'workflow'])
@@ -33,8 +32,8 @@ const OnlineUsers = () => {
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const {
-    onlineUsers,
     cursors,
+    onlineUsers,
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId, canEdit)
@@ -44,7 +43,6 @@ const OnlineUsers = () => {
   })
   const currentUserId = currentUser.id
   const reactFlow = useReactFlow()
-  const [dropdownOpen, setDropdownOpen] = useState(false)
   const avatarAppId =
     isConnected && isCollaborationEnabled && !upgradeDialog && onlineUsers.length > 0
       ? appId
@@ -101,7 +99,7 @@ const OnlineUsers = () => {
               handle={upgradeDialog}
               onClick={() => upgradeOpened('canvas_avatar')}
               aria-label={collaborationLabel}
-              className="flex h-8 cursor-pointer items-center rounded-full border-[0.5px] border-components-panel-border bg-components-panel-bg px-1.5 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[10px] hover:bg-state-base-hover"
+              className="flex h-8 items-center rounded-full border-[0.5px] border-components-panel-border bg-components-panel-bg px-1.5 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[10px] hover:bg-state-base-hover"
             >
               <AvatarGroup size="sm">
                 <CollaboratorAvatar
@@ -170,7 +168,7 @@ const OnlineUsers = () => {
               <button
                 type="button"
                 aria-label={user.username || fallbackUsername}
-                className="relative flex cursor-pointer rounded-full transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="relative flex rounded-full transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => jumpToUserCursor(user.user_id)}
               />
             ),
@@ -182,10 +180,8 @@ const OnlineUsers = () => {
 
   return (
     <Popover
-      open={dropdownOpen}
       onOpenChange={(open) => {
         if (open && avatarAppId) void refetchAvatars()
-        setDropdownOpen(open)
       }}
     >
       <PopoverTrigger
@@ -197,7 +193,7 @@ const OnlineUsers = () => {
         render={
           <CollaboratorPill
             overflowCount={remainingCount}
-            className="cursor-pointer hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="cursor-pointer hover:bg-state-base-hover"
           >
             {visibleUsers.map((user) =>
               renderPillAvatar(user, <span className="relative flex rounded-full" />),
@@ -218,18 +214,14 @@ const OnlineUsers = () => {
           const isCurrentUser = user.user_id === currentUserId
           const avatarUrl = isConnected ? avatarUrls?.[user.sid] : undefined
           return (
-            <button
-              type="button"
+            <PopoverClose
               key={user.sid}
               disabled={isCurrentUser}
               className={cn(
-                'flex w-full items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-                !isCurrentUser && 'cursor-pointer hover:bg-state-base-hover',
+                'flex w-full items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                !isCurrentUser && 'hover:bg-state-base-hover',
               )}
-              onClick={() => {
-                jumpToUserCursor(user.user_id)
-                setDropdownOpen(false)
-              }}
+              onClick={() => jumpToUserCursor(user.user_id)}
             >
               <CollaboratorAvatar size="sm" collaborator={toCollaborator(user, avatarUrl)} />
               {renderDisplayName(
@@ -237,7 +229,7 @@ const OnlineUsers = () => {
                 'system-sm-regular text-text-primary',
                 'system-xs-regular text-text-tertiary',
               )}
-            </button>
+            </PopoverClose>
           )
         })}
       </PopoverContent>

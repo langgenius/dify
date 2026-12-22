@@ -1,12 +1,14 @@
 'use client'
 
 import type { Plugin } from '@/app/components/plugins/types'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
+import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { TaskStatus } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
+import { rememberStartedTaskIcon } from '@/service/console/plugin-task-cache'
 
 export type SilentMarketplaceInstallResult =
   | { status: 'failed'; error?: string }
@@ -21,6 +23,7 @@ const toErrorMessage = (error: unknown) => {
 }
 
 export const useSilentMarketplaceInstall = () => {
+  const client = useQueryClient()
   const { mutateAsync: installPackageFromMarketPlace } = useMutation(
     consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
   )
@@ -42,6 +45,10 @@ export const useSilentMarketplaceInstall = () => {
             return { status: 'success' }
           }
           if (!response.task_id) return { status: 'failed' }
+          rememberStartedTaskIcon(client, response.task_id, uniqueIdentifier, {
+            category: plugin.category,
+            ...getMarketplaceReleaseIcons(plugin, uniqueIdentifier),
+          })
 
           const { check } = checkTaskStatus()
           const { status, error } = await check({
@@ -62,7 +69,7 @@ export const useSilentMarketplaceInstall = () => {
       inFlightInstalls.set(uniqueIdentifier, pending)
       return pending
     },
-    [installPackageFromMarketPlace, refreshPluginList],
+    [client, installPackageFromMarketPlace, refreshPluginList],
   )
 
   return { install }

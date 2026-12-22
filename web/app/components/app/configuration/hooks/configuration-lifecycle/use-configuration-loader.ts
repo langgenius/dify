@@ -1,10 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { ConfigurationPublishConfig } from './types'
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode, ConfigurationPublishConfig } from './types'
 import type { Collection } from '@/app/components/tools/types'
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { useEffect, useRef, useState } from 'react'
-import { toastRequestError } from '@/app/query-error-toast'
+import { reportRequestError } from '@/app/query-error-toast'
 import { basePath } from '@/utils/var'
 import { loadConfigurationState } from './load'
 
@@ -51,7 +50,7 @@ export function useConfigurationLoader({
     })().catch((error: unknown) => {
       if (cancelled) return
       // The error boundary shows only generic copy, so the server's message is toasted here.
-      toastRequestError(error)
+      reportRequestError(error)
       setLoadFailure({ error })
     })
     return () => {

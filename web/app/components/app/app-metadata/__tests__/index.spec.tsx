@@ -188,14 +188,14 @@ it.each([
   },
 )
 
-it.each([
-  { quota: { size: 10, limit: 10 }, disabled: true },
-  { quota: { size: 10, limit: 0 }, disabled: false },
-])('applies creation quota without treating zero as a limit: %j', async ({ quota, disabled }) => {
-  setup({ quota })
-  const create = await screen.findByRole('button', { name: /common.operation.create/ })
-  if (disabled) expect(create).toBeDisabled()
-  else expect(create).toBeEnabled()
+it('disables creation when the app quota is reached', async () => {
+  setup({ quota: { size: 10, limit: 10 } })
+  expect(await screen.findByRole('button', { name: /common.operation.create/ })).toBeDisabled()
+})
+
+it('enables creation without treating zero quota limit as full', async () => {
+  setup({ quota: { size: 10, limit: 0 } })
+  expect(await screen.findByRole('button', { name: /common.operation.create/ })).toBeEnabled()
 })
 
 mockEmojiData()

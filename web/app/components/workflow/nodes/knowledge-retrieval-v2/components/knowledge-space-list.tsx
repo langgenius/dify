@@ -1,18 +1,17 @@
 'use client'
 
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2SpaceSummary } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   list: KnowledgeRetrievalV2SpaceSummary[]
   onChange: (spaces: KnowledgeRetrievalV2SpaceSummary[]) => void
   readonly?: boolean
-}>
+}
 
-const KnowledgeSpaceList: FC<Props> = ({ list, onChange, readonly }) => {
+const KnowledgeSpaceList = ({ list, onChange, readonly }: Props) => {
   const { t } = useTranslation(['workflow', 'common'])
   const [removeHoveredId, setRemoveHoveredId] = useState<string>()
   const remove = useCallback(
