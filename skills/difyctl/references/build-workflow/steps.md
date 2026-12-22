@@ -6,6 +6,7 @@
 - [Fields](#fields)
 - [What each step gives](#what-each-step-gives)
 - [Branches](#branches)
+- [Logic without code](#logic-without-code)
 - [Tool step](#tool-step)
 
 ## Example
@@ -76,7 +77,7 @@ A new Workflow is empty. A new Chatflow is `start` → `llm` (no model yet) → 
 - To get structured output from an LLM step, write `structured_output_enabled: true` next to `structured_output`. The schema calls it `structured_output_switch_on`; the server accepts both, but the console reads only `structured_output_enabled`.
 - A knowledge-retrieval step starts from a row's `node_data` in `difyctl get knowledge_base`. Add `query_variable_selector`, the text to search for. An export writes the ids in `dataset_ids` in another form; both mean the same.
 - For an LLM step to use what a knowledge-retrieval step found, write `context: { enabled: true, variable_selector: [<node_id>, result] }` and put `{{#context#}}` in its prompt.
-- `contains` in an if-else is case sensitive. An if-else can't test the length of a text: use a small `code` step that returns it, then compare with `comparison_operator: '>'` and `value: '200'` (a text, also for a number).
+- `contains` in an if-else is case sensitive. Write its `value` as a text, also for a number: `'200'`.
 - If-else cases are tried in order, and the first that matches wins.
 - End output names must be unique across all End steps.
 - Don't use `datasource` or `knowledge-index` steps. They belong to knowledge pipelines.
@@ -106,9 +107,35 @@ An edge from a step with branches needs `sourceHandle`:
 
 Give every branch an edge, including `'false'` and `__timeout`.
 
-A question classifier takes `query_variable_selector: [start, ticket]` and `classes: [{ id: billing, name: Questions about a bill }]`. The `id` can be a word: it is the `sourceHandle`, and `class_id` in the outputs.
+A question classifier takes a `model` like an LLM step, `query_variable_selector: [start, ticket]` and `classes: [{ id: billing, name: Questions about a bill }]`. The `id` can be a word: it is the `sourceHandle`, and `class_id` in the outputs, which is the short name to return when the app reports the kind.
 
 The classifier also reports `succeeded` when the model's answer was useless; it can then fall on the first class. In a test, read which class it chose.
+
+## Logic without code
+
+People change these steps on the canvas without reading code. Look here before you write a `code` step:
+
+| Job                                                     | Step                                                                 |
+| ------------------------------------------------------- | -------------------------------------------------------------------- |
+| Choose a path by a value                                | `if-else`, with several conditions or cases                          |
+| Choose a path by meaning                                | `question-classifier`                                                |
+| Join, format or shorten text; a sum or count to show    | `template-transform` (Jinja2: `if`, `for`, `length`, `sum`, `round`) |
+| Get fields out of free text                             | `parameter-extractor`, or an `llm` step with structured output       |
+| Filter, sort or cut a list; its first or last item      | `list-operator`                                                      |
+| Bring branches back together                            | `variable-aggregator`                                                |
+| Do the same for every item                              | `iteration`                                                          |
+| Repeat until something is true                          | `loop`                                                               |
+| Remember, count or add up across messages or loop turns | `assigner` on a conversation or loop variable                        |
+| Read a file's text                                      | `document-extractor`                                                 |
+
+A template's output is always text. To branch on something an if-else can't test, such as the length of a text, let the template answer a word, and test that word with `is`:
+
+```yaml
+template: '{% if text | length > 200 %}long{% else %}ok{% endif %}'
+variables: [{ variable: text, value_selector: [start, ticket] }]
+```
+
+`code` is right when a later step needs a real number, list or object that no step above gives, for example from the JSON text in an HTTP `body`, and for work on dates, signatures or encodings. Keep it to that one job: leave choices, wording and calls to other services to other steps.
 
 ## Tool step
 

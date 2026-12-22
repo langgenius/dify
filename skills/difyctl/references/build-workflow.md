@@ -18,13 +18,24 @@ An Agent can also be one step of a Workflow or Chatflow. It is then part of that
 
 ## Rules
 
-- Keep the working files in `difyctl/<app-slug>/` in the current folder: `spec.md`, `plan.md`, and the app's folder `app/`.
 - Requirement ids (`R1`, `R2`, …) from the spec run through the plan, the build and the final report.
 - One writer per draft at a time. An import replaces the whole draft.
 - Nothing goes live without the human's yes. Exception: an app's name, icon and description change as soon as you import, so ask before you import such a change.
 - **Report problems; never work around them.** When something blocks the agreed design, stop and tell the human what you found and the options. Examples: a tool that isn't configured, a missing credential or plugin, a requirement a node can't meet, a check you can't pass. Never swap in a substitute on your own: an HTTP Request or Code node in place of a tool, prompt text in place of a knowledge base, a dropped or weakened requirement.
 - **Every change from the approved spec or plan needs the human's yes before you build it.** List each one: what changes, why, and what it costs. "Use defaults" or "go" approves only the options you already showed with your recommendation. It never approves a substitute you didn't show.
-- **Prefer an existing tool; the human picks.** For each outside service or model, rank the options: an installed and configured tool, then an official or partner plugin, then a workflow tool. HTTP Request or Code comes last (a Code node for a small local calculation is fine). A missing key is not a reason to pick HTTP Request or Code: ask the human to add it in Dify.
+- **Prefer an existing tool; the human picks.** For each outside service or model, rank the options: an installed and configured tool, then an official or partner plugin, then a workflow tool. HTTP Request or Code comes last. A missing key is not a reason to pick HTTP Request or Code: ask the human to add it in Dify.
+- **Build logic from steps, not code.** Use a Code step only for what no other step can do, and say in the plan why it is needed. [steps.md](build-workflow/steps.md#logic-without-code) lists the step for each job.
+
+## Workspace
+
+Everything you write for one app goes in `difyctl/<app-slug>/` in the current folder, and nowhere else. Give every command that saves another file a path in `tmp/`. At the end you delete `tmp/`; the rest stays for the next change. Subagents use the same folder.
+
+```text
+spec.md, plan.md   what was agreed, and how far the build is
+app/               the app's folder, the one you edit and import
+before/            only when you change an existing app: the draft as it was
+tmp/               everything else: test inputs, downloads, zips, scripts, extra exports
+```
 
 ## Read next
 
