@@ -10,6 +10,7 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
+from controllers.common.wraps import bearer_feature_required
 from controllers.console.admin import admin_required
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
@@ -31,11 +32,20 @@ from libs.login import (
     login_required,
     login_required_allowing_disabled_member,
 )
-from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
 from services.system_feature_service import SystemFeatureService
+
+
+def _refuse_unless_browser_session() -> None:
+    """Raise Unauthorized for the admin API key and for any request without the Console session cookie.
+
+    Generic Console login also admits admin-key impersonation. A credential that acts as an account must only be
+    issued to, or managed by, that account's own browser session.
+    """
+    if is_admin_api_key_request(request) or not extract_console_cookie_token(request):
+        raise Unauthorized("This action requires a browser session.")
 
 
 def console_personal_account_admission[T, **P, R](
@@ -59,10 +69,7 @@ def console_personal_account_admission[T, **P, R](
 
     @wraps(view)
     def require_browser_session(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
-        # Generic Console login also admits admin-key impersonation. Personal
-        # credentials must only be managed by the holder's browser session.
-        if is_admin_api_key_request(request) or not extract_console_cookie_token(request):
-            raise Unauthorized("Personal access tokens require a browser session.")
+        _refuse_unless_browser_session()
         return authenticated(self, *args, **kwargs)
 
     admitted = setup_required(require_browser_session)
@@ -117,6 +124,7 @@ def console_account_admission[T, **P, R](
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
     allow_disabled_workspace_member: bool = False,
+    require_browser_session: bool = False,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
@@ -131,6 +139,8 @@ def console_account_admission[T, **P, R](
     With ``require_active_workspace=False`` an account without a current workspace (or with a
     disabled seat in its current workspace) is admitted via the account-only loader with an empty
     ``active_workspace_id``; role and RBAC checks cannot be combined with it.
+
+    ``require_browser_session=True`` refuses the admin API key right after setup, before any login is resolved.
     """
     if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None):
         raise ValueError("Workspace role checks require an active workspace.")
@@ -197,6 +207,8 @@ def console_account_admission[T, **P, R](
             admitted = login_required_allowing_disabled_member(admitted)
         else:
             admitted = login_required(admitted)
+        if require_browser_session:
+            admitted = browser_session_only(admitted)
         admitted = setup_required(admitted)
         if not require_active_workspace:
             setattr(admitted, ACCOUNT_ONLY_ADMISSION_ATTR, True)
@@ -210,6 +222,16 @@ def console_account_admission[T, **P, R](
         def checked(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
             if require_feature is not None and not require_feature():
                 abort(HTTPStatus.NOT_FOUND)
+            return admitted(self, *args, **kwargs)
+
+        return checked
+
+    def browser_session_only(
+        admitted: Callable[Concatenate[T, P], R | Response],
+    ) -> Callable[Concatenate[T, P], R | Response]:
+        @wraps(admitted)
+        def checked(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
+            _refuse_unless_browser_session()
             return admitted(self, *args, **kwargs)
 
         return checked

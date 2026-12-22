@@ -504,7 +504,7 @@ def test_save_agent_app_composer_preserves_existing_disabled_workflow_tool_and_b
         account_id="account-1",
         soul=_soul_with_tools(existing_provider.id, active_provider.id, prompt="updated"),
     )
-    assert saved.agent_soul["prompt"]["system_prompt"] == "updated"
+    assert AgentSoulConfig.model_validate(saved.agent_soul).prompt.system_prompt == "updated"
 
     # Adding a NEW disabled workflow tool is rejected without modifying the draft.
     with pytest.raises(ValueError, match="Cannot add a disabled workflow tool"):
@@ -515,7 +515,7 @@ def test_save_agent_app_composer_preserves_existing_disabled_workflow_tool_and_b
             soul=_soul_with_tools(existing_provider.id, active_provider.id, new_provider.id, prompt="blocked"),
         )
     refreshed = agent_app_repo.get_composer(tenant_id="tenant-1", agent_id=agent.id)
-    assert refreshed.agent_soul["prompt"]["system_prompt"] == "updated"
+    assert AgentSoulConfig.model_validate(refreshed.agent_soul).prompt.system_prompt == "updated"
 
 
 @pytest.mark.parametrize(

@@ -54,7 +54,7 @@ export default function EndUserAppCard({ app, authSession }: Props) {
           <AppIcon size="large" icon={app} decorative />
           <AppTypeIcon
             type={app.mode}
-            wrapperClassName="absolute -right-0.5 -bottom-0.5 size-4 rounded-md"
+            wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 rounded-md"
             className="size-3"
           />
         </div>

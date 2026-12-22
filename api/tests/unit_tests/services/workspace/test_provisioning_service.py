@@ -34,6 +34,7 @@ from services.entities.feature_entities import LicenseModel
 from services.errors.workspace import (
     ActiveWorkspaceAlreadyExistsError,
     InvalidWorkspaceMemberRoleError,
+    WorkspaceIDConflictError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceOwnerNotFoundError,
@@ -410,6 +411,32 @@ def test_provisioning_rolls_back_the_entire_aggregate_when_defaults_fail(
     assert emitted == []
 
 
+# spec: workspace-lifecycle / EE - Owned workspace creation uses the internal caller's assigned ID
+def test_provisioning_reserves_requested_workspace_id_before_preparation(
+    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = account_domain.accounts.create_account("owner@example.com", "Owner", "en-US")
+    other_owner = account_domain.accounts.create_account("other@example.com", "Other", "en-US")
+    workspace_id = str(uuid4())
+    effects = create_autospec(WorkspaceProvisioningEffects, instance=True)
+    effects.prepare.return_value = WorkspaceCreation(workspace_id, "Lab", "workspace-public-key", 0, {})
+    monkeypatch.setattr(account_domain.provisioning, "_effects", effects)
+
+    created = account_domain.provisioning.create(name="Lab", owner_email=owner.email, workspace_id=workspace_id)
+    assert created.id == workspace_id
+    with pytest.raises(WorkspaceIDConflictError):
+        account_domain.provisioning.create(name="Other Lab", owner_email=other_owner.email, workspace_id=workspace_id)
+
+    effects.prepare.assert_called_once_with("Lab", workspace_id=workspace_id)
+    effects.bind_owner.assert_called_once_with(workspace_id, owner.id)
+    with sqlite_session_factory() as session:
+        tenant = session.get(Tenant, workspace_id)
+        assert tenant is not None
+        assert tenant.name == "Lab"
+        assert tenant.encrypt_public_key == "workspace-public-key"
+        assert session.scalars(select(TenantAccountJoin.account_id)).all() == [owner.id]
+
+
 def test_initial_workspace_creation_is_idempotent(
     account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -782,6 +809,7 @@ def test_self_create_sandbox_locks_rechecks_and_rejects_concurrent_duplicate(
         set_as_current: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
+        requested_workspace: tuple[str, str] | None = None,
     ) -> CreatedWorkspace | None:
         nonlocal raced
         if not raced:
@@ -803,6 +831,7 @@ def test_self_create_sandbox_locks_rechecks_and_rejects_concurrent_duplicate(
             set_as_current=set_as_current,
             before_commit=before_commit,
             first_workspace_after_joining=first_workspace_after_joining,
+            requested_workspace=requested_workspace,
         )
 
     monkeypatch.setattr(account_domain.workspaces, "provision", race_before_loser_locks)

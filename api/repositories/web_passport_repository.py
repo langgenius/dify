@@ -2,53 +2,47 @@
 
 from collections.abc import Callable
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory as global_session_factory
 from models.enums import EndUserType
 from models.model import App, EndUser, Site
 from repositories.app.availability import app_quota_disabled
 from repositories.public_web_app import public_web_app_stmt, read_public_web_app
-from services.entities.passport_entities import EndUserRecord, WebAppRecord, WebPassportEndUserResolution
-from services.webapp_access_query_service import WebAppQuotaDisabledError
+from services.app.audio.contracts import WebAudioAppRef
+from services.entities.passport_entities import (
+    EndUserRecord,
+    WebAppRecord,
+    WebPassportEndUserResolution,
+    WebPassportIdentity,
+)
+from services.web_passport_service import WebPassportUserNotFoundError
+from services.webapp_access_query_service import WebAppAccessAppNotFoundError, WebAppQuotaDisabledError
 
 
-def is_web_passport_app_quota_disabled(*, tenant_id: str, app_id: str, app_code: str) -> bool:
-    """Only disclose disablement if the original passport still identifies a shareable site."""
-    with global_session_factory.create_session() as session:
-        stmt = (
-            public_web_app_stmt()
-            .with_only_columns(app_quota_disabled())
-            .where(App.tenant_id == tenant_id, App.id == app_id, Site.code == app_code)
+def _passport_identity_stmt(app_id: str | None, app_code: str, end_user_id: str | None):
+    """Read the live site, selected publication and scoped user in one statement."""
+    return (
+        public_web_app_stmt()
+        .where(Site.code == app_code)
+        .with_only_columns(App, EndUser, app_quota_disabled())
+        .outerjoin(
+            EndUser, and_(EndUser.id == end_user_id, EndUser.app_id == App.id, EndUser.tenant_id == App.tenant_id)
         )
-        return session.scalar(stmt) is True
+        .where(App.id == app_id)
+    )
 
 
-def get_web_passport_identity(
-    app_id: str | None, app_code: str | None, end_user_id: str | None
-) -> tuple[App | None, EndUser | None]:
-    """Resolve a previously issued passport against the current published app and owner chain."""
-    with global_session_factory.create_session() as session:
-        row = session.execute(
-            public_web_app_stmt()
-            .with_only_columns(App, app_quota_disabled())
-            .where(App.id == app_id, Site.code == app_code)
-        ).one_or_none()
-        if row is None:
-            return None, None
-        app, disabled = row
-        if disabled:
-            raise WebAppQuotaDisabledError
-        end_user = session.scalar(
-            select(EndUser).where(
-                EndUser.id == end_user_id,
-                EndUser.app_id == app.id,
-                EndUser.tenant_id == app.tenant_id,
-            )
-        )
-        return app, end_user
+def find_web_audio_app(session: Session, ref: WebAudioAppRef) -> App:
+    statement = _passport_identity_stmt(ref.app_id, ref.app_code, ref.end_user_id)
+    row = session.execute(statement.where(App.tenant_id == ref.tenant_id, EndUser.id.is_not(None))).one_or_none()
+    if row is None:
+        raise WebAppAccessAppNotFoundError()
+    app, _, disabled = row
+    if disabled:
+        raise WebAppQuotaDisabledError
+    return app
 
 
 class WebPassportRepository:
@@ -60,6 +54,37 @@ class WebPassportRepository:
     ) -> None:
         self._session_factory = session_factory
         self._generate_session_id = generate_session_id
+
+    def get_identity(
+        self, app_id: str, app_code: str, end_user_id: str | None
+    ) -> WebPassportIdentity[tuple[App, EndUser]] | None:
+        """Resolve the live site and actor together, then release the session before policy checks."""
+        with self._session_factory() as session:
+            row = session.execute(_passport_identity_stmt(app_id, app_code, end_user_id)).one_or_none()
+            if row is None:
+                return None
+            app, user, disabled = row
+            if disabled:
+                raise WebAppQuotaDisabledError
+            if user is None:
+                raise WebPassportUserNotFoundError()
+            return WebPassportIdentity(
+                app_id=app.id,
+                app_code=app_code,
+                session_id=user.session_id,
+                account_id=user.account_id,
+                value=(app, user),
+            )
+
+    def is_app_quota_disabled(self, *, tenant_id: str, app_id: str, app_code: str) -> bool:
+        """Only disclose disablement if the original passport still identifies a shareable site."""
+        with self._session_factory() as session:
+            stmt = (
+                public_web_app_stmt()
+                .with_only_columns(app_quota_disabled())
+                .where(App.tenant_id == tenant_id, App.id == app_id, Site.code == app_code)
+            )
+            return session.scalar(stmt) is True
 
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None:
         with self._session_factory() as session:

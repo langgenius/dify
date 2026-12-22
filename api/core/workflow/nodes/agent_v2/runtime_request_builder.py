@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, TypedDict, assert_never, cast
 
@@ -928,6 +928,7 @@ def build_shell_layer_config(
     *,
     tenant_id: str | None = None,
     difyctl_pat_encrypted: str | None = None,
+    token_decryptor: Callable[[str, str], str] | None = None,
 ) -> DifyShellLayerConfig:
     """Map Agent Soul shell-adjacent fields into the Agent backend shell config.
 
@@ -935,10 +936,16 @@ def build_shell_layer_config(
     ``difyctl_pat_encrypted`` across both Agent App and Workflow Agent run paths,
     keeping plaintext PATs in memory on the wire request rather than in
     ``AgentSoulConfig``, shell ``env``, or ``secret_refs``.
+    Preconditions: ``agent_soul`` is validated; ``token_decryptor``, when
+    provided, accepts ``(tenant_id, ciphertext)`` and returns plaintext.
+    Postconditions: Returns ``DifyShellLayerConfig`` with decrypted
+    ``difyctl_token`` only when both ``tenant_id`` and ``difyctl_pat_encrypted``
+    are truthy.
     """
     difyctl_token: str | None = None
     if tenant_id and difyctl_pat_encrypted:
-        difyctl_token = decrypt_token(tenant_id, difyctl_pat_encrypted)
+        resolved_decryptor = token_decryptor or decrypt_token
+        difyctl_token = resolved_decryptor(tenant_id, difyctl_pat_encrypted)
     return DifyShellLayerConfig(
         cli_tools=[
             tool

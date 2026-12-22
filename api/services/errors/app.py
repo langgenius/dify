@@ -1,6 +1,22 @@
 from services.entities.app_list_entities import AppListMode
 
 
+class ConsoleResourceLookupError(Exception):
+    """A scoped resource lookup failed before the requested operation could proceed."""
+
+
+class ConsoleAppNotFoundError(ConsoleResourceLookupError):
+    """The App is absent or not visible to the caller."""
+
+
+class AppStillDeployedError(Exception):
+    """The app is deployed, or being deployed, to an environment, which would lose its source."""
+
+
+class AppDeploymentCheckError(Exception):
+    """Whether the app is still deployed could not be determined."""
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
@@ -50,8 +66,22 @@ class WorkflowNotFoundError(Exception):
     pass
 
 
+class WorkflowNotPublishedError(ValueError):
+    """The app has no published workflow to run.
+
+    A ValueError so surfaces that still map any ValueError keep their response.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Workflow not published")
+
+
 class WorkflowIdFormatError(Exception):
     pass
+
+
+class PinnedWorkflowVersionNotAllowedError(Exception):
+    """The workspace's plan runs only the current publication, not a chosen published version."""
 
 
 TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE = "trigger_workflow_service_mode_unavailable"

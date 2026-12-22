@@ -1,10 +1,11 @@
 import type { CustomCollectionBackend, CustomParamSchema } from '@/app/components/tools/types'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import TestApi from '../test-api'
+import { TestApiContent } from '../test-api'
 
 const previewMock = vi.hoisted(() =>
   vi.fn<
@@ -54,20 +55,19 @@ describe('TestApi', () => {
     ],
   }
 
-  const mockOnHide = vi.fn()
-
   const renderTestApi = (props?: {
     customCollection?: CustomCollectionBackend
     tool?: CustomParamSchema
-    positionCenter?: boolean
   }) => {
     return renderWithConsoleQuery(
-      <TestApi
-        customCollection={props?.customCollection ?? customCollection}
-        tool={props?.tool ?? tool}
-        onHide={props ? mockOnHide : vi.fn()}
-        positionCenter={props?.positionCenter}
-      />,
+      <Sheet open>
+        <SheetContent className="w-150">
+          <TestApiContent
+            customCollection={props?.customCollection ?? customCollection}
+            tool={props?.tool ?? tool}
+          />
+        </SheetContent>
+      </Sheet>,
     )
   }
 

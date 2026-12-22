@@ -52,6 +52,7 @@ class WorkflowEventsQuery(BaseModel):
 class OpenApiWorkflowEventsApi(Resource):
     @endpoint(
         op="get.run.event",
+        grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.SSE,
         summary="Stream the events of a workflow run",
@@ -116,7 +117,7 @@ class OpenApiWorkflowEventsApi(Resource):
                 workflow_run=workflow_run_entity,
                 creator_user=caller,
             )
-            payload = response.model_dump(mode="json")
+            payload = response.to_ignore_detail_dict()
             payload["event"] = response.event.value
 
             def _generate_finished_events() -> Generator[str]:

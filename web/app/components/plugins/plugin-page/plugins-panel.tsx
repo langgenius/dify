@@ -71,7 +71,6 @@ type PluginsPanelProps = {
   contentInset?: PluginPageContentInset
   fixedCategory?: PluginCategoryEnum
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onSwitchToMarketplace?: () => void
   toolbarAction?: ReactNode
 }
 
@@ -82,7 +81,6 @@ const PluginsPanel = ({
   contentInset = 'default',
   fixedCategory,
   layout,
-  onSwitchToMarketplace,
   toolbarAction,
 }: PluginsPanelProps) => {
   const { t } = useTranslation(['plugin'])
@@ -339,7 +337,6 @@ const PluginsPanel = ({
             <Empty
               canInstall={canInstall}
               contentInset={contentInset}
-              onSwitchToMarketplace={onSwitchToMarketplace}
               installContextCategory={fixedCategory}
             />
           )}
@@ -367,15 +364,15 @@ const PluginsPanel = ({
         canDeletePlugin={canDeletePlugin}
         canUpdatePlugin={canUpdatePlugin}
       />
-      {currentBuiltinTool && !currentBuiltinTool.plugin_id && (
-        <ProviderDetail
-          collection={currentBuiltinTool}
-          onHide={handleDetailHide}
-          onRefreshData={() => {
-            void invalidateInstalledPluginList(queryClient)
-          }}
-        />
-      )}
+      <ProviderDetail
+        collection={
+          currentBuiltinTool && !currentBuiltinTool.plugin_id ? currentBuiltinTool : undefined
+        }
+        onHide={handleDetailHide}
+        onRefreshData={() => {
+          void invalidateInstalledPluginList(queryClient)
+        }}
+      />
       <UninstallPluginDialog
         handle={uninstallDialog}
         getFallbackFocus={getUninstallFallbackFocus}

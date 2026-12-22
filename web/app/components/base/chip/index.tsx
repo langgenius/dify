@@ -27,6 +27,7 @@ type Props<T extends ItemValue> = {
   id?: string
   disabled?: boolean
   label?: string
+  placeholder?: string
   'aria-labelledby'?: string
   className?: string
   panelClassName?: string
@@ -34,15 +35,17 @@ type Props<T extends ItemValue> = {
   leftIcon?: ReactNode
   showItemIndicator?: boolean
   value: T
+  emptyValue?: T
   items: Item<T>[]
   onSelect: (item: Item<T>) => void
-  onClear: () => void
+  onClear?: () => void
 }
 
 function Chip<T extends ItemValue>({
   id,
   disabled = false,
   label,
+  placeholder,
   'aria-labelledby': ariaLabelledBy,
   className,
   panelClassName,
@@ -50,6 +53,7 @@ function Chip<T extends ItemValue>({
   leftIcon,
   showItemIndicator = true,
   value,
+  emptyValue,
   items,
   onSelect,
   onClear,
@@ -57,8 +61,10 @@ function Chip<T extends ItemValue>({
   const { t } = useTranslation(['common'])
   const selectedItem = items.find((item) => Object.is(item.value, value))
   const triggerContent = selectedItem?.triggerName || selectedItem?.name || ''
-  const triggerLabel = [label, triggerContent].filter(Boolean).join(' ')
-  const hasValue = selectedItem !== undefined && value !== ''
+  const fieldLabel = label ?? placeholder
+  const triggerLabel = [fieldLabel, triggerContent].filter(Boolean).join(' ')
+  const hasValue = selectedItem !== undefined && value !== '' && !Object.is(value, emptyValue)
+  const showClear = hasValue && onClear !== undefined
   const clearLabel = triggerLabel
     ? `${t(($) => $['operation.clear'], { ns: 'common' })} ${triggerLabel}`
     : t(($) => $['operation.clear'], { ns: 'common' })
@@ -89,7 +95,8 @@ function Chip<T extends ItemValue>({
           className={cn(
             'h-auto min-h-8 w-fit max-w-full gap-1 border-[0.5px] border-transparent px-2 py-1 data-popup-open:bg-state-base-hover-alt! data-popup-open:hover:bg-state-base-hover-alt',
             hasValue &&
-              'border-components-button-secondary-border! bg-components-button-secondary-bg! pe-6 shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover! data-popup-open:border-components-button-secondary-border-hover! data-popup-open:bg-components-button-secondary-bg-hover! data-popup-open:hover:border-components-button-secondary-border-hover data-popup-open:hover:bg-components-button-secondary-bg-hover!',
+              'border-components-button-secondary-border! bg-components-button-secondary-bg! shadow-xs hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover! data-popup-open:border-components-button-secondary-border-hover! data-popup-open:bg-components-button-secondary-bg-hover! data-popup-open:hover:border-components-button-secondary-border-hover data-popup-open:hover:bg-components-button-secondary-bg-hover!',
+            showClear && 'pe-6',
             className,
           )}
         >
@@ -110,7 +117,7 @@ function Chip<T extends ItemValue>({
             <span
               className={cn(
                 'flex min-w-0 grow items-center gap-0.5 first-line:p-1',
-                label && 'gap-1 px-1',
+                fieldLabel && 'gap-1 px-1',
               )}
             >
               {label && (
@@ -120,16 +127,16 @@ function Chip<T extends ItemValue>({
                 className={cn(
                   'system-sm-regular text-text-tertiary',
                   hasValue && 'text-text-secondary',
-                  label && 'system-sm-medium',
+                  fieldLabel && hasValue && 'system-sm-medium',
                 )}
               >
-                {triggerContent}
+                {!hasValue && placeholder ? placeholder : triggerContent}
               </SelectValue>
             </span>
           </span>
-          {!hasValue && <SelectIcon />}
+          {!showClear && <SelectIcon />}
         </SelectTrigger>
-        {hasValue && (
+        {showClear && (
           <button
             type="button"
             disabled={disabled}

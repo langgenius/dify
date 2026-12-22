@@ -53,6 +53,12 @@ Single-installation admission SHALL verify workspace membership and user permiss
 
 Installed-app execution SHALL enforce mode matching (`completion`, `chat`/`agent-chat`/`advanced-chat`, `workflow`) and task stop. Chat and completion runs SHALL force `auto_generate_name: false` and persist `last_used_at` before invoking the runtime (surviving generation failures), whereas workflow runs SHALL not update `last_used_at`. Chat `connection_revision` or `connections` inputs SHALL be rejected outside `advanced-chat`.
 
+#### Scenario: Execution requires active workspace membership
+
+- **GIVEN** a member has requested speech in an installed application
+- **WHEN** the account is suspended, the membership ends or the installing workspace closes before execution
+- **THEN** the model is not invoked
+
 #### Scenario: Chat and completion runs record usage even on runtime failure while workflow runs do not
 
 - **GIVEN** an installed `chat` app and an installed `workflow` app each with `last_used_at` unset
@@ -74,3 +80,43 @@ Conversation management (`last_id`, `limit` 1–100, `pinned`, `-updated_at`; re
 - **GIVEN** an installed `workflow` app and an installed `chat` app with an owned conversation
 - **WHEN** a member lists conversations on the `workflow` app or calls rename on the `chat` app with `auto_generate=false` and no `name`
 - **THEN** the `workflow` request is rejected as not a chat app and the rename fails as requiring a name
+
+### Requirement: Enforce published speech settings and message ownership
+
+Speech synthesis MUST respect the installed application's published feature switch even when the caller supplies a voice. Only messages from the caller's live conversations in that application are eligible for speech.
+
+#### Scenario: Speech requires an explicit boolean switch
+
+- **GIVEN** an installed application whose published speech setting is missing or has a non-boolean value
+- **WHEN** a member requests transcription or synthesis
+- **THEN** the affected feature stays disabled and the model is not called
+
+#### Scenario: An installed app rejects disabled speech with an explicit voice
+
+- **GIVEN** an installed application with text-to-speech disabled
+- **WHEN** a member supplies a voice and requests speech
+- **THEN** the application owner's model is not called
+
+#### Scenario: Installed audio rechecks the original installation
+
+- **GIVEN** an account admitted to an installed app
+- **WHEN** the installation is removed, moved to another workspace or redirected to another app while a speech request is parsed
+- **THEN** the request returns installed app not found without calling the model
+
+#### Scenario: EE - Installed speech requires current user permission
+
+- **GIVEN** an account with an existing installation
+- **WHEN** user access is revoked during a speech request
+- **THEN** the request is denied without invoking a speech model
+
+#### Scenario: Installed Agent audio requires a live publication
+
+- **GIVEN** an installed Agent app bound to an archived Agent or a version that has never been published
+- **WHEN** a user requests transcription or speech
+- **THEN** no model is invoked, even when the older application settings enable audio
+- **AND** edits to a later draft leave a valid active publication available
+
+#### Scenario: Plugin failures keep internal details private
+
+- **WHEN** speech generation fails with a private plugin diagnostic
+- **THEN** the user receives a generic internal error without the diagnostic

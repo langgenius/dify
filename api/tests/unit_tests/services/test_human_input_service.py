@@ -1,7 +1,7 @@
 import dataclasses
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import cast
 from unittest.mock import MagicMock
@@ -1070,8 +1070,10 @@ def test_submit_form_by_token_rejects_disabled_app_at_repository_commit_race(
 
     original_validate = service._validate_submission
 
-    def disable_app_during_validation(*args, **kwargs):
-        result = original_validate(*args, **kwargs)
+    def disable_app_during_validation(
+        form: Form, selected_action_id: str, form_data: Mapping[str, object]
+    ) -> dict[str, JsonValue]:
+        result = original_validate(form, selected_action_id, form_data)
         with sqlite_session_factory.begin() as session:
             session.get_one(App, sample_form_record.app_id).status = AppStatus.DISABLED
         return result

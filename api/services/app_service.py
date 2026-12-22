@@ -48,9 +48,11 @@ from models.workflow import Workflow, resolve_workflow_kind
 from repositories.agent.agent_app_queries import find_app_roster_agent, is_agent_app_access_ready
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app, sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app.availability import app_allows_use
 from repositories.app_quota_repository import create_app_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
+from services.app.initial_access import start_private
 from services.app_quota_service import AppQuotaService
 from services.billing_service import BillingService
 from services.enterprise import rbac_service as enterprise_rbac_service
@@ -215,6 +217,11 @@ class AppService:
         if app_id is None:
             return None
         return session.get(App, app_id)
+
+    @staticmethod
+    def allows_use(app: App, *, session: Session) -> bool:
+        """Check a freshly loaded App and its quota owner in the caller's session without writes."""
+        return app_allows_use(session, app)
 
     @staticmethod
     def get_app_in_workspace(*, tenant_id: str, app_id: str, session: Session) -> App | None:
@@ -445,9 +452,7 @@ class AppService:
             )
         )
 
-        if SystemFeatureService.is_webapp_auth_enabled():
-            # update web app setting as private
-            EnterpriseService.WebAppAuth.update_app_access_mode(app.id, "private")
+        start_private(app.id)
 
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(app.tenant_id)
@@ -743,8 +748,7 @@ class AppService:
         app_was_created.send(event, created_records_initialized=True)
         initialize_access = _CREATED_APP_ACCESS_INITIALIZERS.get(AppMode(event.mode), _initialize_created_app_access)
         initialize_access(_CreatedApp(event.tenant_id, account_id, event.id, backing_agent_id))
-        if SystemFeatureService.is_webapp_auth_enabled():
-            EnterpriseService.WebAppAuth.update_app_access_mode(event.id, "private")
+        start_private(event.id)
         if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
             BillingService.clean_billing_info_cache(event.tenant_id)
 

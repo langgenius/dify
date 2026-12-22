@@ -725,7 +725,7 @@ def test_get_form_exposes_app_disabled_flag_without_billing_details(
 
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
-    service_mock.resolve_form_inputs.return_value = []
+    service_mock.resolve_form_inputs.return_value = list[object]()
     service_mock.get_form_app_availability.return_value = "disabled"
     monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
     monkeypatch.setattr(

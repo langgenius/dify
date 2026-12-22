@@ -1,12 +1,13 @@
 import type { ComponentProps } from 'react'
 import type { Credential } from '@/app/components/plugins/plugin-auth/types'
 import { zToolApiEntity } from '@dify/contracts/api/console/workspaces/zod.gen'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { selectToolProvider } from '@/app/components/tools/utils/query-select'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
-import SettingBuiltInTool from '../setting-built-in-tool'
+import { SettingBuiltInToolContent } from '../setting-built-in-tool'
 
 const api = vi.hoisted(() => ({
   builtin:
@@ -71,19 +72,22 @@ const provider = createToolProviderFixture({
   allow_delete: false,
   tools: [tool],
 })
-const renderTool = (props: Partial<ComponentProps<typeof SettingBuiltInTool>> = {}) => {
+const renderTool = (props: Partial<ComponentProps<typeof SettingBuiltInToolContent>> = {}) => {
   const onSave = vi.fn()
   const onAuthorizationItemClick = vi.fn()
   renderWithConsoleQuery(
-    <SettingBuiltInTool
-      collection={selectToolProvider(provider)}
-      toolName="search"
-      setting={{ settingParam: 'value' }}
-      onHide={vi.fn()}
-      onSave={onSave}
-      onAuthorizationItemClick={onAuthorizationItemClick}
-      {...props}
-    />,
+    <Sheet open>
+      <SheetContent className="w-105">
+        <SettingBuiltInToolContent
+          collection={selectToolProvider(provider)}
+          toolName="search"
+          setting={{ settingParam: 'value' }}
+          onSave={onSave}
+          onAuthorizationItemClick={onAuthorizationItemClick}
+          {...props}
+        />
+      </SheetContent>
+    </Sheet>,
     { workspacePermissionKeys: ['credential.use'] },
   )
   return { onSave, onAuthorizationItemClick }

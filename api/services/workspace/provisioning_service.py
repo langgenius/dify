@@ -61,6 +61,7 @@ class WorkspaceProvisioningStore(Protocol):
         set_as_current: bool = False,
         before_commit: Callable[[], None],
         first_workspace_after_joining: str | None = None,
+        requested_workspace: tuple[str, str] | None = None,
     ) -> CreatedWorkspace | None:
         """Hold the owner lock from eligibility checks through commit.
 
@@ -69,12 +70,14 @@ class WorkspaceProvisioningStore(Protocol):
         that workspace. If ``only_if_no_usable_workspace`` is set, create only
         for an active account with no ``normal`` workspace where its seat is
         ``active``. Ineligible calls skip preparation and return None.
+        A requested (ID, name) is reserved by the workspace primary key before
+        preparation can create resources for the ID.
         """
         ...
 
 
 class WorkspaceProvisioningEffects(Protocol):
-    def prepare(self, name: str) -> WorkspaceCreation: ...
+    def prepare(self, name: str, *, workspace_id: str | None = None) -> WorkspaceCreation: ...
 
     def bind_owner(self, workspace_id: str, account_id: str) -> None: ...
 
@@ -198,7 +201,12 @@ class WorkspaceProvisioningService:
             first_workspace_after_joining=first_workspace_after_joining,
         )
 
-    def create(self, *, name: str, owner_email: str | None = None) -> CreatedWorkspace:
+    def create(self, *, name: str, owner_email: str | None = None, workspace_id: str | None = None) -> CreatedWorkspace:
+        """Create a workspace with defaults and an optional existing owner.
+
+        Internal callers may supply a fresh UUID so they can confirm the resulting
+        workspace and owner membership even if the HTTP response is lost.
+        """
         owner_id = None
         if owner_email is not None:
             owner = self._owners.find_first_by_email(owner_email)
@@ -207,7 +215,9 @@ class WorkspaceProvisioningService:
             owner_id = owner.id
             if not self._policies.has_workspace_capacity():
                 raise WorkspacesLimitExceededError()
-        workspace = self._create(name=name, owner_id=owner_id, enforce_capacity=owner_id is not None)
+        workspace = self._create(
+            name=name, owner_id=owner_id, enforce_capacity=owner_id is not None, workspace_id=workspace_id
+        )
         assert workspace is not None
         return workspace
 
@@ -236,6 +246,7 @@ class WorkspaceProvisioningService:
         only_if_no_usable_workspace: bool = False,
         set_as_current: bool = False,
         first_workspace_after_joining: str | None = None,
+        workspace_id: str | None = None,
     ) -> CreatedWorkspace | None:
         def provision(before_commit: Callable[[], None]) -> CreatedWorkspace | None:
             conditional_creation = (
@@ -252,7 +263,11 @@ class WorkspaceProvisioningService:
                     if not self._policies.has_workspace_capacity():
                         raise WorkspacesLimitExceededError()
                 before_commit()
-                creation = self._effects.prepare(name)
+                creation = (
+                    self._effects.prepare(name)
+                    if workspace_id is None
+                    else self._effects.prepare(name, workspace_id=workspace_id)
+                )
                 if owner_id is not None:
                     self._effects.bind_owner(creation.id, owner_id)
                 return creation
@@ -266,6 +281,7 @@ class WorkspaceProvisioningService:
                 set_as_current=set_as_current,
                 before_commit=before_commit,
                 first_workspace_after_joining=first_workspace_after_joining,
+                requested_workspace=(workspace_id, name) if workspace_id is not None else None,
             )
 
         if enforce_capacity:

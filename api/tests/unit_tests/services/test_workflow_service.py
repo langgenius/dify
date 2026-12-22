@@ -4018,7 +4018,7 @@ class TestWorkflowServiceCases:
                 # Assert
                 # For non-start nodes, bootstrap variables should be loaded into an empty pool.
                 mock_pool_cls.assert_called_once_with()
-                mock_build_system_variables.assert_called_once_with()
+                mock_build_system_variables.assert_called_once_with(query=None)
                 mock_build_bootstrap_variables.assert_called_once_with(
                     system_variables=mock_build_system_variables.return_value,
                     environment_variables=draft_workflow.environment_variables,
@@ -4026,6 +4026,60 @@ class TestWorkflowServiceCases:
                 mock_add_variables_to_pool.assert_called_once_with(
                     mock_pool_cls.return_value, mock_build_bootstrap_variables.return_value
                 )
+
+        def test_run_draft_workflow_node_gives_the_query_to_a_non_start_node_as_sys_query(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
+            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
+            # A question classifier reads sys.query under its own "query" key, not "#sys.query#".
+            draft_workflow = TestWorkflowAssociatedDataFactory.create_workflow(
+                workflow_id="wf-1",
+                tenant_id="tenant-1",
+                app_id="app-1",
+                graph={
+                    "nodes": [
+                        {
+                            "id": "classifier",
+                            "data": {
+                                "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                                "title": "Classifier",
+                                "query_variable_selector": ["sys", "query"],
+                            },
+                        }
+                    ],
+                    "edges": [],
+                },
+            )
+
+            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+            with (
+                patch("services.workflow_service.WorkflowDraftVariableService"),
+                patch("services.workflow_service.DraftVarLoader"),
+                patch(
+                    "services.workflow_service.WorkflowEntry.single_step_run", side_effect=RuntimeError("stop")
+                ) as run,
+                pytest.raises(RuntimeError, match="stop"),
+            ):
+                service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=draft_workflow,
+                    account=account,
+                    node_id="classifier",
+                    user_inputs={},
+                    query="Which plan?",
+                    files=None,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    reject_unread_inputs=True,
+                )
+
+            query = run.call_args.kwargs["variable_pool"].get(["sys", "query"])
+            assert query is not None
+            assert query.value == "Which plan?"
+            assert run.call_args.kwargs["user_inputs"] == {}
 
         @pytest.mark.parametrize("grouped", [False, True], ids=["secret-output", "secret-inside-object"])
         def test_single_step_rerun_preserves_secret_type_for_top_level_outputs(
@@ -5061,9 +5115,8 @@ class TestWorkflowAgentPreviewIdentityCases:
         ("private", "success"),
         ("private_all", "success"),
         ("sso_verified", "success"),
-        ("private", "read_timeout"),
+        ("public", "read_timeout"),
         ("private", "write_error"),
-        ("private", "false_result"),
         ("private", "disabled"),
         ("private", "conversion_error"),
     ],
@@ -5081,6 +5134,7 @@ def test_convert_to_workflow_inherits_webapp_access(
     from events.event_handlers.create_installed_app_when_app_created import handle as create_installation
     from events.event_handlers.create_site_record_when_app_created import handle as create_site
     from models.model import AppModelConfig, InstalledApp, Site
+    from services.app.initial_access import InitialAccessNotSavedError
     from services.enterprise.enterprise_service import EnterpriseRequest
     from services.errors.enterprise import EnterpriseServiceError
     from services.workflow import workflow_converter as converter_module
@@ -5146,11 +5200,11 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert endpoint == "/webapp/access-mode"
             target_id = kwargs["json"]["appId"]
             assert target_id != source_id
-            assert kwargs["json"]["accessMode"] == ("public" if outcome == "read_timeout" else access_mode)
+            assert kwargs["json"]["accessMode"] == ("private" if outcome == "read_timeout" else access_mode)
             if outcome == "write_error":
                 raise write_error
             written[target_id] = kwargs["json"]["accessMode"]
-            return {"result": outcome != "false_result"}
+            return {"message": "success"}
 
         monkeypatch.setattr(EnterpriseRequest, "send_request", request)
         service = WorkflowService(session_maker=sqlite_session_factory)
@@ -5160,9 +5214,9 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert calls == []
             return
         if outcome == "write_error":
-            with pytest.raises(EnterpriseServiceError) as raised:
+            with pytest.raises(InitialAccessNotSavedError) as raised:
                 service.convert_to_workflow(source, account, {"name": "Converted"}, session=session)
-            assert raised.value is write_error
+            assert raised.value.__cause__ is write_error
             assert calls == ["GET", "POST"]
         else:
             target = service.convert_to_workflow(source, account, {"name": "Converted"}, session=session)
@@ -5171,7 +5225,7 @@ def test_convert_to_workflow_inherits_webapp_access(
             assert target.workflow_id is None
             assert calls == ([] if outcome == "disabled" else ["GET", "POST"])
             if outcome != "disabled":
-                assert written == {target.id: "public" if outcome == "read_timeout" else access_mode}
+                assert written == {target.id: "private" if outcome == "read_timeout" else access_mode}
 
     with sqlite_session_factory() as verification:
         target = verification.scalar(select(App).where(App.name == "Converted"))

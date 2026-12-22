@@ -12,6 +12,7 @@ from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.app.api_key_repository import AppApiKeyRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -19,6 +20,7 @@ from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
 from repositories.app.run_recency_repository import AppRunRecencyRepository, RedisRunRecencyThrottle
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -28,6 +30,8 @@ from services.agent.roster_package import RosterAgentPackageExporter, RosterAgen
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.api_token_service import ApiTokenCache
 from services.app.api_key_service import AppApiKeyService
+from services.app.audio import provider_gateway as audio_provider_gateway
+from services.app.audio.service import AppAudioService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppService
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
@@ -36,28 +40,38 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.run_access import AppRunAccessService
+from services.app.run_access_gateway import MemberAppPermissions
 from services.app.run_recency import AppRunRecencyService
+from services.app.webapp_access_settings import WebAppAccessSettingsService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_quota_service import AppQuotaService
 from services.app_service import AppService
 from services.app_tracing_config_service import AppTracingConfigService
+from services.enterprise.enterprise_service import EnterpriseService
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
+from services.rbac.resource_queries import ResourceQueryService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
+from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow.dsl_import import DslImportService
 
 
 @dataclass(frozen=True, slots=True)
 class AppServices:
+    audio: AppAudioService
     imports: AppImportService
     exports: AppExportService
     dsl_imports: DslImportService
     discovery: AppDiscoveryService
+    run_access: AppRunAccessService
+    webapp_access_settings: WebAppAccessSettingsService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
     run_recency: AppRunRecencyService
@@ -99,9 +113,12 @@ def build_app_services(
     recommended_packages: RecommendedAppPackageService,
     agent_packages: RosterAgentPackageExporter,
     workspace_skills: WorkspaceSkillReader,
-    agent_repository: RosterAgentPackageImportStore,
+    agent_repository: AgentAppRepository,
     repository: ConsoleAppRepository,
+    definitions: AppDefinitionQueryRepository,
+    webapp_access: WebAppAccessQueryService,
     rbac_members: MemberService,
+    rbac_resources: ResourceQueryService,
     tracing_configs: AppTracingConfigService,
 ) -> AppServices:
     transfers = AppTransferGateway(
@@ -116,7 +133,16 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    workspaces = WorkspaceRepository(database_client)
+    member_permissions = MemberAppPermissions(resources=rbac_resources, workspaces=workspaces)
     return AppServices(
+        audio=AppAudioService(
+            apps=repository,
+            published=definitions,
+            agents=agent_repository,
+            provider=audio_provider_gateway,
+            access=webapp_access,
+        ),
         imports=AppImportService(accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers),
         exports=AppExportService(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
@@ -124,8 +150,15 @@ def build_app_services(
         dsl_imports=DslImportService(store=DslImportRepository(session_factory=database_client)),
         discovery=AppDiscoveryService(
             apps=repository,
-            workspaces=WorkspaceRepository(database_client),
+            workspaces=workspaces,
             access=EnterpriseAppDiscoveryAccess(),
+        ),
+        run_access=AppRunAccessService(console=member_permissions, web=webapp_access),
+        webapp_access_settings=WebAppAccessSettingsService(
+            apps=repository,
+            permissions=member_permissions,
+            store=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
+            public_access_enabled=dify_config.WEBAPP_PUBLIC_ACCESS_ENABLED,
         ),
         console=ConsoleAppService(
             apps=repository,

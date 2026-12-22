@@ -13,7 +13,7 @@ from enums.account import TenantAccountJoinStatus
 from extensions.ext_redis import RedisClientWrapper
 from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
-from repositories.workspace.workspace_repository import WorkspaceRepository
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository
 from services.account.adapters import (
     BillingAccountActivationEligibility,
     BillingWorkspaceMembershipCache,
@@ -624,6 +624,7 @@ class TestEnsureMembership:
         sqlite_session_factory: sessionmaker[Session],
         redis_transport: tuple[RedisClientWrapper, MagicMock],
     ) -> None:
+        """An older invitation must leave an activated account's removed membership absent."""
         revoked = False
         older_payload = (
             b'{"account_id":"account-1","email":"invitee@example.com","workspace_id":"workspace-1",'
@@ -669,12 +670,13 @@ class TestEnsureMembership:
             ),
             authenticated_account_id=None,
         )
-        WorkspaceRepository(sqlite_session_factory).remove_member(
-            workspace_id="workspace-1",
-            account_id="account-1",
-            operator_account_id="owner-1",
-            require_privileged_operator=True,
-        )
+        with sqlite_session_factory.begin() as session:
+            WorkspaceMemberRemovalRepository(session).remove_member(
+                workspace_id="workspace-1",
+                account_id="account-1",
+                actor_account_id="owner-1",
+                require_privileged_operator=True,
+            )
 
         assert (
             service.ensure_membership(

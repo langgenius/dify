@@ -665,7 +665,6 @@ def test_load_app_retention_candidate_metadata_uses_constant_query_count(
 def test_non_cloud_edition_returns_404_before_role_check(monkeypatch: pytest.MonkeyPatch) -> None:
     app = Flask(__name__)
     app.config["TESTING"] = True
-    called = False
 
     monkeypatch.setattr(flask_admission, "setup_required", lambda fn: fn)
     monkeypatch.setattr(flask_admission, "login_required", lambda fn: fn)
@@ -676,15 +675,11 @@ def test_non_cloud_edition_returns_404_before_role_check(monkeypatch: pytest.Mon
         allowed_roles=frozenset(),
     )
     def gated(_self: object, _context: RequestContext) -> dict[str, bool]:
-        nonlocal called
-        called = True
-        return {"ok": True}
+        pytest.fail("The disabled feature must be rejected before the handler runs")
 
     with app.test_request_context("/billing/app-retention-adjustment"):
         with pytest.raises(NotFound):
             gated(object())
-
-    assert called is False
 
 
 def test_pre_renewal_phase_serializes_and_skips_billing_cache_invalidation() -> None:

@@ -45,7 +45,10 @@ describe('WorkflowLaunchDialog', () => {
         '_blank',
       )
     })
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ reason: 'imperative-action' }),
+    )
   })
 
   it('resets hidden values when the controlled dialog is reopened', async () => {

@@ -79,7 +79,7 @@ export function TemplateCard({ app, canCreate, onCreate, onTry }: TemplateCardPr
         <div className="relative shrink-0">
           <AppIcon size="large" icon={appBasicInfo} />
           <AppTypeIcon
-            wrapperClassName="absolute -right-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-sm"
+            wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-sm"
             className="size-3"
             type={appMode}
           />

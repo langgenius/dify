@@ -7,21 +7,19 @@ from flask import request
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
+from constants.oauth_bearer import TokenType
 from controllers.common.resource_access_token_errors import resource_access_token_errors
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from libs.oauth_bearer import AuthContext, TokenType, sha256_hex
-from libs.rate_limit import enforce_bearer_rate_limit
 from models.account import TenantStatus
-from repositories.app.availability import app_allows_use
 from services.app_service import AppService
 from services.auth.resource_access_token_contracts import ResourceAccessTokenInvalidError
 
 
 def authenticate_resource_token(token: str) -> AuthContext:
-    enforce_bearer_rate_limit(sha256_hex(token))
     try:
         access = application_services().resource_access_tokens.authenticate(token)
     except ResourceAccessTokenInvalidError as error:
@@ -60,6 +58,6 @@ class CheckResourceAccess(Requirement):
         ctx.resource_app_ids = grant.app_ids
         if app_id:
             app = AppService.get_app_in_workspace(tenant_id=grant.tenant_id, app_id=app_id, session=session)
-            if app is None or not app_allows_use(session, app) or not app.enable_api:
+            if app is None or not AppService.allows_use(app, session=session) or not app.enable_api:
                 raise Forbidden("resource_not_authorized")
             ctx._app = app
