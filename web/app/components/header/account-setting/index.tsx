@@ -1,6 +1,6 @@
 'use client'
 
-import type { AccountSettingTab } from '@/app/components/header/account-setting/constants'
+import type { AccountSettingTab } from './constants'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
@@ -17,8 +17,6 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import BillingPage from '@/app/components/billing/billing-page'
 import CustomPage from '@/app/components/custom/custom-page'
-import { ACCOUNT_SETTING_TAB } from '@/app/components/header/account-setting/constants'
-import MenuDialog from '@/app/components/header/account-setting/menu-dialog'
 import { useDocLink } from '@/context/i18n'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import {
@@ -35,8 +33,10 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { hasPermission } from '@/utils/permission'
 import AccessRulesPage from './access-rules-page'
+import { ACCOUNT_SETTING_TAB } from './constants'
 import IpPoliciesPage from './ip-policies-page'
 import { MembersPage } from './members-page'
+import MenuDialog from './menu-dialog'
 import PermissionsPage from './permissions-page'
 import PreferencePage from './preference-page'
 import ResourceAccessTokenPage from './resource-access-token-page'

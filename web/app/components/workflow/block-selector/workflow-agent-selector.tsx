@@ -213,13 +213,13 @@ export function WorkflowAgentSelectorContent({
             aria-label={t(($) => $['roster.searchLabel'])}
             placeholder={t(($) => $['roster.nodeSelector.searchPlaceholder'])}
           />
-          <InputGroupAddon className="ps-1.75 pe-1.25">
+          <InputGroupAddon>
             <span
               aria-hidden
               className="i-ri-search-line size-4 text-components-input-text-placeholder"
             />
           </InputGroupAddon>
-          <InputGroupAddon align="inline-end" className="gap-1 ps-0.75 pe-0.5">
+          <InputGroupAddon align="inline-end" className="gap-1">
             {canClear && (
               <SearchInputClear
                 {...clearProps}
@@ -315,7 +315,7 @@ export function WorkflowAgentSelectorContent({
       )}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href="/agents"
+          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

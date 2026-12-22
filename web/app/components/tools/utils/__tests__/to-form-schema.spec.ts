@@ -1,5 +1,5 @@
-import type { TriggerEventParameter } from '../../../plugins/types'
 import type { ToolParameter } from '../../types'
+import type { TriggerEventParameter } from '@/app/components/plugins/types'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   addDefaultValue,

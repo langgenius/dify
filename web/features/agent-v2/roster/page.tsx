@@ -1,9 +1,11 @@
 'use client'
 
+import type { ExternalAgentGuideEntryPoint } from './external-agent-guide/analytics'
 import { Badge } from '@langgenius/dify-ui/badge'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { defaultRateLimit, useQueryStates } from 'nuqs'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -14,10 +16,10 @@ import { rosterTabQueryParsers } from './query-params'
 export default function RosterPage() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
   const docLink = useDocLink()
-  const externalDocLink = useDocLink({ product: 'self-host' })
   const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
   const type = tabQuery.agent_type
   const titleId = useId()
+  const [guideDialog] = useState(() => createDialogHandle<ExternalAgentGuideEntryPoint>())
   const title = t(($) => $['roster.title'])
   useDocumentTitle(title)
 
@@ -56,10 +58,20 @@ export default function RosterPage() {
           >
             {title}
           </h1>
+          {type === 'external' && (
+            <DialogTrigger
+              handle={guideDialog}
+              payload="header"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary sm:size-auto sm:gap-0.5"
+            >
+              <span aria-hidden className="i-ri-compass-3-line size-4 sm:size-3.5" />
+              <span className="sr-only sm:not-sr-only">{t(($) => $['external.guide.open'])}</span>
+            </DialogTrigger>
+          )}
           <a
             href={
               type === 'external'
-                ? externalDocLink('/use-dify/build/new-agent/external-agents#before-you-connect')
+                ? docLink('/use-dify/build/new-agent/external-agents#before-you-connect')
                 : docLink('/use-dify/build/new-agent/overview')
             }
             target="_blank"
@@ -92,11 +104,11 @@ export default function RosterPage() {
           <TabsIndicator />
         </TabsList>
       </div>
-      <TabsPanel value="dify" className="flex min-h-0 flex-1 flex-col">
+      <TabsPanel value="dify" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
         {type === 'dify' && <DifyRoster labelledBy={titleId} />}
       </TabsPanel>
-      <TabsPanel value="external" className="flex min-h-0 flex-1 flex-col">
-        {type === 'external' && <ExternalRoster />}
+      <TabsPanel value="external" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+        {type === 'external' && <ExternalRoster guideDialog={guideDialog} />}
       </TabsPanel>
     </Tabs>
   )

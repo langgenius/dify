@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createXhrFetch } from '@/service/xhr-fetch'
 import { FakeXMLHttpRequest } from '@/test/fake-xhr'
-import { createXhrFetch } from '../xhr-fetch'
 
 const waitForSend = () => vi.waitFor(() => expect(FakeXMLHttpRequest.latest().body).not.toBeNull())
 

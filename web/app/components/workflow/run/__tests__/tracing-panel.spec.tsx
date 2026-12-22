@@ -71,7 +71,7 @@ it('opens real retry details and returns to the trace', async () => {
   )
   await user.click(screen.getByRole('button', { name: /Completed code/ }))
   await user.click(
-    screen.getByRole('button', { name: 'workflow.nodes.common.retry.retries:{"num":1}' }),
+    screen.getByRole('button', { name: 'workflow.nodes.common.retry.retriesLabel 1' }),
   )
   expect(screen.queryByText('Completed code')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: /workflow.nodes.common.retry.retry 1/ }))
@@ -157,7 +157,7 @@ it('preserves parallel-group collapse state across iteration and retry detail na
 
   await user.click(screen.getByRole('button', { name: /Batch Iteration/ }))
   await user.click(
-    screen.getByRole('button', { name: /workflowLogic\.nodes\.iteration\.iteration/ }),
+    screen.getByRole('button', { name: /workflowLogic\.nodes\.iteration\.iterations/ }),
   )
   expect(
     screen.queryByRole('button', { name: 'workflow.common.parallel-1' }),
@@ -172,7 +172,7 @@ it('preserves parallel-group collapse state across iteration and retry detail na
 
   await user.click(screen.getByRole('button', { name: /Retried Code/ }))
   await user.click(
-    screen.getByRole('button', { name: 'workflow.nodes.common.retry.retries:{"num":1}' }),
+    screen.getByRole('button', { name: 'workflow.nodes.common.retry.retriesLabel 1' }),
   )
   expect(
     screen.queryByRole('button', { name: 'workflow.common.parallel-1' }),

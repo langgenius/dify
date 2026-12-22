@@ -3,10 +3,8 @@ title: Collapsible
 description: A disclosure that shows and hides one panel from a trigger.
 ---
 
-import { CollapsibleButtonTriggerDemo } from './demos/button-trigger'
 import { CollapsibleHeroDemo } from './demos/hero'
 import { CollapsibleHiddenUntilFoundDemo } from './demos/hidden-until-found'
-import { CollapsibleIconButtonTriggerDemo } from './demos/icon-button-trigger'
 
 <Demo preview={<CollapsibleHeroDemo />}>
   <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
@@ -15,11 +13,13 @@ import { CollapsibleIconButtonTriggerDemo } from './demos/icon-button-trigger'
 ## Usage guidelines
 
 - Use `Collapsible` to hide secondary content, such as advanced settings or run details, behind a trigger that stays in place. Use `Tabs` to switch between peer panels, and `Popover` for content that floats above the page.
-- Name the trigger with its visible text. An icon-only trigger composes `IconButton` through `render` and takes the `aria-label` that `IconButton` requires.
-- `CollapsibleTrigger` draws only the focus ring. Compose `Button` or `IconButton` through `render` for a standard look, or style the native button for a full-width row.
-- Show the state on the trigger with the `data-panel-open` attribute, for example to rotate a chevron, instead of reading `open` in React.
+- `CollapsibleTrigger` carries only the focus ring. Name it with visible text: style the native button for a full-width row, or compose [`Button`](/components/button) through `render` (add `self-start` on the trigger when it should size to its label).
+- Keep sibling controls outside the trigger rather than nesting buttons or shrinking the trigger to a small icon. Compose [`IconButton`](/components/icon-button) only for a standalone toolbar toggle (such as a search icon opening an inline bar), with `aria-label` or `aria-labelledby`.
+- When a collapsible introduces a page section, wrap `CollapsibleTrigger` in the appropriate heading level (`<h2>`–`<h6>`) so screen reader users can navigate by heading. Never place a heading inside the trigger.
+- Drive indicator state from `data-panel-open` on the trigger instead of mirroring `open` in React state. Place the disclosure chevron next to the label rather than pushing it to the opposite edge of a wide row.
 - `CollapsiblePanel` animates its height. Put padding on a child of the panel, not on the panel itself, so the closed panel collapses to zero height.
 - Several collapsibles open independently. Each section owns its own root and trigger.
+- Closed panels unmount by default. Add `keepMounted` only when collapsed children must preserve DOM or uncontrolled form state.
 
 ## Anatomy
 
@@ -36,25 +36,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/d
 
 ## Examples
 
-### Button trigger
-
-Compose `Button` through `render` when the trigger reads as an action.
-
-<Demo preview={<CollapsibleButtonTriggerDemo />}>
-  <include meta='title="button-trigger.tsx"'>./demos/button-trigger.tsx</include>
-</Demo>
-
-### Icon button trigger
-
-An icon-only trigger composes `IconButton`, which takes the accessible name through `aria-label`.
-
-<Demo preview={<CollapsibleIconButtonTriggerDemo />}>
-  <include meta='title="icon-button-trigger.tsx"'>./demos/icon-button-trigger.tsx</include>
-</Demo>
-
 ### Hidden until found
 
-`hiddenUntilFound` keeps the closed panel in the DOM with `hidden="until-found"`, so find-in-page searches its text and opens the panel on a match. Search this page for "EPUB" and step to the match inside the closed panel to try it.
+`hiddenUntilFound` keeps the closed panel in the DOM with `hidden="until-found"`, so find-in-page searches its text and opens the panel on a match. Search this page for "EPUB" and step to the match inside the closed panel to try it. Browsers without `hidden="until-found"` support fall back to standard hiding while keeping normal toggle behavior; avoid using `hiddenUntilFound` for sensitive data because it stays in the DOM and find-in-page can reveal it.
 
 <Demo preview={<CollapsibleHiddenUntilFoundDemo />}>
   <include meta='title="hidden-until-found.tsx"'>./demos/hidden-until-found.tsx</include>

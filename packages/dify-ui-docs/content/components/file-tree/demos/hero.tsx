@@ -11,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/file-tree'
 import * as React from 'react'
 
-type PluginFile = {
+type ProjectFile = {
   path: string
   name: string
   icon: FileTreeIconType
@@ -19,154 +19,122 @@ type PluginFile = {
   preview: string
 }
 
-const providerFiles: PluginFile[] = [
+const publicFiles: ProjectFile[] = [
   {
-    path: 'provider/weather.yaml',
-    name: 'weather.yaml',
-    icon: 'code',
-    meta: 'YAML · 6 lines',
-    preview: `identity:
-  author: langgenius
-  name: weather
-credentials_for_provider:
-  api_key:
-    type: secret-input`,
-  },
-  {
-    path: 'provider/weather.py',
-    name: 'weather.py',
-    icon: 'code',
-    meta: 'Python · 5 lines',
-    preview: `class WeatherProvider(ToolProvider):
-    def _validate_credentials(self, credentials):
-        if not credentials.get("api_key"):
-            raise ToolProviderCredentialValidationError("Missing key")`,
-  },
-]
-
-const toolFiles: PluginFile[] = [
-  {
-    path: 'tools/current_weather.yaml',
-    name: 'current_weather.yaml',
-    icon: 'code',
-    meta: 'YAML · 7 lines',
-    preview: `identity:
-  name: current_weather
-parameters:
-  - name: city
-    type: string
-    required: true
-    form: llm`,
-  },
-  {
-    path: 'tools/current_weather.py',
-    name: 'current_weather.py',
-    icon: 'code',
-    meta: 'Python · 5 lines',
-    preview: `class CurrentWeatherTool(Tool):
-    def _invoke(self, tool_parameters):
-        city = tool_parameters["city"]
-        return self.create_json_message(fetch_current(city))`,
-  },
-  {
-    path: 'tools/forecast.yaml',
-    name: 'forecast.yaml',
-    icon: 'code',
-    meta: 'YAML · 8 lines',
-    preview: `identity:
-  name: forecast
-parameters:
-  - name: city
-    type: string
-    required: true
-  - name: days
-    type: number`,
-  },
-  {
-    path: 'tools/forecast.py',
-    name: 'forecast.py',
-    icon: 'code',
-    meta: 'Python · 5 lines',
-    preview: `class ForecastTool(Tool):
-    def _invoke(self, tool_parameters):
-        days = int(tool_parameters.get("days", 3))
-        return self.create_json_message(fetch_forecast(days))`,
-  },
-]
-
-const assetFile: PluginFile = {
-  path: '_assets/icon.svg',
-  name: 'icon.svg',
-  icon: 'image',
-  meta: 'SVG · 412 B',
-  preview: `<svg viewBox="0 0 24 24" fill="none">
-  <circle cx="12" cy="12" r="5" />
-  <path d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+    path: 'public/favicon.svg',
+    name: 'favicon.svg',
+    icon: 'image',
+    meta: 'SVG · 4 lines',
+    preview: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+  <circle cx="12" cy="12" r="9" />
+  <path d="M12 7v5l3 2" />
 </svg>`,
-}
+  },
+]
 
-const rootFiles: PluginFile[] = [
+const sourceFiles: ProjectFile[] = [
   {
-    path: 'manifest.yaml',
-    name: 'manifest.yaml',
+    path: 'src/main.ts',
+    name: 'main.ts',
     icon: 'code',
-    meta: 'YAML · 6 lines',
-    preview: `version: 0.4.2
-type: plugin
-author: langgenius
-name: weather
-plugins:
-  tools: [provider/weather.yaml]`,
+    meta: 'TypeScript · 12 lines',
+    preview: `import cities from './cities.json'
+import { formatTime } from './clock'
+import './styles.css'
+
+const app = document.querySelector('#app')!
+
+setInterval(() => {
+  const rows = cities.map((city) =>
+    \`\${city.name}  \${formatTime(city.zone)}\`,
+  )
+  app.textContent = rows.join('\\n')
+}, 1000)`,
   },
   {
-    path: 'main.py',
-    name: 'main.py',
+    path: 'src/clock.ts',
+    name: 'clock.ts',
     icon: 'code',
-    meta: 'Python · 4 lines',
-    preview: `from dify_plugin import Plugin, DifyPluginEnv
-
-plugin = Plugin(DifyPluginEnv())
-plugin.run()`,
+    meta: 'TypeScript · 9 lines',
+    preview: `export function formatTime(
+  zone: string,
+  now = new Date(),
+) {
+  return now.toLocaleTimeString(undefined, {
+    timeStyle: 'short',
+    timeZone: zone,
+  })
+}`,
   },
   {
-    path: 'requirements.txt',
-    name: 'requirements.txt',
-    icon: 'text',
-    meta: 'Text · 2 lines',
-    preview: `dify_plugin>=0.2.0,<0.3.0
-httpx>=0.27.0`,
+    path: 'src/cities.json',
+    name: 'cities.json',
+    icon: 'json',
+    meta: 'JSON · 5 lines',
+    preview: `[
+  { "name": "Lisbon", "zone": "Europe/Lisbon" },
+  { "name": "Seoul", "zone": "Asia/Seoul" },
+  { "name": "Lima", "zone": "America/Lima" }
+]`,
+  },
+  {
+    path: 'src/styles.css',
+    name: 'styles.css',
+    icon: 'code',
+    meta: 'CSS · 4 lines',
+    preview: `#app {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}`,
+  },
+]
+
+const rootFiles: ProjectFile[] = [
+  {
+    path: 'index.html',
+    name: 'index.html',
+    icon: 'code',
+    meta: 'HTML · 6 lines',
+    preview: `<!doctype html>
+<html lang="en">
+  <title>World clock</title>
+  <div id="app"></div>
+  <script type="module" src="/src/main.ts"></script>
+</html>`,
+  },
+  {
+    path: 'package.json',
+    name: 'package.json',
+    icon: 'json',
+    meta: 'JSON · 7 lines',
+    preview: `{
+  "name": "world-clock",
+  "private": true,
+  "scripts": {
+    "dev": "vite"
+  }
+}`,
   },
   {
     path: 'README.md',
     name: 'README.md',
     icon: 'markdown',
-    meta: 'Markdown · 4 lines',
-    preview: `# Weather plugin
-
-Fetch live weather conditions and multi-day
-forecasts inside Dify workflows and agents.`,
-  },
-  {
-    path: 'PRIVACY.md',
-    name: 'PRIVACY.md',
-    icon: 'markdown',
     meta: 'Markdown · 3 lines',
-    preview: `# Privacy policy
+    preview: `# World clock
 
-City names are forwarded to the configured
-weather API and are not stored by the plugin.`,
+The local time in a few cities around the world.`,
   },
 ]
 
 const filesByPath = new Map(
-  [assetFile, ...providerFiles, ...toolFiles, ...rootFiles].map((file) => [file.path, file]),
+  [...publicFiles, ...sourceFiles, ...rootFiles].map((file) => [file.path, file]),
 )
 
 export function FileTreeHeroDemo() {
-  const [selectedPath, setSelectedPath] = React.useState('tools/forecast.yaml')
+  const [selectedPath, setSelectedPath] = React.useState('src/clock.ts')
   const selectedFile = filesByPath.get(selectedPath)
 
-  const renderFile = ({ path, name, icon }: PluginFile) => (
+  const renderFile = ({ path, name, icon }: ProjectFile) => (
     <FileTreeFile key={path} selected={selectedPath === path} onClick={() => setSelectedPath(path)}>
       <FileTreeIcon type={icon} />
       <FileTreeLabel>{name}</FileTreeLabel>
@@ -176,30 +144,23 @@ export function FileTreeHeroDemo() {
   return (
     <div className="flex w-full max-w-xl flex-col overflow-hidden rounded-xl border border-divider-subtle sm:flex-row">
       <FileTree
-        aria-label="Weather plugin files"
+        aria-label="World clock project files"
         className="shrink-0 border-b border-divider-subtle bg-background-default-subtle sm:w-52 sm:border-e sm:border-b-0"
       >
         <FileTreeList>
           <FileTreeFolder>
             <FileTreeFolderTrigger>
               <FileTreeIcon type="folder" />
-              <FileTreeLabel>_assets</FileTreeLabel>
+              <FileTreeLabel>public</FileTreeLabel>
             </FileTreeFolderTrigger>
-            <FileTreeFolderPanel>{renderFile(assetFile)}</FileTreeFolderPanel>
-          </FileTreeFolder>
-          <FileTreeFolder>
-            <FileTreeFolderTrigger>
-              <FileTreeIcon type="folder" />
-              <FileTreeLabel>provider</FileTreeLabel>
-            </FileTreeFolderTrigger>
-            <FileTreeFolderPanel>{providerFiles.map(renderFile)}</FileTreeFolderPanel>
+            <FileTreeFolderPanel>{publicFiles.map(renderFile)}</FileTreeFolderPanel>
           </FileTreeFolder>
           <FileTreeFolder defaultOpen>
             <FileTreeFolderTrigger>
               <FileTreeIcon type="folder" />
-              <FileTreeLabel>tools</FileTreeLabel>
+              <FileTreeLabel>src</FileTreeLabel>
             </FileTreeFolderTrigger>
-            <FileTreeFolderPanel>{toolFiles.map(renderFile)}</FileTreeFolderPanel>
+            <FileTreeFolderPanel>{sourceFiles.map(renderFile)}</FileTreeFolderPanel>
           </FileTreeFolder>
           {rootFiles.map(renderFile)}
         </FileTreeList>

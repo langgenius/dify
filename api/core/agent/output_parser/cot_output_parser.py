@@ -1,6 +1,6 @@
 import json
 import re
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from typing import Any
 
 from core.agent.entities import AgentScratchpadUnit
@@ -16,11 +16,20 @@ class CotAgentOutputParser:
     @classmethod
     def handle_react_stream_output(
         cls,
-        llm_response: Generator[LLMResultChunk],
+        llm_response: Iterable[LLMResultChunk],
         usage_dict: dict[str, Any],
         *,
         result: LLMResultAccumulator | None = None,
     ) -> Generator[str | AgentScratchpadUnit.Action]:
+        """Parse a stream of LLM chunks into text deltas and ReAct actions.
+
+        Preconditions: ``llm_response`` yields ``LLMResultChunk`` items and ``usage_dict``
+        is a mutable mapping that receives the latest non-empty chunk usage under ``"usage"``.
+        Postconditions: yields text strings and parsed ``AgentScratchpadUnit.Action`` objects
+        in stream order without raising on malformed JSON, and feeds every chunk to ``result``
+        when an accumulator is supplied.
+        """
+
         def parse_action(action) -> str | AgentScratchpadUnit.Action:
             """Convert model-generated JSON into an action, or fall back to text.
 

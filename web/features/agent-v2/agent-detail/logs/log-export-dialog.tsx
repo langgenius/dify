@@ -1,24 +1,26 @@
-import type { ComponentProps, RefObject } from 'react'
+import type { LogExportIdentityLabel } from '@dify/contracts/api/console/agent/types.gen'
+import type { RefObject } from 'react'
+import type { AgentLogSourcePickerProps } from './components/source-picker'
 import type { AgentLogFilters } from './log-filters'
 import type { LogExportSubmission } from '@/features/log-export/types'
-import type { LogIdentity } from '@/features/logs/filters/log-identity'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import type { consoleClient } from '@/service/console'
 import { zAgentLogExportCreatePayload } from '@dify/contracts/api/console/agent/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { Field } from '@langgenius/dify-ui/field'
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogExportTrigger } from '@/features/log-export/dialog'
 import { LogExportSession } from '@/features/log-export/session'
 import { useLogExportOpen } from '@/features/log-export/use-log-export'
+import { inclusiveAgentLogEnd } from '@/features/log-export/utils'
 import { logIdentityLabels } from '@/features/logs/filters/log-identity'
 import { LogIdentityField } from '@/features/logs/filters/log-identity-picker'
-import { logDayjs } from '@/features/logs/filters/log-time-range'
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { consoleQuery } from '@/service/console'
 import { AgentLogSourcePicker } from './components/source-picker'
-import { agentLogPeriods, defaultAgentLogFilters, toAgentLogQuery } from './log-filters'
+import { agentLogPeriods, toAgentLogQuery } from './log-filters'
 
 const exportsApi = consoleQuery.agent.byAgentId.logExports
 const identityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOptions.get
@@ -29,11 +31,8 @@ type CreateInput = Parameters<typeof consoleClient.agent.byAgentId.logExports.po
 type AgentLogExportDialogProps = {
   agentId: string
   currentFilters: AgentLogFilters
-  sourcePicker: Pick<
-    ComponentProps<typeof AgentLogSourcePicker>,
-    'groups' | 'isLoading' | 'isError' | 'onRetry'
-  >
-  identityOptions: LogIdentity[]
+  sourcePicker: Pick<AgentLogSourcePickerProps, 'groups' | 'isLoading' | 'isError' | 'onRetry'>
+  identityOptions: LogExportIdentityLabel[]
   planState: CloudSandboxPlanState
   timezone: string
 }
@@ -88,14 +87,9 @@ function AgentLogExportSession({
           : undefined
       }
       getLastExportDetails={(task) => {
-        const parsedEnd = task.filters.end ? logDayjs(task.filters.end) : undefined
-        const inclusiveEnd =
-          parsedEnd && parsedEnd.isValid()
-            ? parsedEnd.subtract(1, 'minute').toISOString()
-            : task.filters.end
         return {
           start: task.filters.start,
-          end: inclusiveEnd,
+          end: inclusiveAgentLogEnd(task.filters.end),
           sources: task.filters.sources.map(
             (id) => sourceOptions.find((source) => source.id === id)?.app_name ?? id,
           ),
@@ -113,7 +107,6 @@ function AgentLogExportSession({
           <LogTimeRangePicker
             variant="field"
             value={selection}
-            clearedPeriod={defaultAgentLogFilters.period}
             options={agentLogPeriods.map((period) => ({
               value: period,
               label: t(($) => $[`agentDetail.logs.filters.period.${period}`], { ns: 'agentV2' }),
@@ -125,22 +118,26 @@ function AgentLogExportSession({
             disabled={disabled}
             allowCustom={!requiresUpgrade}
           />
-          <AgentLogSourcePicker
-            {...sourcePicker}
-            value={selection.sources}
-            onChange={(sources) => setSelection((previous) => ({ ...previous, sources }))}
-            disabled={disabled}
-            showLabel
-          />
-          <LogIdentityField
-            variant="field"
-            identityOptionsApi={identityOptionsApi}
-            params={params}
-            options={identityOptions}
-            value={selection.identities}
-            onChange={(identities) => setSelection((previous) => ({ ...previous, identities }))}
-            disabled={disabled}
-          />
+          <Field disabled={disabled}>
+            <AgentLogSourcePicker
+              {...sourcePicker}
+              variant="field"
+              value={selection.sources}
+              onValueChange={(sources) => setSelection((previous) => ({ ...previous, sources }))}
+            />
+          </Field>
+          <Field disabled={disabled}>
+            <LogIdentityField
+              variant="field"
+              identityOptionsApi={identityOptionsApi}
+              params={params}
+              options={identityOptions}
+              value={selection.identities}
+              onValueChange={(identities) =>
+                setSelection((previous) => ({ ...previous, identities }))
+              }
+            />
+          </Field>
         </>
       )}
     </LogExportSession>

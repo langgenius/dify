@@ -16,11 +16,13 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -110,8 +112,6 @@ function DocumentStatus({
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         render={
           <button
             type="button"
@@ -317,10 +317,14 @@ function DocumentUpdatedCell({ updatedAt }: { updatedAt: string }) {
 const DocumentRow = memo(
   ({
     document,
+    onReindex,
     onRemove,
+    onRename,
   }: {
     document: LogicalDocument
+    onReindex: () => void
     onRemove: (row: HTMLTableRowElement | null) => void
+    onRename: () => void
   }) => {
     const rowRef = useRef<HTMLTableRowElement>(null)
     return (
@@ -331,7 +335,12 @@ const DocumentRow = memo(
         <DocumentStatusCell documentId={document.id} />
         <DocumentUpdatedCell updatedAt={document.updatedAt} />
         <td className="w-10 align-middle">
-          <DocumentActionsMenu document={document} onRemove={() => onRemove(rowRef.current)} />
+          <DocumentActionsMenu
+            document={document}
+            onReindex={onReindex}
+            onRemove={() => onRemove(rowRef.current)}
+            onRename={onRename}
+          />
         </td>
       </tr>
     )
@@ -393,9 +402,12 @@ export function DocumentsToolbar() {
           {t(($) => $.documentFilterLabel, { ns: 'knowledgeDocuments' })}
         </SelectLabel>
         <SelectTrigger className="@min-[768px]/knowledge-content:w-35">
-          {filter === 'all'
-            ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
-            : t(($) => $[`documentStatus.${filter}`])}
+          <SelectValue>
+            {filter === 'all'
+              ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
+              : t(($) => $[`documentStatus.${filter}`])}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">
@@ -488,9 +500,13 @@ function DocumentsTableHeader() {
 }
 
 function DocumentsTable({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
@@ -569,7 +585,9 @@ function DocumentsTable({
               <DocumentRow
                 key={document.id}
                 document={document}
+                onReindex={() => onReindex(document)}
                 onRemove={(row) => onRemove(document.id, row)}
+                onRename={() => onRename(document)}
               />
             ))}
           </tbody>
@@ -670,16 +688,20 @@ function DocumentsTable({
 }
 
 export function DocumentsList({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeDocuments'])
 
   return (
     <>
       <div className="min-w-0">
-        <DocumentsTable onRemove={onRemove} />
+        <DocumentsTable onReindex={onReindex} onRemove={onRemove} onRename={onRename} />
       </div>
       <p className="flex min-h-4 items-center gap-1.5 system-xs-regular text-text-tertiary">
         <span aria-hidden className="i-ri-information-2-line size-3.5" />

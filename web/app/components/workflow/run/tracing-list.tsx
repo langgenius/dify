@@ -5,10 +5,10 @@ import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { getHoveredParallelId } from './get-hovered-parallel-id'
 import { useCollapsedNodes } from './hooks'
 import NodePanel from './node'
+import formatNodeList from './utils/format-log'
 
 type TracingListProps = {
   list: NodeTracing[]
@@ -21,6 +21,7 @@ type TracingListProps = {
   onShowIterationDetail?: (nodeId: string) => void
   onShowLoopDetail?: (nodeId: string) => void
   onShowRetryDetail?: (detail: NodeTracing[]) => void
+  onShowToolCalls?: (nodeId: string) => void
   onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
@@ -35,6 +36,7 @@ const TracingList = ({
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
+  onShowToolCalls,
   onShowAgentOrToolLog,
 }: TracingListProps) => {
   const { t } = useTranslation(['workflow'])
@@ -130,6 +132,7 @@ const TracingList = ({
           }
           onShowLoopDetail={onShowLoopDetail ? () => onShowLoopDetail(node.id) : undefined}
           onShowRetryDetail={onShowRetryDetail}
+          onShowToolCalls={onShowToolCalls ? () => onShowToolCalls(node.id) : undefined}
           onShowAgentOrToolLog={onShowAgentOrToolLog}
           hideInfo={hideNodeInfo}
           hideProcessDetail={hideNodeProcessDetail}

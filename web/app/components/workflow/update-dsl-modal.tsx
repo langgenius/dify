@@ -18,7 +18,6 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { Uploader } from '@/features/dsl-import/uploader'
@@ -29,6 +28,7 @@ import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getErrorMessage } from '@/utils/error-message'
 import { collaborationManager } from './collaboration/core/collaboration-manager'
 import { WORKFLOW_DATA_UPDATE } from './constants'
+import { usePluginDependencies } from './plugin-dependency/hooks'
 import {
   getImportNotificationPayload,
   isImportCompleted,
@@ -326,7 +326,7 @@ function ImportForm({
             {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
           </AlertTitle>
           <AlertActions>
-            <Button type="button" size="small" disabled={isImporting} onClick={onBackup}>
+            <Button type="button" size="sm" disabled={isImporting} onClick={onBackup}>
               <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
               {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
             </Button>

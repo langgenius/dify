@@ -18,6 +18,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
@@ -191,9 +192,10 @@ function ParameterForm({ type, payload, onSave, onSaved }: Props & { onSaved: ()
               aria-label={t(($) => $[`${i18nPrefix}.addExtractParameterContent.type`], {
                 ns: 'workflowModels',
               })}
-              className="w-full capitalize"
+              className="capitalize"
             >
               <SelectValue />
+              <SelectIcon />
             </SelectTrigger>
             <SelectContent>
               {TYPES.map((type) => (

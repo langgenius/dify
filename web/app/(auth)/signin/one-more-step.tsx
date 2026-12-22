@@ -9,17 +9,18 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useMutation } from '@tanstack/react-query'
 import { useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
-import { resolvePostLoginRedirect } from '@/app/(auth)/signin/_utils/post-login-redirect'
 import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { LICENSE_LINK } from '@/constants/link'
@@ -30,6 +31,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { timezones } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
+import { resolvePostLoginRedirect } from './_utils/post-login-redirect'
 
 type IState = {
   invitation_code: string
@@ -178,8 +180,11 @@ const OneMoreStep = () => {
           <Field name="interface_language" className="mb-5">
             <Select value={selectedLanguage?.value ?? null} onValueChange={handleLanguageChange}>
               <SelectLabel>{t(($) => $.interfaceLanguage, { ns: 'login' })}</SelectLabel>
-              <SelectTrigger size="large">
-                {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              <SelectTrigger size="lg">
+                <SelectValue>
+                  {selectedLanguage?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+                </SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {LANGUAGE_OPTIONS.map((item) => (
@@ -194,8 +199,11 @@ const OneMoreStep = () => {
           <Field name="timezone" className="mb-4">
             <Select value={selectedTimezone?.value ?? null} onValueChange={handleTimezoneChange}>
               <SelectLabel>{t(($) => $.timezone, { ns: 'login' })}</SelectLabel>
-              <SelectTrigger size="large">
-                {selectedTimezone?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+              <SelectTrigger size="lg">
+                <SelectValue>
+                  {selectedTimezone?.name ?? t(($) => $['placeholder.select'], { ns: 'common' })}
+                </SelectValue>
+                <SelectIcon />
               </SelectTrigger>
               <SelectContent>
                 {TIMEZONE_OPTIONS.map((item) => (

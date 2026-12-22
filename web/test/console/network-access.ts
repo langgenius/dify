@@ -5,7 +5,7 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { TEST_NETWORK_ACCESS_GROUP_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
+import { TEST_NETWORK_ACCESS_GROUP_ID, TEST_WORKSPACE_ID } from './ids'
 
 export function createNetworkAccessGroupFixture(
   overrides: Partial<NetworkAccessGroupResponse> = {},

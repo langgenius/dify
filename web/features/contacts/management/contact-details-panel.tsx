@@ -8,24 +8,13 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Combobox,
-  ComboboxIcon,
-  ComboboxInput,
-  ComboboxInputGroup,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxStatus,
-  ComboboxTrigger,
-} from '@langgenius/dify-ui/combobox'
-import {
+  createDialogHandle,
   Dialog,
   DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
+  DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
@@ -33,9 +22,33 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
+import {
+  Select,
+  SelectClear,
+  SelectEmpty,
+  SelectFilterProvider,
+  SelectIcon,
+  SelectInput,
+  SelectInputGroup,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { ORPCError } from '@orpc/client'
-import { skipToken, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import {
+  skipToken,
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -81,6 +94,10 @@ const imIdentityAvatarColors = [
 ] as const
 
 type IMIdentityOption = Pick<ImIdentity, 'id' | 'display_name' | 'email' | 'provider_user_id'>
+
+function getIMIdentityLabel(identity: IMIdentityOption) {
+  return identity.display_name || identity.email || identity.provider_user_id
+}
 
 function getBoundIMIdentity(contact: ContactView, binding?: ImBinding) {
   if (!binding) return undefined
@@ -147,22 +164,14 @@ function ImBindingEditor({
   contact,
   provider,
   binding,
-  saving,
-  unbinding,
-  error,
-  onSave,
-  onRestore,
-  onUnbind,
+  removing,
+  onClose,
 }: {
   contact: ContactView
   provider: string
   binding?: ImBinding
-  saving: boolean
-  unbinding: boolean
-  error: unknown
-  onSave: (identityId: string) => void
-  onRestore: () => void
-  onUnbind?: () => void
+  removing: boolean
+  onClose: () => void
 }) {
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
@@ -171,6 +180,31 @@ function ImBindingEditor({
     return key ? t(($) => $[key]) : describeRequestError(error, fallback)
   }
   const { imCentrallyManaged: centrallyManaged } = useContactsFeatureContext()
+  const contactApi = consoleQuery.workspaces.current.humanInput.v2.contacts.byContactId
+  const defaultSave = useMutation(
+    contactApi.imBindings.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const overrideSave = useMutation(
+    contactApi.imOverride.put.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const save = centrallyManaged ? overrideSave : defaultSave
+  const remove = useMutation(
+    contactApi.imOverride.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const unbind = useMutation(
+    contactApi.imBindings.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const saving = save.isPending || remove.isPending || unbind.isPending || removing
+  const unbinding = unbind.isPending
+  const error = save.error || remove.error || unbind.error
   const providerLabel = getContactChannelLabel(provider)
   const boundIdentity = getBoundIMIdentity(contact, binding)
   const organizationIdentity = binding?.scope === 'organization' ? boundIdentity : undefined
@@ -178,7 +212,6 @@ function ImBindingEditor({
     !centrallyManaged || binding?.scope === 'workspace' ? 'workspace' : 'organization',
   )
   const [search, setSearch] = useState('')
-  const [pickerOpen, setPickerOpen] = useState(false)
   const [identity, setIdentity] = useState<IMIdentityOption | null>(() =>
     !centrallyManaged || binding?.scope === 'workspace' ? (boundIdentity ?? null) : null,
   )
@@ -198,23 +231,63 @@ function ImBindingEditor({
       [
         ...(identity && !search.trim() ? [identity] : []),
         ...(identities.data?.pages.flatMap((page) => page.data) ?? []).filter(
-          (identity) => identity.provider === provider,
+          (item) => item.provider === provider,
         ),
-      ].map((identity) => [identity.id, identity]),
+      ].map((item) => [item.id, item]),
     ).values(),
   ]
+  const selectItems = [
+    ...(identity && !options.some((option) => option.id === identity.id) ? [identity] : []),
+    ...options,
+  ].map((option) => ({
+    value: option,
+    label: getIMIdentityLabel(option),
+  }))
   const canSave = !centrallyManaged
     ? identity !== null && (binding?.scope !== 'organization' || identity.id !== boundIdentity?.id)
     : mode === 'workspace'
       ? identity !== null && (binding?.scope !== 'workspace' || identity.id !== boundIdentity?.id)
       : binding?.scope === 'workspace'
+  const canUnbind = centrallyManaged === false && Boolean(binding)
+
+  function handleSave(identityId: string) {
+    if (centrallyManaged === undefined) return
+    unbind.reset()
+    save.mutate(
+      {
+        params: { contact_id: contact.id },
+        body: { identity_id: identityId },
+      },
+      {
+        onSuccess: () => {
+          if (!centrallyManaged && binding?.scope === 'workspace') {
+            remove.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+          } else onClose()
+        },
+      },
+    )
+  }
+
+  function handleRestore() {
+    if (centrallyManaged && binding?.scope === 'workspace') {
+      remove.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+    }
+  }
+
+  function handleUnbind() {
+    if (saving) return
+    save.reset()
+    remove.reset()
+    unbind.mutate({ params: { contact_id: contact.id } }, { onSuccess: onClose })
+  }
+
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
         if (!canSave || saving) return
-        if ((!centrallyManaged || mode === 'workspace') && identity) onSave(identity.id)
-        else if (mode === 'organization') onRestore()
+        if ((!centrallyManaged || mode === 'workspace') && identity) handleSave(identity.id)
+        else if (mode === 'organization') handleRestore()
       }}
       className="relative flex flex-col"
     >
@@ -253,7 +326,7 @@ function ImBindingEditor({
                   value={mode}
                   onValueChange={(value) => {
                     setMode(value)
-                    setPickerOpen(false)
+                    setSearch('')
                   }}
                   disabled={saving}
                 />
@@ -299,129 +372,125 @@ function ImBindingEditor({
             </Fieldset>
           </Field>
         )}
-        {(!centrallyManaged || mode === 'workspace') && (
+        {!centrallyManaged || mode === 'workspace' ? (
           <div className={cn(centrallyManaged && 'ms-6 mt-1.5')}>
-            <Combobox
-              items={options}
-              filter={null}
-              highlightItemOnHover={false}
-              value={identity}
-              onValueChange={setIdentity}
-              inputValue={search}
-              onInputValueChange={setSearch}
-              open={pickerOpen}
-              onOpenChange={(nextOpen) => {
-                setPickerOpen(nextOpen)
-                if (nextOpen) setSearch('')
-              }}
-              itemToStringLabel={(item) => item.display_name || item.email || item.provider_user_id}
-              isItemEqualToValue={(item, value) => item.id === value.id}
-              disabled={saving}
-            >
-              <ComboboxTrigger
-                aria-label={t(($) => $['imBinding.contactLabel'])}
-                className="flex h-auto min-h-9 w-full min-w-0 items-center gap-2 rounded-lg bg-components-input-bg-normal py-1.5 ps-1.5 pe-2.5 text-start text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-disabled:cursor-not-allowed data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none"
+            <SelectFilterProvider filter={null} value={search} onValueChange={setSearch}>
+              <Select<IMIdentityOption>
+                items={selectItems}
+                value={identity}
+                onValueChange={setIdentity}
+                itemToStringLabel={getIMIdentityLabel}
+                isItemEqualToValue={(item, value) => item.id === value.id}
+                disabled={saving}
               >
-                {identity ? (
-                  <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <IMIdentityAvatar identity={identity} />
-                    <IMIdentityDetails identity={identity} />
-                  </span>
-                ) : (
-                  <span className="min-w-0 flex-1 px-2 text-components-input-text-placeholder">
-                    {binding?.scope === 'workspace'
-                      ? t(($) => $['imBinding.currentWorkspaceIdentity'])
-                      : t(($) => $['imBinding.select'])}
-                  </span>
-                )}
-                <ComboboxIcon className="text-text-quaternary" />
-              </ComboboxTrigger>
-              <ComboboxPortal>
-                <ComboboxPositioner>
-                  <ComboboxPopup
-                    aria-label={t(($) => $['imBinding.contactLabel'])}
-                    className="max-w-(--available-width) bg-components-panel-bg-blur backdrop-blur-[5px]"
-                    onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
-                        event.stopPropagation()
-                        setPickerOpen(false)
-                      }
-                    }}
-                  >
-                    <div className="p-2 pb-1">
-                      <ComboboxInputGroup className="h-8 border-0 shadow-none hover:bg-components-input-bg-normal has-[input:focus]:bg-components-input-bg-normal has-[input:focus]:shadow-none data-focused:bg-components-input-bg-normal data-focused:shadow-none data-popup-open:bg-components-input-bg-normal">
+                <SelectTrigger
+                  aria-label={t(($) => $['imBinding.contactLabel'])}
+                  className="h-auto min-h-9 gap-2 pe-2.5 not-data-placeholder:py-1.5 not-data-placeholder:ps-1.5"
+                >
+                  <SelectValue<IMIdentityOption> className="not-data-placeholder:flex not-data-placeholder:items-center not-data-placeholder:gap-1.5">
+                    {(selected) =>
+                      selected ? (
+                        <>
+                          <IMIdentityAvatar identity={selected} />
+                          <IMIdentityDetails identity={selected} />
+                        </>
+                      ) : binding?.scope === 'workspace' ? (
+                        t(($) => $['imBinding.currentWorkspaceIdentity'])
+                      ) : (
+                        t(($) => $['imBinding.select'])
+                      )
+                    }
+                  </SelectValue>
+                  <SelectIcon />
+                </SelectTrigger>
+                <SelectPortal>
+                  <SelectPositioner>
+                    <SelectPopup
+                      aria-label={t(($) => $['imBinding.contactLabel'])}
+                      className="w-(--anchor-width)"
+                    >
+                      <SelectInputGroup>
                         <span
-                          aria-hidden
-                          className="ms-2 i-ri-search-line size-4 shrink-0 text-text-quaternary"
+                          aria-hidden="true"
+                          className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
                         />
-                        <ComboboxInput
+                        <SelectInput
                           aria-label={t(($) => $['imBinding.searchProvider'], {
                             provider: providerLabel,
                           })}
                           placeholder={t(($) => $['imBinding.searchProvider'], {
                             provider: providerLabel,
                           })}
-                          className="h-8 py-0 ps-1.5"
+                          spellCheck={false}
+                          enterKeyHint="search"
                         />
-                      </ComboboxInputGroup>
-                    </div>
-                    <ComboboxStatus>
-                      {identities.isPending ? t(($) => $['imBinding.loading']) : null}
-                    </ComboboxStatus>
-                    {identities.isError && (
-                      <div className="px-3 py-2">
-                        <p role="alert" className="system-xs-regular text-text-destructive">
-                          {imErrorMessage(
-                            identities.error,
-                            t(($) => $['imBinding.loadFailed']),
-                          )}
+                        <SelectClear />
+                      </SelectInputGroup>
+                      {identities.isPending && options.length > 0 ? (
+                        <p role="status" className="px-3 pb-2 system-sm-regular text-text-tertiary">
+                          {t(($) => $['imBinding.loading'])}
                         </p>
-                        <Button
-                          className="mt-2"
-                          onClick={() => {
-                            void identities.refetch()
-                          }}
-                        >
-                          {t(($) => $['action.retry'])}
-                        </Button>
-                      </div>
-                    )}
-                    {!identities.isPending && !identities.isError && options.length === 0 && (
-                      <p className="px-3 py-2 system-xs-regular text-text-tertiary">
-                        {t(($) => $['imBinding.empty'])}
-                      </p>
-                    )}
-                    <ComboboxList<IMIdentityOption>>
-                      {(option) => (
-                        <ComboboxItem
-                          key={option.id}
-                          value={option}
-                          className="flex min-h-12 gap-2 py-2 ps-2 pe-3"
-                        >
-                          <IMIdentityAvatar identity={option} />
-                          <IMIdentityDetails identity={option} />
-                        </ComboboxItem>
+                      ) : null}
+                      {identities.isError ? (
+                        <div className="px-3 py-2">
+                          <p role="alert" className="system-xs-regular text-text-destructive">
+                            {imErrorMessage(
+                              identities.error,
+                              t(($) => $['imBinding.loadFailed']),
+                            )}
+                          </p>
+                          <Button
+                            className="mt-2"
+                            onClick={() => {
+                              void identities.refetch()
+                            }}
+                          >
+                            {t(($) => $['action.retry'])}
+                          </Button>
+                        </div>
+                      ) : (
+                        <SelectEmpty>
+                          {identities.isPending
+                            ? t(($) => $['imBinding.loading'])
+                            : t(($) => $['imBinding.empty'])}
+                        </SelectEmpty>
                       )}
-                    </ComboboxList>
-                    {identities.hasNextPage && (
-                      <div className="p-2 pt-1">
-                        <Button
-                          className="w-full"
-                          loading={identities.isFetchingNextPage}
-                          onClick={() => {
-                            void identities.fetchNextPage()
-                          }}
-                        >
-                          {t(($) => $['action.loadMore'])}
-                        </Button>
-                      </div>
-                    )}
-                  </ComboboxPopup>
-                </ComboboxPositioner>
-              </ComboboxPortal>
-            </Combobox>
+                      <SelectList aria-label={t(($) => $['imBinding.contactLabel'])}>
+                        {options.map((option) => (
+                          <SelectItem<IMIdentityOption>
+                            key={option.id}
+                            value={option}
+                            label={getIMIdentityLabel(option)}
+                            className="h-auto min-h-12 gap-2 py-2"
+                          >
+                            <IMIdentityAvatar identity={option} />
+                            <SelectItemText className="wrap-anywhere text-clip whitespace-normal">
+                              <IMIdentityDetails identity={option} />
+                            </SelectItemText>
+                            <SelectItemIndicator />
+                          </SelectItem>
+                        ))}
+                      </SelectList>
+                      {identities.hasNextPage ? (
+                        <div className="p-2 pt-1">
+                          <Button
+                            className="w-full"
+                            loading={identities.isFetchingNextPage}
+                            onClick={() => {
+                              void identities.fetchNextPage()
+                            }}
+                          >
+                            {t(($) => $['action.loadMore'])}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </SelectPopup>
+                  </SelectPositioner>
+                </SelectPortal>
+              </Select>
+            </SelectFilterProvider>
           </div>
-        )}
+        ) : null}
         {Boolean(error) && (
           <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
             {imErrorMessage(
@@ -432,14 +501,14 @@ function ImBindingEditor({
         )}
       </div>
       <div className="flex h-19 items-center justify-end gap-2 px-6 pt-4 pb-6">
-        {onUnbind && (
+        {canUnbind && (
           <Button
             className="me-auto"
             variant="ghost"
             tone="destructive"
             loading={unbinding}
             disabled={saving && !unbinding}
-            onClick={onUnbind}
+            onClick={handleUnbind}
           >
             {t(($) => $['imBinding.remove'])}
           </Button>
@@ -473,30 +542,15 @@ function ContactIMChannels({
   const { t } = useTranslation(['contacts'])
   const describeRequestError = useRequestErrorDescriber()
   const context = useContactsFeatureContext()
-  const [editingProvider, setEditingProvider] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
+  const [editorDialog] = useState(() => createDialogHandle<string>())
   const api = consoleQuery.workspaces.current.humanInput.v2
-  const defaultSave = useMutation(
-    api.contacts.byContactId.imBindings.put.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const overrideSave = useMutation(
-    api.contacts.byContactId.imOverride.put.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const save = context.imCentrallyManaged ? overrideSave : defaultSave
-  const remove = useMutation(
-    api.contacts.byContactId.imOverride.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const unbind = useMutation(
-    api.contacts.byContactId.imBindings.delete.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+  const contactApi = api.contacts.byContactId
+  const mutatingBinding =
+    useIsMutating({ mutationKey: contactApi.imBindings.put.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imOverride.put.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imOverride.delete.key({ type: 'mutation' }) }) +
+      useIsMutating({ mutationKey: contactApi.imBindings.delete.key({ type: 'mutation' }) }) >
+    0
   const canBind =
     canManage && context.imCentrallyManaged !== undefined && contact.type !== 'external'
   const configured = useQuery(
@@ -507,7 +561,7 @@ function ContactIMChannels({
       meta: { errorToast: false },
     }),
   )
-  const busy = save.isPending || remove.isPending || unbind.isPending || removing
+  const busy = mutatingBinding || removing
   const bindings = contact.type === 'external' ? [] : (contact.im_bindings ?? [])
   const providers = [
     ...new Set([
@@ -516,14 +570,6 @@ function ContactIMChannels({
       ...(canBind ? (configured.data ?? []).map((channel) => channel.provider) : []),
     ]),
   ]
-  const editingBinding = bindings.find((binding) => binding.provider === editingProvider)
-  function openEditor(provider: string) {
-    save.reset()
-    remove.reset()
-    unbind.reset()
-    setEditingProvider(provider)
-    setOpen(true)
-  }
   return (
     <div className="p-4">
       <div className="mb-1 flex min-h-6 items-center gap-0.5">
@@ -586,27 +632,33 @@ function ContactIMChannels({
                 {provider !== 'email' &&
                   canBind &&
                   (unbound ? (
-                    <Button
-                      variant="ghost-accent"
-                      size="small"
-                      aria-describedby={`contact-channel-${contact.id}-${provider}`}
-                      disabled={busy}
-                      onClick={() => openEditor(provider)}
+                    <DialogTrigger
+                      handle={editorDialog}
+                      payload={provider}
+                      render={
+                        <Button
+                          variant="ghost-accent"
+                          size="sm"
+                          aria-describedby={`contact-channel-${contact.id}-${provider}`}
+                          disabled={busy}
+                        />
+                      }
                     >
                       {t(($) => $['imBinding.bind'])}
-                    </Button>
+                    </DialogTrigger>
                   ) : (
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <IconButton
-                            aria-label={changeLabel}
-                            size="md"
-                            disabled={busy}
-                            onClick={() => openEditor(provider)}
-                          >
-                            <span aria-hidden className="i-ri-equalizer-2-line size-4" />
-                          </IconButton>
+                          <DialogTrigger
+                            handle={editorDialog}
+                            payload={provider}
+                            render={
+                              <IconButton aria-label={changeLabel} size="md" disabled={busy}>
+                                <span aria-hidden className="i-ri-equalizer-2-line size-4" />
+                              </IconButton>
+                            }
+                          />
                         }
                       />
                       <TooltipContent>{changeLabel}</TooltipContent>
@@ -626,7 +678,7 @@ function ContactIMChannels({
             )}
           </p>
           <Button
-            size="small"
+            size="sm"
             className="mt-1"
             onClick={() => {
               void configured.refetch()
@@ -641,71 +693,31 @@ function ContactIMChannels({
           {t(($) => $['imBinding.enterpriseReadOnly'])}
         </p>
       )}
-      <Dialog
-        open={open && canBind}
-        onOpenChange={(nextOpen) => {
-          if (!busy) setOpen(nextOpen)
-        }}
-      >
-        <DialogContent className="w-140">
-          {editingProvider && (
-            <ImBindingEditor
-              key={`${editingProvider}:${context.imCentrallyManaged}`}
-              contact={contact}
-              provider={editingProvider}
-              binding={editingBinding}
-              saving={busy}
-              unbinding={unbind.isPending}
-              error={save.error || remove.error || unbind.error}
-              onUnbind={
-                context.imCentrallyManaged === false && editingBinding
-                  ? () => {
-                      if (!canBind || busy) return
-                      save.reset()
-                      remove.reset()
-                      unbind.mutate(
-                        { params: { contact_id: contact.id } },
-                        { onSuccess: () => setOpen(false) },
-                      )
-                    }
-                  : undefined
-              }
-              onSave={(identityId) => {
-                if (!canBind || context.imCentrallyManaged === undefined) return
-                unbind.reset()
-                save.mutate(
-                  {
-                    params: { contact_id: contact.id },
-                    body: { identity_id: identityId },
-                  },
-                  {
-                    onSuccess: () => {
-                      if (!context.imCentrallyManaged && editingBinding?.scope === 'workspace') {
-                        remove.mutate(
-                          { params: { contact_id: contact.id } },
-                          { onSuccess: () => setOpen(false) },
-                        )
-                      } else setOpen(false)
-                    },
-                  },
-                )
-              }}
-              onRestore={() => {
-                if (
-                  canBind &&
-                  context.imCentrallyManaged &&
-                  editingBinding?.scope === 'workspace'
-                ) {
-                  remove.mutate(
-                    { params: { contact_id: contact.id } },
-                    { onSuccess: () => setOpen(false) },
-                  )
-                }
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      {canBind && (
+        <Dialog
+          handle={editorDialog}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen && details.reason !== 'imperative-action' && busy) {
+              details.cancel()
+            }
+          }}
+        >
+          {({ payload: provider }) =>
+            provider && (
+              <DialogContent className="w-140">
+                <ImBindingEditor
+                  key={String(context.imCentrallyManaged)}
+                  contact={contact}
+                  provider={provider}
+                  binding={bindings.find((binding) => binding.provider === provider)}
+                  removing={removing}
+                  onClose={() => editorDialog.close()}
+                />
+              </DialogContent>
+            )
+          }
+        </Dialog>
+      )}
     </div>
   )
 }

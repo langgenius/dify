@@ -5,7 +5,7 @@ import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { SegmentedControl, SegmentedControlDivider, SegmentedControlItem } from '../index'
 
-function SegmentedControlTypeExamples() {
+export function SegmentedControlTypeExamples() {
   return (
     <React.Fragment>
       <SegmentedControl<number> value={10} onValueChange={() => {}} aria-label="Page size">
@@ -19,8 +19,6 @@ function SegmentedControlTypeExamples() {
     </React.Fragment>
   )
 }
-
-void SegmentedControlTypeExamples
 
 describe('SegmentedControl', () => {
   it('exposes a required single choice through radio semantics', async () => {

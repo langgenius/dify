@@ -1,12 +1,16 @@
 import inspect
 import io
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
+import controllers.console.files as files_module
+import libs.login as login_module
 from configs import dify_config
 from constants import DOCUMENT_EXTENSIONS
 from controllers.common.errors import (
@@ -23,11 +27,18 @@ from controllers.console.files import (
     FileSupportTypeApi,
     upload_file_from_request,
 )
+from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
+from extensions.ext_storage import storage
+from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models import Account
 from models.account import AccountStatus, Tenant, TenantAccountRole
 from models.model import UploadFile
+from services.entities.feature_entities import FeatureModel
+from services.feature_service import FeatureService
+from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_upload_file
 
 
@@ -116,6 +127,144 @@ class TestFilesCases:
             assert data["skill_file_size_limit"] == dify_config.UPLOAD_SKILL_FILE_SIZE_LIMIT
 
     class TestFileApiPost:
+        @pytest.fixture
+        @staticmethod
+        def cloud_upload(
+            app: Flask,
+            mock_current_user: Account,
+            config_overrides: Callable[..., None],
+            monkeypatch: pytest.MonkeyPatch,
+            application_service_graph: ApplicationServices,
+            sqlite_session_factory: sessionmaker[Session],
+        ) -> tuple[FeatureModel, dict[str, bytes]]:
+            config_overrides(
+                DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+                LOGIN_DISABLED=True,
+                RBAC_ENABLED=False,
+                UPLOAD_FILE_SIZE_LIMIT=1,
+                UPLOAD_IMAGE_FILE_SIZE_LIMIT=8,
+                inner_upload_file_extension_blacklist="exe",
+            )
+            features = FeatureModel()
+            features.documents_upload_quota.limit = 1
+            saved: dict[str, bytes] = {}
+
+            def get_features(tenant_id: str, *, exclude_vector_space: bool) -> FeatureModel:
+                assert tenant_id == mock_current_user.current_tenant_id
+                assert exclude_vector_space
+                return features
+
+            def get_size_limit(tenant_id: str | None) -> int:
+                assert tenant_id == mock_current_user.current_tenant_id
+                return 2
+
+            monkeypatch.setattr(storage, "save", saved.__setitem__)
+            services = replace(
+                application_service_graph, files=build_file_service(session_factory=sqlite_session_factory)
+            )
+            monkeypatch.setattr(files_module, "application_services", lambda: services)
+            monkeypatch.setattr(login_module, "current_user", mock_current_user)
+            monkeypatch.setattr(FeatureService, "get_features", get_features)
+            monkeypatch.setattr(FeatureService, "get_knowledge_file_size_limit", get_size_limit)
+            ExternalApi(app).add_resource(FileApi, "/files/upload")
+            return features, saved
+
+        @pytest.mark.parametrize(
+            ("source", "extension", "status", "error_code"),
+            [
+                ("knowledge_pipeline", "jpg", 201, None),
+                ("knowledge_pipeline", "png", 201, None),
+                ("knowledge_pipeline", "pptx", 201, None),
+                ("knowledge_pipeline", "hwpx", 201, None),
+                ("knowledge_pipeline", "pdf", 201, None),
+                ("knowledge_pipeline", "EXE", 400, "file_extension_blocked"),
+                ("datasets", "jpg", 415, "unsupported_file_type"),
+                pytest.param(
+                    "datasets",
+                    "pptx",
+                    415,
+                    "unsupported_file_type",
+                    marks=pytest.mark.skipif("pptx" in DOCUMENT_EXTENSIONS, reason="Unstructured supports PPTX"),
+                ),
+                ("datasets", "hwpx", 415, "unsupported_file_type"),
+                ("datasets", "pdf", 201, None),
+            ],
+        )
+        def test_upload_extension_policy(
+            self,
+            app: Flask,
+            cloud_upload: tuple[FeatureModel, dict[str, bytes]],
+            source: str,
+            extension: str,
+            status: int,
+            error_code: str | None,
+        ) -> None:
+            _, saved = cloud_upload
+            response = app.test_client().post(
+                f"/files/upload?source={source}",
+                data={"file": (io.BytesIO(b"example"), f"test.{extension}")},
+            )
+
+            assert response.status_code == status
+            if error_code is None:
+                assert response.get_json()["extension"] == extension
+                assert list(saved.values()) == [b"example"]
+            else:
+                assert response.get_json()["code"] == error_code
+                assert not saved
+
+        @pytest.mark.parametrize("extension", ["hwpx", "png"])
+        def test_pipeline_enforces_knowledge_size_limit(
+            self,
+            app: Flask,
+            cloud_upload: tuple[FeatureModel, dict[str, bytes]],
+            extension: str,
+        ) -> None:
+            _, saved = cloud_upload
+            at_limit = b"x" * (2 * 1024 * 1024)
+            for content, status in [(at_limit, 201), (at_limit + b"x", 413)]:
+                response = app.test_client().post(
+                    "/files/upload",
+                    data={"file": (io.BytesIO(content), f"test.{extension}"), "source": "knowledge_pipeline"},
+                )
+                assert response.status_code == status
+            assert response.get_json()["code"] == "file_too_large"
+            assert list(saved.values()) == [at_limit]
+
+        @pytest.mark.parametrize("query", ["?source=knowledge_pipeline", ""])
+        def test_pipeline_upload_counts_against_cloud_document_quota(
+            self,
+            app: Flask,
+            cloud_upload: tuple[FeatureModel, dict[str, bytes]],
+            query: str,
+        ) -> None:
+            features, saved = cloud_upload
+            features.documents_upload_quota.size = features.documents_upload_quota.limit
+
+            data = {"file": (io.BytesIO(b"example"), "test.hwpx")}
+            response = app.test_client().post(
+                f"/files/upload{query}",
+                data=data if query else {**data, "source": "knowledge_pipeline"},
+            )
+
+            assert response.status_code == 403
+            assert "number of documents" in response.get_json()["message"]
+            assert not saved
+
+        def test_pipeline_upload_requires_dataset_editor(
+            self, app: Flask, cloud_upload: tuple[FeatureModel, dict[str, bytes]], mock_current_user: Account
+        ) -> None:
+            _, saved = cloud_upload
+            mock_current_user.role = TenantAccountRole.NORMAL
+
+            response = app.test_client().post(
+                "/files/upload?source=knowledge_pipeline",
+                data={"file": (io.BytesIO(b"example"), "test.hwpx")},
+            )
+
+            assert response.status_code == 403
+            assert not saved
+
         def test_no_file_uploaded(self, app: Flask, mock_account_context: Account) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
@@ -148,7 +297,8 @@ class TestFilesCases:
                 with pytest.raises(FilenameNotExistsError):
                     post_method(api, mock_account_context)
 
-        def test_dataset_upload_without_permission(self, app: Flask, mock_current_user: Account) -> None:
+        @pytest.mark.parametrize("source", ["datasets", "knowledge_pipeline"])
+        def test_knowledge_upload_without_permission(self, app: Flask, mock_current_user: Account, source: str) -> None:
             mock_current_user.role = TenantAccountRole.NORMAL
 
             api = FileApi()
@@ -156,7 +306,7 @@ class TestFilesCases:
 
             data = {
                 "file": (io.BytesIO(b"abc"), "test.txt"),
-                "source": "datasets",
+                "source": source,
             }
 
             with app.test_request_context(method="POST", data=data):

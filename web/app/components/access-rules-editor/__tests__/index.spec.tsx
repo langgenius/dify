@@ -1,5 +1,8 @@
-import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { AccessPolicyWithBindings, ResourceUserAccessSetting } from '@/models/access-control'
+import type {
+  AccessMatrixItem,
+  AccountWithRoleResponse,
+  ResourceUserAccessPolicies,
+} from '@dify/contracts/api/console/workspaces/types.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
@@ -10,7 +13,7 @@ const mockMembers = vi.hoisted(() => ({
 }))
 const mockMembersQuery = vi.hoisted(() => vi.fn())
 
-const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings => ({
+const createRule = (resourceType: 'app' | 'dataset'): AccessMatrixItem => ({
   policy: {
     id: `${resourceType}-policy-id`,
     tenant_id: 'tenant-id',
@@ -21,8 +24,8 @@ const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings =
     permission_keys: [],
     is_builtin: false,
     category: 'global_custom',
-    created_at: '2026-05-22T00:00:00Z',
-    updated_at: '2026-05-22T00:00:00Z',
+    created_at: 1779408000,
+    updated_at: 1779408000,
   },
   roles: [],
   accounts: [],
@@ -30,7 +33,7 @@ const createRule = (resourceType: 'app' | 'dataset'): AccessPolicyWithBindings =
 
 const createUserAccessSetting = (
   resourceType: 'app' | 'dataset' = 'app',
-): ResourceUserAccessSetting => ({
+): ResourceUserAccessPolicies => ({
   account: {
     account_id: 'account-1',
     account_name: 'Evan',
@@ -62,7 +65,7 @@ const createUserAccessSetting = (
   ],
 })
 
-const createDefaultUserAccessSetting = (): ResourceUserAccessSetting => ({
+const createDefaultUserAccessSetting = (): ResourceUserAccessPolicies => ({
   ...createUserAccessSetting(),
   access_policies: [],
 })
@@ -265,7 +268,7 @@ describe('AccessRulesEditor', () => {
         }),
         createMember(),
       ]
-      const ownerSetting: ResourceUserAccessSetting = {
+      const ownerSetting: ResourceUserAccessPolicies = {
         ...createUserAccessSetting(resourceType),
         account: {
           account_id: 'workspace-owner',
@@ -284,7 +287,7 @@ describe('AccessRulesEditor', () => {
           },
         ],
       }
-      const memberSetting: ResourceUserAccessSetting = {
+      const memberSetting: ResourceUserAccessPolicies = {
         ...createDefaultUserAccessSetting(),
         account: {
           account_id: 'account-2',
@@ -363,7 +366,7 @@ describe('AccessRulesEditor', () => {
     'should identify and protect a workspace admin in %s access',
     async (resourceType, roleTag, roleName) => {
       const user = userEvent.setup()
-      const adminSetting: ResourceUserAccessSetting = {
+      const adminSetting: ResourceUserAccessPolicies = {
         ...createUserAccessSetting(resourceType),
         account: {
           account_id: 'workspace-admin',
@@ -382,7 +385,7 @@ describe('AccessRulesEditor', () => {
           },
         ],
       }
-      const memberSetting: ResourceUserAccessSetting = {
+      const memberSetting: ResourceUserAccessPolicies = {
         ...createDefaultUserAccessSetting(),
         account: {
           account_id: 'account-2',

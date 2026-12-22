@@ -9,9 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 
-const OpeningSettingModal = lazy(
-  () => import('@/app/components/base/features/new-feature-panel/conversation-opener/modal'),
-)
+const OpeningSettingModal = lazy(() => import('./modal'))
 
 type Props = {
   disabled?: boolean

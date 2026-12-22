@@ -4,6 +4,7 @@ import type {
 } from '@dify/contracts/api/console/apps/types.gen'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { logExportAccountId } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
@@ -34,7 +35,7 @@ export async function renderConversationLogExport({
   isEmailSetup = false,
 }: { mode?: AppDetailWithSite['mode']; timezone?: string; isEmailSetup?: boolean } = {}) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone },
+    accountProfile: { id: logExportAccountId, timezone },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
     systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: isEmailSetup },
   })

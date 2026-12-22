@@ -17,8 +17,8 @@ import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import MCPServerParamItem from '@/app/components/tools/mcp/mcp-server-param-item'
 import { consoleQuery } from '@/service/console'
+import MCPServerParamItem from './mcp-server-param-item'
 
 type ModalProps = {
   appID: string

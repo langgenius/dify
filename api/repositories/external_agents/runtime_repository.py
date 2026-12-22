@@ -56,10 +56,19 @@ from services.external_agents.runtime_contracts import (
     RuntimeScope,
     RuntimeSettings,
     SubmissionState,
+    WorkflowExecutionFence,
 )
 
 _INVOCATION = TypeAdapter(Invocation)
+_RUNTIME_SCOPE = TypeAdapter(RuntimeScope)
 _TERMINAL = frozenset({"completed", "canceled", "failed", "rejected"})
+_USER_STOP_ERRORS = frozenset(
+    {
+        "User requested stop",
+        "Aborted: User requested stop",
+        "Stopped by user.",
+    }
+)
 
 
 def _db_time(value: datetime) -> datetime:
@@ -698,6 +707,27 @@ class ExternalRuntimeRepository:
             value = self._record(row)
             return value if value.identity.execution_id == identity.execution_id else None
 
+    def list_workflow_run_invocations(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str
+    ) -> tuple[Invocation, ...]:
+        """Read non-deleted invocations for one workflow run so stop can schedule cancellation immediately."""
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(ExternalAgentInvocation)
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.workflow_run_id == workflow_run_id,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    or_(
+                        ExternalAgentInvocation.local_state.in_((LocalState.WAITING, LocalState.RETRY_PENDING)),
+                        ExternalAgentInvocation.remote_task_id.is_not(None),
+                    ),
+                )
+                .order_by(ExternalAgentInvocation.created_at, ExternalAgentInvocation.sequence)
+            ).all()
+            return tuple(self._record(row) for row in rows)
+
     def acquire_dispatch(self, scope: RuntimeScope, invocation_id: str, *, now: datetime) -> Invocation | None:
         try:
             with self._sessions() as session, session.begin():
@@ -804,9 +834,10 @@ class ExternalRuntimeRepository:
             self._write(row, updated)
             return updated
 
-    def execution_stopped(self, scope: RuntimeScope, identity: ExecutionIdentity) -> bool:
+    def execution_fence(self, scope: RuntimeScope, identity: ExecutionIdentity) -> WorkflowExecutionFence:
+        """Read the owner-scoped workflow fence. Only an explicit Stop authorizes remote cancellation."""
         if identity.workflow_run_id is None:
-            return False
+            return WorkflowExecutionFence.ACTIVE
         with self._sessions() as session:
             self._owner(session, scope)
             run = session.scalar(
@@ -818,7 +849,17 @@ class ExternalRuntimeRepository:
                     WorkflowRun.created_by_role == scope.actor_role,
                 )
             )
-            return run is None or run.stop_requested_at is not None or str(run.status) not in {"running", "paused"}
+            if run is None:
+                return WorkflowExecutionFence.INACTIVE
+            if run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED):
+                return (
+                    WorkflowExecutionFence.USER_STOPPED
+                    if run.stop_requested_at is not None
+                    else WorkflowExecutionFence.ACTIVE
+                )
+            if run.status == WorkflowExecutionStatus.STOPPED and run.error in _USER_STOP_ERRORS:
+                return WorkflowExecutionFence.USER_STOPPED
+            return WorkflowExecutionFence.INACTIVE
 
     def save(
         self,
@@ -1091,6 +1132,11 @@ class ExternalRuntimeRepository:
     def lease_command(
         self, scope: RuntimeScope, command_id: str, *, now: datetime, lease_seconds: int
     ) -> LeasedCommand | None:
+        """Fence a due, owned command or defer publication when a query must wait.
+
+        Query admission failures update publication time without acquiring or
+        modifying an execution lease.
+        """
         with self._sessions() as session, session.begin():
             self._owner(session, scope)
             session.scalar(select(Tenant.id).where(Tenant.id == scope.tenant_id).with_for_update())
@@ -1130,6 +1176,8 @@ class ExternalRuntimeRepository:
                     .with_for_update()
                 )
             if row.kind in {CommandKind.POLL, CommandKind.CANCEL}:
+                defer_seconds = max(1, min(self._settings.query_defer_seconds, lease_seconds))
+                publish_after = _db_time(now + timedelta(seconds=defer_seconds))
                 if (
                     row.background
                     and session.scalar(
@@ -1145,6 +1193,7 @@ class ExternalRuntimeRepository:
                     )
                     is not None
                 ):
+                    row.publish_after = publish_after
                     return None
                 endpoint = session.scalar(
                     select(ExternalAgentConnectionRevision.interface_url).where(
@@ -1167,6 +1216,7 @@ class ExternalRuntimeRepository:
                     or sum(item.endpoint_key == endpoint_key for item in active)
                     >= self._settings.endpoint_query_concurrency
                 ):
+                    row.publish_after = publish_after
                     return None
                 row.endpoint_key = endpoint_key
             row.state = "leased"
@@ -1203,7 +1253,7 @@ class ExternalRuntimeRepository:
         """Return DB-owned scopes for the scheduler, never payload-provided identities."""
         with self._sessions() as session:
             rows = session.execute(
-                select(ExternalAgentCommand, ExternalAgentInvocation)
+                select(ExternalAgentCommand, ExternalAgentInvocation.runtime_snapshot["scope"])
                 .join(ExternalAgentInvocation, ExternalAgentInvocation.id == ExternalAgentCommand.invocation_id)
                 .where(
                     ExternalAgentCommand.next_run_at <= _db_time(now),
@@ -1219,7 +1269,7 @@ class ExternalRuntimeRepository:
                 .order_by(ExternalAgentCommand.background, ExternalAgentCommand.next_run_at)
                 .limit(limit)
             ).all()
-            return tuple((self._record(invocation).scope, command.id) for command, invocation in rows)
+            return tuple((_RUNTIME_SCOPE.validate_python(scope), command.id) for command, scope in rows)
 
     def claim_publishable_commands(self, *, now: datetime, limit: int = 100) -> tuple[tuple[RuntimeScope, str], ...]:
         """Fence broker publication separately from actual execution/query leases.
@@ -1230,7 +1280,7 @@ class ExternalRuntimeRepository:
         """
         with self._sessions() as session, session.begin():
             rows = session.execute(
-                select(ExternalAgentCommand, ExternalAgentInvocation)
+                select(ExternalAgentCommand, ExternalAgentInvocation.runtime_snapshot["scope"])
                 .join(
                     ExternalAgentInvocation,
                     ExternalAgentInvocation.id == ExternalAgentCommand.invocation_id,
@@ -1251,9 +1301,9 @@ class ExternalRuntimeRepository:
                 .limit(limit)
                 .with_for_update(of=ExternalAgentCommand, skip_locked=True)
             ).all()
-            for command, _invocation in rows:
+            for command, _scope in rows:
                 command.publish_after = _db_time(now + timedelta(seconds=self._settings.command_lease_seconds))
-            return tuple((self._record(invocation).scope, command.id) for command, invocation in rows)
+            return tuple((_RUNTIME_SCOPE.validate_python(scope), command.id) for command, scope in rows)
 
     def close_unavailable_executions(self, *, now: datetime, limit: int = 100) -> int:
         """System-only local closure; revoked actors never gain an I/O capability.
@@ -1422,9 +1472,28 @@ class ExternalRuntimeRepository:
                     closed += 1
             return closed
 
-    def reconcile(self, scope: RuntimeScope, *, now: datetime) -> int:
+    def reconcile(self, scope: RuntimeScope, *, now: datetime, limit: int = 100) -> int:
+        """Recover at most one bounded batch of orphaned Send markers.
+
+        Active dispatch leases are excluded before the limit and rechecked
+        under each invocation lock. Remaining orphans are picked up by the
+        next durable scan; no business request is replayed.
+        """
+        if limit <= 0:
+            raise ValueError("Reconciliation batch must be positive.")
         with self._sessions() as session, session.begin():
             self._owner(session, scope)
+            active_lease = (
+                select(ExternalAgentCommand.id)
+                .where(
+                    ExternalAgentCommand.tenant_id == ExternalAgentInvocation.tenant_id,
+                    ExternalAgentCommand.invocation_id == ExternalAgentInvocation.id,
+                    ExternalAgentCommand.kind == CommandKind.DISPATCH,
+                    ExternalAgentCommand.state == "leased",
+                    ExternalAgentCommand.lease_until > _db_time(now),
+                )
+                .exists()
+            )
             rows = session.scalars(
                 select(ExternalAgentInvocation)
                 .where(
@@ -1433,7 +1502,11 @@ class ExternalRuntimeRepository:
                     ExternalAgentInvocation.initiator_id == scope.initiator_id,
                     ExternalAgentInvocation.origin == scope.origin,
                     ExternalAgentInvocation.submission_state == SubmissionState.SEND_STARTED,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    ~active_lease,
                 )
+                .order_by(ExternalAgentInvocation.created_at, ExternalAgentInvocation.id)
+                .limit(limit)
                 .with_for_update()
             ).all()
             recovered = 0
@@ -1499,7 +1572,7 @@ class ExternalRuntimeRepository:
                 .exists()
             )
             rows = session.scalars(
-                select(ExternalAgentInvocation)
+                select(ExternalAgentInvocation.runtime_snapshot["scope"])
                 .where(
                     ExternalAgentInvocation.submission_state == SubmissionState.SEND_STARTED,
                     ExternalAgentInvocation.deleted_at.is_(None),
@@ -1508,7 +1581,7 @@ class ExternalRuntimeRepository:
                 .order_by(ExternalAgentInvocation.created_at)
                 .limit(limit)
             ).all()
-            return tuple(dict.fromkeys(self._record(row).scope for row in rows))
+            return tuple(dict.fromkeys(_RUNTIME_SCOPE.validate_python(scope) for scope in rows))
 
     def load_workflow_binding(self, scope: RuntimeScope, *, workflow_id: str, node_id: str):
         from services.external_agents.workflow_runtime import ExternalNodeJob, ExternalWorkflowBinding

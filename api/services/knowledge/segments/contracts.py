@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from pydantic import BaseModel
+
 from services.knowledge.dataset_access import DatasetAccessSnapshot
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.entities.segments import (
@@ -96,10 +98,26 @@ class ChildChunkPage:
     limit: int
 
 
+class SegmentImportIssue(BaseModel, frozen=True):
+    """The first physical CSV line of an affected record, or None for a job-wide issue."""
+
+    row: int | None = None
+    message: str
+
+
+class SegmentImportResult(BaseModel, frozen=True):
+    """Counts refer to data records. Headers and file-level diagnostics are not records."""
+
+    success_count: int
+    failed_count: int
+    errors: tuple[SegmentImportIssue, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class SegmentBatchImport:
     job_id: str
     job_status: str
+    result: SegmentImportResult | None = None  # Pending jobs and older workers have no report.
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +208,8 @@ __all__ = [
     "SegmentDetail",
     "SegmentDocumentMutationBusyError",
     "SegmentDocumentRecord",
+    "SegmentImportIssue",
+    "SegmentImportResult",
     "SegmentIndexTarget",
     "SegmentListFilter",
     "SegmentMutationScope",

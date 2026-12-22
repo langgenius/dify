@@ -3,12 +3,7 @@ import type { ReactNode } from 'react'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogClose, DialogDescription, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { FileTreeFile } from '@langgenius/dify-ui/file-tree'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -435,23 +430,6 @@ function AgentFileTextPreview({ content, fileName }: { content: string; fileName
         </div>
       ))}
     </div>
-  )
-}
-
-export function AgentSkillDetailDialog({
-  skillName,
-  detail,
-}: {
-  skillName: string
-  detail: AgentSkillDetail
-}) {
-  return (
-    <DialogContent
-      backdropProps={{ forceRender: true, className: 'fixed' }}
-      className="h-180 w-240 overflow-hidden"
-    >
-      <AgentSkillDetailBody skillName={skillName} detail={detail} />
-    </DialogContent>
   )
 }
 

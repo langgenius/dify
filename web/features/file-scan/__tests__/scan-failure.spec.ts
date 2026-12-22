@@ -36,6 +36,7 @@ function failure(overrides: Partial<FileScanFailure>): FileScanFailure {
 }
 
 describe('fileScanFailureFromError', () => {
+  // spec: knowledge-documents/file-cannot-be-scanned
   it('reads the structured reason of a scan rejection', () => {
     expect(
       fileScanFailureFromError(

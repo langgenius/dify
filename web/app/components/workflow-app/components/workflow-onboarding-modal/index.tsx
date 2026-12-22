@@ -28,10 +28,7 @@ const WorkflowOnboardingModal = ({
 
   return (
     <Dialog open={isShow} onOpenChange={onClose} disablePointerDismissal>
-      <DialogContent
-        className="w-154.5"
-        backdropProps={{ className: 'bg-workflow-canvas-canvas-overlay' }}
-      >
+      <DialogContent className="w-154.5">
         <DialogHeader>
           <DialogTitle>{t(($) => $['onboarding.title'], { ns: 'workflow' })}</DialogTitle>
           <DialogDescription>

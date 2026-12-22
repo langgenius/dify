@@ -136,6 +136,8 @@ export const lintConfig = {
           nextThemesRestrictedImport,
         ),
         'typescript/switch-exhaustiveness-check': webSwitchExhaustivenessRule,
+        'dify/no-cross-domain-parent-imports': 'error',
+        'dify/prefer-relative-child-imports': 'error',
       },
     },
     ...webServiceAndStorageOverrides,
@@ -150,6 +152,19 @@ export const lintConfig = {
       excludeFiles: [...handwrittenApiScope.excludeFiles, ...marketplaceBoundaryFiles],
       rules: {
         'dify/marketplace-boundary': 'error',
+      },
+    },
+    {
+      ...handwrittenApiScope,
+      rules: {
+        'dify/no-test-imports-in-prod': 'error',
+      },
+    },
+    {
+      // Barrel-free vertical module boundaries; App Router route files are exempted inside the rule.
+      ...handwrittenApiScope,
+      rules: {
+        'dify/feature-boundary': 'error',
       },
     },
     {

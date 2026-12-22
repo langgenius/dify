@@ -1,6 +1,13 @@
 'use client'
 
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@langgenius/dify-ui/select'
+import {
+  Select,
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
 import { variableTransformer } from '@/app/components/workflow/utils/variable'
 
 const AGENT_EVALUATION_VARIABLES = [
@@ -45,20 +52,27 @@ const AgentVariablePicker = ({
       }}
     >
       <SelectTrigger className={className} aria-label={placeholder}>
-        {selectedVariable ? (
-          <div className="flex min-w-0 items-center gap-1">
-            <span className="truncate system-xs-medium text-text-secondary">
-              {selectedVariable.id}
-            </span>
-            <span className="shrink-0 system-xs-regular text-text-tertiary">
-              {selectedVariable.valueType}
-            </span>
-          </div>
-        ) : (
-          <span className="system-sm-regular text-components-input-text-placeholder">
-            {placeholder}
-          </span>
-        )}
+        <SelectValue
+          className={
+            selectedVariable
+              ? 'flex items-center gap-1'
+              : 'system-sm-regular text-components-input-text-placeholder'
+          }
+        >
+          {selectedVariable ? (
+            <>
+              <span className="truncate system-xs-medium text-text-secondary">
+                {selectedVariable.id}
+              </span>
+              <span className="shrink-0 system-xs-regular text-text-tertiary">
+                {selectedVariable.valueType}
+              </span>
+            </>
+          ) : (
+            placeholder
+          )}
+        </SelectValue>
+        <SelectIcon />
       </SelectTrigger>
       <SelectContent>
         {AGENT_EVALUATION_VARIABLES.map((variable) => (

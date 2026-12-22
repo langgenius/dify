@@ -2,7 +2,7 @@ import json
 import logging
 import uuid
 from decimal import Decimal
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -45,7 +45,15 @@ from graphon.model_runtime.entities import (
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent, PromptMessageContentUnionTypes
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
-from models.model import Conversation, Message, MessageAgentThought, MessageFile, load_annotation_reply_config
+from models.model import (
+    AgentToolCall,
+    AgentToolCallData,
+    Conversation,
+    Message,
+    MessageAgentThought,
+    MessageFile,
+    load_annotation_reply_config,
+)
 
 if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
@@ -293,9 +301,12 @@ class BaseAgentRunner(AppRunner):
         answer: str | None,
         messages_ids: list[str],
         llm_usage: LLMUsage | None = None,
+        ordered_tool_calls: list[AgentToolCall] | None = None,
     ):
-        """
-        Save agent thought
+        """Update a persisted thought, raising ValueError for an unknown ID.
+
+        When supplied, ordered calls are committed alongside the public name-keyed
+        fields. Other updates leave private process data untouched.
         """
         stmt = select(MessageAgentThought).where(MessageAgentThought.id == agent_thought_id)
         agent_thought = db.session.scalar(stmt)
@@ -367,12 +378,72 @@ class BaseAgentRunner(AppRunner):
 
             agent_thought.tool_meta_str = tool_invoke_meta
 
+        if ordered_tool_calls is not None:
+            agent_thought.tool_process_data = json.dumps(
+                AgentToolCallData(fc_tool_calls_v1=ordered_tool_calls), ensure_ascii=False
+            )
+
         db.session.commit()
         db.session.close()
 
-    def organize_agent_history(self, prompt_messages: list[PromptMessage], *, session: Session) -> list[PromptMessage]:
+    @staticmethod
+    def _history_tool_calls(thought: MessageAgentThought) -> list[AgentToolCall]:
+        """Prepare a loaded thought for replay without changing the persisted log.
+
+        Ordered results use empty text for interrupted calls and stable, nonblank,
+        distinct IDs within the thought. Legacy rows keep their name-based lookup.
         """
-        Organize agent history
+        records = thought.ordered_tool_calls
+        if records is not None:
+            # Reserve even later provider IDs so a generated replacement cannot displace a valid call.
+            provider_ids = {call["tool_call_id"] for call in records}
+            seen_ids: set[str] = set()
+            for index, call in enumerate(records):
+                call_id = call["tool_call_id"]
+                if not call_id.strip() or call_id in seen_ids:
+                    seed = f"{thought.id}:{index}:{call['tool_name']}"
+                    call_id = str(uuid.uuid5(uuid.NAMESPACE_OID, seed))
+                    suffix = 0
+                    while call_id in seen_ids or call_id in provider_ids:
+                        suffix += 1
+                        call_id = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{seed}:{suffix}"))
+                    call["tool_call_id"] = call_id
+                seen_ids.add(call_id)
+                if call["output"] is None:
+                    call["output"] = ""
+            return records
+
+        def by_name(payload: str | None) -> dict[str, Any]:
+            """Decode legacy JSON objects, leaving missing or raw text values to the caller's defaults."""
+            try:
+                data = json.loads(payload) if payload else {}
+            except (ValueError, RecursionError):
+                return {}
+            return data if isinstance(data, dict) else {}
+
+        inputs = by_name(thought.tool_input)
+        outputs = by_name(thought.observation)
+        legacy_calls: list[AgentToolCall] = []
+        for index, name in enumerate(thought.tools):
+            output = outputs.get(name, thought.observation)
+            # Prompts accept text or content blocks. Preserve object-valued observations as JSON text.
+            if isinstance(output, dict):
+                output = json.dumps(output, ensure_ascii=False)
+            legacy_calls.append(
+                AgentToolCall(
+                    tool_call_id=str(uuid.uuid5(uuid.NAMESPACE_OID, f"{thought.id}:{index}:{name}")),
+                    tool_name=name,
+                    input=inputs.get(name, {}),
+                    output=output,
+                    meta={},
+                )
+            )
+        return legacy_calls
+
+    def organize_agent_history(self, prompt_messages: list[PromptMessage], *, session: Session) -> list[PromptMessage]:
+        """Replay prior thread messages and pair each function result with its call, then close the session.
+
+        The current message is excluded. Legacy thoughts retain deterministic per-position IDs.
         """
         result: list[PromptMessage] = []
         # check if there is a system message in the beginning of the conversation
@@ -402,47 +473,25 @@ class BaseAgentRunner(AppRunner):
             agent_thoughts = message.agent_thoughts_with_session(session=session)
             if agent_thoughts:
                 for agent_thought in agent_thoughts:
-                    tool_names_raw = agent_thought.tool
-                    if tool_names_raw:
-                        tool_names = tool_names_raw.split(";")
+                    if agent_thought.tool:
                         tool_calls: list[AssistantPromptMessage.ToolCall] = []
                         tool_call_response: list[ToolPromptMessage] = []
-                        tool_input_payload = agent_thought.tool_input
-                        if tool_input_payload:
-                            try:
-                                tool_inputs = json.loads(tool_input_payload)
-                            except Exception:
-                                tool_inputs = {tool: {} for tool in tool_names}
-                        else:
-                            tool_inputs = {tool: {} for tool in tool_names}
-
-                        observation_payload = agent_thought.observation
-                        if observation_payload:
-                            try:
-                                tool_responses = json.loads(observation_payload)
-                            except Exception:
-                                tool_responses = dict.fromkeys(tool_names, observation_payload)
-                        else:
-                            tool_responses = dict.fromkeys(tool_names, observation_payload)
-
-                        for index, tool in enumerate(tool_names):
-                            # Keep IDs stable across turns so replayed history can use prompt caching.
-                            tool_call_id = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{agent_thought.id}:{index}:{tool}"))
+                        for call in self._history_tool_calls(agent_thought):
                             tool_calls.append(
                                 AssistantPromptMessage.ToolCall(
-                                    id=tool_call_id,
+                                    id=call["tool_call_id"],
                                     type="function",
                                     function=AssistantPromptMessage.ToolCall.ToolCallFunction(
-                                        name=tool,
-                                        arguments=json.dumps(tool_inputs.get(tool, {})),
+                                        name=call["tool_name"],
+                                        arguments=json.dumps(call["input"]),
                                     ),
                                 )
                             )
                             tool_call_response.append(
                                 ToolPromptMessage(
-                                    content=tool_responses.get(tool, agent_thought.observation),
-                                    name=tool,
-                                    tool_call_id=tool_call_id,
+                                    content=call["output"],
+                                    name=call["tool_name"],
+                                    tool_call_id=call["tool_call_id"],
                                 )
                             )
 
@@ -455,7 +504,7 @@ class BaseAgentRunner(AppRunner):
                                 *tool_call_response,
                             ]
                         )
-                    if not tool_names_raw:
+                    else:
                         result.append(AssistantPromptMessage(content=agent_thought.thought))
             else:
                 if message.answer:

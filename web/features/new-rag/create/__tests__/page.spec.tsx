@@ -1044,6 +1044,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/name-of-41-characters
   it('keeps a 41-character name visible, identifies the field, and blocks the request', async () => {
     const user = userEvent.setup()
     const invalidName = '知'.repeat(41)
@@ -1070,6 +1071,7 @@ describe('CreateKnowledgePage', () => {
     await waitFor(() => expect(serviceMock.create).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-spaces/name-made-only-of-spaces
   it('rejects a whitespace-only name and submits trimmed fields after correction', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1096,6 +1098,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/description-at-the-boundary
   it('blocks an overlong description and accepts its Unicode boundary after correction', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1122,6 +1125,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/create-an-empty-knowledge-base
   it('creates a private empty knowledge space, invalidates the list, and navigates', async () => {
     const user = userEvent.setup()
     const queryClient = createConsoleQueryClient()
@@ -1174,6 +1178,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/creator-who-may-configure-access-under-role-based-access-control
   it('creates the default all-members visibility atomically', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1191,6 +1196,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/selected-members-without-a-selection
   it('requires another member and creates partial access in the same request, retaining it on retry', async () => {
     const user = userEvent.setup()
     serviceMock.create.mockRejectedValueOnce(createHttpError(new Response(null, { status: 503 })))
@@ -1225,6 +1231,7 @@ describe('CreateKnowledgePage', () => {
     expect(routerMock.replace).toHaveBeenCalled()
   })
 
+  // spec: knowledge-spaces/switching-back-to-private
   it('does not grant selected members when switching back to private access', async () => {
     const user = userEvent.setup()
     await renderPage()
@@ -1253,6 +1260,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/workspace-without-role-based-access-control
   it('keeps the legacy private default editable when RBAC is disabled', async () => {
     const user = userEvent.setup()
     permissionStateMock.keys = []
@@ -1276,6 +1284,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/creator-without-access-configuration-permission
   it('forces RBAC users without access-config permission to create a private space', async () => {
     const user = userEvent.setup()
     permissionStateMock.keys = []
@@ -1297,6 +1306,7 @@ describe('CreateKnowledgePage', () => {
     })
   })
 
+  // spec: knowledge-spaces/double-submission
   it('prevents duplicate pending submissions', async () => {
     const user = userEvent.setup()
     let resolveCreate: (value: typeof createdKnowledge) => void = () => undefined
@@ -1319,6 +1329,8 @@ describe('CreateKnowledgePage', () => {
     resolveCreate(createdKnowledge)
   })
 
+  // spec: knowledge-spaces/fields-are-locked-after-submission
+  // spec: knowledge-spaces/other-failure
   it('keeps the same idempotency key for a safe retry after failure', async () => {
     const user = userEvent.setup()
     serviceMock.create.mockRejectedValueOnce(new Error('upstream unavailable'))
@@ -1336,6 +1348,7 @@ describe('CreateKnowledgePage', () => {
     )
   })
 
+  // spec: knowledge-spaces/workspace-has-no-default-rerank-model
   it('requires missing defaults to be selected before creating an empty knowledge base', async () => {
     const user = userEvent.setup()
     serviceMock.getDefaultModel.mockResolvedValue({ data: null })
@@ -1353,6 +1366,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByText('knowledgeSettings.settings.rerankModelRequired')).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/model-catalogue-fails-to-load
   it('keeps the draft when model loading fails and retries before creation', async () => {
     const user = userEvent.setup()
     serviceMock.getModels.mockRejectedValueOnce(new Error('model service unavailable'))
@@ -1372,6 +1386,7 @@ describe('CreateKnowledgePage', () => {
     await waitFor(() => expect(serviceMock.create).toHaveBeenCalledOnce())
   })
 
+  // spec: knowledge-spaces/models-need-setup-before-the-first-upload
   it('creates the space but prompts for model setup before uploading', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -1579,6 +1594,7 @@ describe('CreateKnowledgePage', () => {
     ])
   })
 
+  // spec: knowledge-spaces/the-response-to-a-successful-creation-is-lost
   it('converges after an atomic creation response is lost', async () => {
     const user = userEvent.setup()
     serviceMock.create.mockRejectedValueOnce(new Error('response lost'))
@@ -1716,6 +1732,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeDisabled()
   })
 
+  // spec: knowledge-spaces/upload-start-requested-where-upload-is-unavailable
   it('disables upload before creating a space when direct upload is unavailable', async () => {
     navigationMock.startMode = 'upload'
     systemFeaturesStateMock.uploadEnabled = false
@@ -1881,6 +1898,7 @@ describe('CreateKnowledgePage', () => {
     expect(serviceMock.create).toHaveBeenCalledOnce()
   })
 
+  // spec: knowledge-spaces/landing-page-per-start-mode
   it('continues from the upload mode after real creation succeeds', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -1907,6 +1925,7 @@ describe('CreateKnowledgePage', () => {
     expect(uploadQuotaMock).toHaveBeenCalled()
   })
 
+  // spec: knowledge-spaces/upload-mode-with-staged-files
   it('shows the model cost notice beside the upload action without starting processing', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -2973,6 +2992,7 @@ describe('CreateKnowledgePage', () => {
     expect(serviceMock.create.mock.calls[0]?.[0].body.initial_source.selection).toHaveLength(200)
   })
 
+  // spec: knowledge-spaces/source-mode-without-a-complete-selection
   it('requires a selected website preview page before creating with an initial source', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'source'
@@ -3003,6 +3023,7 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeEnabled()
   })
 
+  // spec: knowledge-spaces/upload-mode-without-a-valid-file
   it('keeps an invalid upload visible and prevents creating the knowledge space', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'
@@ -3506,6 +3527,7 @@ describe('CreateKnowledgePage', () => {
     expect(event.defaultPrevented).toBe(false)
   })
 
+  // spec: knowledge-spaces/closing-after-the-knowledge-base-exists
   it('leaves a partially created knowledge space without confirmation', async () => {
     const user = userEvent.setup()
     navigationMock.startMode = 'upload'

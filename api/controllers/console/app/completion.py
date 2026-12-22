@@ -35,7 +35,6 @@ from controllers.console.wraps import (
     model_validate,
     rbac_permission_required,
     setup_required,
-    with_current_tenant_id,
     with_current_user,
     with_current_user_id,
 )
@@ -60,12 +59,14 @@ from models.account import TenantAccountRole
 from models.agent import AgentConfigDraftType
 from models.model import App, AppMode
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
+from services.agent.console_runtime import (
+    AgentConsoleBlockingUnsupportedError,
+    AgentConsoleConversationMissingError,
+    AgentConsolePreviewDisabledError,
+)
 from services.agent.errors import AgentNotFoundError
-from services.agent.roster_service import AgentRosterService
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
-from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 _AGENT_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
@@ -74,17 +75,6 @@ _AGENT_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN,
 @runtime_checkable
 class _ClosableStream(Protocol):
     def close(self) -> None: ...
-
-
-def _resolve_debugger_chat_streaming(
-    *, app_mode: AppMode, response_mode: str, response_mode_provided: bool = True
-) -> bool:
-    """Agent App runtime is SSE-only until backend blocking runs are supported."""
-    if app_mode != AppMode.AGENT:
-        return response_mode != "blocking"
-    if response_mode_provided and response_mode == "blocking":
-        raise BadRequest("Agent App only supports streaming response mode.")
-    return True
 
 
 class AgentChatConversationNotFoundError(BaseHTTPException):
@@ -132,6 +122,11 @@ class ChatMessagePayload(BaseMessagePayload):
         if value is None:
             return value
         return uuid_value(value)
+
+
+def _is_explicit_blocking_request(raw_payload: object, payload: ChatMessagePayload) -> bool:
+    """Distinguish an explicit blocking request from the legacy payload default."""
+    return isinstance(raw_payload, dict) and "response_mode" in raw_payload and payload.response_mode == "blocking"
 
 
 _BUILD_CHAT_FINALIZATION_QUERY = """Finalize this Build chat configuration for the agent.
@@ -275,14 +270,11 @@ class ChatMessageApi(Resource):
     @account_initialization_required
     @edit_permission_required
     @with_current_user
-    @with_current_tenant_id
     @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
     @with_session
     @get_app_model(mode=[AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.AGENT])
-    def post(self, session: Session, current_tenant_id: str, current_user: Account, app_model: App):
-        return _create_chat_message(
-            session=session, current_tenant_id=current_tenant_id, current_user=current_user, app_model=app_model
-        )
+    def post(self, session: Session, current_user: Account, app_model: App):
+        return _create_chat_message(session=session, current_user=current_user, app_model=app_model)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
@@ -311,7 +303,7 @@ class AgentChatMessageApi(Resource):
         """Start the admitted Agent's debug conversation and preflight its stream before responding."""
         raw = console_ns.payload or {}
         payload = ChatMessagePayload.model_validate(raw)
-        if isinstance(raw, dict) and "response_mode" in raw and payload.response_mode == "blocking":
+        if _is_explicit_blocking_request(raw, payload):
             raise BadRequest("Agent App only supports streaming response mode.")
         args = payload.model_dump(exclude_none=True, by_alias=True)
         args.update(response_mode="streaming", auto_generate_name=False)
@@ -405,98 +397,37 @@ class AgentChatMessageStopApi(Resource):
         return {"result": "success"}, HTTPStatus.OK
 
 
-def _resolve_current_user_agent_debug_conversation_id(
-    *,
-    session: Session,
-    current_tenant_id: str,
-    current_user: Account,
-    app_model: App,
-    agent_id: str | None,
-    draft_type: AgentConfigDraftType,
-    start_new: bool = False,
-) -> str:
-    """Resolve the current editor's Build or Preview conversation."""
-
-    roster_service = AgentRosterService(session)
-    resolved_agent_id = agent_id
-    if not resolved_agent_id:
-        agent = roster_service.get_app_backing_agent(tenant_id=current_tenant_id, app_id=str(app_model.id))
-        if agent is None:
-            raise AgentNotFoundError()
-        resolved_agent_id = agent.id
-
-    if draft_type == AgentConfigDraftType.DEBUG_BUILD:
-        return roster_service.get_or_create_build_conversation(
-            tenant_id=current_tenant_id,
-            agent_id=resolved_agent_id,
-            account_id=current_user.id,
-        )
-    if start_new:
-        return roster_service.rotate_preview_conversation(
-            tenant_id=current_tenant_id,
-            agent_id=resolved_agent_id,
-            account_id=current_user.id,
-        )
-    conversation_id = roster_service.get_current_preview_conversation(
-        tenant_id=current_tenant_id,
-        agent_id=resolved_agent_id,
-        account_id=current_user.id,
-    )
-    if conversation_id is None:
-        raise NotFound("Conversation Not Exists.")
-    return conversation_id
-
-
-def _create_chat_message(
-    *,
-    session: Session,
-    current_user: Account,
-    app_model: App,
-    current_tenant_id: str | None = None,
-    agent_id: str | None = None,
-):
+def _create_chat_message(*, session: Session, current_user: Account, app_model: App):
+    """Generate debug chat for an admitted App; Agent generation always streams."""
     raw_payload = console_ns.payload or {}
     args_model = ChatMessagePayload.model_validate(raw_payload)
     args = args_model.model_dump(exclude_none=True, by_alias=True)
-
-    if AppMode.value_of(app_model.mode) == AppMode.AGENT:
-        draft_type = AgentConfigDraftType(args_model.draft_type)
-        if draft_type == AgentConfigDraftType.DRAFT and not FeatureService.is_agent_preview_enabled():
-            raise AgentPreviewUnavailableError()
-        # Preview follows the normal chat contract: an omitted/empty conversation ID starts a new
-        # conversation. Build chat keeps its stable mapping so build drafts and finalization stay continuous.
-        debug_conversation_id = _resolve_current_user_agent_debug_conversation_id(
-            session=session,
-            current_tenant_id=current_tenant_id or app_model.tenant_id,
-            current_user=current_user,
-            app_model=app_model,
-            agent_id=agent_id,
-            draft_type=draft_type,
-            start_new=draft_type == AgentConfigDraftType.DRAFT and not args_model.conversation_id,
-        )
-        if args_model.conversation_id and args_model.conversation_id != debug_conversation_id:
-            raise NotFound("Conversation Not Exists.")
-        args["conversation_id"] = debug_conversation_id
-
-    streaming = _resolve_debugger_chat_streaming(
-        app_mode=AppMode.value_of(app_model.mode),
-        response_mode=args_model.response_mode,
-        response_mode_provided=isinstance(raw_payload, dict) and "response_mode" in raw_payload,
-    )
-    if AppMode.value_of(app_model.mode) == AppMode.AGENT:
-        args["response_mode"] = "streaming"
     args["auto_generate_name"] = False
 
     external_trace_id = get_external_trace_id(request)
     if external_trace_id:
         args["external_trace_id"] = external_trace_id
 
+    if AppMode.value_of(app_model.mode) == AppMode.AGENT:
+        args["response_mode"] = "streaming"
+        with _chat_generation_errors():
+            stream = application_services().agent_apps.runtime.generate_chat_for_app(
+                session=session,
+                app_model=app_model,
+                user=current_user,
+                args=args,
+                draft_type=AgentConfigDraftType(args_model.draft_type),
+                conversation_id=args_model.conversation_id,
+                blocking_requested=_is_explicit_blocking_request(raw_payload, args_model),
+            )
+        return helper.compact_generate_response(_raise_agent_stream_error_before_response(stream))
+
     return _generate_chat_message_response(
         session=session,
         current_user=current_user,
         app_model=app_model,
         args=args,
-        streaming=streaming,
+        streaming=args_model.response_mode != "blocking",
     )
 
 
@@ -571,6 +502,8 @@ def _chat_generation_errors() -> Generator[None]:
         raise AgentChatConversationNotFoundError from exc
     except AgentConsolePreviewDisabledError as exc:
         raise AgentPreviewUnavailableError from exc
+    except AgentConsoleBlockingUnsupportedError as exc:
+        raise BadRequest("Agent App only supports streaming response mode.") from exc
     except services.errors.conversation.ConversationNotExistsError as caught_error:
         raise NotFound("Conversation Not Exists.") from caught_error
     except services.errors.conversation.ConversationCompletedError as caught_error:
@@ -616,8 +549,6 @@ def _generate_chat_message_response(
         args=args,
         streaming=streaming,
     )
-    if AppMode.value_of(app_model.mode) == AppMode.AGENT and streaming:
-        response = _raise_agent_stream_error_before_response(response)
     return helper.compact_generate_response(response)
 
 

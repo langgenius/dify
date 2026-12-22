@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react'
-import type { Plugin } from '../../plugins/types'
 import type { BlockEnum, ToolWithProvider } from '../types'
+import type { ListProps, ListRef } from './marketplace-plugin/list'
 import type { ToolDefaultValue, ToolValue } from './types'
-import type {
-  ListProps,
-  ListRef,
-} from '@/app/components/workflow/block-selector/marketplace-plugin/list'
+import type { Plugin } from '@/app/components/plugins/types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
@@ -14,13 +11,13 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import PluginList from '@/app/components/workflow/block-selector/marketplace-plugin/list'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import Link from '@/next/link'
-import { PluginCategoryEnum } from '../../plugins/types'
 import FeaturedTools from './featured-tools'
 import { useToolTabs } from './hooks'
+import PluginList from './marketplace-plugin/list'
 import { RAGToolRecommendations } from './rag-tool-recommendations'
 import Tools from './tools'
 import { ToolType, ViewType } from './types'
@@ -140,9 +137,6 @@ function ToolBrowser({
     if (!onTagsChange || tags.includes('rag')) return
     onTagsChange([...tags, 'rag'])
   }
-  const isMatchingKeywords = (text: string, keywords: string) => {
-    return text.toLowerCase().includes(keywords.toLowerCase())
-  }
   const allProviders = useMemo(
     () => [...buildInTools, ...customTools, ...workflowTools, ...mcpTools],
     [buildInTools, customTools, workflowTools, mcpTools],
@@ -165,6 +159,7 @@ function ToolBrowser({
     if (activeTab === ToolType.MCP) mergedTools = mcpTools
 
     const normalizedSearch = trimmedSearchText.toLowerCase()
+    const isMatchingKeywords = (text: string) => text.toLowerCase().includes(normalizedSearch)
     const getLocalizedText = (text?: Record<string, string> | null) => {
       if (!text) return ''
 
@@ -182,7 +177,7 @@ function ToolBrowser({
     return mergedTools.reduce<ToolWithProvider[]>((acc, toolWithProvider) => {
       const providerLabel = getLocalizedText(toolWithProvider.label)
       const providerMatches = [toolWithProvider.name, providerLabel].some((text) =>
-        isMatchingKeywords(text || '', normalizedSearch),
+        isMatchingKeywords(text || ''),
       )
 
       if (providerMatches) {
@@ -192,9 +187,7 @@ function ToolBrowser({
 
       const matchedTools = toolWithProvider.tools.filter((tool) => {
         const toolLabel = getLocalizedText(tool.label)
-        return [tool.name, toolLabel].some((text) =>
-          isMatchingKeywords(text || '', normalizedSearch),
-        )
+        return [tool.name, toolLabel].some((text) => isMatchingKeywords(text || ''))
       })
 
       if (matchedTools.length > 0) {

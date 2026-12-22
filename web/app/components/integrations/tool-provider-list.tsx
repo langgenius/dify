@@ -1,6 +1,6 @@
 'use client'
 import type { ReactNode } from 'react'
-import type { ToolCategory } from '@/app/components/integrations/routes'
+import type { ToolCategory } from './routes'
 import type { ToolsContentInset } from '@/app/components/tools/content-inset'
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -246,13 +246,11 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
           )}
         </div>
       </div>
-      {currentProvider && !currentProvider.plugin_id && (
-        <ProviderDetail
-          collection={currentProvider}
-          onHide={() => setCurrentProviderId(undefined)}
-          onRefreshData={refetch}
-        />
-      )}
+      <ProviderDetail
+        collection={currentProvider && !currentProvider.plugin_id ? currentProvider : undefined}
+        onHide={() => setCurrentProviderId(undefined)}
+        onRefreshData={refetch}
+      />
       <PluginDetailPanel
         detail={currentPluginDetail}
         onUpdate={() => {
