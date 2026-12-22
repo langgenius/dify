@@ -6,7 +6,7 @@ import { Provider as JotaiProvider } from 'jotai/react'
 import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
 import { Suspense, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Outlet, useMatches } from 'react-router'
+import { Outlet, ScrollRestoration, useMatches } from 'react-router'
 import { IS_PROD } from '@/config'
 import AppAccessBoundary from '@/features/app-access-error/boundary'
 import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
@@ -188,6 +188,8 @@ export default function RootLayout() {
                           <HotkeysProvider platform={hotkeyPlatform}>
                             <TooltipProvider>
                               <AppAccessBoundary>{content}</AppAccessBoundary>
+                              {/* After the content, which must have its height to restore a position. */}
+                              <ScrollRestoration />
                             </TooltipProvider>
                           </HotkeysProvider>
                         </SystemFeaturesBootstrapBoundary>
