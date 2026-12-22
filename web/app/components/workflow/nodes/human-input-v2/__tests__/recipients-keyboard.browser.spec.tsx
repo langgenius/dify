@@ -55,13 +55,13 @@ it('opens contact options from the add contact button and keeps the query on ano
   client.clear()
 })
 
-it('shows instructions and the workspace recipient count before selection', async () => {
+it('shows the same workspace recipient count in the picker and selected recipient', async () => {
   const { client, observe } = await renderRecipients([])
   const addContact = page.getByRole('button', {
     name: 'workflow.nodes.humanInputV2.recipients.addContact',
   })
   await expect.element(addContact).toBeVisible()
-  expect(contactApi.contacts).not.toHaveBeenCalled()
+  expect(contactApi.memberContactCount).not.toHaveBeenCalled()
   await addContact.click()
 
   const initiator = page.getByRole('option', {
@@ -75,7 +75,6 @@ it('shows instructions and the workspace recipient count before selection', asyn
   await expect
     .element(workspace.getByText(/recipients.allWorkspaceContactsSubtitle.*QA workspace/))
     .toBeVisible()
-  expect(contactApi.contacts).toHaveBeenCalledTimes(1)
 
   const workspaceSource = page.getByRole('radio', {
     name: 'workflow.nodes.humanInputV2.recipients.contactSource.workspace',
@@ -86,6 +85,13 @@ it('shows instructions and the workspace recipient count before selection', asyn
   await expect.element(workspace.getByText('7')).toBeVisible()
   await workspace.click()
   expect(observe).toHaveBeenLastCalledWith([{ type: 'all_workspace_contacts' }])
+  await expect.element(workspace).toBeDisabled()
+  const recipients = page.getByRole('toolbar', {
+    name: 'workflow.nodes.humanInputV2.recipients.title',
+  })
+  await expect.element(recipients.getByText('7')).toBeVisible()
+  expect(contactApi.memberContactCount).toHaveBeenCalledOnce()
+  expect(contactApi.contacts).not.toHaveBeenCalled()
   client.clear()
 })
 

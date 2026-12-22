@@ -579,6 +579,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 node_id=node_id, inputs=args["inputs"]
             ),
             workflow_execution_id=str(uuid.uuid4()),
+            allow_human_input=False,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
@@ -684,6 +685,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             },
             single_loop_run=WorkflowAppGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args.inputs or {}),
             workflow_execution_id=str(uuid.uuid4()),
+            allow_human_input=False,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())

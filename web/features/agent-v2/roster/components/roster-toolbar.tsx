@@ -4,10 +4,10 @@ import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console
 import type { Ref } from 'react'
 import type { RosterFilterValue } from './roster-filter'
 import { Badge } from '@langgenius/dify-ui/badge'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
+import { FilterCheckbox } from '@/app/components/base/filter-checkbox'
 import { SearchInput } from '@/app/components/base/search-input'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import {
@@ -109,17 +109,14 @@ function RosterCreatedByMeFilter() {
   )
 
   return (
-    <label className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-components-input-bg-normal px-2 py-1 whitespace-nowrap">
-      <Checkbox
-        checked={createdByMe}
-        onCheckedChange={(checked) => {
-          void setCreatedByMe(checked === true)
-        }}
-      />
-      <span className="p-1 system-sm-regular text-text-tertiary">
-        {t(($) => $['roster.filters.createdByMe'], { ns: 'agentRoster' })}
-      </span>
-    </label>
+    <FilterCheckbox
+      checked={createdByMe}
+      onCheckedChange={(checked) => {
+        void setCreatedByMe(checked)
+      }}
+    >
+      {t(($) => $['roster.filters.createdByMe'], { ns: 'agentRoster' })}
+    </FilterCheckbox>
   )
 }
 
