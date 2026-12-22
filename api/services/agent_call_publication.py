@@ -39,6 +39,8 @@ class CallAgentCheckSource:
     source_version_id: str | None = None
     maintainer_id: str | None = None
     inline: bool = False
+    # The Workflow node's own roster reference failed, before any child could be checked.
+    roster_issue: CallAgentFindingReason | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +121,9 @@ def evaluate_call_agent_references(
         observations = {}
 
     findings = [
-        CallAgentFinding(source, CallAgentFindingReason.CHECK_INCOMPLETE) for source in sources if source.soul is None
+        CallAgentFinding(source, source.roster_issue or CallAgentFindingReason.CHECK_INCOMPLETE)
+        for source in sources
+        if source.soul is None
     ]
     for source, targets in candidates:
         soul = source.soul

@@ -226,6 +226,17 @@ Each output-validation retry within the same node execution SHALL reuse the late
 - **THEN** the next retry receives the latest context and failure feedback and may dispatch at most one additional call to that operation
 - **AND** the node reports the cumulative usage against the original limit
 
+### Requirement: Keep a draft editable when a referenced Agent disappears
+
+An existing draft node whose Dify Agent is unavailable SHALL retain its identity and task until repaired or removed. The editor SHALL identify the unavailable node without revealing its old configuration. A new binding to an unavailable Agent SHALL be rejected. Publication and execution SHALL still require a callable Agent.
+
+#### Scenario: Save other nodes around an unavailable reference
+
+- **GIVEN** a saved draft node A references a Dify Agent that has since been removed
+- **WHEN** an editor keeps A, rebinds B and adds C with available Agents, saves and reopens the draft
+- **THEN** B and C show their selected published configurations and A is still flagged for repair
+- **AND** the publication check identifies A and publishing remains blocked
+
 ## Verification References
 
 - [Workflow publication service tests](../../../api/tests/unit_tests/services/agent/test_workflow_publish_service.py) cover ownership across published versions.
