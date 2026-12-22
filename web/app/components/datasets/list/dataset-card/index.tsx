@@ -87,7 +87,16 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
+  const href = isExternalProvider
+    ? datasetACLCapabilities.canRetrievalRecall
+      ? `/datasets/${dataset.id}/hitTesting`
+      : `/datasets/${dataset.id}/settings`
+    : isPipelineUnpublished
+      ? `/datasets/${dataset.id}/pipeline`
+      : `/datasets/${dataset.id}/documents`
+
   const intentHandlers = usePrefetchOnIntent({
+    href,
     enabled: !isPreviewOnly && Boolean(dataset.id),
     onPrefetch: (prefetch) => {
       prefetch(
@@ -119,14 +128,6 @@ const DatasetCard = ({
   })
 
   const describedBy = dataset.embedding_available ? undefined : statusId
-
-  const href = isExternalProvider
-    ? datasetACLCapabilities.canRetrievalRecall
-      ? `/datasets/${dataset.id}/hitTesting`
-      : `/datasets/${dataset.id}/settings`
-    : isPipelineUnpublished
-      ? `/datasets/${dataset.id}/pipeline`
-      : `/datasets/${dataset.id}/documents`
 
   const content = (
     <>
