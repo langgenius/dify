@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { zKnowledgeFsPublicFailureResponse as consoleFailure } from './generated/api/console/knowledge-fs/zod.gen.ts'
+import { zKnowledgeFsPublicFailureResponse as consoleFailure } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import {
   zKnowledgeFsDocumentProcessingTaskResponse,
   zKnowledgeFsPublicFailureResponse as serviceFailure,
-} from './generated/api/service/zod.gen.ts'
+} from '@dify/contracts/api/service/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated KnowledgeFS document failure contract', () => {
   it.each([

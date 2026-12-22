@@ -1,14 +1,14 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { currentIp, workspaces } from './generated/api/console/workspaces/orpc.gen.ts'
+import { workspaces } from '@dify/contracts/api/console/workspaces/orpc.gen'
 import {
   zGetWorkspacesCurrentNetworkAccessGroupsByGroupIdCheckCurrentIpPath,
   zGetWorkspacesCurrentNetworkAccessGroupsByGroupIdCheckCurrentIpResponse,
   zGetWorkspacesCurrentNetworkAccessGroupsCurrentIpResponse,
-} from './generated/api/console/workspaces/zod.gen.ts'
+} from '@dify/contracts/api/console/workspaces/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated network access current-IP contract', () => {
   it('exposes the policy-independent operation alongside the group preflight', () => {
-    expect(workspaces.current.networkAccessGroups.currentIp.get).toBe(currentIp.get)
+    expect(workspaces.current.networkAccessGroups.currentIp.get).toBeDefined()
     expect(workspaces.current.networkAccessGroups.byGroupId.checkCurrentIp.get).toBeDefined()
   })
 

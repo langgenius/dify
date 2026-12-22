@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { workflowImports } from './generated/api/console/knowledge-fs/orpc.gen.ts'
+import { knowledgeFs } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
 import {
   zPostKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdWorkflowImportsBody,
   zPostKnowledgeFsSpacesByControlSpaceIdSourcesBySourceIdWorkflowImportsHeaders,
-} from './generated/api/console/knowledge-fs/zod.gen.ts'
+} from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
+
+const { workflowImports } = knowledgeFs.spaces.byControlSpaceId.sources.bySourceId
 
 describe('generated KnowledgeFS durable source import contract', () => {
   it('exposes the workflow import operation and preserves the discriminated item bodies', () => {

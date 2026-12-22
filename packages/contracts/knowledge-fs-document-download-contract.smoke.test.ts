@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vite-plus/test'
-import { logicalDocuments } from './generated/api/console/knowledge-fs/orpc.gen.ts'
+import { knowledgeFs } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
 import {
   zGetKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsByDocumentIdDownloadResponse,
   zPostKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsDownloadZipBody,
   zPostKnowledgeFsSpacesByControlSpaceIdLogicalDocumentsDownloadZipResponse,
-} from './generated/api/console/knowledge-fs/zod.gen.ts'
+} from '@dify/contracts/api/console/knowledge-fs/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
+
+const { logicalDocuments } = knowledgeFs.spaces.byControlSpaceId
 
 describe('generated KnowledgeFS document download contract', () => {
   it('exposes single and batch binary downloads', () => {

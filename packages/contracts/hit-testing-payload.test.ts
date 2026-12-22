@@ -1,14 +1,14 @@
 import type {
   ExternalHitTestingPayload,
   HitTestingPayload as ConsoleHitTestingPayload,
-} from './generated/api/console/datasets/types.gen.ts'
-import type { HitTestingPayload as ServiceHitTestingPayload } from './generated/api/service/types.gen.ts'
-import { describe, expect, it } from 'vite-plus/test'
+} from '@dify/contracts/api/console/datasets/types.gen'
+import type { HitTestingPayload as ServiceHitTestingPayload } from '@dify/contracts/api/service/types.gen'
 import {
   zExternalHitTestingPayload,
   zHitTestingPayload as zConsoleHitTestingPayload,
-} from './generated/api/console/datasets/zod.gen.ts'
-import { zHitTestingPayload as zServiceHitTestingPayload } from './generated/api/service/zod.gen.ts'
+} from '@dify/contracts/api/console/datasets/zod.gen'
+import { zHitTestingPayload as zServiceHitTestingPayload } from '@dify/contracts/api/service/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 type HasExternalRetrievalModel<T> = 'external_retrieval_model' extends keyof T ? true : false
 

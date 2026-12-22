@@ -1,8 +1,7 @@
-import { describe, expect, it } from 'vite-plus/test'
 import {
   zAccountPasswordPayload,
   zAccountProfilePatchPayload,
-} from './generated/api/console/account/zod.gen.ts'
+} from '@dify/contracts/api/console/account/zod.gen'
 import {
   zAccountProfilePatchPayload as zWebAccountProfilePatchPayload,
   zChangeEmailResetPayload,
@@ -10,7 +9,8 @@ import {
   zChangeEmailValidityPayload,
   zWebAccountPasswordPayload,
   zWebAccountProfileResponse,
-} from './generated/api/web/zod.gen.ts'
+} from '@dify/contracts/api/web/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('generated account profile schema', () => {
   it('requires verification tokens before confirming an email change', () => {

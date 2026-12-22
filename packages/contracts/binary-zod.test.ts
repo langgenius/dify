@@ -1,16 +1,16 @@
-import { describe, expect, it } from 'vite-plus/test'
 import {
   zGetAppsByAppIdExportResponse,
   zPostAppsByAppIdTextToAudioResponse,
   zPostAppsImportsBody,
-} from './generated/api/console/apps/zod.gen.ts'
-import { zPostFilesUploadBody } from './generated/api/console/files/zod.gen.ts'
-import { zPostWorkspacesCurrentPluginUploadPkgBody } from './generated/api/console/workspaces/zod.gen.ts'
+} from '@dify/contracts/api/console/apps/zod.gen'
+import { zPostFilesUploadBody } from '@dify/contracts/api/console/files/zod.gen'
+import { zPostWorkspacesCurrentPluginUploadPkgBody } from '@dify/contracts/api/console/workspaces/zod.gen'
 import {
   zPostTextToAudioBody,
   zPostTextToAudioResponse as serviceSpeech,
-} from './generated/api/service/zod.gen.ts'
-import { zPostTextToAudioResponse as webSpeech } from './generated/api/web/zod.gen.ts'
+} from '@dify/contracts/api/service/zod.gen'
+import { zPostTextToAudioResponse as webSpeech } from '@dify/contracts/api/web/zod.gen'
+import { describe, expect, it } from 'vite-plus/test'
 
 describe('Service API speech input', () => {
   it.each([
