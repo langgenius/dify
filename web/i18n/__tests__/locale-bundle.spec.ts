@@ -1,5 +1,5 @@
 import { changeLanguage } from '../client'
-import { getRootI18n } from '../instance'
+import { createClientI18n, getRootI18n } from '../instance'
 import { loadLocaleBundle } from '../locale-bundle'
 import { namespaces } from '../resources'
 
@@ -19,5 +19,15 @@ it('makes every namespace ready at once and keeps it so after a language change'
   expect(i18n.language).toBe('zh-Hans')
   expect(namespaces.filter((namespace) => !i18n.hasLoadedNamespace(namespace))).toEqual([])
   expect(i18n.t(($) => $['operation.save'], { ns: 'common' })).toBe('保存')
+  expect(mocks.loadNamespace).not.toHaveBeenCalled()
+})
+
+it('does not download English next to a bundle that already includes it', async () => {
+  mocks.loadNamespace.mockClear()
+  const i18n = createClientI18n('zh-Hans')
+  await loadLocaleBundle(i18n, 'zh-Hans')
+
+  await i18n.loadNamespaces(['common', 'login'])
+
   expect(mocks.loadNamespace).not.toHaveBeenCalled()
 })
