@@ -51,6 +51,7 @@ from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, 
 from services.knowledge.entities.segments import (
     ChildChunkRecord,
     SegmentAttachmentFile,
+    SegmentAttachmentRecord,
     SegmentFileAccess,
     SegmentReadSnapshot,
     SegmentSummaryImageFile,
@@ -88,6 +89,28 @@ class SQLAlchemySegmentRepository:
 
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def attachments(self, *, tenant_id: str, segment_id: str) -> Sequence[SegmentAttachmentRecord]:
+        """Return detached attachments for a retrieved segment still visible in the tenant, or none if unavailable."""
+        with self._session_factory() as session:
+            dataset_id = session.scalar(
+                select(DocumentSegment.dataset_id).where(
+                    DocumentSegment.id == segment_id, DocumentSegment.tenant_id == tenant_id
+                )
+            )
+            if dataset_id is None:
+                return []
+            segment = session.scalar(
+                retrieved_segment_statement(tenant_id=tenant_id, dataset_ids=[dataset_id]).where(
+                    DocumentSegment.id == segment_id
+                )
+            )
+            if segment is None:
+                return []
+            return [
+                SegmentAttachmentRecord.model_validate(file)
+                for file in get_segment_attachment_files(segment, session=session)
+            ]
 
     def get_retrieval_snapshot(
         self,
