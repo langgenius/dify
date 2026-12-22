@@ -7842,6 +7842,10 @@ export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath = z.obje
   policy_id: z.uuid(),
 })
 
+export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery = z.object({
+  language: z.enum(['en', 'ja', 'zh']).optional(),
+})
+
 /**
  * Policy copied
  */
