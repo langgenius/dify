@@ -183,6 +183,7 @@ function renderPage({
   restrictLocalPackages = false,
   localPackageEnabled = true,
   fileScanEnabled = false,
+  marketplaceEnabled = true,
   ui,
 }: {
   props?: ComponentProps<typeof IntegrationsPage>
@@ -192,6 +193,7 @@ function renderPage({
   restrictLocalPackages?: boolean
   localPackageEnabled?: boolean
   fileScanEnabled?: boolean
+  marketplaceEnabled?: boolean
   ui?: ReactElement
 } = {}) {
   const { wrapper: QueryProvider, queryClient } = createConsoleQueryWrapper({
@@ -203,7 +205,7 @@ function renderPage({
     },
     systemFeatures: {
       rbac_enabled: rbacEnabled,
-      enable_marketplace: true,
+      enable_marketplace: marketplaceEnabled,
       plugin_installation_permission: { restrict_to_marketplace_only: restrictLocalPackages },
     },
   })
@@ -504,6 +506,16 @@ it('saves category-specific automatic update settings from the toolbar', async (
   )
 })
 
+it('omits Marketplace from the install menu when the deployment disables it', async () => {
+  const user = userEvent.setup()
+  renderPage({ props: { section: 'data-source' }, marketplaceEnabled: false })
+  await user.click(await screen.findByRole('button', { name: 'plugin.installAction' }))
+  expect(screen.getByRole('menuitem', { name: 'plugin.source.local' })).toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'plugin.source.marketplace' }),
+  ).not.toBeInTheDocument()
+})
+
 it('shows a real remote debug connection from the sidebar', async () => {
   const user = userEvent.setup()
   renderPage({ props: { section: 'data-source' } })
@@ -521,9 +533,6 @@ it('hides install, debug, and settings actions for a reader without requesting d
   renderPage({ props: { section: 'trigger' }, workspacePermissionKeys: [] })
   await screen.findByText('plugin.list.noTriggerFound')
   expect(screen.queryByRole('button', { name: 'plugin.installAction' })).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'plugin.source.marketplace' }),
-  ).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'plugin.debugInfo.title' })).not.toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: /plugin.autoUpdate.autoUpdate/ }),
