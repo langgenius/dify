@@ -902,18 +902,18 @@ class ToolApiProviderPreviousTestApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ApiToolTestPayload)
-    def post(self, req_data: ApiToolTestPayload, current_tenant_id: str):
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            result = ApiToolManageService.test_api_tool_preview(
-                session,
-                current_tenant_id,
-                req_data.provider_name or "",
-                req_data.tool_name,
-                req_data.credentials,
-                req_data.parameters,
-                req_data.schema_type,
-                req_data.schema_,
-            )
+    @with_session(write=False)
+    def post(self, session: Session, req_data: ApiToolTestPayload, current_tenant_id: str):
+        result = ApiToolManageService.test_api_tool_preview(
+            session,
+            current_tenant_id,
+            req_data.provider_name or "",
+            req_data.tool_name,
+            req_data.credentials,
+            req_data.parameters,
+            req_data.schema_type,
+            req_data.schema_,
+        )
         return dump_response(ApiToolPreviewResponse, result)
 
 

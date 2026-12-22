@@ -1,4 +1,4 @@
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import cast
@@ -12,8 +12,8 @@ from services.tools.api_tools_manage_service import ApiToolManageService
 
 
 class _QueryResult:
-    def __init__(self, rows: list[object]) -> None:
-        self._rows = rows
+    def __init__(self, rows: Sequence[object]) -> None:
+        self._rows = list(rows)
 
     def all(self) -> list[object]:
         return self._rows
@@ -22,8 +22,8 @@ class _QueryResult:
 class _RecordedSession:
     """A session that answers ``scalar`` and ``scalars`` from prepared rows."""
 
-    def __init__(self, rows: list[object] | None = None, scalar_value: object = None) -> None:
-        self._rows = rows or []
+    def __init__(self, rows: Sequence[object] | None = None, scalar_value: object = None) -> None:
+        self._rows = list(rows) if rows is not None else []
         self._scalar_value = scalar_value
 
     def scalars(self, *_: object) -> _QueryResult:
