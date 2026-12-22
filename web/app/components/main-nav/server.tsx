@@ -13,9 +13,7 @@ export default function MainNavLayout({
   children: ReactNode
   detailSidebar?: ReactNode
 }) {
-  const cookieVal =
-    typeof document !== 'undefined' ? Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME) : undefined
-  const initialDetailSidebarMode = parseDetailSidebarMode(cookieVal)
+  const initialDetailSidebarMode = parseDetailSidebarMode(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME))
 
   return (
     <MainNavLayoutClient

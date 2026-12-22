@@ -117,14 +117,12 @@ export default function Script({
     if (defer !== undefined) script.defer = defer
     applyDataAttributes(script, rest)
 
-    const detach = attachScriptEvents(
-      script,
-      () => {
-        script.dataset.loaded = 'true'
-        notifyReady()
-      },
-      onError,
-    )
+    // These outlive this component, so a later mount knows a loaded script and retries a failed one.
+    script.addEventListener('load', () => {
+      script.dataset.loaded = 'true'
+    })
+    script.addEventListener('error', () => script.remove())
+    const detach = attachScriptEvents(script, notifyReady, onError)
     document.head.appendChild(script)
     return detach
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Script tag lifecycle tracks identity (`id`, `src`, and `inlineCode`).

@@ -66,6 +66,7 @@ function TemplateGrid({
   )
 }
 
+// The retry link is a plain anchor on purpose: a full navigation loads everything again.
 function LoadErrorState({
   message,
   retryHref,
@@ -84,6 +85,8 @@ function LoadErrorState({
     </div>
   )
 }
+
+const CATALOG_STALE_TIME = 5 * 60 * 1000
 
 function templatesCatalogQueryOptions({
   category,
@@ -133,6 +136,11 @@ function templatesCatalogQueryOptions({
       ])
       return { collectionsResult, searchResult, banners }
     },
+    // The service reports failures as results, which must not be reused like a loaded catalog.
+    staleTime: ({ state: { data } }) =>
+      data?.collectionsResult?.ok === false || data?.searchResult?.ok === false
+        ? 0
+        : CATALOG_STALE_TIME,
   })
 }
 

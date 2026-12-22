@@ -1,5 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider, useRouteError } from 'react-router'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import {
+  createBrowserRouter,
+  createMemoryRouter,
+  RouterProvider,
+  useRouteError,
+} from 'react-router'
 import { trackChunkLoadErrors } from '../chunk-load-error'
 import { useRouteErrorRecovery } from '../route-error'
 
@@ -115,5 +121,37 @@ describe('route error recovery', () => {
 
     await screen.findByRole('button', { name: 'Retry' })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('retries with the query the page changed without the router', async () => {
+    window.history.replaceState(null, '', '/list?status=all')
+    const loadList = vi.fn(() => 'List')
+    function List() {
+      const [isFiltered, setIsFiltered] = useState(false)
+      return (
+        <button type="button" onClick={() => setIsFiltered(true)}>
+          {loadList()} {isFiltered && 'filtered'}
+        </button>
+      )
+    }
+    const router = createBrowserRouter([
+      { path: '/list', element: <List />, ErrorBoundary: Boundary },
+    ])
+    render(<RouterProvider router={router} />)
+    const list = await screen.findByRole('button', { name: 'List' })
+
+    window.history.replaceState(window.history.state, '', '/list?status=failed')
+    loadList.mockImplementation(() => {
+      throw new Error('boom')
+    })
+    fireEvent.click(list)
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    loadList.mockReturnValue('List')
+    fireEvent.click(retry)
+
+    expect(await screen.findByRole('button', { name: 'List' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?status=failed')
+    router.dispose()
+    window.history.replaceState(null, '', '/')
   })
 })

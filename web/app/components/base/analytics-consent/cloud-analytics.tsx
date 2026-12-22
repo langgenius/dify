@@ -1,14 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { COOKIEYES_SITE_KEY, IS_PROD, WEB_PREFIX, WEBAPP_COOKIEYES_SITE_KEY } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { isClient } from '@/utils/client'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { AnalyticsDisabled } from './analytics-disabled'
 import { CloudAnalyticsLayoutBoundary } from './cloud-analytics-layout-boundary'
 import { getCloudAnalyticsScope } from './request-boundary'
 
 function isFrameEmbedded(): boolean {
-  if (typeof window === 'undefined') return false
   try {
     return window.self !== window.top
   } catch {
@@ -17,14 +15,11 @@ function isFrameEmbedded(): boolean {
 }
 
 export function CloudAnalytics() {
-  const { data: systemFeatures } = useQuery({
-    ...systemFeaturesQueryOptions(),
-    enabled: isClient,
-  })
+  const { data: systemFeatures } = useQuery(systemFeaturesQueryOptions())
 
   if (!systemFeatures) return null
 
-  const requestHost = typeof window !== 'undefined' ? window.location.host : null
+  const requestHost = window.location.host
   const scope = getCloudAnalyticsScope({
     cookieYesSiteKey: COOKIEYES_SITE_KEY,
     deploymentEdition: systemFeatures.deployment_edition,

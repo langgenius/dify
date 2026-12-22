@@ -107,4 +107,30 @@ describe('Script compatibility shim', () => {
       appendSpy.mockRestore()
     }
   })
+
+  it('loads a failed script again on the next mount', () => {
+    const first = render(<Script id="ext-test" type="text/plain" src="https://cdn.test/a.js" onError={vi.fn()} />)
+    const failed = document.querySelector('script#ext-test')!
+    failed.dispatchEvent(new Event('error'))
+    first.unmount()
+    const onError = vi.fn()
+
+    render(<Script id="ext-test" type="text/plain" src="https://cdn.test/a.js" onError={onError} />)
+    const retried = document.querySelector('script#ext-test')!
+
+    expect(retried).not.toBe(failed)
+    retried.dispatchEvent(new Event('error'))
+    expect(onError).toHaveBeenCalledOnce()
+  })
+
+  it('is ready at once when the script finished loading between two mounts', () => {
+    const first = render(<Script id="ext-test" type="text/plain" src="https://cdn.test/a.js" />)
+    first.unmount()
+    document.querySelector('script#ext-test')!.dispatchEvent(new Event('load'))
+    const onReady = vi.fn()
+
+    render(<Script id="ext-test" type="text/plain" src="https://cdn.test/a.js" onReady={onReady} />)
+
+    expect(onReady).toHaveBeenCalledOnce()
+  })
 })

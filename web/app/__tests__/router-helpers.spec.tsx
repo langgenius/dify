@@ -398,7 +398,7 @@ describe('RoutePage & Console detailSidebar routing', () => {
   })
 })
 
-describe('startup outline', () => {
+describe('startup screen', () => {
   const headers = new Headers({ cookie: 'refresh_token=token' })
 
   const consoleRoute = appRoutes[0]!.children![0]!.children!.find(
