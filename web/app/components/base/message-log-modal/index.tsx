@@ -6,7 +6,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Run from '@/app/components/workflow/run'
 
@@ -34,7 +34,7 @@ const MessageLogModal = ({
   onCancel,
 }: MessageLogModalProps) => {
   const { t } = useTranslation(['appLog', 'common'])
-  const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null)
+  const portalContainerRef = useRef<HTMLDivElement>(null)
   const hasLog = Boolean(currentLogItem?.workflow_run_id)
   const isDialogOpen = (open ?? true) && hasLog
   const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
@@ -91,7 +91,7 @@ const MessageLogModal = ({
   }
 
   return (
-    <div ref={setPortalContainer} className="contents">
+    <div ref={portalContainerRef} className="contents">
       <Dialog
         open={isDialogOpen && Boolean(activeLogItem)}
         modal={false}
@@ -102,43 +102,38 @@ const MessageLogModal = ({
           if (!nextOpen) setRetainedLogItem(undefined)
         }}
       >
-        {portalContainer && (
-          <DialogPortal container={portalContainer} className="contents">
-            <DialogPopup
-              initialFocus={false}
-              className="me-2 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl"
-              style={{
-                width,
-              }}
-            >
-              {activeLogItem?.workflow_run_id && (
-                <>
-                  <div className="shrink-0 px-4 py-1">
-                    <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                    className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                    onClick={onCancel}
-                  >
-                    <span
-                      className="i-ri-close-line size-4 text-text-tertiary"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <Run
-                    appId={appId}
-                    hideResult
-                    activeTab={activeTab}
-                    runOwner={{ kind: 'app', appId }}
-                    runId={activeLogItem.workflow_run_id}
-                  />
-                </>
-              )}
-            </DialogPopup>
-          </DialogPortal>
-        )}
+        <DialogPortal container={portalContainerRef} className="contents">
+          <DialogPopup
+            initialFocus={false}
+            className="me-2 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg pt-3 shadow-xl"
+            style={{
+              width,
+            }}
+          >
+            {activeLogItem?.workflow_run_id && (
+              <>
+                <div className="shrink-0 px-4 py-1">
+                  <DialogTitle>{t(($) => $['runDetail.title'], { ns: 'appLog' })}</DialogTitle>
+                </div>
+                <button
+                  type="button"
+                  aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  className="absolute inset-e-3 top-4 z-20 border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+                  onClick={onCancel}
+                >
+                  <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
+                </button>
+                <Run
+                  appId={appId}
+                  hideResult
+                  activeTab={activeTab}
+                  runOwner={{ kind: 'app', appId }}
+                  runId={activeLogItem.workflow_run_id}
+                />
+              </>
+            )}
+          </DialogPopup>
+        </DialogPortal>
       </Dialog>
     </div>
   )

@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from typing import Any, Literal, Protocol, TypedDict, cast
+from typing import Any, Protocol, TypedDict, cast
 
 import json_repair
 from dify_trace_sdk.emitter import TraceScope
@@ -30,7 +30,6 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.telemetry import PromptGenerationEvent, TelemetryContext
 from core.telemetry import emit as telemetry_emit
 from core.workflow.generator.types import WorkflowGraphMode
-from extensions.ext_database import db
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.model_runtime.entities.llm_entities import LLMResult
@@ -170,6 +169,16 @@ class StructuredOutputResultDict(TypedDict):
     error: str
 
 
+class WorkflowInstructionSuggestionsCall(TypedDict):
+    """Validated inputs passed from the Console route to suggestion generation."""
+
+    tenant_id: str
+    session: Session
+    mode: WorkflowGraphMode
+    language: str | None
+    count: int
+
+
 class LLMGenerator:
     @staticmethod
     def _emit_prompt_generation(
@@ -296,32 +305,39 @@ class LLMGenerator:
         cls,
         tenant_id: str,
         *,
-        mode: Literal["workflow", "advanced-chat"],
+        session: Session,
+        mode: WorkflowGraphMode,
         language: str | None = None,
         count: int = 4,
+        model_instance: ModelInstance | None = None,
     ) -> list[str]:
         """Propose short, buildable example instructions for the workflow generator.
 
         Runs BEFORE the user picks a model, so it uses the tenant's DEFAULT LLM
-        only. Suggestions are a soft enhancement, never a blocker: every failure
-        path (no default model, KB / tool lookup error, LLM error, unparseable
-        output) is swallowed and surfaced as an empty list — a valid result the
-        caller renders as "no suggestions". This method NEVER raises.
+        only. `session` must be scoped to `tenant_id`; a supplied model instance
+        must already be resolved for that tenant. When omitted, the tenant's default
+        model is resolved here. Suggestions are a soft enhancement, never a blocker:
+        every failure path (no default model, KB / tool lookup error, LLM error,
+        unparseable output) is swallowed and surfaced as an empty list. The method
+        never raises and returns parsed suggestions or an empty list on failure.
         """
         count = max(_SUGGESTION_MIN_COUNT, min(count, _SUGGESTION_MAX_COUNT))
 
         try:
-            model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
-                tenant_id=tenant_id,
-                model_type=ModelType.LLM,
-            )
+            if model_instance is None:
+                model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
+                    tenant_id=tenant_id,
+                    model_type=ModelType.LLM,
+                )
         except Exception:
             logger.info("Workflow instruction suggestions: no default model for tenant %s", tenant_id)
             return []
 
-        context_block = cls._build_suggestion_context(tenant_id)
+        context_block = cls._build_suggestion_context(tenant_id, session=session)
         app_type_label = (
-            "Workflow — single-shot automation" if mode == "workflow" else "Chatflow — conversational multi-turn"
+            "Workflow — single-shot automation"
+            if mode == WorkflowGraphMode.WORKFLOW
+            else "Chatflow — conversational multi-turn"
         )
 
         user_lines = [
@@ -433,19 +449,19 @@ class LLMGenerator:
         return improved
 
     @staticmethod
-    def _build_suggestion_context(tenant_id: str) -> str:
-        """Assemble an optional grounding block naming the tenant's KBs and tools.
+    def _build_suggestion_context(tenant_id: str, *, session: Session) -> str:
+        """Assemble optional grounding context from the supplied database session.
 
-        Best-effort: each section is isolated in its own try/except so a failure
-        enumerating one (DB hiccup, plugin daemon down) never blocks the other
-        or the suggestion call itself. Returns "" when nothing is available.
+        Precondition: session is the database session for this tenant lookup.
+        Postcondition: returns available context, or an empty string if unavailable;
+        failures in either optional section are isolated from the other section.
         """
         sections: list[str] = []
 
         try:
             from models.dataset import Dataset
 
-            names = db.session.scalars(
+            names = session.scalars(
                 select(Dataset.name)
                 .where(Dataset.tenant_id == tenant_id)
                 .order_by(Dataset.created_at.desc())

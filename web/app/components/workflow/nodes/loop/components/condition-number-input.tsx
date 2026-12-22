@@ -1,3 +1,4 @@
+import type { MenuRadioGroupProps } from '@langgenius/dify-ui/menu'
 import type { NodeOutPutVar, ValueSelector } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -22,7 +23,7 @@ const options = [VarKindType.variable, VarKindType.constant]
 
 type ConditionNumberInputProps = {
   numberVarType?: VarKindType
-  onNumberVarTypeChange: (v: VarKindType) => void
+  onNumberVarTypeChange: NonNullable<MenuRadioGroupProps<VarKindType>['onValueChange']>
   value: string
   onValueChange: (v: string) => void
   variables: NodeOutPutVar[]

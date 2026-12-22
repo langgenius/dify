@@ -1,4 +1,5 @@
 import type { Connection } from 'reactflow'
+import type { Shape as WorkflowState } from '../store/workflow'
 import type { Edge, Node, ValueSelector } from '../types'
 import { useCallback } from 'react'
 import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/iteration-start/constants'
@@ -387,40 +388,31 @@ export const useWorkflowReadOnly = () => {
   }
 }
 
+const isDraftReadOnly = (state: WorkflowState, canEdit: boolean) =>
+  !canEdit || state.canvasReadOnly || !!state.historyWorkflowData || state.isRestoring
+
+const areNodesReadOnly = (state: WorkflowState, canEdit: boolean) => {
+  const status = state.workflowRunningData?.result.status
+  return (
+    isDraftReadOnly(state, canEdit) ||
+    status === WorkflowRunningStatus.Running ||
+    status === WorkflowRunningStatus.Paused
+  )
+}
+
 const useNodesReadOnlyBase = (canEdit: boolean) => {
   const workflowStore = useWorkflowStore()
-  const canvasReadOnly = useStore((s) => s.canvasReadOnly)
-  const isWorkflowRunningOrPaused = useStore((s) => {
-    const status = s.workflowRunningData?.result.status
-    return status === WorkflowRunningStatus.Running || status === WorkflowRunningStatus.Paused
-  })
-  const hasHistoryWorkflowData = useStore((s) => !!s.historyWorkflowData)
-  const isRestoring = useStore((s) => s.isRestoring)
+  const nodesReadOnly = useStore((state) => areNodesReadOnly(state, canEdit))
+  const getNodesReadOnly = useCallback(
+    () => areNodesReadOnly(workflowStore.getState(), canEdit),
+    [workflowStore, canEdit],
+  )
+  const getDraftReadOnly = useCallback(
+    () => isDraftReadOnly(workflowStore.getState(), canEdit),
+    [workflowStore, canEdit],
+  )
 
-  const getNodesReadOnly = useCallback((): boolean => {
-    const { workflowRunningData, historyWorkflowData, isRestoring, canvasReadOnly } =
-      workflowStore.getState()
-
-    return !!(
-      canvasReadOnly ||
-      !canEdit ||
-      workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
-      workflowRunningData?.result.status === WorkflowRunningStatus.Paused ||
-      historyWorkflowData ||
-      isRestoring
-    )
-  }, [workflowStore, canEdit])
-
-  return {
-    nodesReadOnly: !!(
-      canvasReadOnly ||
-      !canEdit ||
-      isWorkflowRunningOrPaused ||
-      hasHistoryWorkflowData ||
-      isRestoring
-    ),
-    getNodesReadOnly,
-  }
+  return { nodesReadOnly, getNodesReadOnly, getDraftReadOnly }
 }
 
 export const useNodesReadOnlyByCanEdit = (canEdit: boolean) => {

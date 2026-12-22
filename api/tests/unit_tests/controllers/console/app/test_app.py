@@ -11,7 +11,7 @@ from inspect import unwrap
 from io import BytesIO
 from pathlib import Path
 from types import ModuleType
-from typing import Literal, cast
+from typing import cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -67,6 +67,7 @@ from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
 from fields.app_model_config_response import AppAgentModeResponse, AppModelConfigResponse
+from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from libs.pagination import PaginatedResult
 from machinery.context import RequestContext
@@ -110,6 +111,7 @@ from services.entities.app_entities import (
     UpdateAppParams,
 )
 from services.entities.dsl_entities import Import, ImportStatus
+from services.errors.app import AppDeploymentCheckError, AppStillDeployedError
 from services.recommended_app_query_service import RecommendedAppDetailRecord
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.recording_app_tracing_configs import (
@@ -1081,19 +1083,23 @@ class TestAppResponseModelsCases:
         assert config.model == stored_model
 
     @staticmethod
-    @pytest.mark.parametrize("strategy", [None, "cot", "function-calling"])
+    @pytest.mark.parametrize(
+        "agent_mode",
+        [
+            pytest.param({"enabled": True, "tools": []}, id="None"),
+            pytest.param({"enabled": True, "tools": [], "strategy": "cot"}, id="cot"),
+            pytest.param({"enabled": True, "tools": [], "strategy": "function-calling"}, id="function-calling"),
+        ],
+    )
     def test_app_detail_preserves_historical_agent_strategy(
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
-        strategy: Literal["cot", "function-calling"] | None,
+        agent_mode: AppAgentModeResponse,
     ) -> None:
         app_obj = _persist_response_graph(sqlite_session)
         config = sqlite_session.get(AppModelConfig, CONFIG_ID)
         assert config is not None
-        agent_mode: AppAgentModeResponse = {"enabled": True, "tools": []}
-        if strategy is not None:
-            agent_mode["strategy"] = strategy
         config.agent_mode = json.dumps(agent_mode)
         sqlite_session.commit()
         monkeypatch.setattr(
@@ -1353,6 +1359,25 @@ class Services:
 
 def invoke(resource: type[Resource], method: Callable[..., object], **kwargs: object) -> object:
     return inspect.unwrap(method)(resource(), CONTEXT, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [(AppStillDeployedError(), 409, "app_in_use"), (AppDeploymentCheckError(), 503, "app_deploy_unavailable")],
+)
+def test_delete_refuses_an_app_that_may_still_be_deployed(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception, status: int, code: str
+) -> None:
+    boundary = AppBoundary()
+
+    def refuse(_context: RequestContext, _app_id: str) -> None:
+        raise refusal
+
+    monkeypatch.setattr(boundary, "delete", refuse)
+    monkeypatch.setattr(controller, "application_services", lambda: Services(AppServices(boundary)))
+    with pytest.raises(BaseHTTPException) as refused:
+        invoke(controller.AppApi, controller.AppApi.delete, app_id=UUID(int=1))
+    assert (refused.value.code, refused.value.error_code) == (status, code)
 
 
 class TestConsoleAppApiCases:
