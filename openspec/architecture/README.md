@@ -40,7 +40,7 @@ alternative.
 | [backend-layering-and-typing.md](backend-layering-and-typing.md)         | `DIFY-ARCH` | 10    | Import direction, where errors become HTTP, module cohesion, enums and type-checker escapes, `None` versus falsy, boundary validation, UTC time, feature availability, models and sessions                                                             |
 | [data-access-and-concurrency.md](data-access-and-concurrency.md)         | `DIFY-DATA` | 14    | Owner scoping, transaction ownership, no slow work inside transactions or locks, effects after commit, atomic check-and-write, first-time creation, pagination, statement counts, database portability, sweeps, background tasks, shared process state |
 | [security-and-authorization.md](security-and-authorization.md)           | `DIFY-SEC`  | 11    | Permission per operation, authorising validated input, no cached decisions, credential lifecycle and audience, Host header, rate limits, SSRF-safe and bounded I/O, enumeration, safe messages and logs, escaping caller input                         |
-| [external-services-and-contracts.md](external-services-and-contracts.md) | `DIFY-EXT`  | 7     | Typed registered clients, ownership of work across services, relayed failures and stable codes, schemas derived from models, generated and pinned artefacts, optional dependencies, deadlines and connection reuse                                     |
+| [external-services-and-contracts.md](external-services-and-contracts.md) | `DIFY-EXT`  | 8     | Typed registered clients, ownership of work across services, relayed failures and stable codes, schemas derived from models, generated and pinned artefacts, optional dependencies, deadlines and connection reuse, proxied app-invocation entry points |
 | [testing-and-ci.md](testing-and-ci.md)                                   | `DIFY-TEST` | 8     | Spec-to-test links, local backend gates, real objects and faithful fakes, behaviour-level tests, interleaving tests, determinism, backend suppressions, deployment branches                                                                            |
 
 ## Maintenance and boundaries
@@ -68,6 +68,9 @@ General backend gaps that no rule's check covers yet; each is referenced from th
 - **Generated contract drift is repaired, not blocked.** `autofix.yml` pushes regenerated
   OpenAPI markdown and contract files; no job fails when the committed output is stale
   (DIFY-EXT-05).
+- **No route-inventory guard for proxied app-invocation entry points.** Adding, renaming, or
+  changing a backend app-invocation route, OpenAPI MCP run operation, or its attribution contract
+  is not automatically checked for coordinated updates to the SaaS proxy (DIFY-EXT-08).
 - **No single local command runs every backend guard**; `make lint` runs six of ten and stops at
   the first failure (DIFY-TEST-01).
 - **No audit rule for delegated access in general.** Per-call audit records exist for one

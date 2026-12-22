@@ -2,8 +2,9 @@
 
 Scope: every boundary where this repository talks to something it does not own or that is
 consumed by something else — other services (billing, the plugin daemon, enterprise, knowledge
-and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes, and the
-generated clients and schemas that describe them.
+and agent backends, model providers, MCP servers), the HTTP APIs the backend publishes (including
+app-invocation entry points proxied by SaaS components), and the generated clients and schemas
+that describe them.
 
 See [API schemas](../../api/controllers/API_SCHEMA_GUIDE.md),
 [API contracts](../../api/README.md#api-contracts) and
@@ -146,3 +147,45 @@ keeps a worker busy forever.
 `api/tests/unit_tests/libs/test_archive_storage.py` ›
 `test_get_object_stream_closes_body_when_cancelled`,
 `test_download_closes_body_after_incomplete_read`.
+
+### DIFY-EXT-08 — Coordinate backend app-invocation entry-point changes with the SaaS proxy
+
+**Rule.** In SaaS deployments, App Runs and RPM enforcement is implemented by proxying Dify's
+backend app-invocation entry points before execution reaches `api/`. Those entry points and the
+request/attribution contracts the proxy inspects are a shared cross-service boundary:
+
+| Surface | Proxied invocation entry points | Target-app / workspace attribution contract |
+| --- | --- | --- |
+| Service API | `POST /v1/completion-messages`, `POST /v1/chat-messages`, `POST /v1/workflows/run`, `POST /v1/workflows/<workflow_id>/run` | `Authorization: Bearer` app API key or resource access token binding |
+| WebApp | `POST /api/completion-messages`, `POST /api/chat-messages`, `POST /api/workflows/run`, `GET /api/messages/<message_id>/more-like-this` | Signed WebApp passport (`<cookie_prefix>passport-<app_code>` via `X-App-Code` or `X-App-Passport`, signed with `SECRET_KEY`, `app_id` claim) |
+| Console | `POST /console/api/apps/<app_id>/completion-messages`, `/chat-messages`, `/workflows/draft/run`, `/advanced-chat/workflows/draft/run` | Path `<app_id>` |
+| Installed App | `POST /console/api/installed-apps/<installed_app_id>/completion-messages`, `/chat-messages`, `/workflows/run`, `GET /console/api/installed-apps/<installed_app_id>/messages/<message_id>/more-like-this` | Path `<installed_app_id>` mapped to the target app's workspace |
+| Agent Console | `POST /console/api/agent/<agent_id>/chat-messages`, `/build-chat/finalize` | Path `<agent_id>` mapped to its backing app's workspace |
+| OpenAPI | `POST /openapi/v1/apps/<app_id>/workflow:run`, `/chat:run`, `/advanced-chat:run`, `/completion:run`, `/draft/workflow:run`, `/draft/advanced-chat:run` | Path `<app_id>` and OpenAPI bearer credential |
+| OpenAPI MCP bridge | `POST /openapi/v1/mcp` JSON-RPC `tools/call` on `dify_write` for `run.console_app.workflow`, `run.console_app.advanced_chat`, `test.console_app.workflow`, `test.console_app.advanced_chat` | `params.arguments.op`, `params.arguments.input.app_id`, OpenAPI bearer credential, and MCP request body size limit |
+| App MCP server | `POST /mcp/server/<server_code>/mcp` JSON-RPC `tools/call` | Path `<server_code>` and top-level JSON-RPC `method` / `id`; handler MUST read and validate the complete HTTP body before dispatching execution |
+| Plugin inner API | `POST /inner/api/invoke/app` | Top-level JSON body `app_id` |
+
+Non-invocation endpoints (management, task stop and event reconnect, file uploads, node-only
+debugging, human-input submission, and non-`tools/call` MCP metadata methods) are outside App Runs
+and RPM proxy interception; trigger webhooks and schedules are governed separately.
+
+Any change in `api/` that adds a new app-invocation route or multiplexed execution operation,
+removes or alters a listed route's method or path, changes how the target app or workspace owner
+is identified (headers, cookies, passport/token format, body/JSON-RPC envelope, or the backing
+relations `apps`, `api_tokens`, `installed_apps`, `agents`, `app_mcp_servers`), starts executing
+an App MCP request before reading the complete HTTP body, or alters per-channel CORS,
+frame-protection, or client rate-limit error compatibility MUST be coordinated and updated
+together with the corresponding SaaS proxy component(s) before rollout.
+
+**Why.** Because App Runs and RPM checks sit at the proxy boundary rather than inside `api/`, an
+uncoordinated new or renamed invocation entry point silently bypasses enforcement; a changed
+credential, passport, payload shape, or schema relation breaks workspace attribution; dispatching
+an MCP call before full body receipt defeats pre-execution gating; and mismatched CORS or error
+handling breaks clients when the proxy rejects a request.
+
+**Test case.** Gap: no automated guard in this repository pins the inventory of backend
+app-invocation routes, OpenAPI MCP execution operations, and attribution contracts against the
+SaaS proxy. Proposed: a controller route-inventory test in `api/tests/` covering the listed
+surfaces so adding, renaming, or changing an invocation entry point fails locally until the
+inventory and corresponding SaaS component(s) are updated together.
