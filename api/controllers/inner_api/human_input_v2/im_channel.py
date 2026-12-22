@@ -44,7 +44,7 @@ from services.human_input_v2.im_channel_service import IMChannelView
 from services.human_input_v2.im_channel_service_composition import build_deployment_im_channel_service
 from services.human_input_v2.im_credential_codec import IMCredentialError
 
-from .contracts import APIErrorResponse, RequestModel, parse_request
+from .contracts import RequestModel, parse_request
 
 type ConfigVersion = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -139,7 +139,6 @@ register_response_schema_models(
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/channel-providers")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMChannelProvidersApi(Resource):
     @inner_api_ns.response(200, "Success", inner_api_ns.models[ListIMChannelProvidersResponse.__name__])
     @enterprise_inner_api_only
@@ -159,7 +158,6 @@ class IMChannelProvidersApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/channels")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMChannelsApi(Resource):
     @inner_api_ns.response(200, "Success", inner_api_ns.models[ListIMChannelsResponse.__name__])
     @enterprise_inner_api_only
@@ -207,7 +205,6 @@ class IMChannelsApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/channels/<uuid:channel_id>")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMChannelApi(Resource):
     @inner_api_ns.response(200, "Success", inner_api_ns.models[IMChannelDetailResponse.__name__])
     @enterprise_inner_api_only
@@ -298,7 +295,6 @@ class IMChannelApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/channels/<uuid:channel_id>:replace")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMChannelReplacementApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[IMChannelReplacementPayload.__name__])
     @inner_api_ns.response(200, "Success", inner_api_ns.models[IMChannelMutationResponse.__name__])
@@ -337,7 +333,6 @@ class IMChannelReplacementApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/channels:test")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMChannelTestApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[IMChannelTestPayload.__name__])
     @inner_api_ns.response(200, "Success", inner_api_ns.models[IMChannelTestResponse.__name__])
@@ -359,7 +354,6 @@ class IMChannelTestApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/channels/<uuid:channel_id>:test")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMChannelSavedTestApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[IMChannelUpdatePayload.__name__])
     @inner_api_ns.response(200, "Success", inner_api_ns.models[IMChannelTestResponse.__name__])

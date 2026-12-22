@@ -5,7 +5,7 @@ from uuid import UUID
 
 from flask import request
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel, ValidationError
 from werkzeug.exceptions import BadRequest, NotFound
 
 from configs import dify_config
@@ -16,17 +16,25 @@ from controllers.common.human_input_v2_errors import (
     HumanInputV2WorkflowNotActiveError,
     form_http_error,
 )
-from controllers.common.schema import register_response_schema_models, register_schema_models
+from controllers.common.schema import (
+    query_params_from_model,
+    register_response_schema_model,
+    register_response_schema_models,
+    register_schema_models,
+)
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
 from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
+from controllers.web.human_input_form import HumanInputUploadTokenResponse
 from core.db.session_factory import session_factory
+from core.human_input_v2.resolved_form import ResolvedForm
+from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation, build_service_api_form_presentation
 from fields.base import ResponseModel
-from fields.human_input_v2 import build_service_api_form_definition
+from fields.human_input_v2 import HumanInputFormDefinitionResponse, build_service_api_form_definition
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
@@ -80,8 +88,81 @@ class BatchFormStatusResponse(ResponseModel):
     statuses: dict[str, HumanInputFormStatus]
 
 
-register_schema_models(inner_api_ns, PreparePayload, SubmitPayload, FormQuery, BatchFormStatusPayload)
-register_response_schema_models(inner_api_ns, BatchFormStatusResponse)
+class ExpireHumanInputFormsPayload(BaseModel):
+    """The run in the path selects the forms; the body carries no fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ExpireHumanInputFormsResponse(ResponseModel):
+    pass
+
+
+class PreparedHumanInputFormResponse(ResponseModel):
+    status: HumanInputFormStatus
+    form_id: str
+    global_timeout_deadline: int
+    session_id: str
+    form_token: str | None
+    event: dict[str, JsonValue] | None
+    outputs: dict[str, JsonValue]
+    output_segments: dict[str, JsonValue]
+    edge_source_handle: str | None
+    node_title: str
+    expire_reason: str | None
+
+
+class HumanInputFormReplayResponse(ResponseModel):
+    form_id: str
+    node_id: str
+    status: HumanInputFormStatus
+    form_version: str
+    event: dict[str, JsonValue] | None
+    extra_content: dict[str, JsonValue]
+
+
+class HumanInputFormReplayListResponse(ResponseModel):
+    data: list[HumanInputFormReplayResponse]
+
+
+class WebAppHumanInputFormV2Response(ResponseModel):
+    form_version: Literal["2"]
+    resolved_form: ResolvedForm
+    expiration_time: int
+
+
+class WebAppHumanInputFormV1Response(ResponseModel):
+    form_version: str
+    form_content: str
+    inputs: list[FormInputConfig]
+    resolved_default_values: dict[str, str]
+    user_actions: list[UserActionConfig]
+    expiration_time: int
+
+
+class EnterpriseHumanInputFormResponse(
+    RootModel[HumanInputFormDefinitionResponse | WebAppHumanInputFormV2Response | WebAppHumanInputFormV1Response]
+):
+    """Service API callers get the public definition; Web App callers get the form for its version."""
+
+
+class HumanInputSubmitResponse(ResponseModel):
+    workflow_run_id: str
+
+
+register_schema_models(
+    inner_api_ns, PreparePayload, SubmitPayload, FormQuery, BatchFormStatusPayload, ExpireHumanInputFormsPayload
+)
+register_response_schema_models(
+    inner_api_ns,
+    BatchFormStatusResponse,
+    ExpireHumanInputFormsResponse,
+    PreparedHumanInputFormResponse,
+    HumanInputFormReplayListResponse,
+    HumanInputUploadTokenResponse,
+    HumanInputSubmitResponse,
+)
+register_response_schema_model(inner_api_ns, EnterpriseHumanInputFormResponse)
 
 
 def _tenant_id(app_id: str):
@@ -124,6 +205,7 @@ class BatchHumanInputFormStatus(Resource):
 class PrepareHumanInputForm(Resource):
     @enterprise_inner_api_only
     @inner_api_ns.expect(inner_api_ns.models[PreparePayload.__name__])
+    @inner_api_ns.response(200, "Prepared form", inner_api_ns.models[PreparedHumanInputFormResponse.__name__])
     def post(self, app_id: str, workflow_run_id: str):
         """Prepare the exact node execution; malformed requests have no accepted form."""
         _require_enterprise()
@@ -143,6 +225,9 @@ class PrepareHumanInputForm(Resource):
 @inner_api_ns.route("/enterprise/apps/<string:app_id>/workflow-runs/<string:workflow_run_id>/human-input-forms")
 class ListHumanInputForms(Resource):
     @enterprise_inner_api_only
+    @inner_api_ns.response(
+        200, "Enterprise forms of the run", inner_api_ns.models[HumanInputFormReplayListResponse.__name__]
+    )
     def get(self, app_id: str, workflow_run_id: str):
         """Replay Enterprise forms; v1 visibility survives submission, never the grant."""
         _require_enterprise()
@@ -196,6 +281,8 @@ class ListHumanInputForms(Resource):
 @inner_api_ns.route("/enterprise/apps/<string:app_id>/workflow-runs/<string:workflow_run_id>/human-input-forms:expire")
 class ExpireHumanInputForms(Resource):
     @enterprise_inner_api_only
+    @inner_api_ns.expect(inner_api_ns.models[ExpireHumanInputFormsPayload.__name__])
+    @inner_api_ns.response(200, "Forms expired", inner_api_ns.models[ExpireHumanInputFormsResponse.__name__])
     def post(self, app_id: str, workflow_run_id: str):
         """Expire existing waiting AppDeploy forms; a known App with no forms is a no-op."""
         _require_enterprise()
@@ -246,6 +333,8 @@ def _raise_form_error(error: HumanInputFormError, query: FormQuery, version: str
 class GetHumanInputForm(Resource):
     @enterprise_inner_api_only
     @error_responses(FormSubmittedError, FormExpiredError, HumanInputV2AlreadySubmittedError, HumanInputV2ExpiredError)
+    @inner_api_ns.doc(params=query_params_from_model(FormQuery))
+    @inner_api_ns.response(200, "Form definition", inner_api_ns.models[EnterpriseHumanInputFormResponse.__name__])
     def get(self, app_id: str, form_token: str):
         """Return an authorized public definition; only Web App needs the version discriminator."""
         _require_enterprise()
@@ -287,6 +376,7 @@ class CreateHumanInputUploadToken(Resource):
         InvalidUploadTokenForbiddenError,
     )
     @inner_api_ns.expect(inner_api_ns.models[FormQuery.__name__])
+    @inner_api_ns.response(200, "Upload grant issued", inner_api_ns.models[HumanInputUploadTokenResponse.__name__])
     def post(self, app_id: str, form_token: str):
         """Authorize the Enterprise caller for either projected version and issue an upload-only v2 grant."""
         _require_enterprise()
@@ -322,6 +412,7 @@ class SubmitHumanInputForm(Resource):
         HumanInputV2InvalidInputError,
     )
     @inner_api_ns.expect(inner_api_ns.models[SubmitPayload.__name__])
+    @inner_api_ns.response(200, "Submission accepted", inner_api_ns.models[HumanInputSubmitResponse.__name__])
     def post(self, app_id: str, form_token: str):
         """Commit a validated submission before requesting Enterprise resume."""
         _require_enterprise()

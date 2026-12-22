@@ -33,7 +33,7 @@ from services.human_input_v2.im_contact_sync.service import (
     IMSyncRunSummary,
 )
 
-from .contracts import APIErrorResponse, RequestModel, parse_request
+from .contracts import RequestModel, parse_request
 
 
 class CreateDeploymentIMSyncRunPayload(RequestModel):
@@ -62,7 +62,6 @@ register_response_schema_models(inner_api_ns, DeploymentIMSyncRunResponse, ListL
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/sync-runs")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class DeploymentIMSyncRunsApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[CreateDeploymentIMSyncRunPayload.__name__])
     @inner_api_ns.response(200, "Success", inner_api_ns.models[DeploymentIMSyncRunResponse.__name__])
@@ -100,7 +99,6 @@ class DeploymentIMSyncRunsApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/sync-runs/latest")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class LatestDeploymentIMSyncRunApi(Resource):
     @inner_api_ns.response(200, "Success", inner_api_ns.models[DeploymentIMSyncRunResponse.__name__])
     @enterprise_inner_api_only
@@ -127,7 +125,6 @@ class LatestDeploymentIMSyncRunApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/sync-runs/latest/records")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class LatestDeploymentIMSyncRunResultsApi(Resource):
     @inner_api_ns.doc(params=query_params_from_model(ListLatestIMSyncRunResultsQuery))
     @inner_api_ns.response(200, "Success", inner_api_ns.models[ListLatestIMSyncRunResultsResponse.__name__])

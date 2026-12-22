@@ -509,6 +509,8 @@ EXPECTED_ENTERPRISE_OPERATION_IDS = {
     "create_enterprise_workspace",
     "create_enterprise_workspace_ownerless",
     "delete_enterprise_workspace_resources",
+    "delete_im_channel_api",
+    "delete_organization_contact_im_bindings_api",
     "enterprise_app_detail",
     "enterprise_app_dsl_export",
     "enterprise_app_dsl_import",
@@ -516,10 +518,34 @@ EXPECTED_ENTERPRISE_OPERATION_IDS = {
     "enterprise_create_access_token",
     "enterprise_delete_access_token",
     "enterprise_knowledge_retrieve",
-    "enterprise_mint_file_grant",
     "enterprise_reset_account_password",
     "enterprise_runtime_credentials_resolve",
+    "get_get_human_input_form",
+    "get_im_channel_api",
+    "get_im_channel_providers_api",
+    "get_im_channels_api",
+    "get_im_identities_api",
+    "get_latest_deployment_im_sync_run_api",
+    "get_latest_deployment_im_sync_run_results_api",
+    "get_list_human_input_forms",
+    "get_organization_contact_api",
+    "get_organization_contacts_api",
     "join_enterprise_workspace_member",
+    "patch_im_channel_api",
+    "post_batch_human_input_form_status",
+    "post_create_human_input_upload_token",
+    "post_deployment_im_sync_runs_api",
+    "post_deployment_subscriptions",
+    "post_expire_human_input_forms",
+    "post_im_channel_replacement_api",
+    "post_im_channel_saved_test_api",
+    "post_im_channel_test_api",
+    "post_im_channels_api",
+    "post_native_trigger_states",
+    "post_prepare_human_input_form",
+    "post_submit_human_input_form",
+    "post_trigger_creator",
+    "put_organization_contact_im_bindings_api",
     "send_enterprise_mail",
 }
 
@@ -591,10 +617,6 @@ LEGACY_SIMPLE_MESSAGE_RESPONSES = {
     "enterprise_app_dsl_import": ("404",),
     "enterprise_runtime_credentials_resolve": ("400", "404"),
     "join_enterprise_workspace_member": ("400", "404"),
-}
-FILE_GRANT_BUSINESS_COMPONENTS = {
-    "400": {"InvalidRequestError", "GrantTtlTooLongError", "InvalidSubjectError"},
-    "404": {"AppNotFoundError", "FileNotFoundError"},
 }
 
 
@@ -787,20 +809,6 @@ class TestSchemaCasesInnerApi:
         }
         union = _alternatives(_schema(inner_spec, "EnterpriseAppDSLExportNotFoundResponse"))
         assert {"$ref": "#/components/schemas/SimpleMessageResponse"} in union
-
-    @staticmethod
-    def test_file_grants_document_business_error_components(inner_spec: Json) -> None:
-        operation = _operations_by_id(inner_spec)["enterprise_mint_file_grant"]
-        for code, expected in FILE_GRANT_BUSINESS_COMPONENTS.items():
-            refs = {
-                str(item["$ref"]).rsplit("/", 1)[-1]
-                for item in _alternatives(_response_schema(operation, code))
-                if "$ref" in item
-            }
-            assert expected <= refs, (code, refs)
-            for name in expected:
-                error_body = cast(list[object], _schema(inner_spec, name)["allOf"])[1]
-                assert _at(error_body, "properties", "status")["const"] == int(code), name
 
 
 class _ItemGoneError(BaseHTTPException):
