@@ -5,9 +5,10 @@ import { isClient } from '@/utils/client'
 import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
 
 const LOCAL_STORAGE_KEY = 'is_other_tab_refreshing'
+const LOCK_OWNER_KEY = 'token_refresh_lock_owner'
 const PREVIOUS_DOCUMENT_KEY = 'token_refresh_previous_document'
 
-/** Names this document in the refresh lock. */
+/** Names this document as the owner of the refresh lock. */
 const documentId = uuid()
 
 let isRefreshing = false
@@ -25,8 +26,8 @@ if (isClient) {
 
 function releaseLockLeftByPreviousDocument() {
   // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh lock synchronously outside React hooks.
-  const lock = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
-  if (!isRefreshing && lock && lock === sessionStorage.getItem(PREVIOUS_DOCUMENT_KEY))
+  const owner = globalThis.localStorage.getItem(LOCK_OWNER_KEY)
+  if (!isRefreshing && owner && owner === sessionStorage.getItem(PREVIOUS_DOCUMENT_KEY))
     releaseRefreshLock()
 }
 
@@ -65,7 +66,10 @@ async function getNewAccessToken(timeout: number): Promise<void> {
     } else {
       isRefreshing = true
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex sets the cross-tab refresh lock synchronously outside React hooks.
-      globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, documentId)
+      globalThis.localStorage.setItem(LOCK_OWNER_KEY, documentId)
+      // Tabs still running an earlier build recognize the lock only by this value.
+      // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex sets the cross-tab refresh lock synchronously outside React hooks.
+      globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, '1')
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex records the cross-tab refresh timestamp synchronously outside React hooks.
       globalThis.localStorage.setItem('last_refresh_time', new Date().getTime().toString())
       globalThis.addEventListener('beforeunload', releaseRefreshLock)
@@ -106,6 +110,8 @@ function releaseRefreshLock() {
   isRefreshing = false
   // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh lock synchronously outside React hooks.
   globalThis.localStorage.removeItem(LOCAL_STORAGE_KEY)
+  // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh lock synchronously outside React hooks.
+  globalThis.localStorage.removeItem(LOCK_OWNER_KEY)
   // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh timestamp synchronously outside React hooks.
   globalThis.localStorage.removeItem('last_refresh_time')
   globalThis.removeEventListener('beforeunload', releaseRefreshLock)
