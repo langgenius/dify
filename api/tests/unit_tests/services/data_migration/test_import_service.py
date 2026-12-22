@@ -477,6 +477,21 @@ def test_rewrite_workflow_dsl_replaces_tool_provider_ids() -> None:
     )
 
 
+def test_rewrite_agent_tool_ids_only_updates_selected_list() -> None:
+    data = {
+        "type": "agent",
+        "tools": [None, {"provider_id": "old"}],
+        "agent_parameters": {"tools": {"value": [{"provider_id": "old"}]}},
+    }
+    dsl = yaml.safe_dump({"graph": {"nodes": [{"data": data}]}})
+
+    rewritten = MigrationImportService()._rewrite_workflow_dsl_provider_ids(dsl, {"old": "new"})
+
+    result = yaml.safe_load(rewritten)["graph"]["nodes"][0]["data"]
+    assert result["tools"] == [None, {"provider_id": "new"}]
+    assert result["agent_parameters"] == data["agent_parameters"]
+
+
 def test_source_api_provider_ids_are_discovered_from_workflow_dsl() -> None:
     package = MigrationPackage.from_mapping(
         {
