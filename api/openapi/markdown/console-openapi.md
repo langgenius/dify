@@ -19500,6 +19500,7 @@ Recover the current account's active exports and undismissed results in its acti
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| language | query | Localized policy label language | No | string, <br>**Available values:** "en", "ja", "zh" |
 | policy_id | path |  | Yes | string (uuid) |
 
 #### Responses
