@@ -562,7 +562,7 @@ class TestCompletionApiController:
         [
             (InvokeRateLimitError, "Workspace quota reached", 429, "rate_limit_error"),
             (InvokeRateLimitError, "", 429, "rate_limit_error"),
-            (ProviderInvokeRateLimitError, "Provider throttled", 400, "completion_request_error"),
+            (ProviderInvokeRateLimitError, "Provider throttled", 429, "rate_limit_error"),
             (InvokeError, "Provider failed", 400, "completion_request_error"),
         ],
         ids=["cloud-quota", "cloud-quota-no-description", "provider-rate-limit", "provider-error"],
