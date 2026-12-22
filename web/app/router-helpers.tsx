@@ -47,8 +47,9 @@ export function CanonicalPathGuard() {
   return <Outlet />
 }
 
+/** `index.html` shows its loading indicator while this is on screen. */
 export function RootHydrateFallback() {
-  return <div className="min-h-dvh flex-1 bg-background-body" />
+  return <div data-app-loading className="min-h-dvh flex-1 bg-background-body" />
 }
 
 export function ExploreAppsRedirect() {
