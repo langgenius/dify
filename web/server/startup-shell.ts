@@ -27,7 +27,7 @@ function canSeeSessionCookie(headers: Pick<Headers, 'get'>) {
 }
 
 /**
- * Which surfaces the `StartupScreen` in `index.html` draws while the app starts: those of the
+ * Which surfaces the startup screen in `index.html` draws while the app starts: those of the
  * console, of a detail page with its sidebar, or of the sign-in card, where signed-out visitors of
  * the console end up.
  */
@@ -59,7 +59,7 @@ export function resolveStartupShell(pathname: string, headers: Pick<Headers, 'ge
 const CONTENT_PANEL_PATH_RE =
   /^\/(?:app\/[^/]+\/(?!workflow)|datasets\/(?!new\/)[^/]+\/(?!pipeline|hitTesting|documents\/create-from-pipeline))/
 
-/** The attributes of the document that `startup-screen.css` reads. */
+/** The attributes of the document that the startup screen in `index.html` reads. */
 export const getStartupAttributes = (pathname: string, headers: Pick<Headers, 'get'>) => ({
   'data-startup-shell': resolveStartupShell(pathname, headers),
   'data-startup-panel': CONTENT_PANEL_PATH_RE.test(pathname) ? '' : undefined,

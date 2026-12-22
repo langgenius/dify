@@ -1,10 +1,14 @@
 // @vitest-environment node
 
+import fs from 'node:fs'
+import path from 'node:path'
 import { getStartupAttributes, resolveStartupShell } from '../startup-shell'
 
 const env = vi.hoisted((): Record<string, unknown> => ({ NEXT_PUBLIC_ENABLE_AGENT_V2: true }))
 vi.mock('@/env', () => ({ env }))
 
+const webRoot = path.resolve(import.meta.dirname, '../..')
+const read = (file: string) => fs.readFileSync(path.join(webRoot, file), 'utf8')
 const cookies = (cookie: string) => new Headers({ cookie })
 
 describe('resolveStartupShell', () => {
@@ -62,4 +66,27 @@ it.each([
   const attributes = getStartupAttributes(pathname, cookies('refresh_token=token'))
 
   expect(attributes['data-startup-panel'] !== undefined).toBe(expected)
+})
+
+describe('the startup screen in index.html', () => {
+  it.each(['light', 'dark'])('uses the %s theme colors', (theme) => {
+    const tokens = read(`../packages/dify-ui/src/themes/${theme}.css`)
+    const token = (name: string) => new RegExp(`--color-${name}: ([^;]+);`).exec(tokens)?.[1]
+    const selector =
+      theme === 'dark' ? "\\[data-theme='dark'\\] #startup-screen" : '\\n      #startup-screen'
+    const rule = new RegExp(`${selector} {([^}]*)}`).exec(read('index.html'))?.[1]
+
+    expect(rule).toContain(`background: ${token('background-body')};`)
+    expect(rule).toContain(`--panel: ${token('components-panel-bg')};`)
+    expect(rule).toContain(`--auth-page: ${token('background-default-burn')};`)
+    expect(rule).toContain(`--auth-card: ${token('background-default-subtle')};`)
+    expect(rule).toContain(`--mark: ${token('text-quaternary')};`)
+  })
+
+  it('draws the letters of the Dify logo', () => {
+    const letters = (svg: string) =>
+      new Set(Array.from(svg.matchAll(/ d="([^"]+)"/g), ([, d]) => d))
+
+    expect(letters(read('index.html'))).toEqual(letters(read('public/logo/logo.svg')))
+  })
 })
