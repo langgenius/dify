@@ -3,7 +3,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useCallback } from 'react'
 import FileTypeItem from '@/app/components/workflow/nodes/_base/components/file-type-item'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { useFieldContext } from '../..'
+import { useFieldContext } from '../../form-context'
 import Label from '../label'
 
 type FieldValue = {

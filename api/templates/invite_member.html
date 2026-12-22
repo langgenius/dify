@@ -1,0 +1,18 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.subject }}</h1>
+      <p class="text">{{ copy.greeting }}</p>
+      <p class="text">{{ copy.invitation }}</p>
+      <p class="text">{{ copy.instructions }}</p>
+      <div class="action">
+        <a href="{{ url }}" class="button">{{ copy.button }}</a>
+        <p class="fallback">{{ copy.fallback }}</p>
+        <p class="fallback-url">
+          <a href="{{ url }}" dir="ltr" class="link">{{ url }}</a>
+        </p>
+      </div>
+      <div class="signoff">
+        <p class="text">{{ copy.signoff }}</p>
+        <p class="text">{{ copy.team }}</p>
+      </div>
+{% endblock %}

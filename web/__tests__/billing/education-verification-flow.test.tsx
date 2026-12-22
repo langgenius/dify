@@ -7,8 +7,7 @@ import type { ReactElement } from 'react'
 import type { DeepPartial } from '@/test/console/system-features'
 import { screen } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import * as React from 'react'
-import PlanComp from '@/app/components/billing/plan'
+import { PlanComp } from '@/app/components/billing/plan'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,

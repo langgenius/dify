@@ -2,7 +2,6 @@
 
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
-import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { useSearchParams } from '@/next/navigation'
 import { sendGAEvent } from '@/utils/gtag'
 import {
@@ -11,16 +10,12 @@ import {
   markOAuthRegistrationGASent,
 } from './base/amplitude/registration-session-state'
 import { rememberRegistrationSuccess } from './base/amplitude/registration-tracking'
+import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 import {
   OAUTH_NEW_USER_PARAM,
   readOAuthRegistrationAttribution,
+  removeOAuthNewUserParam,
 } from './oauth-registration-attribution'
-
-const removeOAuthNewUserParam = () => {
-  const url = new URL(window.location.href)
-  url.searchParams.delete(OAUTH_NEW_USER_PARAM)
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
-}
 
 export function OAuthRegistrationAnalytics() {
   const analyticsConsent = useAnalyticsConsent()
@@ -65,6 +60,7 @@ export function OAuthRegistrationAnalytics() {
         sendGAEvent(eventName, {
           method: 'oauth',
           ...utmInfo,
+          entry_mode: 'console',
         })
         markOAuthRegistrationGASent()
       }

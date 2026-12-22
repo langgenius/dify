@@ -229,7 +229,8 @@ def test_rbac_admission_controls_service_access(
     permission: RBACPermission,
     allowed: bool,
 ) -> None:
-    from controllers.common.rbac import checks, locators
+    from controllers.common.rbac import locators
+    from services.rbac import resource_access
 
     app, keys, account = keys_app
     account.role = TenantAccountRole.NORMAL
@@ -239,7 +240,7 @@ def test_rbac_admission_controls_service_access(
     monkeypatch.setattr(locators.DatasetId, "owner_id", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(locators.AgentId, "owner_id", lambda *_args, **_kwargs: None)
     check = Mock(return_value=allowed)
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(resource_access.RBACService.CheckAccess, "check", check)
 
     response = app.test_client().get(f"/{kind}/{RESOURCE_ID}")
 

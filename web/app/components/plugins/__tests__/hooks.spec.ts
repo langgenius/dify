@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { useCategories, usePluginPageTabs, useTags } from '../hooks'
+import { useCategories, useTags } from '../hooks'
 
 describe('useTags', () => {
   beforeEach(() => {
@@ -55,23 +55,6 @@ describe('useCategories', () => {
       expect(result.current.categoriesMap['agent-strategy']!.label).toBe(
         'plugin.categorySingle.agent',
       )
-    })
-  })
-})
-
-describe('usePluginPageTabs', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('should return two tabs: plugins first, marketplace second', () => {
-    const { result } = renderHook(() => usePluginPageTabs())
-
-    expect(result.current).toHaveLength(2)
-    expect(result.current[0]).toEqual({ value: 'plugins', text: 'navigation.menus.plugins' })
-    expect(result.current[1]).toEqual({
-      value: 'discover',
-      text: 'navigation.menus.exploreMarketplace',
     })
   })
 })

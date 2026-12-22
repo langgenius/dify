@@ -4,7 +4,7 @@ import ShowPanel from '../index'
 
 it('keeps known object fields, descriptions, enums, file markers and collapse behavior', async () => {
   const user = userEvent.setup()
-  const { container } = render(
+  render(
     <ShowPanel
       payload={{
         schema: {
@@ -30,12 +30,11 @@ it('keeps known object fields, descriptions, enums, file markers and collapse be
   expect(screen.getByText('array[string]')).toBeInTheDocument()
   expect(screen.getByText('"ready" |')).toBeInTheDocument()
   expect(screen.getByText('file')).toBeInTheDocument()
-  const collapse = container.querySelector('svg')
-  expect(collapse).not.toBeNull()
-  await user.click(collapse!)
+  const collapse = screen.getByRole('button', { name: 'result' })
+  await user.click(collapse)
   expect(screen.queryByText('title')).not.toBeInTheDocument()
   expect(screen.getByText('Result details')).toBeInTheDocument()
-  await user.click(collapse!)
+  await user.click(collapse)
   expect(screen.getByText('title')).toBeInTheDocument()
 })
 

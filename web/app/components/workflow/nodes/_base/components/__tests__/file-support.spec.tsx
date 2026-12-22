@@ -50,28 +50,42 @@ describe('File upload support components', () => {
       expect(onToggle).toHaveBeenCalledWith(SupportUploadFileTypes.image)
     })
 
-    it('should render the custom tag editor and emit custom extensions', async () => {
+    it('should toggle via associated label click and keyboard Space without triggering from the tag editor', async () => {
       const user = userEvent.setup()
+      const onToggle = vi.fn()
       const onCustomFileTypesChange = vi.fn()
 
       render(
         <FileTypeItem
           type={SupportUploadFileTypes.custom}
           selected
-          onToggle={vi.fn()}
+          onToggle={onToggle}
           customFileTypes={['json']}
           onCustomFileTypesChange={onCustomFileTypesChange}
         />,
       )
 
+      const checkbox = screen.getByRole('checkbox', {
+        name: 'appDebug.variableConfig.file.custom.name',
+      })
+      await user.tab()
+      expect(checkbox).toHaveFocus()
+      await user.keyboard(' ')
+      expect(onToggle).toHaveBeenCalledExactlyOnceWith(SupportUploadFileTypes.custom)
+
+      await user.click(screen.getByText('appDebug.variableConfig.file.custom.name'))
+      expect(onToggle).toHaveBeenCalledTimes(2)
+
       const input = screen.getByPlaceholderText(
         'appDebug.variableConfig.file.custom.createPlaceholder',
       )
+      await user.click(input)
       await user.type(input, 'csv')
       await user.tab()
 
       expect(screen.getByText('json')).toBeInTheDocument()
       expect(onCustomFileTypesChange).toHaveBeenCalledWith(['json', 'csv'])
+      expect(onToggle).toHaveBeenCalledTimes(2)
     })
   })
 

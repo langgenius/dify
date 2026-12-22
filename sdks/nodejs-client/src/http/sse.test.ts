@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { PassThrough, Readable } from 'node:stream'
 import { describe, expect, it } from 'vite-plus/test'
 import { APIError } from '../errors/dify-error'

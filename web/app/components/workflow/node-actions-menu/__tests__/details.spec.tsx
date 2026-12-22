@@ -7,6 +7,7 @@ import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { seedTriggerPlugins } from '@/test/console/trigger-plugins'
 import { BlockClassification } from '../../block-selector/types'
 import { useAvailableBlocks } from '../../hooks/use-available-blocks'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
@@ -47,19 +48,12 @@ let workflowTools: ToolProviderListResponse = []
 const renderWorkflowFlowComponent: typeof renderWorkflowFlow = (ui, options) => {
   const { queryClient } = createConsoleQueryWrapper()
   seedToolProviders(queryClient, { builtInTools: [], customTools: [], workflowTools, mcpTools: [] })
+  seedTriggerPlugins(queryClient)
   return renderWorkflowFlow(ui, { ...options, queryClient })
 }
 
-vi.mock('@/service/use-plugins', () => ({
-  useFeaturedToolsRecommendations: () => ({ plugins: [], isLoading: false }),
-  useFeaturedTriggersRecommendations: () => ({ plugins: [], isLoading: false }),
-}))
 vi.mock('@/app/components/plugins/marketplace/query', () => ({
   useMarketplacePlugins: () => ({ data: undefined }),
-}))
-vi.mock('@/service/use-triggers', () => ({
-  useAllTriggerPlugins: () => ({ data: [] }),
-  useInvalidateAllTriggerPlugins: () => vi.fn(),
 }))
 
 const mockUseAvailableBlocks = vi.mocked(useAvailableBlocks)
@@ -141,7 +135,7 @@ describe('node actions menu details', () => {
       })),
       availablePrevBlocks: [BlockEnum.HttpRequest],
       availableNextBlocks: [BlockEnum.HttpRequest],
-    } as ReturnType<typeof useAvailableBlocks>)
+    })
     mockUseNodeMetaData.mockReturnValue({
       isTypeFixed: false,
       isSingleton: false,
@@ -149,7 +143,7 @@ describe('node actions menu details', () => {
       description: 'Node description',
       author: 'Dify',
       helpLinkUri: 'https://docs.example.com/node',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
     mockUseNodesInteractions.mockReturnValue({
       handleNodeChange,
       handleNodeDelete,
@@ -275,7 +269,7 @@ describe('node actions menu details', () => {
       isUndeletable: true,
       description: 'Undeletable node',
       author: 'Dify',
-    } as ReturnType<typeof useNodeMetaData>)
+    })
 
     await renderMenuContent(user, { showHelpLink: false })
 

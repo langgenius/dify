@@ -91,8 +91,6 @@ const createWebP = (chunks: ReadonlyArray<readonly [string, Uint8Array]>) => {
 }
 
 describe('utils', () => {
-  const originalCreateElement = document.createElement.bind(document)
-
   beforeEach(() => {
     vi.clearAllMocks()
     MockImageElement.nextEvent = 'load'
@@ -104,16 +102,14 @@ describe('utils', () => {
   })
 
   const mockCanvasCreation = (canvases: HTMLCanvasElement[]) => {
-    vi.spyOn(document, 'createElement').mockImplementation(
-      (...args: Parameters<Document['createElement']>) => {
-        if (args[0] === 'canvas') {
-          const nextCanvas = canvases.shift()
-          if (!nextCanvas) throw new Error('Unexpected canvas creation')
-          return nextCanvas as ReturnType<Document['createElement']>
-        }
-        return originalCreateElement(...args)
-      },
-    )
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      if (tagName === 'canvas') {
+        const nextCanvas = canvases.shift()
+        if (!nextCanvas) throw new Error('Unexpected canvas creation')
+        return nextCanvas
+      }
+      return document.createElementNS('http://www.w3.org/1999/xhtml', tagName)
+    })
   }
 
   describe('createImage', () => {
@@ -131,7 +127,9 @@ describe('utils', () => {
       vi.stubGlobal('Image', MockImageElement)
       MockImageElement.nextEvent = 'error'
 
-      await expect(createImage('https://example.com/broken.png')).rejects.toBeInstanceOf(Event)
+      await expect(createImage('https://example.com/broken.png')).rejects.toThrow(
+        'Failed to load image',
+      )
     })
   })
 
@@ -340,7 +338,7 @@ describe('utils', () => {
         },
       )
 
-      await expect(checkIsAnimatedImage(file)).rejects.toBeInstanceOf(ProgressEvent)
+      await expect(checkIsAnimatedImage(file)).rejects.toThrow('Failed to read image file')
     })
   })
 })

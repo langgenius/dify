@@ -1,6 +1,6 @@
 """Detached conversation records and explicit ownership references."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
@@ -79,6 +79,14 @@ class ConversationDeletion:
     retired_workspace_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ConversationAgentWorkspaceRetirement:
+    """Committed workspace retirement of a Conversation that itself stays live."""
+
+    tenant_id: str
+    retired_agent_workspace_ids: tuple[str, ...]
+
+
 type ConsoleConversationKind = Literal["completion", "chat"]
 type ConversationAnnotationStatus = Literal["annotated", "not_annotated", "all"]
 
@@ -89,17 +97,53 @@ class ConsoleConversationScope:
     tenant_id: str
     app_mode: str
     timezone: str
+    app_name: str | None = None  # Absent when a trusted CSV command reconstructs the scope from IDs.
 
 
 @dataclass(frozen=True, slots=True)
-class ConsoleConversationFilters:
+class ConsoleConversationLogFilters:
+    """Select Console logs before pagination.
+
+    A conversation matches either identity list. Two empty lists select all identities.
+    """
+
     keyword: str | None
     start: datetime | None
     end: datetime | None
     annotation_status: ConversationAnnotationStatus
     sort_by: ConversationSort
+    end_user_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    account_ids: tuple[str, ...] = field(default=(), kw_only=True)
+
+
+@dataclass(frozen=True, slots=True)
+class ConsoleConversationFilters(ConsoleConversationLogFilters):
     page: int
     limit: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationLogExportCounts:
+    conversation_count: int
+    message_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationLogExportRow:
+    """One message and its optional identity, feedback and conversation status."""
+
+    conversation_id: str
+    message_id: str
+    created_at: datetime
+    end_user_id: str | None
+    account_id: str | None
+    account_name: str | None
+    user_input: str
+    app_response: str
+    feedback_rating: str | None
+    feedback_content: str | None
+    input_variables: dict[str, JsonValue] | None
+    status: str | None
 
 
 @dataclass(frozen=True, slots=True)

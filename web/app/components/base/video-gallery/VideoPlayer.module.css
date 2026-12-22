@@ -100,6 +100,11 @@
   position: relative;
 }
 
+.volumeSlider:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
 .volumeLevel {
   position: absolute;
   top: 0;
@@ -122,6 +127,12 @@
 
 .progressBar:hover {
   height: 6px;
+}
+
+.progressBar:focus-visible {
+  height: 6px;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
 }
 
 .progress {

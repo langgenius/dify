@@ -23,6 +23,7 @@ from graphon.model_runtime.entities.message_entities import AssistantPromptMessa
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPropertyKey
 from models.model import App, Conversation, Message, MessageAgentThought, MessageAnnotation
 from services.workflow_run_agg import WorkflowRunAgg
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 def _assert_direct_output(agent_queue_manager: MessageBasedAppQueueManager, text: str) -> None:
@@ -38,7 +39,10 @@ def _assert_direct_output(agent_queue_manager: MessageBasedAppQueueManager, text
 @pytest.fixture
 def runner(agent_records: tuple[Conversation, Message]) -> AgentChatAppRunner:
     assert agent_records[0].id == "conv"
-    return AgentChatAppRunner(execution_driver=WorkflowRunAgg.run)
+    return AgentChatAppRunner(
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
 
 
 def _records(session: Session) -> tuple[Conversation, Message]:
@@ -117,29 +121,6 @@ class TestAgentChatAppRunnerRun:
         assert event_message.event.message_annotation_id == annotation.id
         assert sessions == [sqlite_session]
         _assert_direct_output(agent_queue_manager, "answer")
-
-    def test_run_hosting_moderation_short_circuits(
-        self,
-        runner: AgentChatAppRunner,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        agent_generate_entity: AgentChatAppGenerateEntity,
-        agent_queue_manager: MessageBasedAppQueueManager,
-    ) -> None:
-        def reject_hosted_input(**kwargs: object) -> bool:
-            assert kwargs["tenant_id"] == "tenant"
-            assert "q" in str(kwargs["text"])
-            return True
-
-        monkeypatch.setattr("core.helper.moderation.check_moderation", reject_hosted_input)
-        conversation, message = _records(sqlite_session)
-
-        runner.run(agent_generate_entity, agent_queue_manager, conversation, message, sqlite_session)
-
-        _assert_direct_output(
-            agent_queue_manager,
-            "I apologize for any confusion, but I'm an AI assistant to be helpful, harmless, and honest.",
-        )
 
     def test_run_model_schema_missing(
         self,

@@ -128,7 +128,13 @@ def _parse_local_upload_file() -> FileStorage:
 
 
 def _parse_upload_form() -> HumanInputFileUploadFormPayload:
-    return HumanInputFileUploadFormPayload.model_validate(request.form.to_dict(flat=True))
+    fields: dict[str, object] = dict(request.form.to_dict(flat=True))
+    # Remote-URL uploads carry no file, so contract clients send their fields as JSON.
+    if not fields and request.is_json:
+        payload = request.get_json(silent=True)
+        if isinstance(payload, dict):
+            fields = payload
+    return HumanInputFileUploadFormPayload.model_validate(fields)
 
 
 def _upload_local_file(
@@ -207,6 +213,18 @@ class HumanInputFileUploadApi(Resource):
         TooManyFilesError,
         UnsupportedFileTypeError,
     )
+    @web_ns.doc(
+        consumes=["multipart/form-data"],
+        params={
+            "file": {"description": "Local file to upload", "in": "formData", "type": "file", "required": False},
+            "url": {
+                "description": "Remote file URL to fetch; may also be sent as a JSON body",
+                "in": "formData",
+                "type": "string",
+                "required": False,
+            },
+        },
+    )
     def post(self) -> JsonResponseWithStatus:
         """Upload one local file or remote URL file for a HITL human input form."""
 
@@ -218,14 +236,20 @@ class HumanInputFileUploadApi(Resource):
         # The browser always submits multipart/form-data. A non-empty `url`
         # switches the endpoint into the remote-fetch flow; otherwise the
         # request must carry a local `file`.
-        if form.url is not None:
-            response = _upload_remote_file(
-                service=upload_service,
-                context=context,
-                url=str(form.url),
-            )
-        else:
-            response = _upload_local_file(service=upload_service, context=context)
+        try:
+            if form.url is not None:
+                response = _upload_remote_file(
+                    service=upload_service,
+                    context=context,
+                    url=str(form.url),
+                )
+            else:
+                response = _upload_local_file(service=upload_service, context=context)
+        except InvalidUploadTokenError as exc:
+            # The form/token owner is rechecked after the potentially slow file
+            # write. A deletion in that window is still an invalid capability,
+            # not an internal upload failure.
+            raise InvalidUploadTokenForbiddenError() from exc
 
         # response-contract:ignore pre-dumped response. See above
         return response, 201

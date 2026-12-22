@@ -24,7 +24,7 @@ export function EnvironmentButton({
             aria-current={active ? 'true' : undefined}
             className={cn(
               'flex h-7 max-w-22 shrink-0 items-center justify-center rounded-lg px-2 py-1.5 text-center system-sm-medium text-text-tertiary outline-hidden',
-              'hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               active && 'bg-state-base-active system-sm-semibold text-text-primary',
             )}
             onClick={onClick}

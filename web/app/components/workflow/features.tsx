@@ -7,12 +7,13 @@ import { memo, useCallback } from 'react'
 import { useNodes } from 'reactflow'
 import { useFeaturesStore } from '@/app/components/base/features/hooks'
 import NewFeaturePanel from '@/app/components/base/features/new-feature-panel'
-import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
-import { editorAppIdAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
+import { reportRequestError } from '@/app/query-error-toast'
 import { updateFeatures } from '@/service/workflow'
+import { webSocketClient } from './collaboration/core/websocket-manager'
+import { editorAppIdAtom, isChatflowAtom } from './editor-resource/state'
 import { useNodesReadOnly } from './hooks/use-workflow'
 import useConfig from './nodes/start/use-config'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 import { InputVarType } from './types'
 
 const Features = () => {
@@ -75,6 +76,7 @@ const Features = () => {
       }
     } catch (error) {
       console.error('Failed to update features:', error)
+      reportRequestError(error)
     }
 
     setShowFeaturesPanel(true)

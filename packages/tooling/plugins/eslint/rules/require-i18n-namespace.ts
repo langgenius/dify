@@ -94,11 +94,11 @@ const rule: TSESLint.RuleModule<string, []> = {
       description: 'Require an explicit namespace array unless only the i18n instance is read.',
     },
     schema: [],
+    defaultOptions: [],
     messages: {
       emptyNamespace: 'Declare the namespaces used by useTranslation as a non-empty inline array.',
     },
   },
-  defaultOptions: [],
   create(context) {
     const importedNames = new Set(
       context.sourceCode.ast.body

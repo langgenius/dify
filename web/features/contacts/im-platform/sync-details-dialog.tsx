@@ -4,7 +4,6 @@ import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/ty
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
@@ -20,47 +19,28 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { ContactChannelIcon } from '../management/channel-icon'
 import { loadContactImSyncReport, syncResults } from './sync-report'
 import { useContactImSyncResultUrlState } from './sync-run-url-state'
 import { ContactImRepositoryError, ContactImRepositoryErrorCode } from './types'
 
-export function ContactImSyncDetailsDialog({
-  open,
-  runId,
-  onOpenChange,
-}: {
-  open: boolean
-  runId: string | null
-  onOpenChange: (open: boolean) => void
-}) {
-  const [displayedRunId, setDisplayedRunId] = useState(runId)
-  const subject = runId ?? displayedRunId
+export function ContactImSyncDetailsDialogContent({ runId }: { runId: string | null }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setDisplayedRunId(runId)
-        onOpenChange(nextOpen)
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        setDisplayedRunId(nextOpen ? runId : null)
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-173.25">
-        {subject && <SyncDetailsContent key={subject} runId={subject} />}
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-180 w-173.25">
+      {runId && <SyncDetailsContent key={runId} runId={runId} />}
+    </DialogContent>
   )
 }
 
 function SyncDetailsContent({ runId }: { runId: string }) {
   const { t, i18n } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const [result, setResult] = useContactImSyncResultUrlState()
   const titleId = useId()
@@ -68,7 +48,7 @@ function SyncDetailsContent({ runId }: { runId: string }) {
   const api = consoleQuery.workspaces.current.humanInput.v2.imSyncRuns.latest
   const runQuery = useQuery(
     api.get.queryOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const run = runQuery.data?.run
@@ -81,7 +61,7 @@ function SyncDetailsContent({ runId }: { runId: string }) {
         : skipToken,
       initialPageParam: 1,
       getNextPageParam: (page) => (page.page * page.limit < page.total ? page.page + 1 : undefined),
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const items = itemsQuery.data?.pages.flatMap((page) => page.data) ?? []
@@ -112,6 +92,7 @@ function SyncDetailsContent({ runId }: { runId: string }) {
         ? item.result.reason
         : ''
   const report = useMutation({
+    meta: { errorToast: false },
     mutationFn: async () => {
       const { run: reportRun, items: reportItems } = await loadContactImSyncReport(
         queryClient,
@@ -183,7 +164,12 @@ function SyncDetailsContent({ runId }: { runId: string }) {
       <DialogBody>
         {runQuery.isError || (itemsQuery.isError && !itemsQuery.data) ? (
           <div role="alert">
-            <p>{t(($) => $['imPlatform.details.loadError'])}</p>
+            <p>
+              {describeRequestError(
+                runQuery.error ?? itemsQuery.error,
+                t(($) => $['imPlatform.details.loadError']),
+              )}
+            </p>
             <Button
               onClick={() => {
                 void runQuery.refetch()
@@ -238,19 +224,19 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                 {report.error instanceof ContactImRepositoryError &&
                 report.error.code === ContactImRepositoryErrorCode.SyncRunNotFound
                   ? t(($) => $['imPlatform.details.reportChanged'])
-                  : t(($) => $['imPlatform.details.downloadFailed'])}
+                  : describeRequestError(
+                      report.error,
+                      t(($) => $['imPlatform.details.downloadFailed']),
+                    )}
               </div>
             )}
-            <table
-              aria-labelledby={titleId}
-              className="mt-3 w-full table-fixed border-collapse text-start"
-            >
+            <table aria-labelledby={titleId} className="mt-3 w-full table-fixed border-collapse">
               <thead>
                 <tr>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.contact'])}
                   </th>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.platform'])}
                   </th>
                 </tr>
@@ -304,7 +290,10 @@ function SyncDetailsContent({ runId }: { runId: string }) {
             )}
             {itemsQuery.isFetchNextPageError && (
               <p role="alert" className="mt-3 text-text-destructive">
-                {t(($) => $['imPlatform.details.pageError'])}
+                {describeRequestError(
+                  itemsQuery.error,
+                  t(($) => $['imPlatform.details.pageError']),
+                )}
               </p>
             )}
             <div className="mt-4 flex justify-center">
@@ -312,7 +301,9 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                 disabled={!itemsQuery.hasNextPage}
                 focusableWhenDisabled
                 loading={itemsQuery.isFetchingNextPage}
-                onClick={() => itemsQuery.fetchNextPage()}
+                onClick={() => {
+                  void itemsQuery.fetchNextPage()
+                }}
               >
                 {itemsQuery.isFetchNextPageError
                   ? t(($) => $['imPlatform.action.retry'])

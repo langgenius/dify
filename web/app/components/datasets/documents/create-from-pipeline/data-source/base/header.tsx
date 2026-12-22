@@ -2,8 +2,9 @@ import type { CredentialSelectorProps } from './credential-selector'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import CredentialSelector from './credential-selector'
 
 type HeaderProps = {
@@ -39,17 +40,11 @@ const Header = ({ docTitle, docLink, onClickConfiguration, pluginName, ...rest }
           <TooltipContent>{configurationTip}</TooltipContent>
         </Tooltip>
       </div>
-      <a
-        className="flex shrink-0 items-center gap-x-1 system-xs-medium text-text-accent"
-        href={docLink}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <span aria-hidden className="i-ri-book-open-line size-3.5 shrink-0" />
+      <TextLink className="shrink-0 system-xs-medium" href={docLink} target="_blank">
         <span title={docTitle}>{docTitle}</span>
-      </a>
+      </TextLink>
     </div>
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

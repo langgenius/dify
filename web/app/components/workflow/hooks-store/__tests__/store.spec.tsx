@@ -1,6 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
-import { HooksStoreContext } from '../provider'
-import { createHooksStore, useHooksStore } from '../store'
+import { createHooksStore, HooksStoreContext, useHooksStore } from '../store'
 
 it('routes consumers to refreshed handlers while preserving other callbacks', () => {
   const initialRun = vi.fn()
@@ -8,7 +7,7 @@ it('routes consumers to refreshed handlers while preserving other callbacks', ()
   const backup = vi.fn()
   const store = createHooksStore({ handleRun: initialRun, handleBackupDraft: backup })
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <HooksStoreContext.Provider value={store}>{children}</HooksStoreContext.Provider>
+    <HooksStoreContext value={store}>{children}</HooksStoreContext>
   )
   const { result } = renderHook(() => useHooksStore((state) => state.handleRun), { wrapper })
   result.current({ query: 'first' })

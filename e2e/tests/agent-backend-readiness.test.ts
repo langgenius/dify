@@ -12,7 +12,7 @@ describe('requireAgentBackendRuntime', () => {
     vi.stubEnv('E2E_AGENT_BACKEND_URL', 'http://agent-backend.test/')
     vi.stubEnv('E2E_SHELLCTL_URL', 'http://shellctl.test/')
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = input.toString()
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
       if (
         url === 'http://agent-backend.test/openapi.json' ||
         url === 'http://shellctl.test/healthz'

@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper, redis_client
 
 _DEFAULT_TASK_TTL = 60 * 60  # 1 hour
 
@@ -29,20 +29,24 @@ class TenantIsolatedTaskQueue:
     Support tasks that can be serialized by json.
     """
 
-    def __init__(self, tenant_id: str, unique_key: str):
+    def __init__(self, tenant_id: str, unique_key: str, *, redis_client: RedisClientWrapper | None = None):
         self._tenant_id = tenant_id
         self._unique_key = unique_key
         self._queue = f"tenant_self_{unique_key}_task_queue:{tenant_id}"
         self._task_key = f"tenant_{unique_key}_task:{tenant_id}"
+        self._redis_client = redis_client
+
+    def _client(self) -> RedisClientWrapper:
+        return redis_client if self._redis_client is None else self._redis_client
 
     def get_task_key(self):
-        return redis_client.get(self._task_key)
+        return self._client().get(self._task_key)
 
     def set_task_waiting_time(self, ttl: int = _DEFAULT_TASK_TTL):
-        redis_client.setex(self._task_key, ttl, 1)
+        self._client().setex(self._task_key, ttl, 1)
 
     def delete_task_key(self):
-        redis_client.delete(self._task_key)
+        self._client().delete(self._task_key)
 
     def push_tasks(self, tasks: Sequence[Any]):
         serialized_tasks = []
@@ -59,7 +63,7 @@ class TenantIsolatedTaskQueue:
         if not serialized_tasks:
             return
 
-        redis_client.lpush(self._queue, *serialized_tasks)
+        self._client().lpush(self._queue, *serialized_tasks)
 
     def pull_tasks(self, count: int = 1) -> Sequence[Any]:
         if count <= 0:
@@ -67,7 +71,7 @@ class TenantIsolatedTaskQueue:
 
         tasks = []
         for _ in range(count):
-            serialized_task = redis_client.rpop(self._queue)
+            serialized_task = self._client().rpop(self._queue)
             if not serialized_task:
                 break
 
