@@ -30,6 +30,7 @@ import { AppToaster } from './notifications/app-toaster'
 import { TanStackQueryProvider } from './query-provider'
 import { QueryStateProvider } from './query-state-provider'
 import { resolveRootMetadata } from './root-metadata'
+import { RouteAnnouncer } from './route-announcer'
 import { RootHydrateFallback } from './router-helpers'
 import { useSetStartupMark } from './startup-mark-storage'
 import './styles/globals.css'
@@ -193,6 +194,7 @@ export default function RootLayout() {
                           </HotkeysProvider>
                         </SystemFeaturesBootstrapBoundary>
                         <NavigationProgress />
+                        <RouteAnnouncer />
                       </Suspense>
                     </I18nServerProvider>
                   </TanStackQueryProvider>

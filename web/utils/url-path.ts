@@ -12,7 +12,7 @@ export function canonicalizeRedirectPathname(pathname: string): string {
 }
 
 /** Decodes a pathname the way the client router does before it matches routes. */
-export function decodePathname(pathname: string): string {
+function decodePathname(pathname: string): string {
   try {
     return pathname
       .split('/')
@@ -52,6 +52,18 @@ export function tryStripBasePath(pathname: string, basePath: string): string | n
 
 export function stripBasePath(pathname: string, basePath: string): string {
   return tryStripBasePath(pathname, basePath) ?? pathname
+}
+
+/** The pathname the client router matches: decoded, and without the base path in any case. */
+export function getRouterPathname(pathname: string, basePath: string): string {
+  const decoded = decodePathname(pathname)
+  const start = decoded.slice(0, basePath.length)
+  return stripBasePath(
+    start.toLowerCase() === basePath.toLowerCase()
+      ? `${basePath}${decoded.slice(basePath.length)}`
+      : decoded,
+    basePath,
+  )
 }
 
 export function searchParamsToRecord(

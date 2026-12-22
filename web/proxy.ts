@@ -6,7 +6,7 @@ import {
   canUseLogExportDownloadFrame,
   LOG_EXPORT_AUTO_DOWNLOAD_PARAM,
 } from '@/features/log-export/utils'
-import { decodePathname, stripBasePath } from '@/utils/url-path'
+import { getRouterPathname, stripBasePath } from '@/utils/url-path'
 
 const NECESSARY_DOMAIN =
   '*.sentry.io http://localhost:* http://127.0.0.1:* https://analytics.google.com googletagmanager.com *.googletagmanager.com https://www.google-analytics.com https://cdn-cookieyes.com https://ungh.cc https://api2.amplitude.com *.amplitude.com'
@@ -46,13 +46,9 @@ type DocumentGate = {
   clientIp?: string
 }
 
-/** The client router decodes paths and ignores the case of the base path, so this does too. */
 const isConsentPagePath = (requestPathname: string) =>
   matchesPathSegment(
-    stripBasePath(
-      decodePathname(requestPathname).toLowerCase(),
-      env.NEXT_PUBLIC_BASE_PATH.toLowerCase(),
-    ),
+    getRouterPathname(requestPathname, env.NEXT_PUBLIC_BASE_PATH).toLowerCase(),
     CONSENT_PAGE_PATHS,
   )
 
