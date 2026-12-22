@@ -54,6 +54,7 @@ def test_discovers_agent_node_tools() -> None:
     ("tools", "expected_ids"),
     [
         ([], []),
+        ([None, "invalid"], []),
         ([None, {"provider_id": "first"}, "invalid", {"provider_id": "second"}], ["first", "second"]),
         ("invalid", ["nested"]),
     ],

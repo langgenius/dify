@@ -28,7 +28,6 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.import_service import ImportRequest, ImportTargetResolver, MigrationImportService
-from services.data_migration.workflow_dsl import AgentToolLists
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.dsl_entities import ImportStatus
 from services.system_feature_service import SystemFeatureService
@@ -492,9 +491,9 @@ def test_rewrite_agent_tool_ids_only_updates_selected_list() -> None:
 
     rewritten = MigrationImportService()._rewrite_workflow_dsl_provider_ids(dsl, {"old": "new"})
 
-    result = AgentToolLists.model_validate(yaml.safe_load(rewritten)["graph"]["nodes"][0]["data"])
-    assert result.tools == [None, {"provider_id": "new"}]
-    assert result.parameter_tools == [{"provider_id": "old"}]
+    # Compare the entire graph, including the invalid entry omitted from the parsed tool list.
+    expected = dsl.replace("provider_id: old", "provider_id: new", 1)
+    assert yaml.safe_load(rewritten) == yaml.safe_load(expected)
 
 
 def test_source_api_provider_ids_are_discovered_from_workflow_dsl() -> None:
