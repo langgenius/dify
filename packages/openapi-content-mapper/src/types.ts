@@ -209,7 +209,10 @@ type ResponseContent<C, S> = {
     : K extends 'text/event-stream'
       ? ReadableStream<Uint8Array>
       : K extends `text/${string}`
-        ? string
+        ? // A text download (such as CSV) declared as binary is a file, not decoded text.
+          InferSchema<Value<C[K], 'schema', true>, S> extends Blob
+          ? Blob
+          : string
         : Blob
 }[keyof C]
 type Response<R, S> =

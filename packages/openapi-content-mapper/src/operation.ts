@@ -10,7 +10,7 @@ type Parameter = {
 }
 export type OperationDescriptor = {
   method: string
-  /** Optional public member path; used only while constructing the module graph. */
+  /** Declared `x-client-path`, also available to an application transport. */
   clientPath?: string[]
   path: string
   parameters?: Parameter[]
@@ -21,6 +21,8 @@ export type OperationDescriptor = {
   bodyRequired?: boolean
   /** Only retained when wildcard response media need declaration-aware decoding. */
   responseContentTypes?: Record<string, string[]>
+  /** Text media whose schema is binary, by status; decoded as files instead of text. */
+  binaryTextResponses?: Record<string, string[]>
 }
 
 /** Build-time only: strip descriptions, examples, schemas, and unused response metadata. */
@@ -115,6 +117,20 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
             Object.keys(record(resolveRef(response, spec).content)),
           ]),
       )
+      const binaryTextResponses = Object.fromEntries(
+        Object.entries(responseContentTypes).flatMap(([status, types]) => {
+          const responseContent = record(
+            resolveRef(record(operation.responses)[status], spec).content,
+          )
+          const binary = types.filter(
+            (type) =>
+              type.startsWith('text/') &&
+              type !== 'text/event-stream' &&
+              resolveRef(record(responseContent[type]).schema, spec).format === 'binary',
+          )
+          return binary.length ? [[status, binary]] : []
+        }),
+      )
       const wildcardResponse = Object.values(responseContentTypes).some((types) =>
         types.some((type) => type.endsWith('/*')),
       )
@@ -141,6 +157,7 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
         ...(contentTypes.length > 1 ? { contentTypes } : {}),
         ...(multipartJson.length ? { multipartJson } : {}),
         ...(wildcardResponse ? { responseContentTypes } : {}),
+        ...(Object.keys(binaryTextResponses).length ? { binaryTextResponses } : {}),
       })
     }
   }

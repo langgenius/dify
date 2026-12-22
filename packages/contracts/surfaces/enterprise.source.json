@@ -1,0 +1,17 @@
+{
+  "command": ["node", "scripts/export-contract-types.ts"],
+  "cwd": "..",
+  "inputs": [
+    "api-documents.ts",
+    "api-generation.ts",
+    "enterprise-generation.ts",
+    "load.ts",
+    "render.ts",
+    "typescript-generation.ts",
+    "event-streams.ts",
+    "scripts/export-contract-types.ts",
+    "package.json",
+    "generated/*/openapi.gen.json"
+  ],
+  "timeoutMs": 120000
+}

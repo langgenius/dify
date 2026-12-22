@@ -8,7 +8,7 @@ import { isMap, isScalar, isSeq, parseDocument, visit } from 'yaml'
 import { assertDocument, pointer, record, resolveRef } from '../document.js'
 import { describeOperations } from '../operation.js'
 import { operationConfig } from './operation-config.js'
-import { createRouter, routerModule, routerModuleId } from './router.js'
+import { createRouter, routerModule, routerModuleId, singleModule } from './router.js'
 import { operationConfigFile, runtimeConfigFile } from './runtime-config.js'
 import { schemaTypes } from './schema-types.js'
 import { isSource, isTypeSource, resolveDocument } from './source.js'
@@ -275,6 +275,7 @@ export function compileRuntime(
           )
         : text,
     {
+      singleModule: () => singleModule(router, runtimeModule, configs),
       dependencies: [
         ...source.dependencies,
         ...configs.queries.dependencies,

@@ -18,13 +18,20 @@ export function createQueryOperation(
   validateError?: (error: unknown) => Promise<unknown>,
 ): ProcedureUtils<object, Input, unknown, unknown> & GeneralUtils<Input> {
   const queryPath = [...(runtime?.queryKeyPrefix ?? []), ...path]
+  const call = (input: Input, options?: CallOptions) =>
+    invokeRpcOperation(operation, input, options, runtime, validateError)
+  if (runtime?.createQueryUtils)
+    return runtime.createQueryUtils(
+      queryPath,
+      call as Parameters<NonNullable<RuntimeConfig['createQueryUtils']>>[1],
+      defaults,
+    ) as ProcedureUtils<object, Input, unknown, unknown> & GeneralUtils<Input>
   return {
     ...createGeneralUtils<Input>(queryPath),
-    ...createProcedureUtils<object, Input, unknown, unknown>(
-      (input: Input, options?: CallOptions) =>
-        invokeRpcOperation(operation, input, options, runtime, validateError),
-      { path: queryPath, experimental_defaults: defaults },
-    ),
+    ...createProcedureUtils<object, Input, unknown, unknown>(call, {
+      path: queryPath,
+      experimental_defaults: defaults,
+    }),
   }
 }
 

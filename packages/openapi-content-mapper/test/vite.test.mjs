@@ -54,7 +54,7 @@ test('Vite watches new sidecars beside a symlink outside its root', async (t) =>
   await server.transformRequest('/entry.ts')
   const url = `/@fs${file}`
   await server.transformRequest(url)
-  const query = `${url}?openapi-query=%5B%22pets%22%5D`
+  const query = `${url}?openapi-query=%5B%22pets%22%2C%22get%22%5D`
   assert.doesNotMatch((await server.transformRequest(query)).code, /api\.openapi\.queries\.ts/)
   for (const [kind, source] of [
     ['queries', "const policy = {queryOptions: {staleTime: 42}}; export {policy as 'GET /pets'};"],
@@ -78,7 +78,7 @@ test('Vite watches new sidecars beside a symlink outside its root', async (t) =>
     await Promise.race([directoryReady, refreshed])
     writeFileSync(sidecar, source)
     await refreshed
-    const path = kind === 'queries' ? ['pets'] : ['pets', 'get']
+    const path = ['pets', 'get']
     const transformed = await server.transformRequest(
       `${url}?openapi-${kind === 'queries' ? 'query' : 'errors'}=${encodeURIComponent(JSON.stringify(path))}`,
     )
@@ -124,7 +124,7 @@ for (const extension of ['yaml', 'openapi']) {
       assert.match(main.code, /openapi-router/)
       const urls = ['router', 'query'].map(
         (kind) =>
-          `/api.${extension}?openapi-${kind}=${encodeURIComponent(JSON.stringify(['pets', 'byPetId']))}`,
+          `/api.${extension}?openapi-${kind}=${encodeURIComponent(JSON.stringify(['pets', 'byPetId', 'get']))}`,
       )
       for (const url of urls) {
         const transformed = await server.transformRequest(url)

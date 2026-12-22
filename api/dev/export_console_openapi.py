@@ -80,23 +80,27 @@ def export_all_with_sources() -> dict[str, dict[str, Any]]:
     return documents
 
 
+def export_fast_console_with_sources() -> dict[str, Any]:
+    """Export the FastOpenAPI Console routes with editor metadata."""
+    from controllers.fastopenapi import console_router
+    from dev.generate_fastopenapi_specs import export_fastopenapi_specs
+
+    document = export_fastopenapi_specs()["fastopenapi-console-openapi.json"]
+    for path, method, handler in console_router.get_routes():
+        attach_source_location(document, f"/console/api{path}", method, handler)
+    return document
+
+
 def main() -> None:
     # Backend initialization may log to stdout. Keep the protocol output pure JSON.
     with contextlib.redirect_stdout(sys.stderr):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        from dev.generate_fastopenapi_specs import export_fastopenapi_specs
         from dev.generate_swagger_specs import export_console_spec
 
-        documents = {
-            "console": export_console_spec(),
-            "fast": export_fastopenapi_specs()["fastopenapi-console-openapi.json"],
-        }
+        documents = {"console": export_console_spec(), "fast": export_fast_console_with_sources()}
         from controllers.console import api
-        from controllers.fastopenapi import console_router
 
         attach_api_sources(documents["console"], api)
-        for path, method, handler in console_router.get_routes():
-            attach_source_location(documents["fast"], f"/console/api{path}", method, handler)
     json.dump(documents, sys.stdout, sort_keys=True)
     sys.stdout.write("\n")
 

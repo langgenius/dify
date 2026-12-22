@@ -47,12 +47,11 @@ async function files(directory, prefix = '') {
   return found
 }
 
-// Skipped: npm resolves dependency ranges against the live registry, so a version published
-// seconds earlier (`@tanstack/query-core@5.108.0` on 2026-11-17) can resolve before its tarball
-// is downloadable and fail with E404. That removed three PRs from the merge queue within ten
-// minutes. Re-enable once the install no longer picks versions that are only minutes old,
-// for example with `npm install --before`.
-test.skip('packed SDK installs and works outside the workspace with npm and official Vite', async () => {
+// npm can resolve a version published seconds earlier before its tarball is downloadable and
+// fail with E404, so ignore releases from the last day.
+const releasedBefore = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+
+test('packed SDK installs and works outside the workspace with npm and official Vite', async () => {
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   const directory = await mkdtemp(join(tmpdir(), 'openapi-package-'))
   try {
@@ -72,8 +71,9 @@ test.skip('packed SDK installs and works outside the workspace with npm and offi
         '--no-audit',
         '--no-fund',
         '--package-lock=false',
+        `--before=${releasedBefore}`,
         tarball,
-        'typescript@7.1.0-beta',
+        'typescript@7.1.2',
         'vite@8.3.8',
       ],
       directory,

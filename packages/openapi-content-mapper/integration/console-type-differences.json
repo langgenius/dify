@@ -15,7 +15,10 @@
   "console GET /account/education": ["no-input-schema", "compatible"],
   "console GET /account/education/verify": ["no-input-schema", "compatible"],
   "console GET /account/integrates": ["no-input-schema", "compatible"],
+  "console GET /account/mcp-server": ["no-input-schema", "compatible"],
+  "console GET /account/mcp-server/connections": ["no-input-schema", "compatible"],
   "console GET /account/profile": ["no-input-schema", "compatible"],
+  "console GET /activate/check": ["compatible", "parsed-vs-wire-output"],
   "console GET /agent": ["compatible", "parsed-vs-wire-output"],
   "console GET /agent/{agent_id}": ["compatible", "parsed-vs-wire-output"],
   "console GET /agent/{agent_id}/api-access": ["compatible", "parsed-vs-wire-output"],
@@ -35,6 +38,7 @@
     "compatible",
     "parsed-vs-wire-output"
   ],
+  "console GET /agent/{agent_id}/log-exports/latest": ["compatible", "parsed-vs-wire-output"],
   "console GET /agent/{agent_id}/logs/{conversation_id}/messages": [
     "compatible",
     "parsed-vs-wire-output"
@@ -68,8 +72,13 @@
     "parsed-vs-wire-output"
   ],
   "console GET /apps/{app_id}/chat-messages": ["compatible", "parsed-vs-wire-output"],
+  "console GET /apps/{app_id}/conversation-log-exports/latest": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
   "console GET /apps/{app_id}/messages/{message_id}": ["compatible", "parsed-vs-wire-output"],
   "console GET /apps/{app_id}/trace": ["compatible", "parsed-vs-wire-output"],
+  "console GET /apps/{app_id}/workflow-log-exports/latest": ["compatible", "parsed-vs-wire-output"],
   "console GET /apps/{app_id}/workflow-runs/{workflow_run_id}/agent-nodes/{node_id}/sandbox/files": [
     "compatible",
     "parsed-vs-wire-output"
@@ -141,6 +150,14 @@
   "console GET /files/support-type": ["no-input-schema", "compatible"],
   "console GET /files/upload": ["no-input-schema", "compatible"],
   "console GET /init": ["no-input-schema", "compatible"],
+  "console GET /installed-apps/{installed_app_id}/connections": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
+  "console GET /installed-apps/{installed_app_id}/connections/configuration": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
   "console GET /installed-apps/{installed_app_id}/messages": [
     "compatible",
     "parsed-vs-wire-output"
@@ -150,6 +167,8 @@
     "undocumented-output"
   ],
   "console GET /knowledge-fs/.well-known/jwks.json": ["no-input-schema", "compatible"],
+  "console GET /knowledge-fs/agent-access": ["no-input-schema", "compatible"],
+  "console GET /knowledge-fs/agent-access/workspace": ["no-input-schema", "compatible"],
   "console GET /knowledge-fs/features": ["no-input-schema", "compatible"],
   "console GET /knowledge-fs/research-tasks/{task_id}/events": [
     "compatible",
@@ -162,6 +181,10 @@
     "parsed-vs-wire-output"
   ],
   "console GET /knowledge-fs/spaces/{control_space_id}/documents/{document_id}/revisions/{revision}/chunks/{chunk_id}": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
+  "console GET /knowledge-fs/spaces/{control_space_id}/external-access": [
     "compatible",
     "parsed-vs-wire-output"
   ],
@@ -278,6 +301,10 @@
   "console GET /workspaces/current/human-input/v2/im-sync-runs/latest/results": [
     "compatible",
     "parsed-vs-wire-output"
+  ],
+  "console GET /workspaces/current/human-input/v2/member-contacts/count": [
+    "no-input-schema",
+    "compatible"
   ],
   "console GET /workspaces/current/human-input/v2/test-channels": ["no-input-schema", "compatible"],
   "console GET /workspaces/current/model-providers": ["compatible", "parsed-vs-wire-output"],
@@ -435,7 +462,6 @@
   ],
   "console GET /workspaces/current/skills": ["compatible", "parsed-vs-wire-output"],
   "console GET /workspaces/current/skills/{skill_id}": ["compatible", "parsed-vs-wire-output"],
-  "console GET /workspaces/current/skills/{skill_id}/export": ["compatible", "undocumented-output"],
   "console GET /workspaces/current/skills/{skill_id}/versions": [
     "compatible",
     "parsed-vs-wire-output"
@@ -580,7 +606,6 @@
   "console POST /apps/{app_id}/agent/config/skills/upload": ["compatible", "parsed-vs-wire-output"],
   "console POST /apps/{app_id}/completion-messages": ["compatible", "undocumented-output"],
   "console POST /apps/{app_id}/copy": ["compatible", "parsed-vs-wire-output"],
-  "console POST /apps/{app_id}/text-to-audio": ["compatible", "undocumented-output"],
   "console POST /apps/{app_id}/workflows/draft/human-input/nodes/{node_id}/form/preview": [
     "compatible",
     "parsed-vs-wire-output"
@@ -596,10 +621,6 @@
   "console POST /apps/{resource_id}/api-keys": ["compatible", "parsed-vs-wire-output"],
   "console POST /apps/imports": ["multipart-selection", "parsed-vs-wire-output"],
   "console POST /apps/imports/{import_id}/confirm": ["compatible", "parsed-vs-wire-output"],
-  "console POST /datasets/{dataset_id}/documents/download-zip": [
-    "compatible",
-    "undocumented-output"
-  ],
   "console POST /datasets/{dataset_id}/knowledge-fs-upgrades/{job_id}": [
     "compatible",
     "parsed-vs-wire-output"
@@ -654,6 +675,10 @@
     "compatible",
     "parsed-vs-wire-output"
   ],
+  "console POST /knowledge-fs/spaces/{control_space_id}/queries/admission": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
   "console POST /knowledge-fs/spaces/{control_space_id}/tidy/findings/{finding_id}/actions": [
     "compatible",
     "parsed-vs-wire-output"
@@ -674,7 +699,6 @@
     "compatible",
     "parsed-vs-wire-output"
   ],
-  "console POST /refresh-token": ["no-input-schema", "compatible"],
   "console POST /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/copy-from-roster": [
     "compatible",
     "parsed-vs-wire-output"
@@ -707,10 +731,7 @@
     "parsed-vs-wire-output"
   ],
   "console POST /workspaces/current/plugin/tasks/delete_all": ["no-input-schema", "compatible"],
-  "console POST /workspaces/current/plugin/upload/bundle": [
-    "no-input-schema",
-    "parsed-vs-wire-output"
-  ],
+  "console POST /workspaces/current/plugin/upload/bundle": ["compatible", "parsed-vs-wire-output"],
   "console POST /workspaces/current/plugin/upload/github": ["compatible", "parsed-vs-wire-output"],
   "console POST /workspaces/current/plugin/upload/pkg": ["compatible", "parsed-vs-wire-output"],
   "console POST /workspaces/current/rbac/access-policies": ["compatible", "parsed-vs-wire-output"],
@@ -758,6 +779,14 @@
     "parsed-vs-wire-output"
   ],
   "console PUT /datasets/{dataset_id}/evaluation": ["compatible", "parsed-vs-wire-output"],
+  "console PUT /installed-apps/{installed_app_id}/connections/configuration": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
+  "console PUT /knowledge-fs/spaces/{control_space_id}/external-access": [
+    "compatible",
+    "parsed-vs-wire-output"
+  ],
   "console PUT /knowledge-fs/spaces/{control_space_id}/tags": [
     "compatible",
     "parsed-vs-wire-output"

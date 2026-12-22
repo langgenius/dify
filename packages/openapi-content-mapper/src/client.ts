@@ -38,6 +38,19 @@ export type RuntimeConfig<Context extends object = object> = {
   createClient?: (options: CallOptions<Context>) => HttpClient
   queryKeyPrefix?: readonly string[]
   onError?: (error: unknown) => void
+  /** Sends each call through an application transport instead of the built-in client. */
+  call?: (
+    operation: OperationDescriptor,
+    input: unknown,
+    options: CallOptions<Context>,
+  ) => Promise<unknown>
+  /** Builds one operation's query helpers, for example to compose shared mutation callbacks. */
+  createQueryUtils?: (
+    path: string[],
+    call: (input: unknown, options?: CallOptions<Context>) => Promise<unknown>,
+    /** The operation's defaults from the `<document>.queries.ts` sidecar. */
+    defaults?: object,
+  ) => object
 }
 
 function scalar(value: unknown): string {
@@ -216,7 +229,14 @@ export function createClient(initial: ClientOptions = {}): HttpClient {
         data = new File([blob], getFilenameFromContentDisposition(disposition) ?? 'blob', {
           type: blob.type,
         })
-      } else if (response.ok && contentType === 'text/event-stream') data = response.body
+      } else if (
+        response.ok &&
+        (
+          operation.binaryTextResponses?.[response.status] ?? operation.binaryTextResponses?.['2XX']
+        )?.includes(contentType)
+      )
+        data = await response.blob()
+      else if (response.ok && contentType === 'text/event-stream') data = response.body
       else if (contentType === 'application/json' || contentType.endsWith('+json'))
         data = await response.json()
       else if (contentType.startsWith('text/')) data = await response.text()
@@ -239,17 +259,18 @@ export const client = /* @__PURE__ */ createClient()
 
 export async function invokeRpcOperation(
   operation: OperationDescriptor,
-  input: Omit<RuntimeOptions, 'path' | 'header' | 'headers'> & {
+  input?: Omit<RuntimeOptions, 'path' | 'header' | 'headers'> & {
     params?: Record<string, unknown>
     headers?: Record<string, unknown>
-  } = {},
+  },
   options: CallOptions = {},
   runtime?: RuntimeConfig,
   validateError?: (error: unknown) => Promise<unknown>,
 ): Promise<unknown> {
-  const { params, headers, ...request } = input
+  const { params, headers, ...request } = input ?? {}
   const call = { ...request, path: params, ...options, header: headers }
   try {
+    if (runtime?.call) return await runtime.call(operation, input, options)
     const transport = call.client ?? runtime?.createClient?.(call) ?? client
     return await transport.request(operation, call)
   } catch (error) {

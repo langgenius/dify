@@ -643,6 +643,12 @@ import { api, query } from './media.openapi';
 const wildcard: Blob = await api.wildcard.get();
 await wildcard.arrayBuffer();
 const textWildcard: string = await api.textWildcard.get();
+const csvFile: Blob = await api.csvFile.get();
+// @ts-expect-error a binary CSV download is a file, not decoded text
+const csvText: string = await api.csvFile.get();
+const csv: Blob | string = await api.csv.get();
+// @ts-expect-error each status keeps its own declaration
+const csvOnlyFile: Blob = await api.csv.get();
 // @ts-expect-error a binary wildcard cannot promise decoded text
 const wrongWildcard: string = await api.wildcard.get();
 const response = await api.binary.get();

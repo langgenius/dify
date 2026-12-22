@@ -22,6 +22,17 @@ export const mediaSpec = {
     '/text-wildcard': {
       get: { responses: { 200: { content: { 'text/*': { schema: { type: 'string' } } } } } },
     },
+    '/csv': {
+      get: {
+        responses: {
+          200: { content: { 'text/csv': { schema: { $ref: '#/components/schemas/Binary' } } } },
+          201: { content: { 'text/csv': { schema: { type: 'string' } } } },
+        },
+      },
+    },
+    '/csv-file': {
+      get: { responses: { '2XX': { content: { 'text/csv': { schema: binary } } } } },
+    },
     '/mixed': post({
       // Deliberately put vendor JSON first: the default must not depend on key order.
       'application/vnd.example+json': json('vendor'),

@@ -2,13 +2,13 @@
 
 Import OpenAPI documents as typed, tree-shakable API calls and TanStack Query helpers using **TypeScript 7.1 Content Mappers**. No generated SDK source or declaration files need to be committed.
 
-**Experimental beta:** the compiler integration targets TypeScript `7.1.0-beta`. The API and compiler protocol may change between prereleases. This package is ESM-only.
+**Beta:** this package's API may still change between releases. The compiler integration uses the Content Mapper protocol of stable TypeScript 7.1. This package is ESM-only.
 
 ## Compatibility
 
 | Environment           | Supported setup                                                        |
 | --------------------- | ---------------------------------------------------------------------- |
-| Compiler              | TypeScript `7.1.0-beta`, with `--runExternalCode`                      |
+| Compiler              | TypeScript 7.1 (`tsc` 7.1.2 or tsrs), with `--runExternalCode`         |
 | Editor                | TypeScript 7 extension, workspace compiler and content mappers enabled |
 | Build/runtime tooling | Node.js 24+                                                            |
 | Vite                  | Official Vite 8.3.8; optional peer dependency                          |
@@ -21,7 +21,7 @@ After the beta is published:
 
 ```sh
 npm install @dify/openapi-content-mapper@beta
-npm install --save-dev typescript@7.1.0-beta vite@8.3.8
+npm install --save-dev typescript@7.1.2 vite@8.3.8
 ```
 
 Before publication, install a locally packed release candidate with `npm install /path/to/dify-openapi-content-mapper-0.1.0-beta.0.tgz`. See [Development and release] for packaging and verification.
@@ -112,7 +112,7 @@ Successful mapper results are cached in the current user's temporary directory u
 
 ### Existing JSON files
 
-The TS 7.1 beta cannot register mappers for built-in `.json` imports, including `.openapi.json`. Store JSON in a file ending in `.openapi`, or symlink an existing JSON file:
+TypeScript 7.1 cannot register mappers for built-in `.json` imports, including `.openapi.json`. Store JSON in a file ending in `.openapi`, or symlink an existing JSON file:
 
 ```sh
 ln -s pets.json pets.openapi
@@ -262,7 +262,7 @@ A client override takes precedence over document configuration. Otherwise the do
 
 Successful calls return decoded response data. Non-2xx responses throw `ApiError` with `response` and decoded `data`; network and cancellation failures propagate. Responses are not runtime-validated and schema defaults are not filled in. JSON binary-formatted fields remain strings; binary response media return Blob objects (File with the response filename when Content-Disposition is present); SSE returns a raw `ReadableStream<Uint8Array>`.
 
-Wildcard response media follow the most specific matching declaration for the response status: `*/*` and `application/*` return Blob, while `text/*` returns text. An explicit `application/json` or `text/event-stream` declaration takes precedence over a wildcard. HTTP errors are decoded from their actual Content-Type.
+Wildcard response media follow the most specific matching declaration for the response status: `*/*` and `application/*` return Blob, while `text/*` returns text. A `text/*` response other than SSE whose schema is `format: binary`, such as a CSV download, also returns Blob. An explicit `application/json` or `text/event-stream` declaration takes precedence over a wildcard. HTTP errors are decoded from their actual Content-Type.
 
 With one request media type, `contentType` can be omitted. With multiple media types, only `application/json` is implicit; other alternatives require an explicit matching `contentType`. Multipart accepts flat objects with scalar, Blob/File or repeated array fields, plus explicit JSON part encodings. Fetch supplies its boundary. Optional request bodies may be omitted entirely.
 
@@ -457,6 +457,10 @@ export default runtime
 
 Both `api` and `query` infer `Context`. The factory runs per call. An optional `onError(error)` hook observes failures; avoid throwing from it if you want the original error to propagate. Restart the development server after adding or removing a sidecar; edits to existing files follow normal HMR.
 
+An application with its own transport can set `call(operation, input, options)`, which replaces the
+built-in client for that document. `createQueryUtils(path, call, defaults)` replaces the query
+helpers of one operation, for example to compose shared mutation callbacks with a caller's.
+
 ### Per-operation query defaults and typed errors
 
 Export defaults from `<document>.queries.ts` under the exact `METHOD /path` name:
@@ -518,11 +522,13 @@ Import `query` directly for `queryOptions`, `mutationOptions`, `queryKey` and na
 export { api as apiClient, query as apiQuery } from './pets.openapi.yaml'
 ```
 
-Static calls retain only used operations. Dynamic indexing, enumeration or passing whole namespaces to opaque functions can retain other operations. The runtime does not bundle response schemas or the YAML parser.
+Every operation is a separate module, so static calls retain only used operations and each page
+chunk contains only its own. Development servers and test runners do not tree-shake; set
+`openapi({ singleModuleInDev: true })` to serve a large document as one module there. Dynamic indexing, enumeration or passing whole namespaces to opaque functions can retain other operations. The runtime does not bundle response schemas or the YAML parser.
 
 ### Comparison with oRPC
 
-This package consumes OpenAPI directly and prunes statically used operations while keeping oRPC-shaped calls and reusing its TanStack Query helpers. It requires the TS 7.1 beta toolchain. Per-operation defaults and error maps are opt-in; arbitrary oRPC Links and interceptors still require an application transport adapter.
+This package consumes OpenAPI directly and prunes statically used operations while keeping oRPC-shaped calls and reusing its TanStack Query helpers. It requires a TypeScript 7.1 toolchain. Per-operation defaults and error maps are opt-in; arbitrary oRPC Links and interceptors still require an application transport adapter.
 
 ## Other runtime adapters
 
@@ -580,8 +586,9 @@ like `@langgenius/dev-proxy`. Web's `prebuild` and `prebuild:cloudflare` hooks a
 the SDK so production builds work after an installation with `--ignore-scripts`,
 including the unchanged Docker build flow.
 
-The Console audit checks every generated procedure against a reviewed per-operation
-type-difference baseline. Standalone fixtures verify bundle pruning, error maps and
+The Console audit (`check:console`) checks every generated procedure against a reviewed
+per-operation type-difference baseline. It does not run in CI, so run it locally after
+contract changes. Standalone fixtures verify bundle pruning, error maps and
 workspace editor support without importing a production mapper client. The broader
 `test:repository` suite also needs the ignored API specifications generated with
 `pnpm --dir packages/contracts gen-api-contract`.
@@ -614,7 +621,7 @@ A maintainer with npm access can publish the same verified artifact after confir
 npm publish /tmp/dify-openapi-content-mapper.tgz --access public --tag beta
 ```
 
-The default tag is `beta`. Publication is manual; merging changes or creating a Dify release does not publish the package. Verify new compiler versions before changing the supported TS 7.1 beta protocol.
+The default tag is `beta`. Publication is manual; merging changes or creating a Dify release does not publish the package. Verify new compiler versions before changing the supported TypeScript version.
 
 ## License
 
