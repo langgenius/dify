@@ -737,6 +737,24 @@ it('has the followers take the graph from the leader after an import', async () 
   expect(manager.canPersistLocalGraph()).toBe(true)
 })
 
+it('does not trust the replaced graph after a reconnect either', async () => {
+  const leader = await createSession({ nodes: [createNode('old')] })
+  const { manager, receive, socket } = await createSession({ role: 'follower' })
+  receive('graph_update', leader.snapshot())
+  manager.requireGraphReload(null)
+  receive('disconnect', 'transport close')
+  socket.id = 'new-session'
+  receive('connect')
+  receive('status', { isLeader: false })
+
+  receive('graph_update', leader.snapshot())
+  expect(manager.canPersistLocalGraph()).toBe(false)
+
+  leader.manager.replaceGraphFromCommittedDraft('app-1', [createNode('imported')], [], 'import-1')
+  receive('graph_update', leader.snapshot())
+  expect(manager.canPersistLocalGraph()).toBe(true)
+})
+
 it('hands the duty to reload to a follower that becomes the leader', async () => {
   const leader = await createSession({ nodes: [createNode('old')] })
   const { manager, receive } = await createSession({ role: 'follower' })

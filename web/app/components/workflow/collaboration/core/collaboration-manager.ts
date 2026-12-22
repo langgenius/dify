@@ -856,6 +856,7 @@ export class CollaborationManager {
     this.currentAppId = null
     this.reactFlowStore = null
     this.getReplacementId = undefined
+    this.outdatedReplacementId = undefined
     this.cursors = {}
     this.onlineUsers = []
     this.nodePanelPresence = {}
@@ -2113,7 +2114,6 @@ export class CollaborationManager {
       this.rebuildCrdtOnNextConnect = true
       this.reconnectedWithFreshDoc = false
       this.awaitingSnapshotImport = false
-      this.outdatedReplacementId = undefined
       this.graphReloadRequired = false
       this.pendingInitialSync = false
       this.emitGraphReadyState()
