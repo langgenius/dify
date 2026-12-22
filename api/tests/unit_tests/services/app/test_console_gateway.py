@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
+from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_storage import storage
@@ -204,6 +205,8 @@ def test_copy_preserves_shared_roster_bindings_and_clones_owned_inline_agents(
                     created_by=actor_id,
                 )
             )
+    # The real listeners need a running application; another test file in the same process may have loaded them.
+    monkeypatch.setattr(app_draft_workflow_was_synced, "receivers", {})
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
     monkeypatch.setattr(SystemFeatureService, "is_webapp_auth_enabled", lambda: False)
     workflow_service = WorkflowService(session_maker=sqlite_session_factory)

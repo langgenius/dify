@@ -217,6 +217,7 @@ export const catalogedRequestErrorCodes = [
   'document_already_finished',
   'draft_workflow_not_exist',
   'draft_workflow_not_sync',
+  'draft_workflow_replaced',
   'education_activate_failed',
   'education_activate_limit',
   'education_verify_failed',

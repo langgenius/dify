@@ -50,6 +50,7 @@
   "code.document_already_finished": "ドキュメントはすでに処理されています。ページを更新するか、ドキュメントの詳細を開いてください。",
   "code.draft_workflow_not_exist": "ワークフローの下書きがまだ初期化されていません。",
   "code.draft_workflow_not_sync": "ワークフローが別の場所で変更されました。ページを更新して再度送信してください。",
+  "code.draft_workflow_replaced": "このワークフローは、インポートまたはバージョンの復元によって置き換えられました。ページを再読み込みして内容を確認し、編集を続けてください。",
   "code.education_activate_failed": "教育割引を有効化できませんでした。",
   "code.education_activate_limit": "有効化の試行回数が多すぎます。しばらくしてから再試行してください。",
   "code.education_verify_failed": "教育ステータスを認証できませんでした。",

@@ -141,7 +141,7 @@ def test_testing_an_agent_is_for_accounts_and_does_not_ask_for_its_api() -> None
 @pytest.mark.parametrize(
     ("operation", "console_views", "console_roles"),
     [
-        (RosterAgentDraftRunApi.post, [completion.AgentChatMessageApi.post], completion._AGENT_EDIT_ROLES),
+        (vars(RosterAgentDraftRunApi)["post"], [completion.AgentChatMessageApi.post], completion._AGENT_EDIT_ROLES),
         (RosterAgentPackageExportApi.get, [console_app.AppExportApi.get], console_app._EDIT_ROLES),
         (RosterAgentPackageCheckApi.post, [console_app.AppExportApi.get], console_app._EDIT_ROLES),
         (

@@ -8,8 +8,10 @@ Limit: a setting the engine does not declare, such as ``model_selector`` or ``pl
 found this way. It is still kept.
 """
 
+import inspect
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 import pytest
@@ -42,10 +44,12 @@ _AGENT_KINDS: Final = ("dify_agent", "external_a2a")
 
 
 def _registered() -> list[_StepType]:
+    """The step types of the product; other test files in the same process register fake ones."""
     classes = [
         (node_type, version, node_class)
         for node_type, versions in get_node_type_classes_mapping().items()
         for version, node_class in versions.items()
+        if "tests" not in Path(inspect.getfile(node_class)).parts
     ]
     agent = BuiltinNodeTypes.AGENT
     agents = [

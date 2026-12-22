@@ -380,6 +380,12 @@ def _bindings_by_node(session: Session, app_id: str | None) -> dict[str, Workflo
     return {row.node_id: row for row in rows}
 
 
+@pytest.fixture(autouse=True)
+def _no_listeners_from_other_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real listeners need a running application; another test file in the same process may have loaded them."""
+    monkeypatch.setattr(app_draft_workflow_was_synced, "receivers", {})
+
+
 @pytest.fixture
 def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
     backend = _MemoryStorage()

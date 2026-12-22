@@ -50,6 +50,7 @@
   "code.document_already_finished": "该文档已处理完成。请刷新页面或打开文档详情。",
   "code.draft_workflow_not_exist": "草稿工作流尚未初始化。",
   "code.draft_workflow_not_sync": "工作流已在其他地方被修改。请刷新页面后重新提交。",
+  "code.draft_workflow_replaced": "此工作流已被导入内容或恢复的版本替换。请重新加载页面以查看并继续编辑。",
   "code.education_activate_failed": "无法激活教育优惠。",
   "code.education_activate_limit": "激活尝试次数过多，请稍后重试。",
   "code.education_verify_failed": "无法验证你的教育身份。",

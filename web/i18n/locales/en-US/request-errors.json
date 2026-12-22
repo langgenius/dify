@@ -50,6 +50,7 @@
   "code.document_already_finished": "The document has already been processed. Refresh the page or open the document details.",
   "code.draft_workflow_not_exist": "The draft workflow has not been initialized yet.",
   "code.draft_workflow_not_sync": "The workflow was changed elsewhere. Refresh the page and submit again.",
+  "code.draft_workflow_replaced": "This workflow was replaced by an import or a restored version. Reload the page to see it and go on editing.",
   "code.education_activate_failed": "The education discount couldn't be activated.",
   "code.education_activate_limit": "Too many activation attempts. Try again later.",
   "code.education_verify_failed": "Your education status couldn't be verified.",

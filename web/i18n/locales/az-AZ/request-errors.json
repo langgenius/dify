@@ -50,6 +50,7 @@
   "code.document_already_finished": "Sənəd artıq emal olunub. Səhifəni yeniləyin və ya sənədin təfərrüatlarını açın.",
   "code.draft_workflow_not_exist": "İş axınının qaralaması hələ başladılmayıb.",
   "code.draft_workflow_not_sync": "İş axını başqa yerdə dəyişdirilib. Səhifəni yeniləyin və yenidən göndərin.",
+  "code.draft_workflow_replaced": "Bu iş axını idxal və ya bərpa edilmiş versiya ilə əvəz olundu. Onu görmək və redaktəyə davam etmək üçün səhifəni yeniləyin.",
   "code.education_activate_failed": "Təhsil endirimini aktivləşdirmək mümkün olmadı.",
   "code.education_activate_limit": "Həddindən artıq çox aktivləşdirmə cəhdi. Bir az sonra yenidən cəhd edin.",
   "code.education_verify_failed": "Təhsil statusunuzu təsdiqləmək mümkün olmadı.",

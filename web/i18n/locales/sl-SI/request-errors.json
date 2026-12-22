@@ -50,6 +50,7 @@
   "code.document_already_finished": "Dokument je že obdelan. Osvežite stran ali odprite podrobnosti dokumenta.",
   "code.draft_workflow_not_exist": "Osnutek poteka dela še ni inicializiran.",
   "code.draft_workflow_not_sync": "Potek dela je bil spremenjen drugje. Osvežite stran in ga znova pošljite.",
+  "code.draft_workflow_replaced": "Ta potek dela je bil zamenjan z uvozom ali obnovljeno različico. Znova naložite stran, da ga vidite in nadaljujete z urejanjem.",
   "code.education_activate_failed": "Izobraževalnega popusta ni bilo mogoče aktivirati.",
   "code.education_activate_limit": "Preveč poskusov aktivacije. Poskusite znova pozneje.",
   "code.education_verify_failed": "Vašega izobraževalnega statusa ni bilo mogoče preveriti.",
