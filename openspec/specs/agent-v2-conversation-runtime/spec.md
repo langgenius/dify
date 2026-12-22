@@ -156,6 +156,27 @@ Agent logs SHALL show each answer's recorded thoughts, tools and direct Agent Ca
 - **THEN** the detail identifies the immediate caller by its available name or a generic delegation label
 - **AND** only an authorized caller location enables navigation to the originating Agent message or workflow call
 
+### Requirement: Name delegated logs from the original task
+
+A delegated conversation SHALL use the first nonblank line of the initial task as its log title, subject to log redaction. Continuations SHALL keep that title. Shortening long titles for display SHALL NOT change the task delivered to the child. Direct runs SHALL keep their existing titles.
+
+#### Scenario: Keep the original task title across follow-ups
+
+- **WHEN** an Agent App or a Workflow delegates a multiline task to a Dify Agent and later continues the same conversation
+- **THEN** the child's log list and detail show the initial task's first line, even when only the follow-up matches a filter
+- **AND** another independent call has its own title
+
+#### Scenario: Display a localized fallback for an empty task
+
+- **WHEN** an admitted reader opens a delegated log without usable task text
+- **THEN** the title uses a localized caller label if the caller is visible and a localized generic label otherwise
+
+#### Scenario: Show the original task on temporary call logs
+
+- **WHEN** a reader views an authorized temporary assignment and its continuations in a Parent's logs
+- **THEN** the supplied task name takes precedence, followed by the initial task's first line and finally the localized temporary Agent label
+- **AND** no independent Agent asset or child conversation is created
+
 ### Requirement: Read Agent Calls from published Chatflow conversations
 
 An authorized application log reader SHALL be able to inspect the direct Agent Calls of one published Chatflow turn using the workflow run recorded on its message. The reader SHALL receive the same node addresses, paginated exchanges, failure details and file states as in Workflow logs. Access to the target Agent's execution SHALL be checked independently.

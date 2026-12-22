@@ -16,11 +16,12 @@ from enums import IconType
 from libs.helper import build_icon_url
 from libs.uuid_utils import normalize_uuid
 from models.agent import Agent, AgentConfigSnapshot, AgentIconType, AgentKind, AgentScope, AgentStatus
-from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
+from models.agent_call import AgentCall, AgentCallContext, AgentCallFile, AgentCallMessage, AgentCallParentRun
 from repositories.file.icon_uploads import owned_icon_file_ids
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
 from services.agent_calls.files import CallFileSlot
 from services.agent_calls.log_privacy import (
+    call_task_title,
     log_reason,
     native_log_text,
     partial_log_output,
@@ -44,7 +45,7 @@ from services.agent_calls.logs import (
     call_status_message,
 )
 
-from .repository import _call, _native_log_rows, _parent
+from .repository import _call, _context_filters, _native_log_rows, _parent
 
 _ACTIVE = (CallStatus.QUEUED.value, CallStatus.DISPATCHING.value, CallStatus.RUNNING.value)
 _EXTERNAL_ACTIONS = {
@@ -184,8 +185,67 @@ def _action(payload: JsonValue) -> CallLogAuthorization | None:
     )
 
 
+def _temporary_titles(session: Session, scope: ParentScope, calls: Iterable[AgentCall]) -> dict[str, str]:
+    """Project first-task lines for an admitted page without reading private inputs.
+
+    New assignments already carry their own safe input. For continuations, load
+    the original assignments in one batch, including those on an earlier turn
+    of the same owner. An absent or mismatched origin yields no title.
+    """
+    unnamed = [call for call in calls if call.target_kind == TargetKind.TEMPORARY and not call.task_name]
+    titles = {call.id: call_task_title(call.log_input) for call in unnamed if call.previous_call_id is None}
+    continued = [call for call in unnamed if call.previous_call_id and call.context_id and call.snapshot_id]
+    if not continued:
+        return titles
+
+    # A temporary assignment's immutable snapshot is its creating Parent run.
+    # The original App turn may have a different root. Workflow continuations
+    # stay on the same run and node, as required by the context owner filters.
+    parent = AgentCallParentRun
+    originals = (
+        select(AgentCall.context_id, AgentCall.target_id, AgentCall.parent_run_id, AgentCall.log_input)
+        .join(AgentCallContext, AgentCallContext.id == AgentCall.context_id)
+        .join(parent, parent.id == AgentCall.parent_run_id)
+        .where(
+            AgentCall.tenant_id == scope.tenant_id,
+            AgentCall.context_id.in_([call.context_id for call in continued]),
+            AgentCall.target_kind == TargetKind.TEMPORARY,
+            AgentCall.context_generation == 1,
+            AgentCall.previous_call_id.is_(None),
+            AgentCall.task_name.is_(None),
+            AgentCallContext.target_kind == AgentCall.target_kind,
+            AgentCallContext.target_id == AgentCall.target_id,
+            AgentCallContext.snapshot_id == AgentCall.snapshot_id,
+            *_context_filters(scope),
+            parent.tenant_id == scope.tenant_id,
+            parent.root_run_id == AgentCall.root_run_id,
+            parent.app_id == scope.app_id,
+            parent.parent_agent_id == scope.parent_agent_id,
+            parent.principal_kind == scope.principal_kind.value,
+            parent.principal_id == scope.principal_id,
+            parent.surface == scope.surface.value,
+            parent.conversation_id == scope.conversation_id,
+            parent.workflow_run_id == scope.workflow_run_id,
+            parent.parent_node_execution_id == scope.parent_node_execution_id,
+        )
+    )
+    by_origin = {
+        (context, target, run): call_task_title(safe_input)
+        for context, target, run, safe_input in session.execute(originals)
+    }
+    for call in continued:
+        key = (call.context_id, call.target_id, call.snapshot_id)
+        if title := by_origin.get(key):
+            titles[call.id] = title
+    return titles
+
+
 def _summary(
-    row: AgentCall, *, authorization: CallLogAuthorization | None = None, last_sequence: int = 0
+    row: AgentCall,
+    *,
+    authorization: CallLogAuthorization | None = None,
+    last_sequence: int = 0,
+    task_title: str | None = None,
 ) -> CallLogSummary:
     """Render current state from authoritative lifecycle facts and preserve prior state in details."""
     lifecycle = CallStatus(row.status)
@@ -213,6 +273,7 @@ def _summary(
         target_kind=target_kind,
         target_id=row.target_id,
         task_name=row.task_name if target_kind == TargetKind.TEMPORARY else None,
+        task_title=task_title or None,
         context_id=row.context_id,
         previous_call_id=row.previous_call_id,
         created_at=created,
@@ -369,6 +430,7 @@ class SQLAlchemyAgentCallLogs:
         limit: int,
         after_call_id: str | None,
         historical: bool,
+        include_task_titles: bool = False,
     ) -> CallLogPage:
         """Page ordered siblings and attempts without reading their children."""
         first = scopes[0]
@@ -404,12 +466,18 @@ class SQLAlchemyAgentCallLogs:
                     )
                 )
             rows = tuple(session.execute(statement.order_by(AgentCall.created_at, AgentCall.id).limit(limit + 1)))
+            page = rows[:limit]
+            titles = _temporary_titles(session, first, (row for row, _ in page)) if include_task_titles else {}
             return CallLogPage(
-                items=[_summary(row, last_sequence=sequence or 0) for row, sequence in rows[:limit]],
+                items=[
+                    _summary(row, last_sequence=sequence or 0, task_title=titles.get(row.id)) for row, sequence in page
+                ],
                 next_call_id=rows[limit - 1][0].id if len(rows) > limit else None,
             )
 
-    def detail(self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int) -> CallLogDetail:
+    def detail(
+        self, scope: ParentScope, call_id: str, *, after_sequence: int, limit: int, include_task_titles: bool
+    ) -> CallLogDetail:
         """Return one authorized exchange with its display metadata, file locators and authorization history."""
         with self._sessions() as session:
             _, call, _ = _call(session, scope, call_id, lock=False)
@@ -438,7 +506,10 @@ class SQLAlchemyAgentCallLogs:
                 if auth_row is not None:
                     authorization = _action(_content(auth_row.log_payload, auth_row.payload))
             last_sequence = session.scalar(select(func.max(AgentCallMessage.sequence)).where(*owned)) or 0
-            summary = _summary(call, authorization=authorization, last_sequence=last_sequence)
+            titles = _temporary_titles(session, scope, (call,)) if include_task_titles else {}
+            summary = _summary(
+                call, authorization=authorization, last_sequence=last_sequence, task_title=titles.get(call.id)
+            )
             target_name, target_icon = _target_displays(session, call.tenant_id, (call,)).get(
                 call.target_id, (None, None)
             )

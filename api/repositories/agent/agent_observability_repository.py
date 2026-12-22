@@ -64,6 +64,7 @@ from services.agent.observability_contracts import (
     normalize_agent_log_export_source,
 )
 from services.agent_calls.contracts import TargetKind
+from services.agent_calls.log_privacy import CALL_CONVERSATION_NAME_LIMIT, call_task_title
 from services.agent_calls.logs import agent_log_outcome
 from services.entities.log_identity import ConsoleLogIdentity
 from services.entities.message_entities import MessageAgentThoughtRecord
@@ -336,6 +337,7 @@ class AgentObservabilityQueries:
         start = (params.page - 1) * params.limit
         end = start + params.limit
         page = rows[start:end]
+        self._complete_delegated_titles(app=app, agent_id=agent_id, rows=page)
         self._attach_end_user_session_ids(tenant_id=app.tenant_id, rows=page)
         return {
             "data": page,
@@ -743,6 +745,43 @@ class AgentObservabilityQueries:
             )
             for row in rows
         ]
+
+    def _complete_delegated_titles(self, *, app: App, agent_id: str, rows: list[dict[str, Any]]) -> None:
+        """Resolve long or legacy titles in one page-scoped read of verified first Calls.
+
+        The conversation column is bounded. A later message may have matched
+        the filters, but its task must never replace the initial title.
+        """
+        pending = {
+            row["conversation_id"]: row
+            for row in rows
+            if row.get("is_sub_agent")
+            and (row["title"] == "Agent Call context" or len(row["title"] or "") == CALL_CONVERSATION_NAME_LIMIT)
+        }
+        if not pending:
+            return
+        for row in pending.values():
+            if row["title"] == "Agent Call context":
+                row["title"] = ""
+        stmt = (
+            select(Conversation.id, AgentCall.log_input)
+            .join(AgentCall, AgentCall.context_id == Conversation.id)
+            .join(Message, (Message.id == AgentCall.id) & (Message.conversation_id == Conversation.id))
+            .where(
+                Conversation.id.in_(pending),
+                Conversation.app_id == app.id,
+                Conversation.is_deleted.is_(False),
+                Message.app_id == app.id,
+                Message.invoke_from.is_(None),
+                AgentCall.tenant_id == app.tenant_id,
+                AgentCall.target_kind == TargetKind.DIFY,
+                AgentCall.target_id == agent_id,
+                AgentCall.previous_call_id.is_(None),
+            )
+        )
+        for conversation_id, log_input in self._session.execute(stmt):
+            if title := call_task_title(log_input):
+                pending[conversation_id]["title"] = title
 
     @staticmethod
     def _incoming_calls(app: App, agent_id: str) -> Select[tuple[str]]:

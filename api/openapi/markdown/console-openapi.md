@@ -27346,6 +27346,7 @@ Handoff fields shared by runtime Thinking and admitted Console Call logs.
 | target_kind | [TargetKind](#targetkind) |  | Yes |
 | target_name | string | Display name of the configured Dify target. | No |
 | task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
 
 #### CallLogFileAvailability
 
@@ -27454,6 +27455,7 @@ Independent lifecycle facts; business replies are only in Input, Output and Mess
 | target_id | string |  | Yes |
 | target_kind | [TargetKind](#targetkind) |  | Yes |
 | task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
 
 #### CallLogSurface
 
@@ -28300,6 +28302,7 @@ The connection requirements changed. Refresh and confirm again.
 | target_kind | [TargetKind](#targetkind) |  | Yes |
 | target_name | string | Display name of the configured Dify target. | No |
 | task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
 | third_party_trace | [AgentCallTraceLink](#agentcalltracelink) |  | No |
 | usage | [AgentCallUsageView](#agentcallusageview) |  | No |
 

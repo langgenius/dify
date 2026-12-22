@@ -206,6 +206,36 @@ def _redact_partial(chunks: dict[int, str]) -> tuple[JsonValue, frozenset[int]]:
     return {"text": protected}, frozenset(hidden)
 
 
+# Conversation.name is varchar(255). Log readers can recover a longer line
+# from the initial Call's redacted log input without changing the schema.
+CALL_CONVERSATION_NAME_LIMIT = 255
+
+
+def call_task_title(value: JsonValue) -> str:
+    """Return only a redacted task line, never arbitrary structured inputs or a caller's identity."""
+    if isinstance(value, dict):
+        value = value.get("task")
+    if not isinstance(value, str):
+        return ""
+    text = value.replace("\x00", "").strip()
+    if not text:
+        return ""
+    if text.startswith(("{", "[")):
+        # A serialized task object must not surface sibling fields in a title.
+        if len(text) > _MAX_TEXT:
+            return ""
+        try:
+            payload = json.loads(text)
+        except (ValueError, RecursionError):
+            pass
+        else:
+            if not isinstance(payload, dict) or not isinstance(payload.get("task"), str):
+                return ""
+            text = payload["task"].replace("\x00", "").strip()
+    safe = _safe_text(text, 0).strip()
+    return safe.splitlines()[0].rstrip().encode("utf-8", errors="replace").decode("utf-8") if safe else ""
+
+
 def temporary_task_name(value: str) -> str | None:
     """Protect a Parent-supplied display label and omit blank names from stored Call history."""
     name = value.replace("\x00", "").strip()

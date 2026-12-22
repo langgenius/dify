@@ -75,7 +75,7 @@ from services.agent_calls.contracts import (
     native_call_idempotency_key,
     output_format_instruction,
 )
-from services.agent_calls.log_privacy import sanitize_log_payload
+from services.agent_calls.log_privacy import CALL_CONVERSATION_NAME_LIMIT, call_task_title, sanitize_log_payload
 from services.agent_calls.native_execution import (
     NativeChildUnavailableError,
     NativeObservationUnavailableError,
@@ -463,7 +463,7 @@ class NativeAgentCallAdapter:
                         id=conversation_id,
                         app_id=app.id,
                         mode=AppMode.AGENT,
-                        name="Agent Call context",
+                        name=call_task_title(attempt.input_data)[:CALL_CONVERSATION_NAME_LIMIT],
                         from_source=source,
                         from_account_id=attempt.scope.principal_id
                         if attempt.scope.principal_kind == PrincipalKind.ACCOUNT

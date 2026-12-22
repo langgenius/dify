@@ -200,6 +200,7 @@ export type CallLogExchange = {
   target_kind: TargetKind
   target_name?: string | null
   task_name?: string | null
+  task_title?: string | null
 }
 
 export type CallLogMessage = {

@@ -2105,6 +2105,7 @@ Handoff fields shared by runtime Thinking and admitted Console Call logs.
 | target_kind | [TargetKind](#targetkind) |  | Yes |
 | target_name | string | Display name of the configured Dify target. | No |
 | task_name | string | Temporary assignment name, limited by the server to 64 Unicode code points. | No |
+| task_title | string | First line of the original temporary task for display when no explicit task name was supplied. | No |
 
 #### CallLogMessage
 

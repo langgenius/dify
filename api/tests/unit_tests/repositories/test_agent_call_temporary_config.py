@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
+from repositories.agent_calls.logs import SQLAlchemyAgentCallLogs
 from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.agent_calls.runtime_registration import AgentCallRuntimeRegistration
 from services.agent_calls.contracts import (
@@ -28,6 +29,7 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
+from services.agent_calls.logs import AgentCallLogs
 
 _NOW = datetime(2026, 12, 4, 12)
 _DEADLINE = _NOW + timedelta(hours=1)
@@ -96,6 +98,7 @@ def test_frozen_capture_replay_and_detached_reads(temporary: _Harness) -> None:
 
 
 @pytest.mark.parametrize("task_name", [None, "Quote comparison"])
+# spec: agent-v2-conversation-runtime/show-the-original-task-on-temporary-call-logs
 def test_new_parent_same_mutable_draft_id_does_not_change_original_temporary_continuation(
     temporary: _Harness, task_name: str | None
 ) -> None:
@@ -163,6 +166,22 @@ def test_new_parent_same_mutable_draft_id_does_not_change_original_temporary_con
         == newer.temporary_configuration
     )
     assert AgentCallRuntimeRegistration(temporary.sessions).get_native_work(fresh.call_id) is not None
+
+    logs = AgentCallLogs(SQLAlchemyAgentCallLogs(temporary.sessions))
+    original = logs.detail(scope, first.call_id)
+    continued = logs.detail(next_scope, following.call_id)
+    assert original.task_name == continued.task_name == task_name
+    assert original.task_title == continued.task_title == ("explicit" if task_name is None else None)
+    assert "task_title" not in logs.detail(next_scope, fresh.call_id).model_dump()
+    assert continued.input == "follow up"
+    with temporary.sessions.begin() as session:
+        # A pinned run outside this conversation or node cannot supply a display label.
+        origin = session.get_one(AgentCallParentRun, scope.parent_run_id)
+        if scope.surface == ParentSurface.AGENT_APP:
+            origin.conversation_id = _id()
+        else:
+            origin.parent_node_execution_id = _id()
+    assert "task_title" not in logs.detail(next_scope, following.call_id).model_dump()
 
 
 @pytest.mark.parametrize(

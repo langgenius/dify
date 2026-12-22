@@ -17,7 +17,7 @@ from dify_agent.protocol import (
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
 from pydantic import JsonValue
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.task_entities import AgentCallStreamResponse
@@ -325,6 +325,63 @@ def _native_logs(logs: _Logs, kind: TargetKind) -> _Logs:
         writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3), config))
         logs = replace(logs, scope=scope, writer=writer)
     return logs
+
+
+# spec: agent-v2-conversation-runtime/show-the-original-task-on-temporary-call-logs
+def test_temporary_titles_use_only_the_original_log_projection_across_pages(logs: _Logs) -> None:
+    """A page of follow-ups retrieves the first sanitized tasks once, independently of live Thinking."""
+    logs = _native_logs(logs, TargetKind.TEMPORARY)
+    target = Target(TargetKind.TEMPORARY, _id())
+    expected = ["Review " + "文" * 320, "Check Bearer [redacted]"]
+    initial = []
+    for task in (expected[0], "Check Bearer secret-value"):
+        request = AdmissionRequest(_id(), target, {"task": f"  {task}\r\nDetails", "other": "private-field"})
+        call_id = logs.start(request=request)
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+        logs.writer.finish_call(
+            logs.scope, call_id, permit.dispatch_token, TerminalResult("done", CallStatus.SUCCEEDED, "OK")
+        )
+        initial.append(call_id)
+    following = [
+        logs.start(request=AdmissionRequest(_id(), target, "follow up", previous_call_id=call_id))
+        for call_id in initial
+    ]
+    first = logs.reader.list_direct(logs.scope, limit=2, historical=False)
+    assert [item.task_title for item in first.items] == expected
+    assert first.next_call_id == initial[-1]
+    with logs.sessions.begin() as session:
+        # Never fall back to the raw, private execution input to construct a title.
+        session.get_one(AgentCall, initial[0]).input_data = "unprojected"
+        bind = session.get_bind()
+    reads: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        if "agent_call_contexts" in statement:
+            reads.append(statement)
+
+    event.listen(bind, "before_cursor_execute", capture)
+    try:
+        page = logs.reader.list_direct(logs.scope, after_call_id=first.next_call_id, historical=False)
+    finally:
+        event.remove(bind, "before_cursor_execute", capture)
+    assert len(reads) == 1
+    assert [item.call_id for item in page.items] == following
+    assert [item.task_title for item in page.items] == expected
+    assert "private-field" not in page.model_dump_json()
+    assert "secret-value" not in page.model_dump_json()
+    assert "task_name" not in page.model_dump_json()
+    for call_id, title in zip(following, expected, strict=True):
+        detail = logs.reader.detail(logs.scope, call_id)
+        assert detail.task_title == title
+        assert detail.input == "follow up"
+    thinking = AgentCallThinking(logs.reader, logs.scope).changes(force=True)
+    assert len(thinking) == 4
+    assert all("task_title" not in change.model_dump() for change in thinking)
+    with logs.sessions.begin() as session:
+        session.get_one(AgentCall, initial[0]).log_input = None
+    assert "task_title" not in logs.reader.detail(logs.scope, following[0]).model_dump()
 
 
 @pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])

@@ -29,6 +29,7 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 from sqlalchemy import func, literal, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -56,7 +57,7 @@ from models.agent import (
     AgentWorkspace,
     AgentWorkspaceBinding,
 )
-from models.agent_call import AgentCallParentRun
+from models.agent_call import AgentCall, AgentCallParentRun
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, CreatorUserRole
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
@@ -83,6 +84,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TerminalResult,
 )
+from services.agent_calls.log_privacy import call_task_title
 from services.agent_calls.native_execution import NativeChildUnavailableError, NativeObservationUnavailableError
 from services.agent_calls.ports import AgentCallPolicy
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
@@ -202,9 +204,11 @@ class _Native:
     allocations: list[CreateExecutionBindingRequest]
     before_allocation: list[Callable[[], None]]
 
-    def attempt(self, *, previous: str | None = None, materials: tuple[str, ...] = ()) -> DispatchInput:
+    def attempt(
+        self, *, previous: str | None = None, materials: tuple[str, ...] = (), task: str = "Explicit task"
+    ) -> DispatchInput:
         receipt = self.calls.admit(
-            self.scope, AdmissionRequest(_id(), self.target, {"task": "Explicit task"}, materials, previous)
+            self.scope, AdmissionRequest(_id(), self.target, {"task": task}, materials, previous)
         )
         permit = self.calls.dispatch(self.scope, receipt.call_id)
         assert permit is not None
@@ -468,6 +472,63 @@ def test_real_sdk_request_uses_own_pinned_resources_explicit_inputs_and_private_
         assert binding.agent_config_version_id == native.snapshot_id
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("  Delivery check\r\nsecond line  ", "Delivery check"),
+        ("\n \n 检查交期\u2028下一行", "检查交期"),
+        ({"task": "检查附件", "customer": "do not show"}, "检查附件"),
+        ('{"task":"检查附件","customer":"do not show"}', "检查附件"),
+        ({"task": "API_KEY=example-secret\nDetails"}, "API_KEY=[redacted]"),
+        ({"task": " \r\n\t"}, ""),
+        ({"private": "no task"}, ""),
+        ({"task": None}, ""),
+        (None, ""),
+        ([], ""),
+    ],
+)
+def test_call_task_title_only_exposes_the_first_safe_task_line(value: JsonValue, expected: str) -> None:
+    assert call_task_title(value) == expected
+
+
+# spec: agent-v2-conversation-runtime/keep-the-original-task-title-across-follow-ups
+@pytest.mark.parametrize("workflow", [False, True])
+def test_delegated_titles_preserve_long_lines_and_ignore_private_inputs(native: _Native, workflow: bool) -> None:
+    if workflow:
+        native = _workflow_parent(native)
+    title = "交付日期 📦" * 60
+    run, attempt = native.start(native.attempt(task=f"{title}\r\nprivate second line"))
+    native.adapter.record_terminal(
+        attempt,
+        RunSucceededEvent(
+            id="1-0", run_id=run, data=RunSucceededEventData(output="ok", session_snapshot=_history("ok"))
+        ),
+    )
+    with native.sessions.begin() as session:
+        stored = session.get_one(Conversation, attempt.permit.context_id)
+        assert stored.name == title[:255]
+        app = session.get_one(App, native.app_id)
+        logs = AgentObservabilityQueries(session)
+        (row,) = logs.list_logs(app=app, agent_id=native.target.id, params=AgentLogQueryParams())["data"]
+        assert row["title"] == title
+        # Older rows can recover a title from the verified terminal's public log input.
+        stored.name = "Agent Call context"
+        call = session.get_one(AgentCall, attempt.permit.call_id)
+        call.log_input = {"task": "Public title\nother input"}
+        session.flush()
+        (legacy,) = logs.list_logs(app=app, agent_id=native.target.id, params=AgentLogQueryParams())["data"]
+        assert legacy["title"] == "Public title"
+        assert stored.name == "Agent Call context"
+
+
+# spec: agent-v2-conversation-runtime/display-a-localized-fallback-for-an-empty-task
+def test_empty_title_leaves_localization_to_the_log_reader(native: _Native) -> None:
+    attempt = native.attempt(task="  \n ")
+    native.adapter.start(attempt)
+    with native.sessions() as session:
+        assert session.get_one(Conversation, attempt.permit.context_id).name == ""
+
+
 def test_native_terminal_is_visible_in_agent_logs_without_expanding_explicit_sources(native: _Native) -> None:
     """Only the delegated terminal in a child conversation qualifies for logs with a missing source."""
     run, attempt = native.start(native.attempt())
@@ -500,6 +561,7 @@ def test_native_terminal_is_visible_in_agent_logs_without_expanding_explicit_sou
                 (row,) = listing["data"]
                 assert row["conversation_id"] == conversation_id
                 assert row["is_sub_agent"] is True
+                assert row["title"] == "Explicit task"
                 assert row["message_count"] == 1
                 (message,) = detail.data
                 assert message["message_id"] == call_id
@@ -529,9 +591,9 @@ def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(nat
         session.flush()
         session.get_one(Agent, native.target.id).active_config_snapshot_id = v8.id
         v8_id = v8.id
-    independent = native.attempt()
+    independent = native.attempt(task="Independent task")
     native.adapter.start(independent)
-    continuation = native.attempt(previous=first.permit.call_id)
+    continuation = native.attempt(previous=first.permit.call_id, task="A different follow-up")
     native.adapter.start(continuation)
     initial_context, fresh_context, continued_context = native.builder.contexts
     assert initial_context.conversation_id == continued_context.conversation_id != fresh_context.conversation_id
@@ -542,6 +604,8 @@ def test_continuation_keeps_v7_history_while_independent_context_uses_new_v8(nat
     assert continued_context.session_snapshot == event.data.session_snapshot
     assert len(native.allocations) == 2
     with native.sessions() as session:
+        assert session.get_one(Conversation, initial_context.conversation_id).name == "Explicit task"
+        assert session.get_one(Conversation, fresh_context.conversation_id).name == "Independent task"
         message = session.get_one(Message, first.permit.call_id)
         assert message.app_id == native.app_id
         assert json.loads(message.answer) == {"answer": "v7"}
