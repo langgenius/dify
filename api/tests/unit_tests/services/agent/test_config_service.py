@@ -317,10 +317,12 @@ def test_update_prompt_persists_only_system_prompt_and_keeps_built_requests(
 def test_builder_raw_prompt_push_preserves_exact_agent_tokens(mutation: str, sqlite_session: Session) -> None:
     first, second = f"[§agent:{END_USER}:First§]", f"[§agent:{TOOL_FILE}:Second§]"
     prompt = f"Before {first} then {second} and {first}, [§agent:§]."
-    original = _soul(
-        prompt={"system_prompt": prompt},
-        call_agents=[{"agent_id": END_USER, "kind": "dify"}, {"agent_id": TOOL_FILE, "kind": "external"}],
-        allow_temporary_agents=True,
+    original = AgentSoulConfig.model_validate(
+        {
+            "prompt": {"system_prompt": prompt},
+            "call_agents": [{"agent_id": END_USER, "kind": "dify"}, {"agent_id": TOOL_FILE, "kind": "external"}],
+            "allow_temporary_agents": True,
+        }
     )
     _persist_target(
         sqlite_session,
