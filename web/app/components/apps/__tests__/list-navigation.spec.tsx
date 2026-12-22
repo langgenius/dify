@@ -24,8 +24,8 @@ const studioItem = {
 function Destinations() {
   return (
     <>
-      <AppDetailTop />
-      <SnippetDetailTop />
+      <AppDetailTop expand onToggle={vi.fn()} />
+      <SnippetDetailTop expand onToggle={vi.fn()} />
       <MainNavLink item={studioItem} pathname="/" />
     </>
   )

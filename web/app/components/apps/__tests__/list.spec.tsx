@@ -175,7 +175,7 @@ async function setup(
     queryClient,
     onCreateLearnDify,
     onTryLearnDify,
-    showDetail: () => navigate('/app/app-2/workflow', <AppDetailTop />),
+    showDetail: () => navigate('/app/app-2/workflow', <AppDetailTop expand onToggle={vi.fn()} />),
     showList: (href: string) => navigate(href, list),
   }
 }
