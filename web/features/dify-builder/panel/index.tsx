@@ -136,7 +136,7 @@ const DifyBuilderPanelContent = ({ minimumEditorWidth }: DifyBuilderPanelProps) 
 
         <div
           ref={scrollRef}
-          className="relative min-h-0 grow overflow-y-auto"
+          className="relative isolate min-h-0 grow overflow-y-auto"
           onScroll={handleScroll}
         >
           {hasSession ? (

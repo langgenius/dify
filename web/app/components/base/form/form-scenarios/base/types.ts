@@ -26,11 +26,6 @@ export type NumberConfiguration = {
 
 export type SelectConfiguration = {
   options: Option[] // Options for select field
-  popupProps?: {
-    className?: string
-    itemClassName?: string
-    title?: string
-  }
 }
 
 type FileConfiguration = {
