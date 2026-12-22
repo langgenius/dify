@@ -7736,8 +7736,8 @@ packages:
     resolution: {integrity: sha512-4cy8M95ioIGolCoMmm2cMntGR1lPLEbOMzOKu8bzjuJP6JpzEMQcDHmh7hHLYGgob+nKe1YHFMaG4V59HQa89g==}
     engines: {node: '>=0.10.0'}
 
-  papaparse@5.5.4:
-    resolution: {integrity: sha512-SwzWD9gl/ElwYLCI0nUja1mFJzjq2D8ziShfNBa7zCHzkOozeOGDwHWQ+tvCzEZcewecWZ5U7kUopDnG+DFYEQ==}
+  papaparse@5.7.2:
+    resolution: {integrity: sha512-yRPSoKeuvndaxIyK7YYBQ0ZA9OvF7DkDIH4PYB5Ro7lUi3nB8hQhqELHlJ1DwyrTa25jORyhyiG0OsN1RbBdhA==}
 
   parse-entities@4.0.2:
     resolution: {integrity: sha512-GG2AQYWoLgL877gQIKeRPGO1xF9+eG1ujIb5soS5gPvLQ1y2o8FL90w2QWNdf9I361Mpp7726c+lj3U0qK1uGw==}
@@ -15187,7 +15187,7 @@ snapshots:
     dependencies:
       repeat-string: 1.6.1
 
-  papaparse@5.5.4: {}
+  papaparse@5.7.2: {}
 
   parse-entities@4.0.2:
     dependencies:
@@ -15373,7 +15373,7 @@ snapshots:
   react-papaparse@4.4.0:
     dependencies:
       '@types/papaparse': 5.5.2
-      papaparse: 5.5.4
+      papaparse: 5.7.2
 
   react-pdf-highlighter@8.0.0-rc.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
