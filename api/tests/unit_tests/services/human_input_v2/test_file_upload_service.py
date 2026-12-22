@@ -22,6 +22,7 @@ from core.human_input_v2.resolved_form import FileInput, ResolvedForm, UserActio
 from core.human_input_v2.shared.values import AccountId, NormalizedEmail, RecipientId, TenantId
 from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.enums import FileTransferMethod, FileType
@@ -391,10 +392,13 @@ def test_passport_upload_controller_checks_app_end_user_ownership(
         passport_controller.WebAppHumanInputV2UploadTokenApi().post(app_model, end_user, approval.token)
 
 
-def test_passport_upload_route_requires_a_passport(approval: Approval) -> None:
+def test_passport_upload_route_requires_a_passport(
+    approval: Approval, application_service_graph: ApplicationServices
+) -> None:
     from controllers.web import human_input_v2 as passport_controller
 
     app = Flask(__name__)
+    app.extensions["application_services"] = application_service_graph
     ExternalApi(app).add_namespace(passport_controller.web_ns)
     response = app.test_client().post(f"/form/human-input/v2/{approval.token}/upload-token")
     assert response.status_code == 401
