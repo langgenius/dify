@@ -426,6 +426,9 @@ class PackageStorageWriter(Protocol):
     def delete(self, filename: str) -> None: ...
 
 
+class PackageStorageBackend(PackageStorageReader, PackageStorageWriter, Protocol): ...
+
+
 class _StoredFiles:
     """The files one batch has stored and not yet handed to the resource store.
 
@@ -524,7 +527,7 @@ class AgentPackageResourceImporter:
         try:
             ComposerConfigValidator.validate_importable_agent_soul(agent_package.soul)
         except (InvalidComposerConfigError, PlaintextSecretNotAllowedError) as exc:
-            raise InvalidRosterAgentPackageError("Agent package Soul is invalid") from exc
+            raise InvalidRosterAgentPackageError(f"Agent package Soul is invalid: {exc.description}") from exc
 
     @classmethod
     def _validate_supported_resources(cls, resources: AgentPackageResources, *, soul: AgentSoulConfig) -> None:

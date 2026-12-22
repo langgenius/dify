@@ -48,8 +48,7 @@ from services.app.console_service import (
     InvalidAppAccessModesError,
 )
 from services.app.import_service import AppDefinitionImports
-from services.app.package_folder import APP_FILE
-from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_issues import FolderIssue
 from services.app.package_folder_service import PackageSave
 from services.app.response_gateway import AppResponseGateway
 from services.app_dsl_service import AppDslService, initialize_imported_app_creator_access
@@ -69,13 +68,10 @@ from services.entities.app_entities import (
     ImportedAppPackage,
 )
 from services.entities.dsl_entities import (
-    DRAFT_FOLLOW_UP_FAILED,
-    OLDER_DSL_VERSION_WARNING_CODE,
     AppImportPackage,
     AppImportParams,
     CheckDependenciesResult,
     DraftGuardedImportParams,
-    DslImportWarning,
     Import,
     ImportStatus,
     PackagedWorkflowTool,
@@ -100,18 +96,6 @@ _NODE_X_STEP: Final = 300
 _DISCARDED_IMPORT_STATUSES: Final = frozenset({ImportStatus.FAILED})
 # A copy that waits for version confirmation keeps nothing.
 _DISCARDED_COPY_STATUSES: Final = frozenset({ImportStatus.FAILED, ImportStatus.PENDING})
-# Every other import warning names something of the app a person must connect.
-_FOLDER_CODE_OF_WARNING: Final = {
-    DRAFT_FOLLOW_UP_FAILED: FolderIssueCode.SAVE_UNFINISHED,
-    OLDER_DSL_VERSION_WARNING_CODE: FolderIssueCode.OLDER_VERSION,
-}
-
-
-def _folder_issue(warning: DslImportWarning) -> FolderIssue:
-    """Postcondition: ``warning`` as a folder issue about ``app.yaml``, or about no file for an unfinished step."""
-    code = _FOLDER_CODE_OF_WARNING.get(warning.code, FolderIssueCode.NEEDS_CONNECTING)
-    path = None if code is FolderIssueCode.SAVE_UNFINISHED else APP_FILE
-    return FolderIssue(code, warning.message, path)
 
 
 def _editor_node(node_id: str, column: int, data: dict[str, Any]) -> dict[str, Any]:
@@ -573,7 +557,7 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
                 session.commit()
         return PackageSave(
             error=result.error if result.status in _DISCARDED_IMPORT_STATUSES else None,
-            warnings=tuple(_folder_issue(warning) for warning in result.warnings),
+            warnings=tuple(FolderIssue.of_warning(warning) for warning in result.warnings),
         )
 
     @staticmethod

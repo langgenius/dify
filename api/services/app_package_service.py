@@ -192,6 +192,13 @@ class PackageValidation:
 
 
 @dataclass(frozen=True)
+class AgentPackageValidation(PackageValidation):
+    """``agent`` is the validated Agent, absent when ``error`` says why the package is refused."""
+
+    agent: AgentPackage | None
+
+
+@dataclass(frozen=True)
 class _WorkflowToolExport:
     definition: dict[str, Any]
     package: RosterAgentPackageExport
@@ -220,6 +227,20 @@ class AppPackageService(RosterAgentPackageReader):
                 return PackageValidation(error=None, invalid_skills=dict(prepared.invalid_skills))
         except (InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError) as error:
             return PackageValidation(error=str(error.description), invalid_skills={})
+
+    def validate_agent_package(self, package: bytes) -> AgentPackageValidation:
+        """Run the reader's checks and the pre-write import checks on a standalone Agent's package; writes nothing.
+
+        Never raises for an invalid package; the result carries the reason.
+        """
+        try:
+            with self.read(io.BytesIO(package)) as prepared:
+                [app] = prepared.apps.values()
+                agent = app.package
+                _package_resource_importer(None).validate(resources=prepared.manifest, agent_package=agent)
+                return AgentPackageValidation(None, dict(prepared.invalid_skills), agent)
+        except (InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError) as error:
+            return AgentPackageValidation(str(error.description), {}, None)
 
     def read_workflow_tool(self, package: PreparedPackageArchive, tool: PackagedWorkflowTool) -> PreparedAppPackage:
         """Validate the nested archive of a workflow called through a packaged Workflow Tool."""

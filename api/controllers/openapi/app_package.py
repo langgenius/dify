@@ -3,43 +3,23 @@
 from __future__ import annotations
 
 from http import HTTPStatus
-from io import BytesIO
 from typing import Final
 
-from flask import send_file
 from flask_restx import Resource
-from werkzeug.exceptions import NotFound
 
-from configs import dify_config
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.common.errors import ForbiddenError
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
-from controllers.openapi._archive import FolderUpload
+from controllers.openapi._app_folder import APP_FOLDER, app_folder_errors, send_folder
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
-from controllers.openapi._errors import (
-    AppFolderInvalid,
-    AppFolderNotExportable,
-    AppFolderTooLarge,
-    DraftChanged,
-    DraftNotFound,
-    ErrorDetail,
-    OpenApiErrorCode,
-)
 from controllers.openapi._models import AppFolderPayload, AppPackageCheckResponse, AppPackageImportResponse
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
 from controllers.openapi.plugins import missing_plugin_hints
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
-from services.app.console_service import ConsoleAppNotFoundError
-from services.app.package_folder_service import FolderNotExportableError
-from services.errors.app import DraftChangedError, WorkflowNotFoundError
-from services.errors.base import NoPermissionError
 from services.workflow.graph_check import GRAPH_MODES
-
-_FOLDER_MEDIA_TYPE: Final = "application/zip"
 
 _READ_GUARDS: Final = account_app_guards(
     RBACPermission.APP_IMPORT_EXPORT_DSL, scope=Scope.APPS_READ, roles=EDITOR_ROLES, modes=GRAPH_MODES
@@ -47,15 +27,6 @@ _READ_GUARDS: Final = account_app_guards(
 
 _WRITE_GUARDS: Final = account_app_guards(
     RBACPermission.APP_IMPORT_EXPORT_DSL, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES, modes=GRAPH_MODES
-)
-
-_FOLDER: Final = FolderUpload(
-    payload=AppFolderPayload,
-    noun="app folder",
-    max_entries=lambda: dify_config.AGENT_PACKAGE_MAX_ENTRIES,
-    max_bytes=lambda: dify_config.AGENT_PACKAGE_MAX_BYTES,
-    invalid=AppFolderInvalid,
-    too_large=AppFolderTooLarge,
 )
 
 
@@ -78,27 +49,8 @@ class AppPackageExportApi(Resource):
         returns=(HTTPStatus.OK, BinaryFileResponse, "The folder as a zip"),
     )
     def get(self, ctx: RequestContext, app_id: str):
-        try:
-            exported = application_services().apps.package_folders.export_folder(ctx, app_id)
-        except ConsoleAppNotFoundError as error:
-            raise NotFound(str(error)) from error
-        except WorkflowNotFoundError as error:
-            raise DraftNotFound() from error
-        except FolderNotExportableError as error:
-            raise AppFolderNotExportable(
-                details=[
-                    ErrorDetail(
-                        type=OpenApiErrorCode.APP_FOLDER_NOT_EXPORTABLE, loc=[problem.path], msg=problem.message
-                    )
-                    for problem in error.problems
-                ]
-            ) from error
-        return send_file(
-            BytesIO(exported.content),
-            mimetype=_FOLDER_MEDIA_TYPE,
-            as_attachment=True,
-            download_name=exported.filename,
-        )
+        with app_folder_errors():
+            return send_folder(application_services().apps.package_folders.export_folder(ctx, app_id))
 
 
 @openapi_ns.route("/apps/<string:app_id>/package:check")
@@ -118,18 +70,14 @@ class AppPackageCheckApi(Resource):
         effect=Effect.READ,
         summary="Check an edited app folder without saving: every problem, and what saving would change",
         examples=(Example(title="Check an edited folder", input={"app_id": "<app_id>", "files": "./app"}),),
-        requirements=(*_READ_GUARDS, _FOLDER.cap()),
+        requirements=(*_READ_GUARDS, APP_FOLDER.cap()),
         body=AppFolderPayload,
         returns=(HTTPStatus.OK, AppPackageCheckResponse, "Check result"),
     )
     def post(self, ctx: RequestContext, app_id: str, *, body: AppFolderPayload):
-        folder = _FOLDER.files(body.files)
-        try:
+        folder = APP_FOLDER.files(body.files)
+        with app_folder_errors():
             result = application_services().apps.package_folders.check_folder(ctx, app_id, folder)
-        except ConsoleAppNotFoundError as error:
-            raise NotFound(str(error)) from error
-        except WorkflowNotFoundError as error:
-            raise DraftNotFound() from error
         hints = missing_plugin_hints(ctx.active_workspace_id, result.missing_plugins)
         return AppPackageCheckResponse.of(result, hints=hints), HTTPStatus.OK
 
@@ -151,21 +99,13 @@ class AppPackageImportApi(Resource):
         kind=Kind.OBJECT,
         summary="Save an edited app folder over the draft, keeping accounts, secrets and each Agent's history",
         examples=(Example(title="Save an edited folder", input={"app_id": "<app_id>", "files": "./app"}),),
-        requirements=(*_WRITE_GUARDS, _FOLDER.cap()),
+        requirements=(*_WRITE_GUARDS, APP_FOLDER.cap()),
         body=AppFolderPayload,
         returns=(HTTPStatus.OK, AppPackageImportResponse, "The check, and whether the folder was saved"),
     )
     def post(self, ctx: RequestContext, app_id: str, *, body: AppFolderPayload):
-        folder = _FOLDER.files(body.files)
-        try:
+        folder = APP_FOLDER.files(body.files)
+        with app_folder_errors():
             result = application_services().apps.package_folders.import_folder(ctx, app_id, folder)
-        except ConsoleAppNotFoundError as error:
-            raise NotFound(str(error)) from error
-        except WorkflowNotFoundError as error:
-            raise DraftNotFound() from error
-        except NoPermissionError as error:
-            raise ForbiddenError(str(error)) from error
-        except DraftChangedError as error:
-            raise DraftChanged() from error
         hints = missing_plugin_hints(ctx.active_workspace_id, result.check.missing_plugins)
         return AppPackageImportResponse.of_import(result, hints=hints), HTTPStatus.OK

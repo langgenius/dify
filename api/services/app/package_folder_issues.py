@@ -6,11 +6,17 @@ read, or a graph the console refuses to save, stops a save; publishing stays str
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final
 
 from services.app.package_folder import APP_FILE, FolderProblem
+from services.entities.dsl_entities import (
+    DRAFT_FOLLOW_UP_FAILED,
+    OLDER_DSL_VERSION_WARNING_CODE,
+    DslImportWarning,
+)
 from services.workflow.draft_structure import DraftStructureIssue
 from services.workflow.graph_check import GraphIssue, IssueCode, IssueSeverity
 
@@ -36,6 +42,12 @@ class FolderIssueCode(StrEnum):
     PLUGINS_UNKNOWN = ("plugins_unknown", IssueSeverity.WARNING, False)
     ACCOUNT_IGNORED = ("account_ignored", IssueSeverity.WARNING, False)
     ACCOUNT_LOST = ("account_lost", IssueSeverity.WARNING, False)
+    KNOWLEDGE_REFUSED = ("knowledge_refused", IssueSeverity.ERROR, True)
+    NAME_TAKEN = ("name_taken", IssueSeverity.ERROR, True)
+    NOT_PUBLISHABLE = ("not_publishable", IssueSeverity.ERROR, False)
+    MENTION_MISSING = ("mention_missing", IssueSeverity.WARNING, False)
+    CHANGES_AT_ONCE = ("changes_at_once", IssueSeverity.WARNING, False)
+    BUILD_COPY = ("build_copy", IssueSeverity.WARNING, False)
     NEEDS_CONNECTING = ("needs_connecting", IssueSeverity.WARNING, False)
     SETTINGS_KEPT = ("settings_kept", IssueSeverity.WARNING, False)
     TOOL_DEFAULTS_UNKNOWN = ("tool_defaults_unknown", IssueSeverity.WARNING, False)
@@ -52,6 +64,12 @@ class FolderIssueCode(StrEnum):
 
 # The console saves a draft with any other graph problem and refuses it at publish.
 _GRAPH_CODES_STOPPING_A_SAVE: Final = frozenset({IssueCode.GRAPH_INVALID, IssueCode.MODE_INCOMPATIBLE})
+
+# Every other import warning names something of the app a person must connect.
+_CODE_OF_WARNING: Final = {
+    DRAFT_FOLLOW_UP_FAILED: FolderIssueCode.SAVE_UNFINISHED,
+    OLDER_DSL_VERSION_WARNING_CODE: FolderIssueCode.OLDER_VERSION,
+}
 
 
 @dataclass(frozen=True)
@@ -84,5 +102,23 @@ class FolderIssue:
         return cls(FolderIssueCode.DRAFT_REFUSED, issue.message, APP_FILE, issue.node_id, loc)
 
     @classmethod
+    def of_warning(cls, warning: DslImportWarning) -> FolderIssue:
+        """What a save warns about, in ``app.yaml``, or in no file for a step after the save that failed."""
+        code = _CODE_OF_WARNING.get(warning.code, FolderIssueCode.NEEDS_CONNECTING)
+        return cls(code, warning.message, None if code is FolderIssueCode.SAVE_UNFINISHED else APP_FILE)
+
+    @classmethod
     def of_problem(cls, problem: FolderProblem) -> FolderIssue:
         return cls(code=FolderIssueCode.FOLDER_INVALID, message=problem.message, path=problem.path)
+
+
+def package_issues(
+    error: str | None, invalid_skills: Mapping[str, str], sources: Mapping[str, str]
+) -> list[FolderIssue]:
+    """What an import refuses about a packed folder. ``sources`` names the folder path of each packed skill."""
+    whole = [] if error is None else [FolderIssue(FolderIssueCode.PACKAGE_INVALID, error, None)]
+    skills = [
+        FolderIssue(FolderIssueCode.SKILL_INVALID, f"The skill is invalid: {reason}", sources[resource])
+        for resource, reason in invalid_skills.items()
+    ]
+    return [*whole, *skills]

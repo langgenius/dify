@@ -1079,6 +1079,24 @@ ROUTES: tuple[Route, ...] = (
         "/apps/{app_id}/package:import",
         frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
     ),
+    Route(
+        "roster_agent_package.export",
+        "GET",
+        "/apps/{app_id}/agent/package",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agent_package.check",
+        "POST",
+        "/apps/{app_id}/agent/package:check",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
+    Route(
+        "roster_agent_package.import",
+        "POST",
+        "/apps/{app_id}/agent/package:import",
+        frozenset({Trait.ACCOUNT_PRIMARY, Trait.APP_SCOPED}),
+    ),
     Route("app_run.workflow", "POST", "/apps/{app_id}/workflow:run", _RUN_TRAITS),
     Route("app_run.chat", "POST", "/apps/{app_id}/chat:run", _RUN_TRAITS),
     Route("app_run.advanced_chat", "POST", "/apps/{app_id}/advanced-chat:run", _RUN_TRAITS),
@@ -2121,6 +2139,23 @@ _REQ_AGENT_TEST = (
     CheckRBACPermission(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentBehindApp())),
     CheckWorkspaceRole(_EDITOR_UP),
 )
+_REQ_AGENT_PACKAGE_READ = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.APPS_READ),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_IMPORT_EXPORT_DSL, AgentBehindApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
+_REQ_AGENT_PACKAGE_WRITE = (
+    CheckSubject(allowed=_ACCOUNT),
+    CheckWorkspaceMember(),
+    CheckRosterAgent(),
+    CheckScope(Scope.WORKSPACE_WRITE),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_IMPORT_EXPORT_DSL, AgentBehindApp())),
+    CheckRBACPermission(RBACCheck(RBACPermission.AGENT_EDIT, AgentBehindApp())),
+    CheckWorkspaceRole(_EDITOR_UP),
+)
 _RESOURCE_JOB = (
     CheckSubject(allowed=(*_ACCOUNT_OR_EXTERNAL, ResourceAccessSubject)),
     CheckJobAppApi(test_agent=_REQ_AGENT_TEST),
@@ -2298,6 +2333,15 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     "app_package.export": _REQ_PACKAGE_READ,
     "app_package.check": (*_REQ_PACKAGE_READ, CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0)),
     "app_package.import": (*_REQ_PACKAGE_WRITE, CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0)),
+    "roster_agent_package.export": _REQ_AGENT_PACKAGE_READ,
+    "roster_agent_package.check": (
+        *_REQ_AGENT_PACKAGE_READ,
+        CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0),
+    ),
+    "roster_agent_package.import": (
+        *_REQ_AGENT_PACKAGE_WRITE,
+        CapRequestBody(max_bytes=lambda: 0, max_parts=lambda: 0),
+    ),
     "app_run.workflow": _RESOURCE_RUN,
     "app_run.chat": _RESOURCE_RUN,
     "app_run.advanced_chat": _RESOURCE_RUN,
@@ -2949,6 +2993,9 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/apps/{app_id}/package"): frozenset({"200", "default"}),
     ("post", "/apps/{app_id}/package:check"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/package:import"): frozenset({"200", "422", "default"}),
+    ("get", "/apps/{app_id}/agent/package"): frozenset({"200", "default"}),
+    ("post", "/apps/{app_id}/agent/package:check"): frozenset({"200", "422", "default"}),
+    ("post", "/apps/{app_id}/agent/package:import"): frozenset({"200", "422", "default"}),
     ("post", "/apps/{app_id}/files"): frozenset({"201", "400", "401", "413", "415", "422", "default"}),
     ("get", "/apps/{app_id}/human-input-forms/{form_token}"): frozenset({"200", "409", "410", "default"}),
     ("post", "/apps/{app_id}/human-input-forms/{form_token}:submit"): frozenset(
@@ -3268,6 +3315,9 @@ class TestAuthMatrixCases:
             "app_package.export",
             "app_package.check",
             "app_package.import",
+            "roster_agent_package.export",
+            "roster_agent_package.check",
+            "roster_agent_package.import",
             "app_create.workflow",
             "app_create.advanced_chat",
             "apps.delete",

@@ -2921,6 +2921,77 @@ export type PostAppsByAppIdAdvancedChatRunResponses = {
 export type PostAppsByAppIdAdvancedChatRunResponse =
   PostAppsByAppIdAdvancedChatRunResponses[keyof PostAppsByAppIdAdvancedChatRunResponses]
 
+export type GetAppsByAppIdAgentPackageData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/package'
+}
+
+export type GetAppsByAppIdAgentPackageErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentPackageError =
+  GetAppsByAppIdAgentPackageErrors[keyof GetAppsByAppIdAgentPackageErrors]
+
+export type GetAppsByAppIdAgentPackageResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdAgentPackageResponse =
+  GetAppsByAppIdAgentPackageResponses[keyof GetAppsByAppIdAgentPackageResponses]
+
+export type PostAppsByAppIdAgentPackageCheckData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/package:check'
+}
+
+export type PostAppsByAppIdAgentPackageCheckErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentPackageCheckError =
+  PostAppsByAppIdAgentPackageCheckErrors[keyof PostAppsByAppIdAgentPackageCheckErrors]
+
+export type PostAppsByAppIdAgentPackageCheckResponses = {
+  200: AppPackageCheckResponse
+}
+
+export type PostAppsByAppIdAgentPackageCheckResponse =
+  PostAppsByAppIdAgentPackageCheckResponses[keyof PostAppsByAppIdAgentPackageCheckResponses]
+
+export type PostAppsByAppIdAgentPackageImportData = {
+  body: AppFolderPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/package:import'
+}
+
+export type PostAppsByAppIdAgentPackageImportErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentPackageImportError =
+  PostAppsByAppIdAgentPackageImportErrors[keyof PostAppsByAppIdAgentPackageImportErrors]
+
+export type PostAppsByAppIdAgentPackageImportResponses = {
+  200: AppPackageImportResponse
+}
+
+export type PostAppsByAppIdAgentPackageImportResponse =
+  PostAppsByAppIdAgentPackageImportResponses[keyof PostAppsByAppIdAgentPackageImportResponses]
+
 export type PostAppsByAppIdAgentRunData = {
   body: ChatRunPayload
   path: {

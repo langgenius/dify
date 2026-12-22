@@ -1,6 +1,8 @@
 """Standalone Agent Composer operations and published preview projection."""
 
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Protocol
 
 from machinery.context import RequestContext
@@ -14,7 +16,7 @@ from services.agent.app_composer_store import (
 )
 from services.agent.composer_candidates import soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
-from services.agent.dsl_entities import make_portable_agent_soul
+from services.agent.dsl_entities import AgentPackage, make_portable_agent_soul
 from services.agent.errors import InvalidComposerConfigError
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
@@ -40,6 +42,19 @@ class ComposerWorkspaceTools(Protocol):
 class AgentComposerSaveResult:
     state: AgentComposerState
     validation: dict[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class DraftProblems:
+    """``publishing`` says why publishing would be refused, ``mentions`` which prompt mentions name nothing."""
+
+    publishing: list[str]
+    mentions: list[str]
+
+
+def _require_model(soul: AgentSoulConfig) -> None:
+    if not agent_soul_has_model(soul):
+        raise AgentPublicationModelMissingError("The Agent has no model.")
 
 
 class AgentAppComposer:
@@ -115,9 +130,8 @@ class AgentAppComposer:
                 version_note=version_note,
             )
         )
-        if not agent_soul_has_model(soul):
-            raise AgentPublicationModelMissingError
-        self._validate_datasets(tenant_id, soul)
+        for rule in self._publication_rules(tenant_id, soul):
+            rule()
         if source.knowledge_app_id is None and soul.knowledge.spaces:
             raise InvalidComposerConfigError(
                 "knowledge_fs_app_required: Agent Knowledge Base access requires an app-backed Agent"
@@ -130,6 +144,42 @@ class AgentAppComposer:
             source=source,
             version_note=version_note,
         )
+
+    def _publication_rules(self, tenant_id: str, soul: AgentSoulConfig) -> tuple[Callable[[], None], ...]:
+        """What publishing needs beyond the configuration rules. Each raises its own error."""
+        return partial(_require_model, soul), partial(self._validate_datasets, tenant_id, soul)
+
+    def authorize_knowledge(self, context: RequestContext, agent: AgentPackage) -> None:
+        """Raise InvalidComposerConfigError unless the caller may use every knowledge space the Agent asks for."""
+        self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=agent.soul)
+
+    def draft_problems(
+        self, context: RequestContext, agent: AgentPackage, *, shared_skills: Collection[str]
+    ) -> DraftProblems:
+        """What a draft that is safe to save still lacks. A forecast: publishing checks again. Writes nothing."""
+        soul = agent.soul
+        payload = ComposerSavePayload(
+            variant=ComposerVariant.AGENT_APP,
+            agent_soul=soul,
+            save_strategy=ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+        )
+        publishing = ComposerConfigValidator.publish_problems(payload)
+        for rule in self._publication_rules(context.active_workspace_id, soul):
+            try:
+                rule()
+            except AgentPublicationModelMissingError as error:
+                publishing.append(str(error))
+            except InvalidComposerConfigError as error:
+                publishing.append(error.description or "")
+        findings = ComposerConfigValidator.collect_soft_findings(payload, shared_skills=shared_skills)
+        mentions = [
+            *(str(warning["message"]) for warning in findings["warnings"]),
+            *(
+                f"knowledge mention (id={item['id']}) does not match any configured item."
+                for item in findings["knowledge_retrieval_placeholder"]
+            ),
+        ]
+        return DraftProblems(publishing=publishing, mentions=mentions)
 
     def candidates(self, context: RequestContext, agent_id: str) -> ComposerCandidatesResponse:
         """Combine detached dataset and Soul data with workspace tools outside the read session."""

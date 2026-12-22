@@ -7,8 +7,9 @@ import logging
 import re
 import tempfile
 import zipfile
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from typing import BinaryIO, cast
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -49,6 +50,7 @@ from services.agent.package_store import (
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     RosterAgentPackageImportStore,
+    RosterAgentPackageSource,
     RosterAgentPackageStore,
 )
 from services.agent.roster_package_entities import (
@@ -72,6 +74,17 @@ from services.recommended_app_package_service import RecommendedAgentPackageSour
 logger = logging.getLogger(__name__)
 
 
+@contextmanager
+def source_errors() -> Generator[None]:
+    """Report a missing export source or version with its public error."""
+    try:
+        yield
+    except AgentPackageSourceMissingError as exc:
+        raise AgentNotFoundError() from exc
+    except AgentPackageVersionMissingError as exc:
+        raise AgentVersionNotFoundError() from exc
+
+
 class RosterAgentPackageExporter:
     """Build portable Agent exports from detached, tenant-scoped source records."""
 
@@ -93,18 +106,24 @@ class RosterAgentPackageExporter:
         app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
         return self._build_archive(app=app, resources=resources)
 
+    def export_for_editing(self, *, tenant_id: str, app_id: str) -> RosterAgentPackageExport:
+        """The draft of the standalone Agent behind an App, with the ``kept_token`` of the state it was read from.
+
+        It goes back into the same workspace, so it needs no plugin list and asks no daemon for one.
+        """
+        with source_errors():
+            editing = self._store.load_editing_source(tenant_id=tenant_id, app_id=app_id)
+        app, resources = self._collect_source(editing.source)
+        return replace(self._build_archive(app=app, resources=resources), kept_token=editing.token)
+
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
         """Serialize the requested visible version as YAML with omitted asset references.
 
         The store closes its read session before plugin dependency discovery.
         Missing sources and versions retain their public error contracts.
         """
-        try:
+        with source_errors():
             source = self._store.load_yaml_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
-        except AgentPackageSourceMissingError as exc:
-            raise AgentNotFoundError() from exc
-        except AgentPackageVersionMissingError as exc:
-            raise AgentVersionNotFoundError() from exc
 
         app = make_agent_yaml_dsl(
             source.app_data,
@@ -125,13 +144,14 @@ class RosterAgentPackageExporter:
         An absent version selects the shared draft, with an active snapshot
         fallback. All storage and plugin operations run after the store's read.
         """
-        try:
+        with source_errors():
             source = self._store.load_package_source(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
-        except AgentPackageSourceMissingError as exc:
-            raise AgentNotFoundError() from exc
-        except AgentPackageVersionMissingError as exc:
-            raise AgentVersionNotFoundError() from exc
+        app, resources = self._collect_source(source)
+        app.dependencies = self._dependency_provider(tenant_id, extract_agent_soul_dependencies(app.package.soul))
+        return app, resources
 
+    def _collect_source(self, source: RosterAgentPackageSource) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
+        """The package document of a detached source, without its plugin list, and the resources it refers to."""
         resources = AgentPackageResourceExporter(storage_backend=self._storage)
         package_ref = "agent_1"
         package = resources.collect_package(source=source.agent, package_ref=package_ref)
@@ -144,10 +164,7 @@ class RosterAgentPackageExporter:
             site_data = source.site.model_dump(mode="json")
             resources.collect_icon(metadata=site_data, upload_files=upload_files)
             app.site = SiteDsl.model_validate(site_data)
-        dependency_ids = extract_agent_soul_dependencies(package.soul)
-
         resources.collect_workspace_skills(self._workspace_skills)
-        app.dependencies = self._dependency_provider(tenant_id, dependency_ids)
         return app, resources
 
     def _build_archive(

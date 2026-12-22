@@ -512,15 +512,15 @@ def account_app_guards(
     return _app_guards(head, RBACCheck(permission, PlainApp()), scope=scope, modes=modes, roles=roles)
 
 
-def roster_agent_guards(permission: RBACPermission, *, scope: Scope, roles: Roles) -> tuple[Requirement, ...]:
+def roster_agent_guards(*permissions: RBACPermission, scope: Scope, roles: Roles) -> tuple[Requirement, ...]:
     """Guards for an account-only op on one standalone Agent, addressed by its app. Its API may be off: an Agent that
-    was never published has it off, and is still edited and tested."""
+    was never published has it off, and is still edited and tested. Every one of ``permissions`` is needed."""
     return (
         CheckSubject(allowed=(AccountSubject,)),
         CheckWorkspaceMember(),
         CheckRosterAgent(),
         CheckScope(scope),
-        CheckRBACPermission(RBACCheck(permission, AgentBehindApp())),
+        *(CheckRBACPermission(RBACCheck(permission, AgentBehindApp())) for permission in permissions),
         *_role_gate(roles),
     )
 

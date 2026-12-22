@@ -1,6 +1,6 @@
 """Resolve portable Agent package references using facts from the target workspace."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from pydantic import BaseModel
 
@@ -28,6 +28,7 @@ def resolve_package_soul(
     package_path: str,
     facts: PackageSoulFacts,
     previous: AgentSoulConfig | None,
+    authorized_spaces: Collection[str] = (),
 ) -> tuple[AgentSoulConfig, list[DslImportWarning]]:
     """Return a localized Soul and ordered warnings without modifying the package.
 
@@ -38,11 +39,14 @@ def resolve_package_soul(
     ``previous`` is the Agent's saved Soul when an import updates the Agent in place, and None for a new Agent.
     A new Agent's tools, secrets and contacts always need reconnecting, and its KnowledgeFS grants always need
     reselecting. An updated Agent keeps the grants it already had, and is warned only about references the
-    package left without their private parts.
+    package left without their private parts. It also keeps the id of an unavailable dataset it already had, so
+    saving the same package again changes nothing. ``authorized_spaces`` are the control spaces the caller was just
+    allowed to use, which need no reselecting.
     """
     soul = package.soul.model_copy(deep=True)
     in_place = previous is not None
     previous_spaces = previous.knowledge.spaces if previous is not None else []
+    previous_datasets = previous.knowledge.dataset_ids() if previous is not None else []
     shown = make_portable_agent_soul(soul)
     warnings = [
         DslImportWarning(
@@ -97,7 +101,8 @@ def resolve_package_soul(
         for dataset_index, dataset in enumerate(knowledge_set.datasets):
             if dataset.id not in facts.dataset_ids:
                 dataset_name = dataset.name or "Knowledge"
-                dataset.id = portable_ref("missing-dataset", f"{dataset.id}:{dataset_name}")
+                if dataset.id not in previous_datasets:
+                    dataset.id = portable_ref("missing-dataset", f"{dataset.id}:{dataset_name}")
                 warnings.append(
                     DslImportWarning(
                         code="agent_knowledge_unresolved",
@@ -111,7 +116,8 @@ def resolve_package_soul(
     # updated Agent already had is not new access, so it keeps its state.
     granted = {(space.id, space.control_space_id): space.is_missing for space in previous_spaces}
     for index, space in enumerate(soul.knowledge.spaces):
-        space.is_missing = granted.get((space.id, space.control_space_id), True)
+        if space.control_space_id not in authorized_spaces:
+            space.is_missing = granted.get((space.id, space.control_space_id), True)
         if space.is_missing:
             warnings.append(
                 DslImportWarning(

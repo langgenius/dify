@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from models.agent_config_entities import AgentSoulConfig
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import InvalidComposerConfigError
 from services.entities.agent_entities import ComposerSavePayload
@@ -473,3 +474,50 @@ def test_composer_validator_accepts_valid_shell_env_and_cli() -> None:
     assert config.tools.cli_tools[0].env.variables[0].name == "JQ_COLOR"
     assert config.tools.cli_tools[0].env.secret_refs[0].name == "JQ_TOKEN"
     assert config.tools.cli_tools[0].env.secret_refs[0].value == "credential-2"
+
+
+@pytest.mark.parametrize(
+    ("soul", "reason"),
+    [
+        pytest.param({"tools": {"cli_tools": [{"enabled": True}]}}, "must declare a name", id="unnamed CLI tool"),
+        pytest.param(
+            {"tools": {"cli_tools": [{"name": "rg", "pre_authorized": False}]}}, "not authorized", id="CLI tool on hold"
+        ),
+        pytest.param(
+            {"config_files": [{"name": "guide.txt", "file_kind": "tool_file", "is_missing": True}]},
+            "guide.txt",
+            id="missing file",
+        ),
+        pytest.param({"prompt": {"system_prompt": "Produce [§output:report§]"}}, "mention", id="wrong mention"),
+    ],
+)
+def test_an_unfinished_agent_can_be_saved_and_says_why_it_cannot_be_published(
+    soul: dict[str, object], reason: str
+) -> None:
+    payload = ComposerSavePayload.model_validate(
+        {"variant": "agent_app", "agent_soul": soul, "save_strategy": "save_to_current_version"}
+    )
+    assert payload.agent_soul is not None
+
+    ComposerConfigValidator.validate_importable_agent_soul(payload.agent_soul)
+    [problem] = ComposerConfigValidator.publish_problems(payload)
+
+    assert reason in problem
+    with pytest.raises(InvalidComposerConfigError):
+        ComposerConfigValidator.validate_publish_payload(payload)
+
+
+def test_an_unapproved_dangerous_command_is_not_even_saved() -> None:
+    soul = AgentSoulConfig.model_validate({"tools": {"cli_tools": [{"name": "deploy", "dangerous": True}]}})
+
+    with pytest.raises(InvalidComposerConfigError, match="acknowledged"):
+        ComposerConfigValidator.validate_importable_agent_soul(soul)
+
+
+def test_skill_and_file_mentions_are_checked_by_name_only_when_the_shared_skills_are_known() -> None:
+    payload = _soul_payload("[§skill:shared:Shared§] [§skill:gone:Gone§] [§file:none.txt:None§]")
+
+    assert ComposerConfigValidator.collect_soft_findings(payload)["warnings"] == []
+    findings = ComposerConfigValidator.collect_soft_findings(payload, shared_skills={"shared"})
+
+    assert len(findings["warnings"]) == 2

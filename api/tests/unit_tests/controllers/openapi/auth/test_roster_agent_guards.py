@@ -9,6 +9,8 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import Scope, TokenType
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACPermission
+from controllers.console.agent import composer
+from controllers.console.app import app as console_app
 from controllers.console.app import completion
 from controllers.openapi._errors import AppModeMismatch, ServiceApiDisabled
 from controllers.openapi.app_run import RosterAgentDraftRunApi
@@ -23,6 +25,11 @@ from controllers.openapi.auth.requirements import (
 )
 from controllers.openapi.auth.spec import spec_of
 from controllers.openapi.auth.subjects import Subject
+from controllers.openapi.roster_agent_package import (
+    RosterAgentPackageCheckApi,
+    RosterAgentPackageExportApi,
+    RosterAgentPackageImportApi,
+)
 from models.account import TenantAccountRole
 from models.agent import AgentScope, AgentSource, AgentStatus
 from models.model import AppMode
@@ -143,20 +150,41 @@ def test_testing_an_agent_is_for_accounts_and_does_not_ask_for_its_api() -> None
 
 
 @pytest.mark.parametrize(
-    ("operation", "console_view", "console_roles"),
-    [(RosterAgentDraftRunApi.post, completion.AgentChatMessageApi.post, completion._AGENT_EDIT_ROLES)],
-    ids=["test.roster_agent"],
+    ("operation", "console_views", "console_roles"),
+    [
+        (RosterAgentDraftRunApi.post, [completion.AgentChatMessageApi.post], completion._AGENT_EDIT_ROLES),
+        (RosterAgentPackageExportApi.get, [console_app.AppExportApi.get], console_app._EDIT_ROLES),
+        (RosterAgentPackageCheckApi.post, [console_app.AppExportApi.get], console_app._EDIT_ROLES),
+        (
+            RosterAgentPackageImportApi.post,
+            [console_app.AppExportApi.get, composer.AgentComposerApi.put],
+            composer._COMPOSER_EDIT_ROLES,
+        ),
+    ],
+    ids=[
+        "test.roster_agent",
+        "export.roster_agent.package",
+        "check.roster_agent.package",
+        "import.roster_agent.package",
+    ],
 )
-def test_an_operation_asks_for_the_rights_the_console_asks_for_the_same_act(
-    operation: Callable[..., object], console_view: Callable[..., object], console_roles: frozenset[TenantAccountRole]
+def test_an_operation_asks_for_the_rights_the_console_asks_for_the_same_acts(
+    operation: Callable[..., object],
+    console_views: list[Callable[..., object]],
+    console_roles: frozenset[TenantAccountRole],
 ) -> None:
     spec = spec_of(operation)
     assert spec is not None
     asked = [guard for guard in spec.requirements if isinstance(guard, CheckRBACPermission)]
     roles = [guard.allowed_roles for guard in spec.requirements if isinstance(guard, CheckWorkspaceRole)]
 
-    # One guard per right: several checks inside one guard would admit whoever holds any of them.
-    assert [[check.scene for check in guard.checks] for guard in asked] == [
-        [check.scene] for check in vars(console_view)[RBAC_CHECKS_ATTR]
+    # A console route shared with other apps asks for their right beside the Agent's.
+    console_checks = [
+        check
+        for view in console_views
+        for check in vars(view)[RBAC_CHECKS_ATTR]
+        if check.scene.value.startswith("agent")
     ]
+    # One guard per right: several checks inside one guard would admit whoever holds any of them.
+    assert [[check.scene for check in guard.checks] for guard in asked] == [[check.scene] for check in console_checks]
     assert roles == [console_roles]

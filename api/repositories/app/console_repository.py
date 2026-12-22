@@ -1216,6 +1216,15 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     def update_app_fields(cls, app: App, changes: AppFieldChanges, *, account_id: str, session: Session) -> App:
         """Write only the fields in `changes`; the others keep their stored values."""
         app, agent = cls._lock_app_for_update(app, session=session)
+        cls.stage_app_fields(app, agent, changes, account_id=account_id, session=session)
+        cls._commit_app_identity_update(app, session=session)
+        return app
+
+    @classmethod
+    def stage_app_fields(
+        cls, app: App, agent: Agent | None, changes: AppFieldChanges, *, account_id: str, session: Session
+    ) -> None:
+        """Write only the fields in `changes` to the locked App and its Agent, in the caller's transaction."""
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         app.name = changes.get("name", app.name)
         app.description = changes.get("description", app.description)
@@ -1238,8 +1247,6 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             account_id=account_id,
             updated_at=app.updated_at,
         )
-        cls._commit_app_identity_update(app, session=session)
-        return app
 
     @classmethod
     def update_app_name(cls, app: App, name: str, *, account_id: str, session: Session) -> App:

@@ -7,6 +7,7 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.application_services.agent import app_folder_limits
 from extensions.ext_socketio import sio
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
@@ -42,7 +43,7 @@ from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.installed_plugin_gateway import InstalledPluginGateway
 from services.app.knowledge_base_gateway import AccessibleDatasets, KnowledgeBaseGateway
-from services.app.package_folder_service import AppPackageFolderService, FolderLimits
+from services.app.package_folder_service import AppPackageFolderService
 from services.app.query_service import AppDiscoveryService
 from services.app.step_tool_gateway import StepToolGateway
 from services.app.workflow_folder import WorkflowFolder
@@ -153,9 +154,7 @@ def build_app_services(
                 plugins=InstalledPluginGateway(),
                 open_editors=open_editors,
             ),
-            limits=FolderLimits(
-                max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
-            ),
+            limits=app_folder_limits(),
         ),
         discovery=AppDiscoveryService(
             apps=repository,

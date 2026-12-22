@@ -3855,6 +3855,37 @@ export const zPostAppsByAppIdAdvancedChatRunPath = z.object({
  */
 export const zPostAppsByAppIdAdvancedChatRunResponse = zEventStreamResponse
 
+export const zGetAppsByAppIdAgentPackagePath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * The folder as a zip
+ */
+export const zGetAppsByAppIdAgentPackageResponse = zBinaryFileResponse
+
+export const zPostAppsByAppIdAgentPackageCheckBody = zAppFolderPayload
+
+export const zPostAppsByAppIdAgentPackageCheckPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Check result
+ */
+export const zPostAppsByAppIdAgentPackageCheckResponse = zAppPackageCheckResponse
+
+export const zPostAppsByAppIdAgentPackageImportBody = zAppFolderPayload
+
+export const zPostAppsByAppIdAgentPackageImportPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * The check, and whether the folder was saved
+ */
+export const zPostAppsByAppIdAgentPackageImportResponse = zAppPackageImportResponse
+
 export const zPostAppsByAppIdAgentRunBody = zChatRunPayload
 
 export const zPostAppsByAppIdAgentRunPath = z.object({

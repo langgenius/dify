@@ -34,7 +34,7 @@ from services.app.package_folder import (
     with_kept_app_settings,
 )
 from services.app.package_folder_accounts import account_issues, with_account_lines, without_accounts_sent
-from services.app.package_folder_issues import FolderIssue, FolderIssueCode
+from services.app.package_folder_issues import FolderIssue, FolderIssueCode, package_issues
 from services.app.package_folder_plugins import InstalledPlugins, plugin_report
 from services.app.package_folder_rules import (
     KnowledgeBases,
@@ -206,16 +206,7 @@ class WorkflowFolder(FolderKind):
 
     def _package_issues(self, packed: PackedFolder) -> list[FolderIssue]:
         validation = self._validator.validate_package(packed.package)
-        whole = (
-            [] if validation.error is None else [FolderIssue(FolderIssueCode.PACKAGE_INVALID, validation.error, None)]
-        )
-        return [
-            *whole,
-            *(
-                FolderIssue(FolderIssueCode.SKILL_INVALID, f"The skill is invalid: {reason}", packed.sources[resource])
-                for resource, reason in validation.invalid_skills.items()
-            ),
-        ]
+        return package_issues(validation.error, validation.invalid_skills, packed.sources)
 
     def _graph_issues(
         self, context: RequestContext, app_id: str, *, sent: Folder, current: Folder, sign_ins: SavedSignIns

@@ -1184,6 +1184,7 @@ source_modules =
     services.app.package_folder_issues
     services.app.package_folder_rules
     services.app.package_folder_service
+    services.app.roster_agent_folder
     services.app.workflow_folder
 forbidden_modules =
     configs
@@ -1202,8 +1203,10 @@ allow_indirect_imports = True
 name = App package folder transport reaches persistence only through the composition root
 type = forbidden
 source_modules =
+    controllers.openapi._app_folder
     controllers.openapi._archive
     controllers.openapi.app_package
+    controllers.openapi.roster_agent_package
 forbidden_modules =
     extensions.ext_database
     models

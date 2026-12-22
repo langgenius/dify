@@ -14,6 +14,7 @@ from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_storage import storage
+from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -23,9 +24,11 @@ from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.agent.edited_agent_repository import EditedAgentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
@@ -64,6 +67,8 @@ from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.roster_package_update import RosterAgentPackageUpdater
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
@@ -80,7 +85,11 @@ from services.app.console_gateway import (
     notify_app_created,
     notify_app_deleted,
 )
+from services.app.installed_plugin_gateway import InstalledPluginGateway
+from services.app.package_folder_service import AppPackageFolderService, FolderLimits
+from services.app.roster_agent_folder import RosterAgentFolder
 from services.app_generate_service import AppGenerateService
+from services.app_package_service import AppPackageService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
@@ -111,6 +120,7 @@ class AgentAppServices:
     config_assets: AgentConfigService
     knowledge: AgentKnowledgeGateway
     runtime: AgentConsoleRuntime
+    package_folders: AppPackageFolderService
 
 
 def _can_restore_version(
@@ -118,6 +128,13 @@ def _can_restore_version(
 ) -> bool:
     """Require a paid plan for Cloud restores; other editions do not query billing."""
     return edition != DeploymentEdition.CLOUD or ((plan := get_plan(tenant_id)) is not None and plan.is_paid)
+
+
+def app_folder_limits() -> FolderLimits:
+    """The most an app folder may hold, for every kind of app."""
+    return FolderLimits(
+        max_entries=dify_config.AGENT_PACKAGE_MAX_ENTRIES, max_bytes=dify_config.AGENT_PACKAGE_MAX_BYTES
+    )
 
 
 def build_agent_app_repository(*, database_client: sessionmaker[Session]) -> AgentAppRepository:
@@ -239,6 +256,13 @@ def build_agent_app_services(
     knowledge_authorization = build_agent_knowledge_authorization(
         database_client=database_client, store=knowledge_store
     )
+    composer = AgentAppComposer(
+        store=apps,
+        authorize_knowledge=knowledge_authorization.authorize,
+        workspace_tools=list_workspace_dify_tools,
+        authorize_publication_bindings=knowledge_authorization.authorize_publication,
+    )
+    roster = SQLAlchemyAgentRosterRepository(session_factory=database_client)
     deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
     detail = AgentAppDetailService(
         store=apps,
@@ -277,11 +301,29 @@ def build_agent_app_services(
             load_runtime=lambda: get_knowledge_fs_runtime(database_client),
             validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
         ),
-        composer=AgentAppComposer(
-            store=apps,
-            authorize_knowledge=knowledge_authorization.authorize,
-            workspace_tools=list_workspace_dify_tools,
-            authorize_publication_bindings=knowledge_authorization.authorize_publication,
+        composer=composer,
+        package_folders=AppPackageFolderService(
+            kind=RosterAgentFolder(
+                exports=RosterAgentPackageExporter(
+                    store=roster, workspace_skills=workspace_skills, storage_backend=storage
+                ),
+                facts=roster,
+                validator=AppPackageService(),
+                checks=composer,
+                saves=RosterAgentPackageUpdater(
+                    sources=roster,
+                    store=EditedAgentRepository(
+                        session_factory=database_client,
+                        storage_type=StorageType(dify_config.STORAGE_TYPE),
+                        delete_blob=storage.delete,
+                    ),
+                    authorize_knowledge=knowledge_authorization.authorize,
+                    storage_backend=storage,
+                    notify_updated=notify_agent_app_updated,
+                ),
+                plugins=InstalledPluginGateway(),
+            ),
+            limits=app_folder_limits(),
         ),
         build_session=AgentBuildSessionService(
             store=apps,

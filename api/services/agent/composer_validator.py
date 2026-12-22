@@ -1,4 +1,6 @@
 import re
+from collections.abc import Callable, Collection
+from functools import partial
 from typing import Any
 
 from pydantic import ValidationError
@@ -11,6 +13,7 @@ from services.agent.prompt_mentions import (
     SOUL_PROMPT_ALLOWED_KINDS,
     MentionKind,
     MentionResolver,
+    PromptMention,
     build_node_job_mention_resolver,
     build_soul_mention_resolver,
     find_malformed_mention_markers,
@@ -150,6 +153,7 @@ class ComposerConfigValidator:
         payload: ComposerSavePayload,
         *,
         existing_knowledge_set_ids: set[str] | None = None,
+        shared_skills: Collection[str] | None = None,
     ) -> dict[str, Any]:
         """ENG-617 §5.3/§5.4 soft findings — never block save.
 
@@ -158,6 +162,8 @@ class ComposerConfigValidator:
         mentions with a placeholder name (0522 consensus) instead of dropping or
         rejecting them. With ``existing_knowledge_set_ids`` provided, mentions
         that no longer exist in the current Agent Soul surface as placeholders too.
+        Mentions of skills and files are checked only when ``shared_skills`` names the Agent's shared skills, which
+        the Soul does not hold.
         """
         warnings: list[dict[str, Any]] = []
         placeholders: list[dict[str, str]] = []
@@ -199,7 +205,9 @@ class ComposerConfigValidator:
                             }
                         )
                     continue
-                if mention.kind in {MentionKind.SKILL, MentionKind.FILE}:
+                if mention.kind in {MentionKind.SKILL, MentionKind.FILE} and (
+                    shared_skills is None or cls._names_asset(mention, payload.agent_soul, shared_skills)
+                ):
                     continue
                 if resolved is None:
                     warnings.append(
@@ -226,21 +234,56 @@ class ComposerConfigValidator:
 
         return {"warnings": warnings, "knowledge_retrieval_placeholder": placeholders}
 
+    @staticmethod
+    def _names_asset(mention: PromptMention, soul: AgentSoulConfig | None, shared_skills: Collection[str]) -> bool:
+        """Whether a run finds the mentioned skill or file, by its name."""
+        if soul is None:
+            return False
+        if mention.kind == MentionKind.FILE:
+            return any(item.name == mention.ref_id for item in soul.config_files if not item.is_missing)
+        own = {item.name for item in soul.config_skills if not item.is_missing}
+        return mention.ref_id in own or mention.ref_id in shared_skills
+
     @classmethod
     def validate_agent_soul(cls, agent_soul: AgentSoulConfig) -> None:
-        dumped = agent_soul.model_dump(mode="json")
-        cls._reject_missing_config_assets(agent_soul)
-        cls._validate_knowledge_runtime_config(agent_soul)
-        cls._reject_plaintext_secrets(dumped, path="agent_soul")
-        cls._validate_shell_config(dumped)
+        cls.validate_importable_agent_soul(agent_soul)
+        for rule in cls._completeness_rules(agent_soul):
+            rule()
 
     @classmethod
     def validate_importable_agent_soul(cls, agent_soul: AgentSoulConfig) -> None:
-        """Validate persisted draft safety without requiring all assets to be publishable."""
+        """Validate persisted draft safety. An unfinished Agent passes, and publishing it is refused."""
 
         dumped = agent_soul.model_dump(mode="json")
         cls._reject_plaintext_secrets(dumped, path="agent_soul")
-        cls._validate_shell_config(dumped)
+        cls._validate_shell_safety(dumped)
+
+    @classmethod
+    def _completeness_rules(cls, agent_soul: AgentSoulConfig) -> tuple[Callable[[], None], ...]:
+        """What a published Agent needs beyond being safe to save. Each raises InvalidComposerConfigError."""
+        return (
+            partial(cls._reject_missing_config_assets, agent_soul),
+            partial(cls._validate_knowledge_runtime_config, agent_soul),
+            partial(cls._validate_cli_tools_finished, agent_soul.model_dump(mode="json")),
+        )
+
+    @classmethod
+    def publish_problems(cls, payload: ComposerSavePayload) -> list[str]:
+        """Why publishing would refuse a payload that is safe to save, at most one reason for each rule."""
+        rules = () if payload.agent_soul is None else cls._completeness_rules(payload.agent_soul)
+        return [
+            problem
+            for rule in (*rules, partial(cls._validate_prompt_mentions, payload))
+            if (problem := cls._problem(rule)) is not None
+        ]
+
+    @staticmethod
+    def _problem(rule: Callable[[], None]) -> str | None:
+        try:
+            rule()
+        except InvalidComposerConfigError as error:
+            return error.description
+        return None
 
     @staticmethod
     def _reject_missing_config_assets(agent_soul: AgentSoulConfig) -> None:
@@ -308,8 +351,8 @@ class ComposerConfigValidator:
         return config
 
     @classmethod
-    def _validate_shell_config(cls, soul: dict[str, Any]) -> None:
-        """Fail fast on shell env/secret/CLI config the sandbox would otherwise reject at run time."""
+    def _validate_shell_safety(cls, soul: dict[str, Any]) -> None:
+        """Refuse shell names, ambiguous CLI tool ids and unapproved commands that must not reach the sandbox."""
         seen_env_names: set[str] = set()
         env = soul.get("env") or {}
         cls._validate_env_config(env, seen_env_names=seen_env_names, label="agent")
@@ -334,12 +377,6 @@ class ComposerConfigValidator:
             for entry in cli_tools:
                 if not isinstance(entry, dict) or entry.get("enabled") is False:
                     continue
-                has_name = any(isinstance(entry.get(key), str) and entry[key].strip() for key in _CLI_TOOL_NAME_KEYS)
-                has_command = cls._has_install_command(entry)
-                if not has_name and not has_command:
-                    raise InvalidComposerConfigError("an enabled CLI tool must declare a name or an install command.")
-                if cls._permission_denied(entry) or entry.get("pre_authorized") is False:
-                    raise InvalidComposerConfigError("an enabled CLI tool is not authorized for runtime bootstrap.")
                 if cls._dangerous_without_acknowledgement(entry):
                     raise InvalidComposerConfigError(
                         "a dangerous CLI tool command must be explicitly acknowledged before save."
@@ -350,6 +387,16 @@ class ComposerConfigValidator:
                     seen_env_names=seen_env_names,
                     label=f"CLI tool '{tool_name}'",
                 )
+
+    @classmethod
+    def _validate_cli_tools_finished(cls, soul: dict[str, Any]) -> None:
+        """Require each enabled CLI tool to say what it is and to be allowed to run."""
+        for entry in soul["tools"]["cli_tools"]:
+            if entry.get("enabled") is not False:
+                if cls._cli_tool_name(entry) is None and not cls._has_install_command(entry):
+                    raise InvalidComposerConfigError("an enabled CLI tool must declare a name or an install command.")
+                if cls._permission_denied(entry) or entry.get("pre_authorized") is False:
+                    raise InvalidComposerConfigError("an enabled CLI tool is not authorized for runtime bootstrap.")
 
     @classmethod
     def _validate_env_config(cls, env: Any, *, seen_env_names: set[str], label: str) -> None:

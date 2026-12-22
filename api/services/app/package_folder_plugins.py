@@ -124,7 +124,8 @@ def _chosen_models(workflow: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
 
 
 def _needs(document: Mapping[str, Any], plugins: InstalledPlugins) -> list[_Need]:
-    workflow = document["workflow"]
+    # A standalone Agent has no workflow.
+    workflow = document.get("workflow") or {"graph": {"nodes": []}}
     app = _App(ships=plugins.ships, models=_chosen_models(workflow))
     steps = [node for node in workflow["graph"]["nodes"] if not is_canvas_note(node)]
     return [
