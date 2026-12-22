@@ -62,7 +62,7 @@ config_files: [{ name: prices.csv }]
 - **Skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both.
 - **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both.
 - Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. The check warns when the name does not exist.
-- **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills.
+- **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills. On an Agent step, keep its `workspace_skills` list: leaving the list out takes those skills away from the Agent.
 - A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.
 
 ## Testing

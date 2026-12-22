@@ -1179,6 +1179,7 @@ def test_what_an_agent_step_leaves_out_beside_its_settings_is_kept_and_reads_as_
         "metadata": {"name": "Helper", "description": "Answers returns", "role": "Support", "icon": None},
         "omitted_assets": [],
         "schema_version": 1,
+        "workspace_skills": [],
     }
     saved = {**saved, APP_FILE: dump_yaml(document)}
     package = document["agent_packages"]["helper"]
