@@ -19,7 +19,6 @@ const config: KnipConfig = {
         'server/worker.ts!',
         'scripts/**/*.{js,ts,mjs}',
         'bin/**/*.{js,ts,mjs}',
-        'tsslint.config.ts',
         'dev-proxy.config.ts',
         // Cloudflare Workers build (`build:cloudflare`), passed to Vite with --config.
         // A production build target, so it stays an entry under `knip --production`.

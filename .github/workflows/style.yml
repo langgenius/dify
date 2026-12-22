@@ -249,11 +249,6 @@ jobs:
       - name: Check Browser spec policy
         run: vp run lint:browser-spec-policy
 
-      - name: Web tsslint
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: vp run lint:tss
-
       - name: Web and packages dead code check
         working-directory: .
         run: vp run knip
