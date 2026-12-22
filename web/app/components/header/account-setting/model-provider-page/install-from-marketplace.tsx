@@ -7,28 +7,25 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
+import { useIntegrationMarketplaceHref } from '@/app/components/integrations/hooks/use-integration-marketplace-href'
 import List from '@/app/components/plugins/marketplace/list'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
-import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { useMarketplaceAllPlugins } from './hooks'
 
 type InstallFromMarketplaceProps = {
   marketplace: MarketplaceLinks
-  onOpenMarketplace?: () => void
   searchText: string
   stepByStepTourTarget?: string
 }
 const InstallFromMarketplace = ({
   marketplace,
-  onOpenMarketplace,
   searchText,
   stepByStepTourTarget,
 }: InstallFromMarketplaceProps) => {
   const { t } = useTranslation(['plugin', 'modelProvider'])
-  const theme = useResolvedTheme()
+  const marketplaceHref = useIntegrationMarketplaceHref('provider')
   const { canInstallPlugin } = usePluginSettingsAccess()
   const [collapse, setCollapse] = useState(false)
   const [hasEnteredViewport, setHasEnteredViewport] = useState(
@@ -118,27 +115,9 @@ const InstallFromMarketplace = ({
             <span className="system-sm-regular text-text-tertiary">
               {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
             </span>
-            {onOpenMarketplace ? (
-              <button
-                type="button"
-                className="inline-flex items-center border-0 bg-transparent p-0 system-sm-medium text-text-accent"
-                onClick={onOpenMarketplace}
-              >
-                {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                <span
-                  className="i-ri-arrow-right-up-line size-4 [&:dir(rtl)]:-scale-x-100"
-                  aria-hidden="true"
-                />
-              </button>
-            ) : (
-              <TextLink
-                target="_blank"
-                href={marketplace.category(PluginCategoryEnum.model, { theme })}
-                className="system-sm-medium"
-              >
-                {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              </TextLink>
-            )}
+            <TextLink target="_blank" href={marketplaceHref} className="system-sm-medium">
+              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+            </TextLink>
           </div>
         </div>
         {!collapse && shouldLoadMarketplace && !hasLoadedInstalledPluginIds && (

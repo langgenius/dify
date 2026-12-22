@@ -51,7 +51,6 @@ function MobileNavigationHarness({
   return (
     <IntegrationsNavigation
       onSectionChange={controlled ? setSection : undefined}
-      onSwitchToMarketplace={() => {}}
       section={section}
     />
   )
