@@ -346,10 +346,10 @@ class SkillPackageService:
     @staticmethod
     def _decode_skill_md(raw: bytes) -> str:
         try:
-            decoded = raw.decode("utf-8")
+            decoded = raw.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise SkillPackageError("skill_md_not_utf8", "SKILL.md must be UTF-8 encoded", status_code=400) from exc
-        # Windows editors often save SKILL.md with CRLF; normalize before frontmatter parse.
+        # Windows editors often save SKILL.md with a BOM and CRLF; normalize both before frontmatter parse.
         return decoded.replace("\r\n", "\n").replace("\r", "\n")
 
     @classmethod

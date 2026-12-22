@@ -2911,6 +2911,25 @@ def test_import_skill_package_accepts_crlf_skill_md() -> None:
     assert skill_md_file["content"].startswith("---\nname: expense-sop\n")
 
 
+def test_import_skill_package_accepts_utf8_bom_skill_md() -> None:
+    """A byte order mark saved by Windows editors must not hide the frontmatter on import."""
+    skill_md = "---\nname: expense-sop\ndescription: Expenses\n---\n# Expenses\n"
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("SKILL.md", skill_md.encode("utf-8-sig"))
+
+    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    imported = service.import_skill(
+        tenant_id=TENANT,
+        user_id=USER,
+        payload=SkillImportPayload(content=package.getvalue(), filename="expense-sop.zip"),
+    )
+
+    assert imported["name"] == "expense-sop"
+    skill_md_file = next(item for item in imported["files"] if item["path"] == "SKILL.md")
+    assert skill_md_file["content"].startswith("---\nname: expense-sop\n")
+
+
 @pytest.mark.parametrize("include_empty_directory", [False, True])
 def test_import_skill_package_drops_explicit_wrapper_directory(include_empty_directory: bool) -> None:
     package = io.BytesIO()
