@@ -14,7 +14,7 @@ function escapeAttr(value: string): string {
     .replaceAll('>', '&gt;')
 }
 
-function parseCookieHeader(cookieHeader: string | null | undefined): Record<string, string> {
+export function parseCookieHeader(cookieHeader: string | null | undefined): Record<string, string> {
   if (!cookieHeader) return {}
   const result: Record<string, string> = {}
   for (const part of cookieHeader.split(';')) {
