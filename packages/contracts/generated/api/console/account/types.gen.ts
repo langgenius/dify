@@ -88,6 +88,7 @@ export type AccountResponse = {
   readonly avatar_url: string | null
   created_at?: number | null
   email: string
+  first_workspace_created_at?: number | null
   id: string
   interface_language?: string | null
   interface_theme?: string | null
@@ -142,6 +143,7 @@ export type EmailCodeAccountDeletionRateLimitExceededError = ErrorResponse & {
 
 export type EducationStatusResponse = {
   allow_refresh: boolean
+  can_redeem_discount: boolean
   expire_at: number | null
   is_student: boolean
   result: boolean
@@ -231,6 +233,16 @@ export type AccountIntegrateListResponse = {
   data: Array<AccountIntegrateResponse>
 }
 
+export type AccountMcpServerResponse = {
+  mcp_enabled: boolean
+  mcp_url: string
+}
+
+export type AccountMcpConnectionsResponse = {
+  data: Array<AccountMcpConnectionResponse>
+  limit: number
+}
+
 export type AccountPasswordPayload = {
   new_password: string
   password?: string | null
@@ -245,6 +257,81 @@ export type CurrentPasswordIncorrectError = ErrorResponse & {
 export type InvalidAccountPasswordError = ErrorResponse & {
   code: 'invalid_account_password'
   status: 400
+}
+
+export type PersonalAccessTokenResourceCandidateResponse = {
+  data: Array<PersonalAccessTokenResourceResponse>
+  has_more: boolean
+  next_cursor: number | null
+}
+
+export type PersonalAccessTokenWorkspaceCandidateResponse = {
+  data: Array<PersonalAccessTokenWorkspaceResponse>
+  has_more: boolean
+  next_cursor: number | null
+}
+
+export type PersonalAccessTokenListResponse = {
+  data: Array<PersonalAccessTokenResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
+export type PersonalAccessTokenCreatePayload = {
+  expiration?: '180_days' | '30_days' | '365_days' | '90_days' | 'never'
+  name: string
+  resource_scope?: PersonalAccessTokenResourceScopePayload
+  workspace_scope?: PersonalAccessTokenWorkspaceScopePayload
+}
+
+export type PersonalAccessTokenCreatedResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at: string | null
+  name: string
+  resource_count: number
+  resource_scope_mode: 'all' | 'none' | 'selected'
+  secret: string | null
+  secret_last_four: string
+  status: 'access_issue' | 'active' | 'expired'
+  unavailable_count: number
+  version: number
+  workspace_count: number
+  workspace_scope_mode: 'all' | 'none' | 'selected'
+}
+
+export type PersonalAccessTokenDetailResponse = {
+  resources: Array<PersonalAccessTokenResourceResponse>
+  token: PersonalAccessTokenResponse
+  workspaces: Array<PersonalAccessTokenWorkspaceResponse>
+}
+
+export type PersonalAccessTokenUpdatePayload = {
+  name: string
+  resource_scope?: PersonalAccessTokenResourceScopePayload | null
+  version: number
+  workspace_scope?: PersonalAccessTokenWorkspaceScopePayload | null
+}
+
+export type AccountProfileResponse = {
+  avatar?: string | null
+  readonly avatar_url: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  has_owned_tenant?: boolean | null
+  has_tenant?: boolean | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
 }
 
 export type AccountProfilePatchPayload = {
@@ -271,10 +358,89 @@ export type AccountIntegrateResponse = {
   provider: string
 }
 
+export type AccountMcpConnectionResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at?: string | null
+  name: string
+  scopes: Array<string>
+  workspace_id: string | null
+}
+
+export type PersonalAccessTokenResourceResponse = {
+  app_deployments?: Array<PersonalAccessTokenResourceResponse>
+  available: boolean
+  display_name: string
+  parent_app_id?: string | null
+  reason: string | null
+  resource_id: string
+  resource_type: 'app' | 'app_deployment' | 'dataset'
+  workspace_id: string
+  workspace_name: string
+}
+
+export type PersonalAccessTokenWorkspaceResponse = {
+  available: boolean
+  display_name: string
+  reason: string | null
+  role: string | null
+  workspace_id: string
+}
+
+export type PersonalAccessTokenResponse = {
+  created_at: string
+  expires_at: string | null
+  id: string
+  last_used_at: string | null
+  name: string
+  resource_count: number
+  resource_scope_mode: 'all' | 'none' | 'selected'
+  secret_last_four: string
+  status: 'access_issue' | 'active' | 'expired'
+  unavailable_count: number
+  version: number
+  workspace_count: number
+  workspace_scope_mode: 'all' | 'none' | 'selected'
+}
+
+export type PersonalAccessTokenResourceScopePayload = {
+  mode?: 'all' | 'none' | 'selected'
+  resources?: Array<PersonalAccessTokenResourcePayload>
+}
+
+export type PersonalAccessTokenWorkspaceScopePayload = {
+  mode?: 'all' | 'none' | 'selected'
+  workspace_ids?: Array<string>
+}
+
+export type PersonalAccessTokenResourcePayload = {
+  resource_id: string
+  resource_type: 'app' | 'app_deployment' | 'dataset'
+}
+
 export type AccountResponseWritable = {
   avatar?: string | null
   created_at?: number | null
   email: string
+  first_workspace_created_at?: number | null
+  id: string
+  interface_language?: string | null
+  interface_theme?: string | null
+  is_password_set: boolean
+  last_login_at?: number | null
+  last_login_ip?: string | null
+  name: string
+  timezone?: string | null
+}
+
+export type AccountProfileResponseWritable = {
+  avatar?: string | null
+  created_at?: number | null
+  email: string
+  first_workspace_created_at?: number | null
+  has_owned_tenant?: boolean | null
+  has_tenant?: boolean | null
   id: string
   interface_language?: string | null
   interface_theme?: string | null
@@ -610,6 +776,70 @@ export type GetAccountIntegratesResponses = {
 export type GetAccountIntegratesResponse =
   GetAccountIntegratesResponses[keyof GetAccountIntegratesResponses]
 
+export type GetAccountMcpServerData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/account/mcp-server'
+}
+
+export type GetAccountMcpServerErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountMcpServerError = GetAccountMcpServerErrors[keyof GetAccountMcpServerErrors]
+
+export type GetAccountMcpServerResponses = {
+  200: AccountMcpServerResponse
+}
+
+export type GetAccountMcpServerResponse =
+  GetAccountMcpServerResponses[keyof GetAccountMcpServerResponses]
+
+export type GetAccountMcpServerConnectionsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/account/mcp-server/connections'
+}
+
+export type GetAccountMcpServerConnectionsErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountMcpServerConnectionsError =
+  GetAccountMcpServerConnectionsErrors[keyof GetAccountMcpServerConnectionsErrors]
+
+export type GetAccountMcpServerConnectionsResponses = {
+  200: AccountMcpConnectionsResponse
+}
+
+export type GetAccountMcpServerConnectionsResponse =
+  GetAccountMcpServerConnectionsResponses[keyof GetAccountMcpServerConnectionsResponses]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdData = {
+  body?: never
+  path: {
+    grant_id: string
+  }
+  query?: never
+  url: '/account/mcp-server/connections/{grant_id}'
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdError =
+  DeleteAccountMcpServerConnectionsByGrantIdErrors[keyof DeleteAccountMcpServerConnectionsByGrantIdErrors]
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponses = {
+  204: void
+}
+
+export type DeleteAccountMcpServerConnectionsByGrantIdResponse =
+  DeleteAccountMcpServerConnectionsByGrantIdResponses[keyof DeleteAccountMcpServerConnectionsByGrantIdResponses]
+
 export type PostAccountPasswordData = {
   body: AccountPasswordPayload
   path?: never
@@ -635,6 +865,174 @@ export type PostAccountPasswordResponses = {
 export type PostAccountPasswordResponse =
   PostAccountPasswordResponses[keyof PostAccountPasswordResponses]
 
+export type GetAccountPersonalAccessTokenResourcesData = {
+  body?: never
+  path?: never
+  query?: {
+    cursor?: number
+    keyword?: string
+    limit?: number
+    resource_type?: 'app' | 'dataset'
+  }
+  url: '/account/personal-access-token-resources'
+}
+
+export type GetAccountPersonalAccessTokenResourcesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokenResourcesError =
+  GetAccountPersonalAccessTokenResourcesErrors[keyof GetAccountPersonalAccessTokenResourcesErrors]
+
+export type GetAccountPersonalAccessTokenResourcesResponses = {
+  200: PersonalAccessTokenResourceCandidateResponse
+}
+
+export type GetAccountPersonalAccessTokenResourcesResponse =
+  GetAccountPersonalAccessTokenResourcesResponses[keyof GetAccountPersonalAccessTokenResourcesResponses]
+
+export type GetAccountPersonalAccessTokenWorkspacesData = {
+  body?: never
+  path?: never
+  query?: {
+    cursor?: number
+    keyword?: string
+    limit?: number
+  }
+  url: '/account/personal-access-token-workspaces'
+}
+
+export type GetAccountPersonalAccessTokenWorkspacesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokenWorkspacesError =
+  GetAccountPersonalAccessTokenWorkspacesErrors[keyof GetAccountPersonalAccessTokenWorkspacesErrors]
+
+export type GetAccountPersonalAccessTokenWorkspacesResponses = {
+  200: PersonalAccessTokenWorkspaceCandidateResponse
+}
+
+export type GetAccountPersonalAccessTokenWorkspacesResponse =
+  GetAccountPersonalAccessTokenWorkspacesResponses[keyof GetAccountPersonalAccessTokenWorkspacesResponses]
+
+export type GetAccountPersonalAccessTokensData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/account/personal-access-tokens'
+}
+
+export type GetAccountPersonalAccessTokensErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokensError =
+  GetAccountPersonalAccessTokensErrors[keyof GetAccountPersonalAccessTokensErrors]
+
+export type GetAccountPersonalAccessTokensResponses = {
+  200: PersonalAccessTokenListResponse
+}
+
+export type GetAccountPersonalAccessTokensResponse =
+  GetAccountPersonalAccessTokensResponses[keyof GetAccountPersonalAccessTokensResponses]
+
+export type PostAccountPersonalAccessTokensData = {
+  body: PersonalAccessTokenCreatePayload
+  headers?: {
+    'Idempotency-Key'?: string
+  }
+  path?: never
+  query?: never
+  url: '/account/personal-access-tokens'
+}
+
+export type PostAccountPersonalAccessTokensErrors = {
+  default: ErrorResponse
+}
+
+export type PostAccountPersonalAccessTokensError =
+  PostAccountPersonalAccessTokensErrors[keyof PostAccountPersonalAccessTokensErrors]
+
+export type PostAccountPersonalAccessTokensResponses = {
+  201: PersonalAccessTokenCreatedResponse
+}
+
+export type PostAccountPersonalAccessTokensResponse =
+  PostAccountPersonalAccessTokensResponses[keyof PostAccountPersonalAccessTokensResponses]
+
+export type DeleteAccountPersonalAccessTokensByTokenIdData = {
+  body?: never
+  path: {
+    token_id: string
+  }
+  query?: never
+  url: '/account/personal-access-tokens/{token_id}'
+}
+
+export type DeleteAccountPersonalAccessTokensByTokenIdErrors = {
+  default: ErrorResponse
+}
+
+export type DeleteAccountPersonalAccessTokensByTokenIdError =
+  DeleteAccountPersonalAccessTokensByTokenIdErrors[keyof DeleteAccountPersonalAccessTokensByTokenIdErrors]
+
+export type DeleteAccountPersonalAccessTokensByTokenIdResponses = {
+  204: void
+}
+
+export type DeleteAccountPersonalAccessTokensByTokenIdResponse =
+  DeleteAccountPersonalAccessTokensByTokenIdResponses[keyof DeleteAccountPersonalAccessTokensByTokenIdResponses]
+
+export type GetAccountPersonalAccessTokensByTokenIdData = {
+  body?: never
+  path: {
+    token_id: string
+  }
+  query?: never
+  url: '/account/personal-access-tokens/{token_id}'
+}
+
+export type GetAccountPersonalAccessTokensByTokenIdErrors = {
+  default: ErrorResponse
+}
+
+export type GetAccountPersonalAccessTokensByTokenIdError =
+  GetAccountPersonalAccessTokensByTokenIdErrors[keyof GetAccountPersonalAccessTokensByTokenIdErrors]
+
+export type GetAccountPersonalAccessTokensByTokenIdResponses = {
+  200: PersonalAccessTokenDetailResponse
+}
+
+export type GetAccountPersonalAccessTokensByTokenIdResponse =
+  GetAccountPersonalAccessTokensByTokenIdResponses[keyof GetAccountPersonalAccessTokensByTokenIdResponses]
+
+export type PatchAccountPersonalAccessTokensByTokenIdData = {
+  body: PersonalAccessTokenUpdatePayload
+  path: {
+    token_id: string
+  }
+  query?: never
+  url: '/account/personal-access-tokens/{token_id}'
+}
+
+export type PatchAccountPersonalAccessTokensByTokenIdErrors = {
+  default: ErrorResponse
+}
+
+export type PatchAccountPersonalAccessTokensByTokenIdError =
+  PatchAccountPersonalAccessTokensByTokenIdErrors[keyof PatchAccountPersonalAccessTokensByTokenIdErrors]
+
+export type PatchAccountPersonalAccessTokensByTokenIdResponses = {
+  200: PersonalAccessTokenDetailResponse
+}
+
+export type PatchAccountPersonalAccessTokensByTokenIdResponse =
+  PatchAccountPersonalAccessTokensByTokenIdResponses[keyof PatchAccountPersonalAccessTokensByTokenIdResponses]
+
 export type GetAccountProfileData = {
   body?: never
   path?: never
@@ -650,7 +1048,7 @@ export type GetAccountProfileErrors = {
 export type GetAccountProfileError = GetAccountProfileErrors[keyof GetAccountProfileErrors]
 
 export type GetAccountProfileResponses = {
-  200: AccountResponse
+  200: AccountProfileResponse
 }
 
 export type GetAccountProfileResponse = GetAccountProfileResponses[keyof GetAccountProfileResponses]

@@ -1,4 +1,5 @@
 import type { Dispatcher } from 'undici'
+import { fetch } from 'undici'
 import { BaseError, HttpClientError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { buildFetchInit } from '@/net/fetch-init'
@@ -53,6 +54,7 @@ export type PollResult =
   | { status: 'slow_down' }
   | { status: 'expired' }
   | { status: 'denied' }
+  | { status: 'superseded' }
   | { status: 'retry_5xx' }
   | { status: 'approved'; success: PollSuccess }
 
@@ -75,6 +77,8 @@ const POLL_ERROR_STATUS: Readonly<Record<string, PollResult['status']>> = {
   slow_down: 'slow_down',
   expired_token: 'expired',
   access_denied: 'denied',
+  // Dify: a later approval for the same device replaced this token before it was collected.
+  approval_superseded: 'superseded',
 }
 
 type PollPayload = { error?: string } & Partial<PollSuccess>
@@ -159,7 +163,7 @@ export function deviceApi(server: string, opts: DeviceApiOptions): DeviceApi {
     } catch (cause) {
       throw new BaseError({
         code: ErrorCode.NetworkConnection,
-        message: `network error calling POST ${url}`,
+        message: `network error calling POST ${url.href}`,
         cause,
       })
     }

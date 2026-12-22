@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Kalite",
   "retrievalTest.queryImages": "Sorgu görselleri",
   "retrievalTest.queryPlaceholder": "Getirmeyi test etmek için bir sorgu girin…",
+  "retrievalTest.recordCount": "{{count}} parça",
   "retrievalTest.recordSummary": "{{duration}} içinde {{count}} parça",
   "retrievalTest.records": "Geçmiş",
   "retrievalTest.removeImage": "{{name}} görselini kaldır",

@@ -1,40 +1,36 @@
 import type { EventEmitterValue } from '@/context/event-emitter'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useEventEmitter } from 'ahooks'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
+import { ContextSelectorProvider } from '@/context/selector-provider'
+import { TestLexicalComposer } from '@/test/lexical'
 import { UPDATE_HISTORY_EVENT_EMITTER } from '../../../constants'
 import HistoryBlockComponent from '../component'
 import { HistoryBlockNode } from '../node'
 
 const setup = () => {
-  let emit: (event: EventEmitterValue) => void = () => {}
+  const eventEmitter = new EventEmitter<EventEmitterValue>()
   const onEditRole = vi.fn()
-  function Harness() {
-    const eventEmitter = useEventEmitter<EventEmitterValue>()
-    emit = (event) => eventEmitter.emit(event)
-    return (
-      <EventEmitterContext.Provider value={{ eventEmitter }}>
-        <LexicalComposer
-          initialConfig={{
-            namespace: 'history-block',
-            nodes: [HistoryBlockNode],
-            onError: (error) => {
-              throw error
-            },
-          }}
-        >
-          <HistoryBlockComponent
-            nodeKey="history-node"
-            roleName={{ user: 'user-role', assistant: 'assistant-role' }}
-            onEditRole={onEditRole}
-          />
-        </LexicalComposer>
-      </EventEmitterContext.Provider>
-    )
-  }
-  return { ...render(<Harness />), emit: (event: EventEmitterValue) => emit(event), onEditRole }
+  const view = render(
+    <ContextSelectorProvider context={EventEmitterContext} value={{ eventEmitter }}>
+      <TestLexicalComposer
+        initialConfig={{
+          namespace: 'history-block',
+          nodes: [HistoryBlockNode],
+          onError: (error) => {
+            throw error
+          },
+        }}
+      >
+        <HistoryBlockComponent
+          nodeKey="history-node"
+          roleName={{ user: 'user-role', assistant: 'assistant-role' }}
+          onEditRole={onEditRole}
+        />
+      </TestLexicalComposer>
+    </ContextSelectorProvider>,
+  )
+  return { ...view, emit: (event: EventEmitterValue) => eventEmitter.emit(event), onEditRole }
 }
 
 it('opens role details and invokes editing through keyboard controls', async () => {

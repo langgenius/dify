@@ -1,5 +1,5 @@
-import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, MouseEvent, ReactElement } from 'react'
+import type { PopoverActions, PopoverContentProps, PopoverProps } from '@langgenius/dify-ui/popover'
+import type { ComponentProps, MouseEvent, ReactElement } from 'react'
 import type {
   ConfigurationMethodEnum,
   Credential,
@@ -8,6 +8,7 @@ import type {
   ModelModalModeEnum,
   ModelProvider,
 } from '../../declarations'
+import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -20,44 +21,45 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Fragment, memo, useCallback, useState } from 'react'
+import { noop } from '@tanstack/react-query'
+import { Fragment, memo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { useAuth } from '../hooks'
+import { useAuth } from '../hooks/use-auth'
 import AuthorizedItem from './authorized-item'
 
-type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> & {
-  provider: ModelProvider
-  configurationMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  authParams?: {
-    isModelCredential?: boolean
-    onUpdate?: (newPayload?: Record<string, unknown>, formValues?: Record<string, unknown>) => void
-    onRemove?: (credentialId: string) => void
-    mode?: ModelModalModeEnum
+type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> &
+  Pick<PopoverProps, 'onOpenChange'> & {
+    provider: ModelProvider
+    configurationMethod: ConfigurationMethodEnum
+    currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
+    authParams?: {
+      isModelCredential?: boolean
+      onUpdate?: CredentialSaved
+      onRemove?: (credentialId: string) => void
+      mode?: ModelModalModeEnum
+    }
+    items: {
+      title?: string
+      model?: CustomModel
+      selectedCredential?: Credential
+      credentials: Credential[]
+    }[]
+    disabled?: boolean
+    renderTrigger: (open: boolean, props: ComponentProps<'button'>) => ReactElement
+    isOpen?: PopoverProps['open']
+    popupClassName?: string
+    showItemSelectedIcon?: boolean
+    onItemClick?: (credential: Credential, model?: CustomModel) => void
+    enableAddModelCredential?: boolean
+    triggerOnlyOpenModal?: boolean
+    hideAddAction?: boolean
+    disableItemClick?: boolean
+    popupTitle?: string
+    showModelTitle?: boolean
+    disableDeleteButShowAction?: boolean
+    disableDeleteTip?: string
   }
-  items: {
-    title?: string
-    model?: CustomModel
-    selectedCredential?: Credential
-    credentials: Credential[]
-  }[]
-  disabled?: boolean
-  renderTrigger: (open: boolean, props: ComponentPropsWithRef<'button'>) => ReactElement
-  isOpen?: boolean
-  onOpenChange?: (open: boolean) => void
-  popupClassName?: string
-  showItemSelectedIcon?: boolean
-  onItemClick?: (credential: Credential, model?: CustomModel) => void
-  enableAddModelCredential?: boolean
-  triggerOnlyOpenModal?: boolean
-  hideAddAction?: boolean
-  disableItemClick?: boolean
-  popupTitle?: string
-  showModelTitle?: boolean
-  disableDeleteButShowAction?: boolean
-  disableDeleteTip?: string
-}
 const Authorized = ({
   provider,
   configurationMethod,
@@ -83,21 +85,13 @@ const Authorized = ({
 }: AuthorizedProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
-  const [isLocalOpen, setIsLocalOpen] = useState(false)
-  const mergedIsOpen = isOpen ?? isLocalOpen
-  const setMergedIsOpen = useCallback(
-    (open: boolean) => {
-      if (onOpenChange) onOpenChange(open)
-
-      setIsLocalOpen(open)
-    },
-    [onOpenChange],
-  )
+  const popoverActionsRef = useRef<PopoverActions>(null)
   const { isModelCredential, onUpdate, onRemove, mode } = authParams || {}
   const {
     openConfirmDelete,
     closeConfirmDelete,
     doingAction,
+    isDeleting,
     handleActiveCredential,
     handleConfirmDelete,
     deleteCredentialId,
@@ -113,19 +107,19 @@ const Authorized = ({
     (credential?: Credential, model?: CustomModel) => {
       if (credential ? !canManageCredential : !canCreateCredential) return
 
-      setMergedIsOpen(false)
+      popoverActionsRef.current?.close()
       handleOpenModal(credential, model)
     },
-    [canCreateCredential, canManageCredential, handleOpenModal, setMergedIsOpen],
+    [canCreateCredential, canManageCredential, handleOpenModal],
   )
   const handleDelete = useCallback(
     (credential?: Credential, model?: CustomModel) => {
       if (!canManageCredential) return
 
-      setMergedIsOpen(false)
+      popoverActionsRef.current?.close()
       openConfirmDelete(credential, model)
     },
-    [canManageCredential, openConfirmDelete, setMergedIsOpen],
+    [canManageCredential, openConfirmDelete],
   )
 
   const handleItemClick = useCallback(
@@ -137,9 +131,9 @@ const Authorized = ({
       if (onItemClick) onItemClick(credential, model)
       else handleActiveCredential(credential, model)
 
-      setMergedIsOpen(false)
+      popoverActionsRef.current?.close()
     },
-    [canUseCredential, handleActiveCredential, onItemClick, setMergedIsOpen, disableItemClick],
+    [canUseCredential, handleActiveCredential, onItemClick, disableItemClick],
   )
   const notAllowCustomCredential = provider.allow_custom_token === false
   const handleTriggerClick = useCallback(
@@ -162,7 +156,7 @@ const Authorized = ({
 
   return (
     <>
-      <Popover open={mergedIsOpen} onOpenChange={setMergedIsOpen}>
+      <Popover open={isOpen} onOpenChange={onOpenChange} actionsRef={popoverActionsRef}>
         <PopoverTrigger
           render={(props, state) => renderTrigger(state.open, props)}
           disabled={disabled}
@@ -256,7 +250,14 @@ const Authorized = ({
       </Popover>
       <AlertDialog
         open={!!deleteCredentialId}
-        onOpenChange={(open) => !open && closeConfirmDelete()}
+        onOpenChange={(open, eventDetails) => {
+          if (open) return
+          if (isDeleting) {
+            eventDetails.cancel()
+            return
+          }
+          closeConfirmDelete()
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -265,10 +266,16 @@ const Authorized = ({
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton>
+            <AlertDialogCancelButton disabled={isDeleting}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={doingAction} onClick={handleConfirmDelete}>
+            <AlertDialogConfirmButton
+              loading={isDeleting}
+              disabled={doingAction && !isDeleting}
+              onClick={() => {
+                void handleConfirmDelete().catch(noop)
+              }}
+            >
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

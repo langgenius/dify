@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { EditorResource } from '../editor-resource/resource'
+import type { TestEditorResource } from '../editor-resource/__tests__/fixture-resource'
 import type { Shape as HooksStoreShape } from '../hooks-store/store'
 import type { InjectWorkflowStoreSliceFn, Shape } from '../store/workflow'
 import type { WorkflowHistoryState } from '../store/workflow/history-slice'
@@ -15,11 +15,10 @@ import {
   seedSystemFeatures,
 } from '@/test/console/query-data'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { WorkflowContext } from '../context'
+import { editorResourceForTest } from '../editor-resource/__tests__/fixture-resource'
 import { EditorResourceScope } from '../editor-resource/provider'
-import { HooksStoreContext } from '../hooks-store/provider'
-import { createHooksStore } from '../hooks-store/store'
-import { createWorkflowStore } from '../store/workflow'
+import { createHooksStore, HooksStoreContext } from '../hooks-store/store'
+import { createWorkflowStore, WorkflowContext } from '../store/workflow'
 
 // Provider construction shared by RTL and Browser Mode; importing it registers no test hooks.
 type WorkflowStore = ReturnType<typeof createWorkflowStore>
@@ -51,7 +50,7 @@ type HistoryStoreConfig = {
 
 export type WorkflowProviderOptions = {
   injectWorkflowStoreSliceFn?: InjectWorkflowStoreSliceFn
-  resource?: EditorResource
+  resource?: TestEditorResource
   initialStoreState?: Partial<Shape>
   hooksStoreProps?: Partial<HooksStoreShape>
   historyStore?: HistoryStoreConfig
@@ -76,7 +75,12 @@ export function createWorkflowWrapper(
   stores: StoreInstances,
   historyConfig?: HistoryStoreConfig,
   externalQueryClient?: QueryClient,
-  resource: EditorResource = { kind: 'app', appId: 'app-1', mode: 'workflow' },
+  resource: TestEditorResource = {
+    kind: 'app',
+    appId: 'app-1',
+    mode: 'workflow',
+    collaborationEnabled: false,
+  },
 ) {
   if (historyConfig) {
     stores.store.temporal.getState().pause()
@@ -125,7 +129,7 @@ export function createWorkflowWrapper(
 
   return ({ children }: { children: ReactNode }) => (
     <QueryClientWrapper>
-      <EditorResourceScope resource={resource}>
+      <EditorResourceScope resource={editorResourceForTest(resource)}>
         <WorkflowContext value={stores.store}>
           {stores.hooksStore ? (
             <HooksStoreContext value={stores.hooksStore}>{children}</HooksStoreContext>

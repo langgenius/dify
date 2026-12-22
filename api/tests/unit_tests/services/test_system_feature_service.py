@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from typing import Never
 from unittest.mock import MagicMock
 
 import pytest
@@ -23,6 +24,15 @@ def test_get_system_features_excludes_app_dsl_version() -> None:
     result = SystemFeatureService.get_public_system_features().model_dump()
 
     assert "app_dsl_version" not in result
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_get_system_features_excludes_collaboration_deployment_flag(
+    config_overrides: Callable[..., None], enabled: bool
+) -> None:
+    config_overrides(ENABLE_COLLABORATION_MODE=enabled)
+
+    assert "enable_collaboration_mode" not in SystemFeatureService.get_public_system_features().model_dump()
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -279,6 +289,40 @@ def test_password_login_policy_uses_enterprise_override(
     )
 
     assert SystemFeatureService.is_email_password_login_enabled() is False
+
+
+@pytest.mark.parametrize(
+    ("enterprise_info", "expected"),
+    [
+        pytest.param({"EnableEmailCodeLogin": False}, False, id="enterprise-disables"),
+        pytest.param({"EnableEmailCodeLogin": True}, True, id="enterprise-enables"),
+        pytest.param({}, True, id="enterprise-silent-keeps-config"),
+    ],
+)
+def test_email_code_login_policy_uses_enterprise_override(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    enterprise_info: dict[str, bool],
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EMAIL_CODE_LOGIN=True)
+    monkeypatch.setattr("services.system_feature_service.EnterpriseService.get_info", lambda: enterprise_info)
+
+    assert SystemFeatureService.is_email_code_login_enabled() is expected
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_email_code_login_policy_outside_enterprise_uses_config_only(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], configured: bool
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EMAIL_CODE_LOGIN=configured)
+
+    def fail_get_info() -> Never:
+        raise AssertionError("non-enterprise editions must not query the enterprise service")
+
+    monkeypatch.setattr("services.system_feature_service.EnterpriseService.get_info", fail_get_info)
+
+    assert SystemFeatureService.is_email_code_login_enabled() is configured
 
 
 def test_branding_reads_enterprise_configuration(

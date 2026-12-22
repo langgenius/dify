@@ -7,8 +7,8 @@ import {
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
 import { useState } from 'react'
 
 type Props<T extends string> = {
@@ -44,10 +44,10 @@ const VariableTypeSelector = <T extends string>({
       onOpenChange={setOpen}
       onValueChange={handleValueChange}
     >
-      <SelectTrigger className="h-auto w-full max-w-none cursor-pointer rounded-none bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent data-popup-open:bg-transparent [&>*:last-child]:hidden">
+      <SelectTrigger className="h-auto max-w-none rounded-none bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent data-popup-open:bg-transparent">
         <div
           className={cn(
-            'flex w-full cursor-pointer items-center px-2',
+            'flex w-full min-w-0 items-center px-2',
             !inCell &&
               'rounded-lg bg-components-input-bg-normal py-1 hover:bg-state-base-hover-alt',
             inCell && 'py-0.5 hover:bg-state-base-hover',
@@ -55,16 +55,16 @@ const VariableTypeSelector = <T extends string>({
             open && inCell && 'bg-state-base-hover hover:bg-state-base-hover',
           )}
         >
-          <div
+          <SelectValue
             className={cn(
-              'grow truncate p-1 system-sm-regular text-components-input-text-filled',
+              'p-1 system-sm-regular text-components-input-text-filled',
               inCell && 'system-xs-regular text-text-secondary',
             )}
           >
-            {value}
-          </div>
+            {value ?? ''}
+          </SelectValue>
           <span
-            className="ml-0.5 i-ri-arrow-down-s-line size-4 text-text-quaternary"
+            className="ms-0.5 i-ri-arrow-down-s-line size-4 text-text-quaternary"
             aria-hidden="true"
           />
         </div>

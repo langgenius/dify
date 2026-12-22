@@ -74,8 +74,8 @@ export type DifyStream<T = unknown> = AsyncIterable<StreamEvent<T>> & {
   status: number
   headers: Headers
   requestId?: string
-  toText(): Promise<string>
-  toReadable(): Readable
+  toText: () => Promise<string>
+  toReadable: () => Readable
 }
 
 export type BinaryStream = {
@@ -83,5 +83,5 @@ export type BinaryStream = {
   status: number
   headers: Headers
   requestId?: string
-  toReadable(): Readable
+  toReadable: () => Readable
 }

@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -18,8 +18,8 @@ from libs.datetime_utils import naive_utc_now
 from models.application_trace import ApplicationTraceRun
 from models.enums import ConversationFromSource
 from models.model import AppMode, Message
-from repositories.factory import DifyAPIRepositoryFactory
 from repositories.trace_record_repository import TraceRecordRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.tracing.canonical import CanonicalTraceBuilder
 from services.tracing.collection import AgentTraceSettings
 from services.tracing.egress import SSRFEgress
@@ -55,8 +55,10 @@ def bind_worker(
         sources=collection.repository,
         records=TraceRecordRepository(
             collection.sessions,
-            workflow_runs=DifyAPIRepositoryFactory.create_api_workflow_run_repository(collection.sessions),
-            node_executions=DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(collection.sessions),
+            workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(collection.sessions),
+            node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
+                collection.sessions
+            ),
             files_url="https://files.test",
             enterprise_details=False,
         ),
@@ -100,14 +102,13 @@ def test_worker_task_exports_once_through_the_ssrf_proxy_and_replay_observes_che
     monkeypatch.setattr(ssrf_proxy, "make_request", send)
     export_application_trace.run(case.run.id)
     export_application_trace.run(case.run.id)
-    assert proxied == [("POST", "https://langfuse.test/api/public/ingestion")]
+    assert proxied == [("POST", "https://langfuse.test/api/public/otel/v1/traces")]
     result = case.repository.get(case.run.id)
     assert result is not None
     assert result.state is TraceRunState.ACCEPTED
     assert result.attempts == 1
-    provider_trace_id = str(UUID(hex=case.run.trace_id))
-    assert result.provider_trace_id == provider_trace_id
-    assert result.trace_url == f"https://langfuse.test/project/original/traces/{provider_trace_id}"
+    assert result.provider_trace_id == case.run.trace_id
+    assert result.trace_url == f"https://langfuse.test/project/original/traces/{case.run.trace_id}"
 
 
 def test_worker_records_carry_no_enterprise_names(sqlite_session_factory: sessionmaker[Session]) -> None:

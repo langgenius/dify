@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { consoleQuery } from '@/service/console'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { seedToolProviders } from '@/test/console/tool-providers'
+import { seedModelProviderQueries } from './console/model-provider'
+import { createConsoleQueryWrapper } from './console/query-data'
+import { seedToolProviders } from './console/tool-providers'
 
 /** Real workflow and query providers for editors that resolve workflow variable references. */
 export function renderWorkflowEditor(
@@ -12,8 +12,6 @@ export function renderWorkflowEditor(
 ) {
   const { queryClient } = createConsoleQueryWrapper({
     appDslVersion: '0.6.0',
-    // Local editing tests do not establish a collaboration socket or hydrate a CRDT document.
-    systemFeatures: { enable_collaboration_mode: false },
   })
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {

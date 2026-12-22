@@ -36,12 +36,15 @@ const renderControl = ({
 } = {}) => {
   const { queryClient } = createConsoleQueryWrapper({
     accountProfile: { name: 'Ada' },
-    systemFeatures: { enable_collaboration_mode: collaborationEnabled },
   })
   return renderWorkflowFlowComponent(<Control />, {
     queryClient,
+    resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled },
     nodes: [createNode({ id: 'node-1' })],
-    initialStoreState: { controlMode: ControlMode.Pointer, ...initialStoreState },
+    initialStoreState: {
+      controlMode: ControlMode.Pointer,
+      ...initialStoreState,
+    },
   })
 }
 
@@ -106,6 +109,17 @@ describe('Control', () => {
       controlMode: ControlMode.Pointer,
       nodeAnimation: false,
     })
+  })
+
+  it('allows hand mode while viewport navigation remains interactive on a locked canvas', async () => {
+    const user = userEvent.setup()
+    const { store } = renderControl({
+      initialStoreState: { canvasReadOnly: true, viewportInteractiveWhileReadOnly: true },
+    })
+
+    await user.click(getModeButton('handMode'))
+
+    expect(store.getState().controlMode).toBe(ControlMode.Hand)
   })
 
   it('still allows comment mode on a read-only canvas', async () => {

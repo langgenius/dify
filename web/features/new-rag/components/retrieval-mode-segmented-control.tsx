@@ -14,6 +14,7 @@ export function RetrievalModeSegmentedControl({
   appearance = 'default',
   className,
   disabled = false,
+  disableResearch = false,
   value,
   onChange,
 }: {
@@ -22,6 +23,7 @@ export function RetrievalModeSegmentedControl({
   appearance?: 'composer' | 'default'
   className?: string
   disabled?: boolean
+  disableResearch?: boolean
   value: RetrievalMode
   onChange: (value: RetrievalMode) => void
 }) {
@@ -42,7 +44,7 @@ export function RetrievalModeSegmentedControl({
         <SegmentedControlItem<RetrievalMode>
           key={mode}
           value={mode}
-          disabled={disabled}
+          disabled={disabled || (mode === 'research' && disableResearch)}
           className={cn(
             appearance === 'composer' &&
               'grow border-0 px-2.5 py-1.25 system-sm-regular text-text-tertiary capitalize data-checked:bg-components-panel-bg data-checked:font-medium data-checked:text-text-primary',

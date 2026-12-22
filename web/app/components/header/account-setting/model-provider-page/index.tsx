@@ -4,21 +4,25 @@ import type {
   ModelProviderSummaryResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useMarketplace } from '@/features/marketplace/client'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { UpdateSettingDialog } from '../update-setting-dialog'
+import { canConfigureModelsAtom } from './atoms'
 import { ModelTypeEnum } from './declarations'
 import { useDefaultModel } from './hooks'
 import ModelProviderPageBody from './model-provider-page-body'
-import SystemModelSelector from './system-model-selector'
+import { useTrialCredits } from './provider-added-card/use-trial-credits'
+import { SystemModelTrigger } from './system-model-selector/trigger'
 
 const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryListResponse['data'] = []
 const EMPTY_MODEL_PROVIDER_PLUGINS: ModelProviderSummaryListResponse['plugins'] = {}
@@ -29,14 +33,12 @@ type SystemModelConfigStatus =
   | 'partially-configured'
   | 'fully-configured'
 
-type Props = Readonly<{
+type Props = {
   layout?: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
-  onOpenMarketplace?: () => void
   onSearchTextChange?: (value: string) => void
   searchText: string
   stickyToolbar?: boolean
-  hideSystemModelSelectorProviderSettingsFooter?: boolean
-}>
+}
 
 const FixedModelProvider = ['langgenius/openai/openai', 'langgenius/anthropic/anthropic']
 
@@ -45,18 +47,12 @@ export type ModelProviderPluginSummary = ModelProviderPluginSummaryResponse & {
   latestUniqueIdentifier?: string
 }
 
-const ModelProviderPage = ({
-  layout,
-  onOpenMarketplace,
-  onSearchTextChange,
-  searchText,
-  stickyToolbar,
-  hideSystemModelSelectorProviderSettingsFooter,
-}: Props) => {
-  const debouncedSearchText = useDebounce(searchText, { wait: 500 })
+const ModelProviderPage = ({ layout, onSearchTextChange, searchText, stickyToolbar }: Props) => {
+  const debouncedSearchText = useDebouncedValue(searchText, 500)
   const { t } = useTranslation(['modelProvider'])
   const { canSetPluginPreferences } = usePluginSettingsAccess()
-  const defaultModelQueryOptions = { enabled: canSetPluginPreferences }
+  const canConfigureModels = useAtomValue(canConfigureModelsAtom)
+  const defaultModelQueryOptions = { enabled: canConfigureModels }
   const { data: textGenerationDefaultModel, isLoading: isTextGenerationDefaultModelLoading } =
     useDefaultModel(ModelTypeEnum.textGeneration, defaultModelQueryOptions)
   const { data: embeddingsDefaultModel, isLoading: isEmbeddingsDefaultModelLoading } =
@@ -71,9 +67,20 @@ const ModelProviderPage = ({
     ModelTypeEnum.tts,
     defaultModelQueryOptions,
   )
-  const { data: providerSummary, isLoading: isLoadingModelProviders } = useQuery(
+  const { data: providerSummary, isLoading: isProviderSummaryLoading } = useQuery(
     consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
   )
+  const { data: deploymentEdition } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: ({ deployment_edition }) => deployment_edition,
+  })
+  const isCloud = deploymentEdition === 'CLOUD'
+  const { isPending: isTrialModelsPending } = useQuery(
+    consoleQuery.trialModels.get.queryOptions({ enabled: isCloud }),
+  )
+  const { isLoading: isTrialCreditsLoading } = useTrialCredits()
+  const isLoadingModelProviders =
+    isProviderSummaryLoading || (isCloud && (isTrialModelsPending || isTrialCreditsLoading))
   const providers = providerSummary?.data ?? EMPTY_MODEL_PROVIDERS
   const modelProviderPlugins = providerSummary?.plugins ?? EMPTY_MODEL_PROVIDER_PLUGINS
 
@@ -160,20 +167,15 @@ const ModelProviderPage = ({
       ? 'modelProvider.noneConfigured'
       : null
   const showWarning =
-    canSetPluginPreferences &&
-    !isLoadingModelProviders &&
-    !isDefaultModelLoading &&
-    !!warningTextKey
+    canConfigureModels && !isLoadingModelProviders && !isDefaultModelLoading && !!warningTextKey
   const systemModelSelector = (className: string) => {
-    if (!canSetPluginPreferences) return null
+    if (!canConfigureModels) return null
 
     return (
-      <SystemModelSelector
+      <SystemModelTrigger
         className={className}
         notConfigured={showWarning}
         isLoading={isDefaultModelLoading}
-        hideProviderSettingsFooter={hideSystemModelSelectorProviderSettingsFooter}
-        onOpenMarketplace={onOpenMarketplace}
       />
     )
   }
@@ -264,7 +266,6 @@ const ModelProviderPage = ({
       marketplace={marketplace}
       searchText={searchText}
       pluginSummaryMap={pluginSummaryMap}
-      onOpenMarketplace={onOpenMarketplace}
     />
   )
 

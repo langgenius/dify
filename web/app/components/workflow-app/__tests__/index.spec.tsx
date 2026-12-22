@@ -1,16 +1,20 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactElement } from 'react'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useAtomValue } from 'jotai'
 import { StrictMode } from 'react'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { WorkflowInitializationProbe } from '@/app/components/workflow/__tests__/workflow-initialization-probe'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createQueryClientWrapper } from '@/test/console/query-client'
-import { seedAppDetail } from '@/test/console/query-data'
+import { seedAppDetail, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { render as renderWithConsoleState } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
@@ -24,6 +28,7 @@ let workflowStore: ReturnType<typeof useWorkflowStore>
 let appDetail: AppDetailWithSite
 
 const fetchDraft = vi.fn()
+const fetchFeatures = vi.fn()
 
 let consoleState: {
   isLoadingCurrentWorkspace: boolean
@@ -47,8 +52,18 @@ let appTriggersState: {
 
 let searchParamsValue: string | null = null
 
-const render = (ui: ReactElement) => {
+const render = (
+  ui: ReactElement,
+  options?: {
+    collaboration?: boolean | null
+  },
+) => {
   const queryClient = createAccountProfileQueryClient(consoleState.userProfile)
+  seedSystemFeatures(queryClient)
+  if (options?.collaboration !== null)
+    seedFeatures(queryClient, {
+      workflow_collaboration_enabled: options?.collaboration ?? true,
+    })
   seedAppDetail(queryClient, appDetail)
   queryClient.setQueryData(
     consoleQuery.apps.byAppId.triggers.get.queryKey({
@@ -65,9 +80,10 @@ const render = (ui: ReactElement) => {
       })),
     },
   )
-  return renderWithConsoleState(ui, {
-    wrapper: createQueryClientWrapper(queryClient),
-  })
+  return {
+    ...renderWithConsoleState(ui, { wrapper: createQueryClientWrapper(queryClient) }),
+    queryClient,
+  }
 }
 
 vi.mock('@/context/workspace-state', async () => {
@@ -99,25 +115,26 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 
 vi.mock('@/service/workflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/workflow')>()),
-  fetchWorkflowDraft: (...args: unknown[]) => fetchDraft(...args),
+  fetchAppWorkflowDraft: (...args: unknown[]) => fetchDraft(...args),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'apps.byAppId.workflowRuns.byRunId.get': (input) => mockFetchRunDetail(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': () => fetchFeatures(),
       'files.upload.get': () => createFileUploadConfigFixture(),
       'apps.byAppId.workflows.defaultWorkflowBlockConfigs.get': () => [],
       'apps.byAppId.workflows.publish.get': () => createWorkflowResponseFixture(),
     }),
   }
 })
-
-vi.mock('@/service/log', () => ({
-  fetchRunDetail: (...args: unknown[]) => mockFetchRunDetail(...args),
-}))
 
 vi.mock('@/app/components/workflow-app/components/workflow-main', () => ({
   // Full editor interactions have their own suites; this probe observes the real initialized store.
@@ -131,6 +148,9 @@ vi.mock('@/app/components/workflow-app/components/workflow-main', () => ({
       <section aria-label="Workflow canvas">
         <WorkflowInitializationProbe />
         <output aria-label="Saved viewport">{JSON.stringify(viewport)}</output>
+        <output aria-label="Collaboration enabled">
+          {String(useAtomValue(editorCollaborationEnabledAtom))}
+        </output>
       </section>
     )
   },
@@ -172,8 +192,110 @@ describe('WorkflowApp', () => {
     }
     appTriggersState = {}
     searchParamsValue = null
+    fetchFeatures.mockReset()
     mockFetchRunDetail.mockReset().mockResolvedValue({ inputs: null })
   })
+
+  it.each([false, true])(
+    'initializes the editor with collaboration capability %s',
+    async (enabled) => {
+      render(<WorkflowApp />, { collaboration: enabled })
+      expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeInTheDocument()
+      expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent(String(enabled))
+    },
+  )
+
+  it('opens the editor without collaboration when an older API omits the capability', async () => {
+    const features = createFeaturesFixture()
+    Reflect.deleteProperty(features, 'workflow_collaboration_enabled')
+    fetchFeatures.mockResolvedValueOnce(features)
+
+    render(<WorkflowApp />, { collaboration: null })
+    expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('false')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])(
+    'keeps the initial editor mode when workspace capability changes from %s',
+    async (initial) => {
+      const { queryClient } = render(<WorkflowApp />, { collaboration: initial })
+      expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeInTheDocument()
+      act(() => seedFeatures(queryClient, { workflow_collaboration_enabled: !initial }))
+      expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent(String(initial))
+    },
+  )
+
+  it('waits for workspace capabilities before starting the editor', async () => {
+    let resolveFeatures!: (features: ReturnType<typeof createFeaturesFixture>) => void
+    fetchFeatures.mockReturnValue(
+      new Promise((resolve) => {
+        resolveFeatures = resolve
+      }),
+    )
+    fetchDraft.mockClear()
+
+    render(<WorkflowApp />, { collaboration: null })
+    expect(screen.getByLabelText('common.loading')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Workflow canvas' })).not.toBeInTheDocument()
+    expect(fetchDraft).not.toHaveBeenCalled()
+
+    await act(async () =>
+      resolveFeatures(createFeaturesFixture({ workflow_collaboration_enabled: false })),
+    )
+    expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('false')
+  })
+
+  it('blocks the editor when workspace capabilities cannot be loaded and retries in place', async () => {
+    const user = userEvent.setup()
+    let resolveRetry!: (features: ReturnType<typeof createFeaturesFixture>) => void
+    fetchFeatures.mockRejectedValueOnce(new Error('billing unavailable')).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRetry = resolve
+      }),
+    )
+
+    render(<WorkflowApp />, { collaboration: null })
+    const retry = await screen.findByRole('button', { name: 'common.operation.retry' })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'workflow.collaboration.capabilityUnavailable',
+    )
+    expect(screen.queryByRole('region', { name: 'Workflow canvas' })).not.toBeInTheDocument()
+
+    await user.click(retry)
+    expect(screen.getByLabelText('common.loading')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Workflow canvas' })).not.toBeInTheDocument()
+    await act(async () =>
+      resolveRetry(createFeaturesFixture({ workflow_collaboration_enabled: true })),
+    )
+    expect(await screen.findByRole('region', { name: 'Workflow canvas' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent('true')
+    expect(fetchFeatures).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])(
+    'keeps the editor session in mode %s when a background capability refresh fails',
+    async (enabled) => {
+      fetchFeatures.mockRejectedValue(new Error('billing unavailable'))
+      fetchDraft.mockClear()
+      const { queryClient } = render(<WorkflowApp />, { collaboration: enabled })
+      const canvas = await screen.findByRole('region', { name: 'Workflow canvas' })
+      await screen.findByRole('status', { name: 'Draft hash' })
+      const draftCalls = fetchDraft.mock.calls.length
+
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: consoleQuery.features.get.queryKey() })
+      })
+
+      expect(queryClient.getQueryState(consoleQuery.features.get.queryKey())?.status).toBe('error')
+      expect(screen.getByRole('region', { name: 'Workflow canvas' })).toBe(canvas)
+      expect(screen.getByLabelText('Collaboration enabled')).toHaveTextContent(String(enabled))
+      expect(screen.getByRole('status', { name: 'Draft hash' })).toHaveTextContent('loaded-draft')
+      expect(fetchDraft).toHaveBeenCalledTimes(draftCalls)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    },
+  )
 
   it('keeps the canvas gated until the workflow draft arrives', async () => {
     let resolveDraft!: (value: ReturnType<typeof createWorkflowResponseFixture>) => void
@@ -250,7 +372,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith('/apps/app-1/workflow-runs/run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
       expect(workflowStore.getState().inputs).toEqual({
         foo: 'bar',
         count: 2,
@@ -300,7 +424,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith('/apps/app-1/workflow-runs/run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
     })
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -324,7 +450,9 @@ describe('WorkflowApp', () => {
     await screen.findByRole('region', { name: 'Workflow canvas' })
 
     await waitFor(() => {
-      expect(mockFetchRunDetail).toHaveBeenCalledWith('/apps/app-1/workflow-runs/run-1')
+      expect(mockFetchRunDetail).toHaveBeenCalledWith({
+        params: { app_id: 'app-1', run_id: 'run-1' },
+      })
     })
 
     expect(workflowStore.getState().inputs).toEqual({})

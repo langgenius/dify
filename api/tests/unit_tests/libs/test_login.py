@@ -12,7 +12,27 @@ from extensions.ext_login import DifyLoginManager
 from libs.login import current_user
 from machinery.errors import ActiveWorkspaceRequiredError
 from models.account import Account, Tenant
+from models.enums import EndUserType
+from models.model import EndUser
 from tests.helpers.unit.config_override import apply_config_overrides
+
+
+@pytest.mark.parametrize("is_account", [True, False])
+def test_request_actor_id_resolves_accounts_and_end_users(monkeypatch: pytest.MonkeyPatch, is_account: bool) -> None:
+    user = (
+        Account(name="Test", email="test@example.com")
+        if is_account
+        else EndUser(tenant_id="tenant", app_id="app", type=EndUserType.SERVICE_API, session_id="session")
+    )
+    user.id = "actor"
+    monkeypatch.setattr(login_module, "current_user", user)
+    assert login_module.current_request_actor_id() == "actor"
+
+
+def test_request_actor_id_requires_a_signed_in_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(login_module, "current_user", None)
+    with pytest.raises(TypeError, match="current_user must be Account or EndUser"):
+        login_module.current_request_actor_id()
 
 
 @pytest.fixture

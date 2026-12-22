@@ -6,13 +6,15 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { createAccountProfileQueryClient } from '@/test/console/account-profile'
 import { createQueryClientWrapper } from '@/test/console/query-client'
-import { seedAppDetail } from '@/test/console/query-data'
+import { seedAppDetail, seedFeatures, seedSystemFeatures } from '@/test/console/query-data'
 import { render as renderWithConsoleState } from '@/test/console/render'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import WorkflowApp from '../index'
 
 const render = (ui: ReactElement) => {
   const queryClient = createAccountProfileQueryClient()
+  seedSystemFeatures(queryClient)
+  seedFeatures(queryClient, { workflow_collaboration_enabled: true })
   seedAppDetail(
     queryClient,
     createAppDetailFixture({
@@ -53,15 +55,15 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
 }))
 
 vi.mock('../hooks/use-workflow-init', async () => {
-  const React = await import('react')
-  const { useStore, useWorkflowStore } = await import('@/app/components/workflow/store')
+  const { useEffect } = await import('react')
+  const { useStore, useWorkflowStore } = await import('@/app/components/workflow/store/workflow')
 
   return {
     useWorkflowInit: () => {
       useStore((state) => state.syncWorkflowDraftHash)
       const workflowStore = useWorkflowStore()
 
-      React.useEffect(() => {
+      useEffect(() => {
         workflowStore.setState({ syncWorkflowDraftHash: 'initialized-draft' })
       }, [workflowStore])
 
@@ -86,7 +88,7 @@ vi.mock('@/app/components/workflow/persistence/local-storage-bridge', () => ({
 }))
 
 vi.mock('../components/workflow-main', async () => {
-  const { useStore } = await import('@/app/components/workflow/store')
+  const { useStore } = await import('@/app/components/workflow/store/workflow')
   const { useWorkflowHistoryStore } =
     await import('@/app/components/workflow/workflow-history-store')
 

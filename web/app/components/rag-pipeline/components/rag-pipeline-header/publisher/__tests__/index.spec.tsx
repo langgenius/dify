@@ -1,9 +1,10 @@
 import type { RagPipelineWorkflowPublishResponse } from '@dify/contracts/api/console/rag/types.gen'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { ReactNode } from 'react'
 import type { Node } from '@/app/components/workflow/types'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { createElement, isValidElement } from 'react'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -11,17 +12,21 @@ import codeDefault from '@/app/components/workflow/nodes/code/default'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { DataSourceClassification } from '@/app/components/workflow/nodes/data-source/types'
 import knowledgeDefault from '@/app/components/workflow/nodes/knowledge-base/default'
-import {
-  ChunkStructureEnum,
-  IndexMethodEnum,
-} from '@/app/components/workflow/nodes/knowledge-base/types'
+import { ChunkStructureEnum } from '@/app/components/workflow/nodes/knowledge-base/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
+import {
+  createConsoleQueryClient,
+  createConsoleQueryWrapper,
+  seedAppDslVersion,
+} from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -44,6 +49,30 @@ const api = vi.hoisted(() => ({
       typeof import('@/service/console').consoleClient.rag.pipelines.byPipelineId.customized.publish.post
     >(),
 }))
+// boundary: The global react-i18next mock omits Trans component slots; render them so toast links are interactive.
+vi.mock('react-i18next', async () => {
+  const { createReactI18nextMock } = await import('@/test/i18n-mock')
+  const base = createReactI18nextMock()
+  type BaseTransProps = Parameters<typeof base.Trans>[0]
+  return {
+    ...base,
+    Trans: ({
+      components,
+      ...props
+    }: BaseTransProps & { components?: Record<string, ReactNode> }) => (
+      <>
+        {base.Trans(props)}
+        {components
+          ? Object.entries(components).map(([name, element]) =>
+              isValidElement<Record<string, unknown>>(element)
+                ? createElement(element.type, { ...element.props, key: name }, name)
+                : null,
+            )
+          : null}
+      </>
+    ),
+  }
+})
 vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useParams: () => ({ datasetId: 'dataset-1' }),
@@ -81,7 +110,10 @@ beforeEach(() => {
   api.template.mockReset().mockResolvedValue({ id: 'template-1' })
 })
 afterEach(async () => {
-  await act(async () => cleanup())
+  await act(async () => {
+    toast.dismiss()
+    cleanup()
+  })
   vi.restoreAllMocks()
 })
 
@@ -156,16 +188,19 @@ function renderPipeline({
   publishEnabled = true,
   nodes,
   permissions = Object.values(DatasetACLPermission),
+  withToaster = false,
 }: {
   published?: boolean
   publishEnabled?: boolean
   nodes?: Node[]
   permissions?: NonNullable<ReturnType<typeof createDatasetFixture>['permission_keys']>
+  withToaster?: boolean
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper({
+    // Like the app's client: a publish refreshes the dataset lists in the background.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     systemFeatures: {
       deployment_edition: 'CLOUD',
-      enable_collaboration_mode: false,
       enable_marketplace: false,
     },
     features: { knowledge_pipeline: { publish_enabled: publishEnabled } },
@@ -198,13 +233,14 @@ function renderPipeline({
               viewport={{ x: 0, y: 0, zoom: 1 }}
             />
           </WorkflowWithDefaultContext>
+          {withToaster && <AppToaster timeout={0} />}
         </EventEmitterContextProvider>
       </DatasetProvider>
     </NuqsTestingAdapter>,
     {
       queryClient,
       resource: { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
-      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice as InjectWorkflowStoreSliceFn,
+      injectWorkflowStoreSliceFn: createRagPipelineSliceSlice,
       initialStoreState: {
         isWorkflowDataLoaded: true,
         knowledgeName: 'Documentation',
@@ -442,4 +478,49 @@ it('prevents another template submission while the first request is pending', as
   expect(api.template).toHaveBeenCalledOnce()
   await act(async () => pending.resolve({ id: 'template-1' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+const BLOCK_DESCENDANT_SELECTOR = 'div, p, section, ul, ol, h1, h2, h3, h4, h5, h6'
+
+it('renders the pipeline publish toast with phrasing content and dismisses it when clicking the documents link', async () => {
+  const user = userEvent.setup()
+  renderPipeline({ withToaster: true })
+  await user.click(await openPublisher(user))
+  const toastDialog = await screen.findByRole('dialog', {
+    name: 'datasetPipeline.publishPipeline.success.message',
+  })
+  const description = toastDialog.querySelector('p')
+  expect(description).not.toBeNull()
+  expect(description?.querySelector(BLOCK_DESCENDANT_SELECTOR)).toBeNull()
+  const link = within(toastDialog).getByRole('link', { name: 'CustomLink' })
+  expect(link).toHaveAttribute('href', '/datasets/dataset-1/documents')
+  await user.click(link)
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'datasetPipeline.publishPipeline.success.message' }),
+    ).not.toBeInTheDocument(),
+  )
+})
+
+it('renders the template publish toast with phrasing content and dismisses it when clicking learn more', async () => {
+  const user = userEvent.setup()
+  renderPipeline({ withToaster: true })
+  const dialog = await openTemplate(user)
+  await user.click(dialog.getByRole('button', { name: 'workflow.common.publish' }))
+  const toastDialog = await screen.findByRole('dialog', {
+    name: 'datasetPipeline.publishTemplate.success.message',
+  })
+  const description = toastDialog.querySelector('p')
+  expect(description).not.toBeNull()
+  expect(description?.querySelector(BLOCK_DESCENDANT_SELECTOR)).toBeNull()
+  const link = within(toastDialog).getByRole('link', {
+    name: /datasetPipeline\.publishTemplate\.success\.learnMore/,
+  })
+  expect(link).toHaveAttribute('target', '_blank')
+  await user.click(link)
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'datasetPipeline.publishTemplate.success.message' }),
+    ).not.toBeInTheDocument(),
+  )
 })

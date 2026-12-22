@@ -36,8 +36,11 @@ vi.mock('@/app/notifications', async (importOriginal) => {
 })
 
 vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
-  useModelModalHandler: () => mockOpenModelModal,
   useRefreshModel: () => ({ handleRefreshModel: mockHandleRefreshModel }),
+}))
+
+vi.mock('../../../model-modal/handle', () => ({
+  modelCredentialDialog: { openWithPayload: (...args: unknown[]) => mockOpenModelModal(...args) },
 }))
 
 describe('useAuth', () => {
@@ -266,14 +269,14 @@ describe('useAuth', () => {
     })
 
     expect(mockOpenModelModal).toHaveBeenCalledWith(
-      provider,
-      ConfigurationMethodEnum.customizableModel,
-      fixedFields,
       expect.objectContaining({
+        provider,
+        configurateMethod: ConfigurationMethodEnum.customizableModel,
+        currentCustomConfigurationModelFixedFields: fixedFields,
         isModelCredential: true,
         credential,
         model,
-        onUpdate,
+        onSave: onUpdate,
       }),
     )
   })
@@ -371,15 +374,10 @@ describe('useAuth', () => {
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.modelProviders.byProvider.models.delete': (input) =>
-        mockDeleteModelService(input),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.modelProviders.byProvider.credentials.post': (input) =>
         mockAddProviderCredential(input),
       'workspaces.current.modelProviders.byProvider.credentials.put': (input) =>
@@ -396,6 +394,8 @@ vi.mock('@/service/console', async (importOriginal) => {
         mockDeleteModelCredential(input),
       'workspaces.current.modelProviders.byProvider.models.credentials.switch.post': (input) =>
         mockActiveModelCredential(input),
+      'workspaces.current.modelProviders.byProvider.models.delete': (input) =>
+        mockDeleteModelService(input),
     }),
   }
 })

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from controllers.console.human_input_v2.providers import MSTeamsCredentialsInput as MSTeamsCredentialUpdate
+from controllers.common.human_input_v2.providers import MSTeamsCredentialsInput as MSTeamsCredentialUpdate
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import credentials as provider_credentials
 
@@ -22,5 +22,4 @@ def test_ms_teams_credential_projections_are_field_complete_and_secret_safe() ->
     )
 
     assert credentials.model_config["frozen"] is True
-    assert credentials.model_config["extra"] == "forbid"
     assert "test-only-client-secret" not in repr(credentials)

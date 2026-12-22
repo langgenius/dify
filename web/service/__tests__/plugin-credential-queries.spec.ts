@@ -1,12 +1,14 @@
 import type { CredentialTypeEnum as CredentialType } from '@/app/components/plugins/plugin-auth/types'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { AuthCategory, CredentialTypeEnum } from '@/app/components/plugins/plugin-auth/types'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { consoleQuery } from '@/service/console'
 import {
-  useGetPluginCredentialSchema,
-  useGetPluginOAuthClientSchema,
-  useSetPluginOAuthCustomClient,
-} from '../use-plugins-auth'
+  pluginCredentialInfoQueryOptions,
+  pluginCredentialSchemaQueryOptions,
+  pluginOAuthClientSchemaQueryOptions,
+} from '@/service/plugin-credential-queries'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
 
 const request = vi.hoisted(() => vi.fn<typeof import('../base').request>())
 vi.mock('@/service/base', () => ({ request }))
@@ -41,9 +43,11 @@ it('adapts nullable form fields without losing false or zero defaults and separa
   }
   const { result, rerender, unmount } = renderHook(
     ({ credentialType }: { credentialType: CredentialType }) =>
-      useGetPluginCredentialSchema(
-        { category: AuthCategory.tool, provider: 'owner' },
-        credentialType,
+      useQuery(
+        pluginCredentialSchemaQueryOptions(
+          { category: AuthCategory.tool, provider: 'owner' },
+          credentialType,
+        ),
       ),
     { wrapper, initialProps },
   )
@@ -96,8 +100,10 @@ it('defers OAuth schema loading until enabled and refreshes it after saving conf
   const payload = { category: AuthCategory.tool, provider: 'owner' }
   const { result, rerender, unmount } = renderHook(
     ({ enabled }) => ({
-      query: useGetPluginOAuthClientSchema(payload, enabled),
-      save: useSetPluginOAuthCustomClient(payload),
+      query: useQuery(pluginOAuthClientSchemaQueryOptions(payload, enabled)),
+      save: useMutation(
+        consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.customClient.post.mutationOptions(),
+      ),
     }),
     { wrapper, initialProps: { enabled: false } },
   )
@@ -108,7 +114,10 @@ it('defers OAuth schema loading until enabled and refreshes it after saving conf
     expect(result.current.query.data?.client_params).toBeUndefined()
     expect(result.current.query.data?.is_oauth_custom_client_enabled).toBe(false)
     await act(async () => {
-      await result.current.save.mutateAsync({ client_params: {}, enable_oauth_custom_client: true })
+      await result.current.save.mutateAsync({
+        params: { provider: payload.provider },
+        body: { client_params: {}, enable_oauth_custom_client: true },
+      })
     })
     await waitFor(() =>
       expect(result.current.query.data?.is_oauth_custom_client_enabled).toBe(true),
@@ -128,13 +137,49 @@ it.each([
   const { queryClient, wrapper } = createConsoleQueryWrapper()
   const { unmount } = renderHook(
     () => {
-      useGetPluginCredentialSchema(payload, CredentialTypeEnum.API_KEY)
-      useGetPluginOAuthClientSchema(payload)
+      useQuery(pluginCredentialSchemaQueryOptions(payload, CredentialTypeEnum.API_KEY))
+      useQuery(pluginOAuthClientSchemaQueryOptions(payload))
     },
     { wrapper },
   )
   try {
     expect(request).not.toHaveBeenCalled()
+  } finally {
+    unmount()
+    queryClient.clear()
+  }
+})
+
+it('requests credential info with repeated credential IDs for tools only', async () => {
+  request.mockImplementation(async () =>
+    Response.json({ credentials: [], supported_credential_types: ['api-key'] }),
+  )
+  const { queryClient, wrapper } = createConsoleQueryWrapper()
+  const { result, unmount } = renderHook(
+    () => {
+      useQuery(
+        pluginCredentialInfoQueryOptions(
+          { category: AuthCategory.datasource, provider: 'owner' },
+          { enabled: true, includeCredentialIds: [] },
+        ),
+      )
+      return useQuery(
+        pluginCredentialInfoQueryOptions(
+          { category: AuthCategory.tool, provider: 'owner' },
+          { enabled: true, includeCredentialIds: ['first', 'second'] },
+        ),
+      )
+    },
+    { wrapper },
+  )
+  try {
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(request).toHaveBeenCalledOnce()
+    const url = new URL(request.mock.calls[0]![0])
+    expect(url.pathname).toBe(
+      '/console/api/workspaces/current/tool-provider/builtin/owner/credential/info',
+    )
+    expect(url.searchParams.getAll('include_credential_ids')).toEqual(['first', 'second'])
   } finally {
     unmount()
     queryClient.clear()
