@@ -25,22 +25,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbSeparator,
-} from '@langgenius/dify-ui/breadcrumb'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
 } from '@langgenius/dify-ui/context-menu'
-import { DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
@@ -53,20 +46,19 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
-import { matchesKeyboardEvent, useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { parseAsBoolean, useQueryState } from 'nuqs'
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
-import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
-import { GOTO_ANYTHING_HOTKEY } from '@/app/components/goto-anything/hotkeys'
+import { DetailSidebarReturnLink } from '@/app/components/detail-sidebar/return-link'
+import { DetailSidebarSearchButton } from '@/app/components/detail-sidebar/search-button'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import ContactSupport from '@/app/components/main-nav/components/contact-support'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
 import { toast } from '@/app/notifications'
-import Link from '@/next/link'
 import { isAbortError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -102,13 +94,12 @@ import {
   joinSkillPath,
   toFileTree,
 } from './tree-model'
-import { SkillUploadFailuresDialog, SkillUploadReviewDialog } from './upload-dialogs'
+import { SkillUploadFailuresDialogContent, SkillUploadReviewDialogContent } from './upload-dialogs'
 import { createUploadItemId, getUploadFileName, getUploadPath } from './upload-queue'
 import {
   buildUploadReviewItems,
   createAvailableUploadPath,
   isUploadReviewItemSkipped,
-  resolveUploadReviewItem,
 } from './upload-workflow'
 
 const skillSidebarMinWidth = 240
@@ -177,9 +168,7 @@ export function SkillFileTree({
   selectedPath: string | undefined
   skillId: string
 }) {
-  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['skill', 'common'])
-  const { t: tApp } = useTranslation(['app'])
   const { t: tCommon } = useTranslation(['common', 'navigation'])
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
@@ -205,10 +194,9 @@ export function SkillFileTree({
   const [selectionAnchorPath, setSelectionAnchorPath] = useState<string>()
   const [clipboard, setClipboard] = useState<SkillFileClipboard>()
   const [uploadItems, setUploadItems] = useState<SkillUploadQueueItem[]>([])
-  const [uploadReviewItems, setUploadReviewItems] = useState<SkillUploadReviewItem[]>([])
-  const [uploadReviewOpen, setUploadReviewOpen] = useState(false)
-  const [uploadFailuresOpen, setUploadFailuresOpen] = useState(false)
-  const [deleteNode, setDeleteNode] = useState<FileTreeNode>()
+  const [uploadReviewHandle] = useState(() => createDialogHandle<SkillUploadReviewItem[]>())
+  const [uploadFailuresHandle] = useState(() => createDialogHandle())
+  const [deleteFileHandle] = useState(() => createAlertDialogHandle<FileTreeNode>())
   const [sidebarWidth, setSidebarWidth] = useState(skillSidebarMinWidth)
   const [sidebarFloating, setSidebarFloating] = useState(false)
   const [sidebarResizing, setSidebarResizing] = useState(false)
@@ -342,7 +330,7 @@ export function SkillFileTree({
     if (!detail || fileMutation.isPending) return
 
     // Save the open file's edits before its path changes; the save is queued ahead of the rename.
-    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft?.()
+    if (body.operation === 'rename') draftMutationCoordinator.flushPendingDraft()
     void runSkillDraftMutation(draftMutationCoordinator, (expectedUpdatedAt) =>
       fileMutation.mutateAsync({
         params: {
@@ -433,23 +421,6 @@ export function SkillFileTree({
     )
   }
 
-  const handleDelete = () => {
-    if (!deleteNode) return
-
-    mutateFile(
-      {
-        operation: 'delete',
-        path: deleteNode.path,
-      },
-      {
-        successMessage: t(($) => $['skillManagement.detail.deleteFileSuccess']),
-        onSuccess: () => {
-          setDeleteNode(undefined)
-        },
-      },
-    )
-  }
-
   const patchUploadItem = (id: string, patch: Partial<SkillUploadQueueItem>) => {
     setUploadItems((currentItems) =>
       currentItems.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -480,8 +451,7 @@ export function SkillFileTree({
         itemIds,
         paths,
       })
-      setUploadReviewItems(reviewItems)
-      setUploadReviewOpen(true)
+      uploadReviewHandle.openWithPayload(reviewItems)
     } catch (error) {
       toast.error(
         describeRequestError(
@@ -515,7 +485,7 @@ export function SkillFileTree({
         return [...mergedItems, ...nextUploadItems.filter((item) => !currentIds.has(item.id))]
       })
     }
-    setUploadFailuresOpen(false)
+    uploadFailuresHandle.close()
     cancelUploadRef.current = false
 
     let latestDetail = detail
@@ -593,7 +563,7 @@ export function SkillFileTree({
           errorMessage = t(($) => $['skillManagement.detail.uploadLateConflict'])
           try {
             const refreshedDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
-            draftMutationCoordinator.latestDetail = refreshedDetail
+            draftMutationCoordinator.updateLatestDetail(refreshedDetail)
             latestDetail = refreshedDetail
             suggestedPath = createAvailableUploadPath(
               item.path,
@@ -664,7 +634,7 @@ export function SkillFileTree({
     const item = uploadItems.find((uploadItem) => uploadItem.id === id)
     if (!item) return
     const resolvedPath = path ?? item.path
-    setUploadFailuresOpen(false)
+    uploadFailuresHandle.close()
     void startUpload(
       [
         {
@@ -693,21 +663,10 @@ export function SkillFileTree({
     if (decision === 'skip') {
       setUploadItems((currentItems) => currentItems.filter((uploadItem) => uploadItem.id !== id))
       if (uploadItems.filter((uploadItem) => uploadItem.status === 'failed').length === 1)
-        setUploadFailuresOpen(false)
+        uploadFailuresHandle.close()
       return
     }
     handleRetryUploadItem(id, decision === 'keep-both' ? item.suggestedPath : item.path)
-  }
-
-  const handleUploadDecision = (id: string, decision: SkillUploadDecision) => {
-    setUploadReviewItems((currentItems) =>
-      currentItems.map((item) => (item.id === id ? resolveUploadReviewItem(item, decision) : item)),
-    )
-  }
-
-  const handleConfirmUpload = () => {
-    setUploadReviewOpen(false)
-    void startUpload(uploadReviewItems)
   }
 
   const handleItemSelect = (node: FileTreeNode, event: MouseEvent<HTMLElement>) => {
@@ -799,7 +758,7 @@ export function SkillFileTree({
       let latestDetail = detail
       const movedTargetPaths: string[] = []
       // Save the open file's edits before its path changes; the save is queued ahead of the moves.
-      draftMutationCoordinator.flushPendingDraft?.()
+      draftMutationCoordinator.flushPendingDraft()
       for (const sourcePath of movablePaths) {
         const targetPath = joinSkillPath(targetDirectory, getPathBaseName(sourcePath))
         if (sourcePath === targetPath) continue
@@ -925,7 +884,7 @@ export function SkillFileTree({
             if (hasRetriedConflict || getSkillErrorCode(error) !== 'skill_conflict') throw error
 
             latestDetail = await refreshSkillDetailAfterConflict(queryClient, skillId)
-            draftMutationCoordinator.latestDetail = latestDetail
+            draftMutationCoordinator.updateLatestDetail(latestDetail)
             hasRetriedConflict = true
           }
         }
@@ -1220,65 +1179,11 @@ export function SkillFileTree({
               />
             </div>
           )}
-          <div
-            data-testid="skill-detail-sidebar-header"
-            className="flex h-12 shrink-0 items-center py-2 ps-1 pe-2"
-          >
-            <Breadcrumb
-              aria-label={tCommon(($) => $['mainNav.skills'], { ns: 'navigation' })}
-              className="flex-1"
-            >
-              <BreadcrumbList className="gap-px">
-                <BreadcrumbItem className="shrink-0">
-                  <BreadcrumbLink
-                    render={<Link href="/skills" />}
-                    className="gap-0 rounded-lg py-2 ps-0.5 pe-1.5 hover:bg-background-default-hover"
-                    aria-label={t(($) => $['skillManagement.detail.back'])}
-                  >
-                    <span aria-hidden className="i-ri-arrow-left-s-line size-4" />
-                    <span aria-hidden className="i-custom-vender-main-nav-app-home size-4" />
-                  </BreadcrumbLink>
-                </BreadcrumbItem>
-                <BreadcrumbSeparator className="system-md-regular" />
-                <BreadcrumbItem className="shrink-0">
-                  <BreadcrumbLink
-                    render={<Link href="/skills" />}
-                    className="rounded-lg px-1.5 py-2 system-sm-semibold-uppercase text-text-secondary hover:bg-background-default-hover hover:text-text-primary"
-                  >
-                    SKILLS
-                  </BreadcrumbLink>
-                </BreadcrumbItem>
-              </BreadcrumbList>
-            </Breadcrumb>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DialogTrigger
-                    handle={gotoAnythingDialogHandle}
-                    render={
-                      <button
-                        type="button"
-                        aria-label={tApp(($) => $['gotoAnything.searchTitle'])}
-                        className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-[10px] text-text-tertiary transition-colors hover:bg-state-base-hover hover:text-text-secondary"
-                      >
-                        <span
-                          aria-hidden
-                          className="i-custom-vender-main-nav-quick-search size-4"
-                        />
-                      </button>
-                    }
-                  />
-                }
-              />
-              <TooltipContent side="bottom" className="flex items-center gap-1">
-                <span className="px-0.5">{tApp(($) => $['gotoAnything.quickAction'])}</span>
-                <KbdGroup>
-                  {formatForDisplay(GOTO_ANYTHING_HOTKEY, { parts: true }).map((key) => (
-                    <Kbd key={key}>{key}</Kbd>
-                  ))}
-                </KbdGroup>
-              </TooltipContent>
-            </Tooltip>
+          <div data-testid="skill-detail-sidebar-header" className="flex shrink-0 items-center p-2">
+            <DetailSidebarReturnLink href="/skills">
+              {tCommon(($) => $['mainNav.skills'], { ns: 'navigation' })}
+            </DetailSidebarReturnLink>
+            <DetailSidebarSearchButton />
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -1480,7 +1385,9 @@ export function SkillFileTree({
                               })
                             }
                             onCut={handleCut}
-                            onDelete={setDeleteNode}
+                            onDelete={(nodeToDelete) =>
+                              deleteFileHandle.openWithPayload(nodeToDelete)
+                            }
                             onDropFiles={(filesToUpload, targetDirectory) => {
                               void handleUploadFiles(filesToUpload, targetDirectory)
                             }}
@@ -1555,45 +1462,78 @@ export function SkillFileTree({
                 items={uploadItems}
                 onCancel={handleCancelUpload}
                 onDismiss={() => setUploadItems([])}
-                onViewErrors={() => setUploadFailuresOpen(true)}
+                onViewErrors={() => uploadFailuresHandle.open(null)}
               />
             )}
           </ScrollArea>
-          <SkillUploadReviewDialog
-            items={uploadReviewItems}
-            open={uploadReviewOpen}
-            onDecision={handleUploadDecision}
-            onOpenChange={setUploadReviewOpen}
-            onUpload={handleConfirmUpload}
-          />
-          <SkillUploadFailuresDialog
-            items={uploadItems}
-            open={uploadFailuresOpen}
-            onDecision={handleFailedUploadDecision}
-            onDismiss={() => setUploadFailuresOpen(false)}
-            onRetry={handleRetryUpload}
-            onRetryItem={handleRetryUploadItem}
-          />
+          <Dialog handle={uploadReviewHandle}>
+            {({ payload }) =>
+              payload && (
+                <SkillUploadReviewDialogContent
+                  initialItems={payload}
+                  onUpload={(items) => {
+                    uploadReviewHandle.close()
+                    void startUpload(items)
+                  }}
+                />
+              )
+            }
+          </Dialog>
+          <Dialog handle={uploadFailuresHandle}>
+            <SkillUploadFailuresDialogContent
+              items={uploadItems}
+              onDecision={handleFailedUploadDecision}
+              onRetry={handleRetryUpload}
+              onRetryItem={handleRetryUploadItem}
+            />
+          </Dialog>
           <AlertDialog
-            open={!!deleteNode}
-            onOpenChange={(open) => !open && setDeleteNode(undefined)}
+            handle={deleteFileHandle}
+            onOpenChange={(open, details) => {
+              if (!open && fileMutation.isPending && details.reason !== 'imperative-action')
+                details.cancel()
+            }}
           >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t(($) => $['skillManagement.detail.deleteFileConfirm'])}
-                </AlertDialogTitle>
-                <AlertDialogDescription>{deleteNode?.path}</AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancelButton disabled={fileMutation.isPending}>
-                  {tCommon(($) => $['operation.cancel'])}
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton loading={fileMutation.isPending} onClick={handleDelete}>
-                  {tCommon(($) => $['operation.delete'])}
-                </AlertDialogConfirmButton>
-              </AlertDialogFooter>
-            </AlertDialogContent>
+            {({ payload }) => (
+              <AlertDialogContent>
+                {payload && (
+                  <>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t(($) => $['skillManagement.detail.deleteFileConfirm'])}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>{payload.path}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancelButton disabled={fileMutation.isPending}>
+                        {tCommon(($) => $['operation.cancel'])}
+                      </AlertDialogCancelButton>
+                      <AlertDialogConfirmButton
+                        loading={fileMutation.isPending}
+                        onClick={() => {
+                          mutateFile(
+                            {
+                              operation: 'delete',
+                              path: payload.path,
+                            },
+                            {
+                              successMessage: t(
+                                ($) => $['skillManagement.detail.deleteFileSuccess'],
+                              ),
+                              onSuccess: () => {
+                                deleteFileHandle.close()
+                              },
+                            },
+                          )
+                        }}
+                      >
+                        {tCommon(($) => $['operation.delete'])}
+                      </AlertDialogConfirmButton>
+                    </AlertDialogFooter>
+                  </>
+                )}
+              </AlertDialogContent>
+            )}
           </AlertDialog>
           <div className="mx-3 border-t border-divider-subtle pt-2 pb-3">
             {referenceCount > 0 ? (

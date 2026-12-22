@@ -1,5 +1,5 @@
+from dataclasses import dataclass
 from inspect import unwrap
-from types import SimpleNamespace
 from typing import Never
 from unittest.mock import MagicMock, create_autospec
 
@@ -18,6 +18,8 @@ from libs import login
 from machinery.context import RequestContext
 from models.account import AccountStatus
 from services.entities.feature_entities import (
+    ConsoleFeatures,
+    ConsoleSystemFeatures,
     FeatureModel,
     LicenseLimitationModel,
     LicenseModel,
@@ -41,9 +43,14 @@ def _request_context() -> RequestContext:
     )
 
 
+@dataclass(frozen=True)
+class _FeatureServices:
+    feature_queries: FeatureQueryService
+
+
 def _install_application_services(mocker: MockerFixture) -> MagicMock:
     feature_queries = create_autospec(FeatureQueryService, instance=True, spec_set=True)
-    services = SimpleNamespace(feature_queries=feature_queries)
+    services = _FeatureServices(feature_queries=feature_queries)
     mocker.patch("controllers.console.feature.application_services", return_value=services)
     return feature_queries
 
@@ -60,8 +67,13 @@ class TestFeatureApi:
             next_credit_reset_date=1775001600,
         )
         feature_queries = _install_application_services(mocker)
-        get_features = feature_queries.get_features
-        get_features.return_value = features
+        get_features = feature_queries.get_console_features
+        get_features.return_value = ConsoleFeatures(
+            **features.model_dump(),
+            end_user_auth_enabled=True,
+            webapp_account_login_enabled=False,
+            workflow_agent_text_variable_character_limit=4000,
+        )
 
         api = FeatureApi()
 
@@ -71,8 +83,8 @@ class TestFeatureApi:
 
         assert result == {
             **features.model_dump(mode="json"),
-            "end_user_auth_enabled": feature.dify_config.CONSOLE_END_USER_AUTH_ENABLED,
-            "webapp_account_login_enabled": feature.dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
+            "end_user_auth_enabled": True,
+            "webapp_account_login_enabled": False,
             "workflow_agent_text_variable_character_limit": 4000,
         }
         assert result["apps"] == {"size": 3, "limit": 10}
@@ -201,15 +213,15 @@ class TestSystemFeatureApi:
             enable_learn_app=True,
         )
         feature_queries = _install_application_services(mocker)
-        get_system_features = feature_queries.get_public_system_features
-        get_system_features.return_value = system_features
+        get_system_features = feature_queries.get_console_system_features
+        get_system_features.return_value = ConsoleSystemFeatures(**system_features.model_dump(), webapp_url="/apps")
 
         api = SystemFeatureApi()
         result = api.get()
 
         assert result == {
             **system_features.model_dump(),
-            "webapp_url": (feature.dify_config.APP_WEB_URL or feature.dify_config.CONSOLE_WEB_URL).rstrip("/"),
+            "webapp_url": "/apps",
         }
         assert result["is_allow_register"] is True
         assert result["enable_learn_app"] is True

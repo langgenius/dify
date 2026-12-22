@@ -7,7 +7,7 @@ import { useLocale } from '#i18n'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
 import { usePrefetchOnIntent } from '@/hooks/use-prefetch-on-intent'
 import Link from '@/next/link'
-import { canPrefetchStaticRoute, prefetchStaticRouteQueries } from '../route-prefetch'
+import { getLinkQueries } from '../route-prefetch'
 
 export type MainNavItem = {
   href: string
@@ -42,18 +42,10 @@ const NavLink = ({
   // New-window links must preserve the Webapp URL without Console's base path.
   const LinkComponent = isExternal ? 'a' : Link
   const prefetchHandlers = usePrefetchOnIntent({
-    enabled: !isExternal && canPrefetchStaticRoute(href, pathname),
+    href,
+    enabled: !isExternal && href.split('?')[0] !== pathname,
     prefetchOnPointerDown: true,
-    onPrefetch: (prefetch, { prefetchInfinite }) => {
-      prefetchStaticRouteQueries({
-        queryClient,
-        href,
-        currentPathname: pathname,
-        locale,
-        prefetch,
-        prefetchInfinite,
-      })
-    },
+    getQueries: () => getLinkQueries(href, { queryClient, locale }),
   })
 
   const linkProps = isExternal

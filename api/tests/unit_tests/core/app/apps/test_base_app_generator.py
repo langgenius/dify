@@ -594,14 +594,13 @@ class TestBaseAppGeneratorExtras:
 
         assert base_app_generator.convert_to_event_stream({"ok": True}) == {"ok": True}
 
-        def _gen() -> Generator[dict[str, str] | str]:
-            yield {"delta": "hi"}
+        def _gen() -> Generator[dict[str, str | int] | str]:
+            yield {"delta": "你好\n", "id": 2**100}
             yield "ping"
 
         converted = list(base_app_generator.convert_to_event_stream(_gen()))
 
-        assert converted[0].startswith("data: ")
-        assert "\n\n" in converted[0]
+        assert converted[0] == 'data: {"delta":"你好\\n","id":1267650600228229401496703205376}\n\n'
         assert converted[1] == "event: ping\n\n"
 
     def test_get_draft_var_saver_factory_debugger(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:

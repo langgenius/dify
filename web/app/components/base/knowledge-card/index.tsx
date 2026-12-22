@@ -86,7 +86,6 @@ export function KnowledgeCardHeading({ className, ...props }: ComponentProps<'di
 
 export function KnowledgeCardTitle({ className, children, ...props }: ComponentProps<'h2'>) {
   return (
-    // oxlint-disable-next-line dify/require-title-for-truncated-text -- Callers pass title only when no stretched entry covers the heading.
     <h2 className={cn('truncate system-md-semibold text-text-secondary', className)} {...props}>
       {children}
     </h2>
@@ -96,7 +95,6 @@ export function KnowledgeCardTitle({ className, children, ...props }: ComponentP
 export function KnowledgeCardDescription({ className, ...props }: ComponentProps<'p'>) {
   return (
     <div className={cn('px-4 py-1 system-xs-regular text-text-tertiary', dimmedContentClassName)}>
-      {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- Descriptions are unbounded user content under the stretched entry. */}
       <p className={cn('line-clamp-2 min-h-8 wrap-break-word', className)} {...props} />
     </div>
   )
@@ -152,10 +150,7 @@ export function KnowledgeCardFooterSeparator() {
 }
 
 export function KnowledgeCardFooterText({ className, ...props }: ComponentProps<'span'>) {
-  return (
-    // oxlint-disable-next-line dify/require-title-for-truncated-text -- The stretched entry covers the footer text, which is supplemental.
-    <span className={cn('min-w-0 truncate', className)} {...props} />
-  )
+  return <span className={cn('min-w-0 truncate', className)} {...props} />
 }
 
 type KnowledgeCardActionsProps = ComponentProps<'div'> & {

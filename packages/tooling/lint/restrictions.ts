@@ -80,8 +80,14 @@ export const handwrittenApiScope = {
 export const webBaseRestrictedImports: RestrictedImportOptions = {
   paths: [
     {
+      name: '@langgenius/dify-ui/drawer',
+      message:
+        'Use @langgenius/dify-ui/sheet for side panels. Reserve @langgenius/dify-ui/drawer for gesture-driven bottom sheets or mobile drawers, and add an inline suppression with a reason when gestures are required.',
+    },
+    {
       name: 'next',
-      message: 'Import Next APIs from the corresponding @/next module instead of next.',
+      message:
+        'Next.js has been removed. Use the Vite SPA / @/next/* compatibility modules instead.',
     },
     {
       name: 'react',
@@ -92,24 +98,9 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
   ],
   patterns: [
     {
-      group: ['next/image'],
-      message: 'Do not import next/image. Use native img tags instead.',
-    },
-    {
-      group: ['next/font', 'next/font/*'],
-      message: 'Do not import next/font. Use the project font styles instead.',
-    },
-    {
-      // next/dynamic must be imported directly for compiler-generated preload metadata.
-      group: [
-        'next/*',
-        '!next/dynamic',
-        '!next/font',
-        '!next/font/*',
-        '!next/image',
-        '!next/image/*',
-      ],
-      message: 'Import Next APIs from the corresponding @/next/* module instead of next/*.',
+      group: ['next/*'],
+      message:
+        'Next.js has been removed. Import router/script/dynamic helpers from @/next/* instead of next/*.',
     },
     {
       group: ['@base-ui/react', '@base-ui/react/*'],

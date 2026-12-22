@@ -10,12 +10,14 @@ import { createFeaturesStore, FeaturesContext } from '@/app/components/base/feat
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import {
+  baseRunningData,
+  renderWorkflowComponent,
+} from '@/app/components/workflow/__tests__/workflow-test-env'
 import { createSocket } from '@/app/components/workflow/collaboration/core/__tests__/test-socket'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
-import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum, WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
@@ -42,6 +44,7 @@ const api = vi.hoisted(() => ({
   exportDSL: vi.fn(),
   importDSL: vi.fn(),
   webhook: vi.fn(),
+  environmentVariables: vi.fn(),
   fetchDraft: vi.fn<typeof import('@/service/workflow').fetchAppWorkflowDraft>(),
   saveDraft:
     vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.post>(),
@@ -74,7 +77,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.imports.byAppId.checkDependencies.get': async () => ({ leaked_dependencies: [] }),
       'apps.byAppId.export.get': api.exportDSL,
       'apps.byAppId.workflows.triggers.webhook.get': api.webhook,
-      'apps.byAppId.workflows.draft.environmentVariables.get': async () => ({ items: [] }),
+      'apps.byAppId.workflows.draft.environmentVariables.get': api.environmentVariables,
       'apps.byAppId.workflows.draft.conversationVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.draft.systemVariables.get': async () => ({ items: [] }),
       'apps.byAppId.workflows.publish.get': async () => createWorkflowResponseFixture(),
@@ -170,6 +173,7 @@ beforeEach(() => {
     }
   })
   api.fetchDraft.mockReset().mockResolvedValue(draft())
+  api.environmentVariables.mockReset().mockResolvedValue({ items: [] })
   api.exportDSL.mockReset().mockResolvedValue({ data: 'kind: app' })
   api.importDSL
     .mockReset()
@@ -499,6 +503,34 @@ it('saves the trusted graph on a directed request and acknowledges the persisted
   expect(collaborationManager.refreshGraphSynchronously).toHaveBeenCalled()
 })
 
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves simultaneous directed requests in order while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.saveDraft.mockResolvedValueOnce({ result: 'success', hash: 'first-hash', updated_at: 1 })
+    const firstAck = vi.fn()
+    const secondAck = vi.fn()
+
+    act(() => {
+      events.sync.forEach((handler) => {
+        handler({ requestId: 'save-1', acknowledge: firstAck })
+        handler({ requestId: 'save-2', acknowledge: secondAck })
+      })
+    })
+
+    await waitFor(() =>
+      expect(secondAck).toHaveBeenCalledWith({ success: true, hash: 'saved-hash', updatedAt: 2 }),
+    )
+    expect(firstAck).toHaveBeenCalledWith({ success: true, hash: 'first-hash', updatedAt: 1 })
+    expect(api.saveDraft.mock.calls[1]?.[0].body).toMatchObject({
+      _is_collaborative: true,
+      hash: 'first-hash',
+    })
+  },
+)
+
 it('replaces the canvas from a workflow update and records its revision', async () => {
   const { store } = await renderMain({ initialStoreState: { syncWorkflowDraftIsEmpty: true } })
   api.fetchDraft.mockResolvedValue(
@@ -553,6 +585,48 @@ it('saves newly applied features when a follower requests synchronization', asyn
     }),
   )
 })
+
+it.each([WorkflowRunningStatus.Running, WorkflowRunningStatus.Paused])(
+  'saves the merged graph after a follower updates a variable while the preview is %s',
+  async (status) => {
+    await renderMain({
+      initialStoreState: { workflowRunningData: baseRunningData({ result: { status } }) },
+    })
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    vi.mocked(collaborationManager.refreshGraphSynchronously).mockRestore()
+    vi.spyOn(collaborationManager, 'getNodes').mockReturnValue([
+      createStartNode({ id: 'start', data: { title: 'Updated by peer', variables: [] } }),
+    ])
+
+    await act(async () => {
+      await updateVars(true)
+    })
+
+    expect(api.saveDraft).toHaveBeenCalledOnce()
+    expect(api.saveDraft.mock.calls[0]?.[0].body).toMatchObject({
+      graph: { nodes: [{ data: { title: 'Updated by peer' } }] },
+      features: { opening_statement: 'latest-model' },
+    })
+  },
+)
+
+it.each([
+  { leader: false, trusted: true },
+  { leader: true, trusted: false },
+])(
+  'skips a requested variable save with leader=$leader and trusted=$trusted',
+  async ({ leader, trusted }) => {
+    await renderMain()
+    vi.mocked(collaborationManager.getIsLeader).mockReturnValue(leader)
+    vi.mocked(collaborationManager.canPersistLocalGraph).mockReturnValue(trusted)
+    api.fetchDraft.mockResolvedValue(modelSnapshot('latest-model'))
+    await act(async () => {
+      await updateVars(true)
+    })
+    expect(collaborationManager.refreshGraphSynchronously).not.toHaveBeenCalled()
+    expect(api.saveDraft).not.toHaveBeenCalled()
+  },
+)
 
 it('ignores an older environment refresh that resolves after the latest update', async () => {
   const first = createDeferred<FetchWorkflowDraftResponse>()
@@ -785,12 +859,19 @@ it('dismisses onboarding without creating a start node', async () => {
 })
 
 it('keeps onboarding and import actions unavailable to a view-only user', async () => {
+  const user = userEvent.setup()
   await renderMain({
     collaboration: false,
     permission_keys: [AppACLPermission.ViewLayout],
-    initialStoreState: { showOnboarding: true, showImportDSLModal: true },
+    initialStoreState: { showOnboarding: true },
   })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  expect(screen.queryByRole('menuitem', { name: 'app.importApp' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'app.exportApp' })).not.toBeInTheDocument()
   expect(api.saveDraft).not.toHaveBeenCalled()
 })
 
@@ -902,7 +983,12 @@ it('generates webhook URLs only after saving the trigger chosen in onboarding', 
 it('backs up the current draft from the import dialog and closes it', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  await renderMain({ collaboration: false, initialStoreState: { showImportDSLModal: true } })
+  await renderMain({ collaboration: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   await user.click(
     within(dialog).getByRole('button', { name: /workflow.common.backupCurrentDraft/ }),
@@ -917,20 +1003,15 @@ it('backs up the current draft from the import dialog and closes it', async () =
 it('exports secrets only after confirmation through the real export dialog', async () => {
   const user = userEvent.setup()
   const downloads = captureDownloads()
-  const { eventEmitter } = await renderMain({ collaboration: false })
-  act(() =>
-    eventEmitter.emit({
-      type: 'UNRELATED_EVENT',
-      payload: { data: [{ name: 'IGNORED', value: 'secret' }] },
-    }),
-  )
-  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-  act(() =>
-    eventEmitter.emit({
-      type: DSL_EXPORT_CHECK,
-      payload: { data: [{ name: 'API_KEY', value: 'masked' }] },
-    }),
-  )
+  api.environmentVariables.mockResolvedValue({
+    items: [{ id: 'env-1', name: 'API_KEY', value: 'masked', value_type: 'secret' }],
+  })
+  await renderMain({ collaboration: false })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.exportApp' }))
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('API_KEY')
   expect(api.exportDSL).not.toHaveBeenCalled()
@@ -1034,8 +1115,13 @@ it('imports a DSL file and replaces the graph through the real update event', as
   )
   const { store } = await renderMain({
     collaboration: false,
-    initialStoreState: { showImportDSLModal: true, syncWorkflowDraftIsEmpty: true },
+    initialStoreState: { syncWorkflowDraftIsEmpty: true },
   })
+  await user.pointer({
+    keys: '[MouseRight]',
+    target: document.querySelector('.react-flow__pane')!,
+  })
+  await user.click(await screen.findByRole('menuitem', { name: 'app.importApp' }))
   const dialog = await screen.findByRole('dialog', { name: 'app.importApp' })
   // The native file picker is hidden behind the uploader's Browse action.
   const input = dialog.querySelector<HTMLInputElement>('input[type="file"]')!

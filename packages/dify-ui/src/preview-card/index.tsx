@@ -60,7 +60,13 @@ type PreviewCardPopupProps = BasePreviewCard.Popup.Props
 function PreviewCardPopup({ className, ...props }: PreviewCardPopupProps) {
   return (
     <BasePreviewCard.Popup
-      className={(state) => cn(floatingPopupAnimationClassName, resolveClassName(className, state))}
+      className={(state) =>
+        cn(
+          'max-w-(--available-width)',
+          floatingPopupAnimationClassName,
+          resolveClassName(className, state),
+        )
+      }
       {...props}
     />
   )

@@ -5,7 +5,6 @@ import type { ReactElement } from 'react'
 import type { CodeTheme } from './code-highlight'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
-import dynamic from 'next/dynamic'
 import {
   lazy,
   memo,
@@ -20,6 +19,7 @@ import {
 import CopyIcon from '@/app/components/base/copy-icon'
 import ErrorBoundary from '@/app/components/base/markdown/error-boundary'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import dynamic from '@/next/dynamic'
 import { highlightCode } from './code-highlight'
 
 const MermaidDiagram = dynamic(

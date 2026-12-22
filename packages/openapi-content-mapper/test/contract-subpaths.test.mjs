@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { rpcProcess } from './rpc.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 for (const moduleResolution of ['NodeNext', 'Bundler']) {
   test(`contract subpaths have typed LSP diagnostics without paths or sources options (${moduleResolution})`, async (t) => {
@@ -53,9 +53,10 @@ for (const moduleResolution of ['NodeNext', 'Bundler']) {
     try {
       await rpc.request('initialize', {
         processId: process.pid,
-        rootUri: pathToFileURL(dir).href,
+        // TypeScript loads content mappers only from inside the editor's workspace folders.
+        rootUri: pathToFileURL(root).href,
         initializationOptions: { runExternalCode: true },
-        workspaceFolders: [{ uri: pathToFileURL(dir).href, name: 'subpath-consumer' }],
+        workspaceFolders: [{ uri: pathToFileURL(root).href, name: 'subpath-consumer' }],
         capabilities: {
           general: { positionEncodings: ['utf-16'] },
           textDocument: {

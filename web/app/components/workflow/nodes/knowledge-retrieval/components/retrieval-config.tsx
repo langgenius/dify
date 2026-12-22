@@ -1,5 +1,6 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ModelConfig } from '../../../types'
 import type { MultipleRetrievalConfig, SingleRetrievalConfig } from '../types'
 import type { ModelParameterModalProps } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
@@ -12,7 +13,7 @@ import ConfigRetrievalContent from '@/app/components/app/configuration/dataset-c
 import { DATASET_DEFAULT } from '@/config'
 import { RETRIEVE_TYPE } from '@/types/app'
 
-type Props = {
+type Props = Pick<PopoverProps, 'modal'> & {
   payload: {
     retrieval_mode: RETRIEVE_TYPE
     multiple_retrieval_config?: MultipleRetrievalConfig
@@ -25,9 +26,8 @@ type Props = {
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
   readonly?: boolean
   preserveRetrievalMode?: boolean
-  modal?: boolean
-  rerankModalOpen: boolean
-  onRerankModelOpenChange: (open: boolean) => void
+  rerankModalOpen: NonNullable<PopoverProps['open']>
+  onRerankModelOpenChange: NonNullable<PopoverProps['onOpenChange']>
   selectedDatasets: DatasetDetailWithPartialMembersResponse[]
 }
 
@@ -47,13 +47,6 @@ const RetrievalConfig = ({
 }: Props) => {
   const { t } = useTranslation(['dataset'])
   const { retrieval_mode, multiple_retrieval_config } = payload
-
-  const handleOpen = useCallback(
-    (newOpen: boolean) => {
-      onRerankModelOpenChange(newOpen)
-    },
-    [onRerankModelOpenChange],
-  )
 
   const datasetConfigs = useMemo(() => {
     const { reranking_model, top_k, score_threshold, reranking_mode, weights, reranking_enable } =
@@ -116,9 +109,9 @@ const RetrievalConfig = ({
     <Popover
       modal={modal}
       open={rerankModalOpen}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, eventDetails) => {
         if (readonly) return
-        handleOpen(nextOpen)
+        onRerankModelOpenChange(nextOpen, eventDetails)
       }}
     >
       <PopoverTrigger

@@ -74,14 +74,13 @@ export const StarredAppCard = memo(
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
+      href,
       enabled: !isPreviewOnly && Boolean(app.id),
-      onPrefetch: (prefetch) => {
-        prefetch(
-          consoleQuery.apps.byAppId.get.queryOptions({
-            input: { params: { app_id: app.id } },
-          }),
-        )
-      },
+      getQueries: () => [
+        consoleQuery.apps.byAppId.get.queryOptions({
+          input: { params: { app_id: app.id } },
+        }),
+      ],
     })
     const appNameId = useId()
     const publishStatusId = showsAppPublishStatus(app) ? `${appNameId}-publish-status` : undefined
@@ -91,7 +90,7 @@ export const StarredAppCard = memo(
           <AppIcon size="large" icon={app} />
           <AppTypeIcon
             type={app.mode}
-            wrapperClassName="absolute -right-0.5 -bottom-0.5 h-4 w-4 shadow-sm"
+            wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 h-4 w-4 shadow-sm"
             className="size-3"
           />
         </div>
@@ -100,9 +99,16 @@ export const StarredAppCard = memo(
             {app.name}
           </div>
           <div className="flex min-w-0 items-center gap-1 system-xs-regular text-text-tertiary">
-            {publishStatusId && <AppPublishStatus id={publishStatusId} />}
-            {publishStatusId && (app.author_name || editTimeText) && <span aria-hidden>·</span>}
-            {app.author_name && <span className="shrink-0 truncate">{app.author_name}</span>}
+            {app.author_name && (
+              <span
+                className={cn(
+                  'max-w-full shrink-0 truncate',
+                  editTimeText && '[@media(hover:none)]:max-w-1/2',
+                )}
+              >
+                {app.author_name}
+              </span>
+            )}
             {app.author_name && editTimeText && <span className="shrink-0">·</span>}
             {editTimeText && <span className="min-w-0 truncate">{editTimeText}</span>}
           </div>
@@ -119,6 +125,7 @@ export const StarredAppCard = memo(
             'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
         )}
       >
+        {publishStatusId && <AppPublishStatus id={publishStatusId} />}
         {isPreviewOnly ? (
           <button
             type="button"
@@ -126,7 +133,7 @@ export const StarredAppCard = memo(
             aria-describedby={publishStatusId}
             data-step-by-step-tour-target={stepByStepTourCardTarget}
             data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-            className={cn(cardClassName, 'text-start')}
+            className={cn(cardClassName, 'w-full text-start')}
             onClick={showPreviewOnlyAccessWarning}
           >
             {cardContent}
@@ -143,7 +150,7 @@ export const StarredAppCard = memo(
               aria-describedby={publishStatusId}
               data-step-by-step-tour-target={stepByStepTourCardTarget}
               data-step-by-step-tour-highlight-part={stepByStepTourCardHighlightPart}
-              className={cardClassName}
+              className={cn(cardClassName, publishStatusId && '[@media(hover:none)]:pe-22')}
               {...intentHandlers}
             >
               {cardContent}

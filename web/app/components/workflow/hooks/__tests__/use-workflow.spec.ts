@@ -97,6 +97,7 @@ describe('useNodesReadOnly', () => {
     const { result } = renderWorkflowHook(() => useNodesReadOnlyByCanEdit(false))
     expect(result.current.nodesReadOnly).toBe(true)
     expect(result.current.getNodesReadOnly()).toBe(true)
+    expect(result.current.getDraftReadOnly()).toBe(true)
   })
 
   it('should expose getNodesReadOnly that reads from store state', () => {
@@ -110,10 +111,12 @@ describe('useNodesReadOnly', () => {
       store.setState({ isRestoring: true })
     })
     expect(result.current.getNodesReadOnly()).toBe(true)
+    expect(result.current.getDraftReadOnly()).toBe(true)
     expect(result.current.nodesReadOnly).toBe(true)
     act(() => store.setState({ isRestoring: false }))
     expect(result.current.nodesReadOnly).toBe(false)
     expect(result.current.getNodesReadOnly()).toBe(false)
+    expect(result.current.getDraftReadOnly()).toBe(false)
   })
 
   it('should return true when status is Running', () => {
@@ -124,6 +127,7 @@ describe('useNodesReadOnly', () => {
       },
     })
     expect(result.current.nodesReadOnly).toBe(true)
+    expect(result.current.getDraftReadOnly()).toBe(false)
   })
 
   it('should return true when status is Paused', () => {
@@ -134,6 +138,7 @@ describe('useNodesReadOnly', () => {
       },
     })
     expect(result.current.nodesReadOnly).toBe(true)
+    expect(result.current.getDraftReadOnly()).toBe(false)
   })
 
   it('should return true when historyWorkflowData is present', () => {

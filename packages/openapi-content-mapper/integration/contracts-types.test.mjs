@@ -12,7 +12,7 @@ import {
 
 const root = resolve(import.meta.dirname, '..')
 const contracts = resolve(root, '../contracts')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 
 test('all published contracts names and types remain compatible, including snapshot-only enterprise exports', async (t) => {
   const dir = mkdtempSync(join(root, 'integration/.contracts-'))

@@ -10,7 +10,6 @@ import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -19,6 +18,7 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { useObjectUrl } from '@/hooks/use-object-url'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
@@ -456,7 +456,7 @@ function SkillFileEditorContent({
               ...currentDetail,
               updated_at: latestUpdatedAt,
             }
-            draftMutationCoordinator.latestDetail = recoveredDetail
+            draftMutationCoordinator.updateLatestDetail(recoveredDetail)
 
             const latestContent =
               latestFile?.content != null
@@ -547,7 +547,7 @@ function SkillFileEditorContent({
         ),
       }
       detailRef.current = detailToApply
-      draftMutationCoordinator.latestDetail = detailToApply
+      draftMutationCoordinator.updateLatestDetail(detailToApply)
       const appliedFile = findFileByPath(detailToApply.files ?? [], filePath)
       if (appliedFile) fileRef.current = appliedFile
       setSkillDetailCache(queryClient, skillId, detailToApply)
@@ -646,11 +646,7 @@ function SkillFileEditorContent({
 
       void saveDraftContentRef.current(draftContentRef.current)
     }
-    draftMutationCoordinator.flushPendingDraft = flushPendingDraft
-    return () => {
-      if (draftMutationCoordinator.flushPendingDraft === flushPendingDraft)
-        draftMutationCoordinator.flushPendingDraft = undefined
-    }
+    return draftMutationCoordinator.registerPendingDraftFlush(flushPendingDraft)
   }, [draftMutationCoordinator])
 
   const updateDraftContent = useCallback(

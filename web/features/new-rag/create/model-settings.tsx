@@ -1,3 +1,4 @@
+import type { CollapsibleProps } from '@langgenius/dify-ui/collapsible'
 import type { Ref } from 'react'
 import type { CreationModelFieldState, useCreationModels } from './use-creation-models'
 import { Button } from '@langgenius/dify-ui/button'
@@ -112,10 +113,8 @@ export function CreateModelSettings({
   disabled,
   onChange,
   validationAttempt,
-}: {
+}: Required<Pick<CollapsibleProps, 'open' | 'onOpenChange'>> & {
   models: CreationModels
-  open: boolean
-  onOpenChange: (open: boolean) => void
   disabled: boolean
   onChange: () => void
   validationAttempt: number

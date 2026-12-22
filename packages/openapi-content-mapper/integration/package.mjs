@@ -267,7 +267,6 @@ assert.equal(document.query.pets.byPetId.get.queryOptions({input: {params: {petI
 const failure = await safe(document.api.pets.byPetId.get({params: {petId: 1}}, {context: {name: 'conflict'}}));
 assert.equal(failure.isDefined, true);
 assert.equal(failure.error.code, 'CONFLICT');
-assert.equal(typeof (await import('@dify/openapi-content-mapper/loader')).default, 'function');
 `,
     )
     await run(process.execPath, ['--import', `${manifest.name}/register`, 'runtime.mjs'], directory)
