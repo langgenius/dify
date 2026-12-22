@@ -76,9 +76,6 @@ catalog:
   '@testing-library/jest-dom': 8.0.0
   '@testing-library/react': 16.3.3
   '@testing-library/user-event': 14.6.15
-  '@tsslint/cli': 3.1.4
-  '@tsslint/compat-eslint': 3.1.4
-  '@tsslint/config': 3.1.4
   '@types/estree-jsx': 1.0.5
   '@types/hast': 3.0.5
   '@types/js-cookie': 3.0.6
@@ -266,9 +263,6 @@ overrides:
   '@cucumber/cucumber@13.3.0>semver': 7.8.6
   '@hey-api/shared@0.5.0>cross-spawn': 7.1.2
   '@hey-api/shared@0.5.0>semver': 7.8.6
-  '@tsslint/cli>minimatch': 11.0.13
-  '@tsslint/config>minimatch': 11.0.13
-  '@tsslint/core>minimatch': 11.0.13
   css-select@6.0.0>css-what: 8.1.0
   fflate@>=0.7.0 <0.7.5: 0.7.5
   # It pins the official TypeScript 7.1 beta; tsrs provides the same APIs. Match the tsrs version Vite+ uses.

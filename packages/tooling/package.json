@@ -6,7 +6,6 @@
   "exports": {
     "./eslint": "./eslint.ts",
     "./oxlint": "./lint.config.ts",
-    "./tsslint": "./tsslint.config.ts",
     "./knip": "./knip.config.ts",
     "./repository": "./repository.config.ts",
     "./ignores": "./ignores.ts",
@@ -22,8 +21,6 @@
     "@eslint/markdown": "catalog:",
     "@shadcn/lint": "catalog:",
     "@tanstack/eslint-plugin-query": "catalog:",
-    "@tsslint/compat-eslint": "catalog:",
-    "@tsslint/config": "catalog:",
     "@typescript-eslint/parser": "catalog:",
     "eslint-config-flat-gitignore": "catalog:",
     "eslint-markdown": "catalog:",

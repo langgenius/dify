@@ -6,16 +6,15 @@ Vite+ provides the primary static check through `vp check`, which combines Oxfmt
 custom rules, and dead-code tooling. Edit the implementations here:
 
 - `repository.config.ts`: repository Vite+ lint, format, staged checks, and cached check task.
-- `ignores.ts`, `lint.config.ts`, `lint/`, `eslint.ts`, and `tsslint.config.ts`: shared ignore patterns (`ignores.ts`), domain-split Oxlint modules (`lint/{a11y,base,governance,react,restrictions,styling-contracts,typescript}.ts` assembled in `lint.config.ts`), ESLint config, and TSSLint config.
+- `ignores.ts`, `lint.config.ts`, `lint/`, and `eslint.ts`: shared ignore patterns (`ignores.ts`), domain-split Oxlint modules (`lint/{a11y,base,governance,react,restrictions,styling-contracts,typescript}.ts` assembled in `lint.config.ts`) and ESLint config.
 - `plugins/`: custom rules, their fixtures, and tests.
 - `knip.config.ts`, `a11y.config.ts`, `oxlint.unused.config.json`, and `scripts/`: targeted checks.
 - `package.json`: plugin dependencies and the tooling package's test and type-check scripts.
 
-The root `vite.config.ts`, `eslint.config.mjs`, `knip.config.ts`, and
-`web/tsslint.config.ts` are discovery entry points. Globs and suppression paths
+The root `vite.config.ts`, `eslint.config.mjs`, and `knip.config.ts` are discovery entry points. Globs and suppression paths
 remain relative to the repository or Web project as before. The Oxlint suppression
 baseline stays at the root for automatic discovery by both `vp check` and `vp lint`.
-ESLint and Knip remain root dev dependencies; the TSSLint CLI remains a Web dev dependency.
+ESLint and Knip remain root dev dependencies.
 Their existing scripts call the dependency CLIs directly. Tooling declares ESLint and Knip
 as peers for its configuration and rule tests. Vite+ remains a direct dependency of
 packages that use its build, dev, or test commands.
@@ -134,12 +133,6 @@ The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax thr
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum
 declarations, runtime namespaces, parameter properties, and import assignments are checked
 by the compiler without a separate lint plugin.
-
-The web package runs TSSLint solely for `react-x/no-leaked-conditional-rendering` (which requires TypeScript type information inside a JS ESLint rule); native Oxlint enforces `typescript/no-unnecessary-type-assertion`:
-
-```sh
-vp run dify-web#lint:tss
-```
 
 ### Bulk Suppressions
 
