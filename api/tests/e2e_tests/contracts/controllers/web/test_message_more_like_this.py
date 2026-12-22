@@ -37,6 +37,7 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Me
 from models.provider import Provider
 from models.workflow import Workflow
 from repositories.message_repository import MessageRepository
+from services.app.generation.adapters.completion import CompletionAppGenerator
 from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
 from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message
@@ -160,7 +161,12 @@ def harness(
         message_more_like_this=MessageMoreLikeThisService(
             repository=MessageRepository(session_factory=query_factory),
             generator=MessageMoreLikeThisGenerator(
-                session_factory=query_factory, knowledge_retrieval=web_services.knowledge.retrieval
+                session_factory=query_factory,
+                completion_generator=CompletionAppGenerator(
+                    retrieval=web_services.workflow_runtime.retrieval,
+                    records=web_services.workflow_runtime.chat_records,
+                    annotations=web_services.workflow_runtime.annotation_replies,
+                ),
             ),
         ),
     )

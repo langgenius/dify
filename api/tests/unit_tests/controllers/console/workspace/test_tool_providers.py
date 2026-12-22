@@ -1154,7 +1154,6 @@ class TestToolProvidersCases:
     def controller_module(
         monkeypatch: pytest.MonkeyPatch,
         config_overrides: Callable[..., None],
-        sqlite_session_factory,
         application_service_graph,
     ):
         """
@@ -1194,14 +1193,7 @@ class TestToolProvidersCases:
 
         login_module = importlib.import_module("libs.login")
         monkeypatch.setattr(login_module, "check_csrf_token", lambda *args, **kwargs: None)
-        monkeypatch.setattr(
-            module,
-            "application_services",
-            lambda: SimpleNamespace(
-                credential_queries=CredentialQueryRepository(session_factory=sqlite_session_factory),
-                tools=application_service_graph.tools,
-            ),
-        )
+        monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
         return module
 
     @staticmethod
