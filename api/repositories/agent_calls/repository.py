@@ -19,7 +19,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import and_, func, or_, select, tuple_, update
+from sqlalchemy import Select, and_, func, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, aliased, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
@@ -69,7 +69,12 @@ from services.agent_calls.contracts import (
     TerminalResult,
 )
 from services.agent_calls.external_contracts import ExternalCallState
-from services.agent_calls.log_privacy import sanitize_log_payload
+from services.agent_calls.log_privacy import (
+    native_log_progress,
+    native_log_text,
+    replay_native_log_progress,
+    sanitize_log_payload,
+)
 from services.agent_calls.scheduling import DispatchLimits
 from services.external_agents.runtime_contracts import SubmissionState
 
@@ -1215,6 +1220,22 @@ def _message_replay(
     return None
 
 
+def _native_log_rows(call: AgentCall, through: int) -> Select[tuple[int, JsonValue]]:
+    """Read only this admitted Call's native public projections through a sequence cutoff."""
+    return (
+        select(AgentCallMessage.sequence, AgentCallMessage.log_payload)
+        .where(
+            AgentCallMessage.tenant_id == call.tenant_id,
+            AgentCallMessage.call_id == call.id,
+            AgentCallMessage.kind == MessageKind.PROGRESS,
+            AgentCallMessage.message_key.startswith("native-progress:"),
+            AgentCallMessage.sequence <= through,
+        )
+        .order_by(AgentCallMessage.sequence)
+        .execution_options(yield_per=32)
+    )
+
+
 def _append_message(
     session: Session,
     call: AgentCall,
@@ -1226,6 +1247,7 @@ def _append_message(
     material_ids: tuple[str, ...] = (),
     question_sequence: int | None = None,
     unavailable: bool = False,
+    native_log: dict[str, JsonValue] | None = None,
 ) -> CallMessage:
     """Append once under the owning Parent/Call locks; keys are opaque even on MySQL."""
     digest = _digest(message_key)
@@ -1257,7 +1279,7 @@ def _append_message(
         fingerprint=fingerprint,
         kind=kind.value,
         payload=deepcopy(payload),
-        log_payload=sanitize_log_payload(payload),
+        log_payload=native_log if native_log is not None else sanitize_log_payload(payload),
         material_ids=list(material_ids) if material_ids else None,
         question_sequence=question_sequence,
         unavailable=unavailable,
@@ -2273,8 +2295,8 @@ class SqlAlchemyAgentCallRepository:
             prefix = "native-progress:"
             end_id = deltas[-1][0]
             key = prefix + end_id
-            previous = session.scalar(
-                select(AgentCallMessage.message_key)
+            previous = session.execute(
+                select(AgentCallMessage.message_key, AgentCallMessage.log_payload, AgentCallMessage.sequence)
                 .where(
                     AgentCallMessage.tenant_id == call.tenant_id,
                     AgentCallMessage.call_id == call.id,
@@ -2284,9 +2306,9 @@ class SqlAlchemyAgentCallRepository:
                 )
                 .order_by(AgentCallMessage.sequence.desc())
                 .limit(1)
-            )
+            ).one_or_none()
             if previous is not None:
-                anchor = previous.removeprefix(prefix)
+                anchor = previous.message_key.removeprefix(prefix)
                 start = next((index + 1 for index, (event_id, _) in enumerate(deltas) if event_id == anchor), 0)
                 if not start:
                     # A slower observer may finish a shorter page after its lease expired.
@@ -2295,7 +2317,20 @@ class SqlAlchemyAgentCallRepository:
                         return
                 deltas = deltas[start:]
             text = "".join(fragment for _, fragment in deltas)
-            _append_message(session, call, key, MessageKind.PROGRESS, {"text": text}, now)
+            cursor = previous.log_payload if previous is not None else None
+            if previous is not None and native_log_text(cursor) is None:
+                # Only an in-flight Call crossing an upgrade lacks the rolling cursor.
+                with session.execute(_native_log_rows(call, previous.sequence)).tuples() as rows:
+                    _, cursor = replay_native_log_progress(rows, set())
+            _append_message(
+                session,
+                call,
+                key,
+                MessageKind.PROGRESS,
+                {"text": text},
+                now,
+                native_log=native_log_progress(cursor, text),
+            )
 
     def record_started(
         self, scope: ParentScope, call_id: str, dispatch_token: str, execution_ref: str, now: datetime

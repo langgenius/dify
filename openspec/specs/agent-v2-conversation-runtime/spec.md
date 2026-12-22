@@ -8,6 +8,32 @@ For standalone backend behavior, see [Backend Run](../agent-v2-backend-run/spec.
 
 ## Requirements
 
+### Requirement: Keep reply files and scheduling independent of temporary transfers
+
+A Parent's successful reply SHALL make the explicitly handed-off files of its completed direct children downloadable to the original, authorized conversation owner. The user SHALL receive file cards, never a sandbox transfer credential in answer text. Reopening an authorized conversation SHALL refresh download access without extending an old link. Revocation, deletion and execution boundaries still apply.
+
+#### Scenario: Download delivered files from a Parent reply
+
+- **WHEN** a Parent accepts a direct child's file result and completes the turn in Preview or a published Web App
+- **THEN** the owner can download the original bytes from a file card in the reply and after reopening the conversation
+- **AND** unselected inputs, staged files and another caller's files are not exposed
+
+#### Scenario: Show child output once without transfer credentials
+
+- **WHEN** a child streams text containing a transfer link across several updates
+- **THEN** Thinking presents the completed reply once and neither the live output nor the logs disclose credential fragments
+- **AND** the Parent's answer contains no runtime download link
+
+### Requirement: Release workspace capacity on an uncertain result
+
+Delegated executions with an unknown outcome or an unconfirmed stop SHALL cease consuming workspace concurrency immediately. This SHALL NOT imply a successful stop or authorize redispatch.
+
+#### Scenario: Release capacity on uncertain outcomes
+
+- **WHEN** an External Agent leaves a Call with unknown outcome or unconfirmed stop
+- **THEN** the next eligible Call can take its place without waiting for the uncertain Call's deadline
+- **AND** the original Call retains its status and details until authoritative evidence changes its state
+
 ### Requirement: Count production calls in External Agent Monitoring
 
 External Agent Monitoring SHALL count a delegated dispatch only when the originating Agent App, Workflow or Chatflow run is a confirmed production run. Every level of delegation inherits that classification. Calls, average duration, reported tokens and reporting coverage SHALL use the same eligible dispatches for totals and daily trends. This classification SHALL NOT affect logs or billing.

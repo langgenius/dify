@@ -64,7 +64,12 @@ from services.agent_calls.contracts import (
     TemporaryCallConfiguration,
     TerminalResult,
 )
-from services.agent_calls.log_privacy import partial_log_output, sanitize_log_payload
+from services.agent_calls.log_privacy import (
+    native_log_progress,
+    native_log_text,
+    partial_log_output,
+    sanitize_log_payload,
+)
 from services.agent_calls.logs import (
     AgentCallLogs,
     AgentCallThinking,
@@ -303,6 +308,165 @@ def test_readable_failure_uses_only_known_native_codes(
         assert phrase in message
         assert "private-marker" not in message
         assert "Traceback" not in message
+
+
+def _native_logs(logs: _Logs, kind: TargetKind) -> _Logs:
+    """Enable temporary delegation for tests exercising either native target kind."""
+    if kind == TargetKind.TEMPORARY:
+        scope = replace(logs.scope, parent_run_id=_id(), root_run_id=_id())
+        writer = AgentCallService(SqlAlchemyAgentCallRepository(logs.sessions), _Policy(scope.parent_run_id))
+        source = _id()
+        config = ParentCallConfig(
+            source,
+            frozenset(),
+            True,
+            temporary_configuration=TemporaryCallConfiguration(source, "draft", {"model": "draft"}),
+        )
+        writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3), config))
+        logs = replace(logs, scope=scope, writer=writer)
+    return logs
+
+
+@pytest.mark.parametrize("kind", [TargetKind.DIFY, TargetKind.TEMPORARY])
+@pytest.mark.parametrize("terminal", [CallStatus.SUCCEEDED, CallStatus.FAILED, CallStatus.STOPPED])
+# spec: agent-v2-conversation-runtime/show-child-output-once-without-transfer-credentials
+def test_native_ticket_is_never_visible_in_live_deltas_or_paged_logs(
+    logs: _Logs, terminal: CallStatus, kind: TargetKind
+) -> None:
+    """Concatenating incremental native progress must produce the exact display text of a completed reply."""
+    logs = _native_logs(logs, kind)
+    call_id = logs.start(target=Target(kind, _id()))
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    token = permit.dispatch_token
+    logs.writer.record_started(logs.scope, call_id, token, _id())
+    observer = AgentCallThinking(logs.reader, logs.scope)
+    fragments = (
+        "CSV: /files/agent-call/download?ti",
+        "cket",
+        "=",
+        "private-head.",
+        "private-tail",
+        "tail-secret",
+        " ready",
+    )
+    expected = "CSV: /files/agent-call/download?ticket=[redacted] ready"
+    streamed = []
+    delivered: list[str] = []
+    for sequence, chunk in enumerate(fragments, 1):
+        logs.writer.append_native_progress(logs.scope, call_id, token, ((f"{sequence}-0", chunk),))
+        (update,) = observer.changes(force=True)
+        assert update.next_sequence == sequence
+        wire = AgentCallStreamResponse(task_id="task", data=update).model_dump_json()
+        assert "private-" not in wire
+        assert "tail-secret" not in wire
+        (message,) = update.messages
+        assert isinstance(message.payload, dict)
+        assert set(message.payload) == {"text"}
+        assert isinstance(message.payload["text"], str)
+        delivered.append(message.payload["text"])
+        streamed.extend(update.messages)
+        assert observer.changes(force=True) == ()
+
+    original = "".join(fragments)
+    logs.writer.finish_call(
+        logs.scope,
+        call_id,
+        token,
+        TerminalResult("done", terminal, original if terminal == CallStatus.SUCCEEDED else None),
+    )
+    (final,) = observer.changes(force=True)
+    assert not final.messages
+    assert "private-" not in final.model_dump_json()
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert streamed == detail.messages
+    assert "".join(delivered) == expected
+    if terminal == CallStatus.SUCCEEDED:
+        assert final.output == expected
+        assert logs.writer.get_call(logs.scope, call_id).output_data == original
+    if terminal == CallStatus.FAILED:
+        assert final.output == {"text": expected}
+    for offset in range(len(fragments)):
+        item = logs.reader.detail(logs.scope, call_id, after_sequence=offset, limit=1)
+        assert item.messages == [streamed[offset]]
+        assert item.next_sequence == offset + 1
+    with logs.sessions() as session:
+        stored = list(
+            session.scalars(
+                select(AgentCallMessage).where(AgentCallMessage.call_id == call_id).order_by(AgentCallMessage.sequence)
+            )
+        )
+        assert [m.payload for m in stored] == [{"text": text} for text in fragments]
+        assert "private-" not in json.dumps([m.log_payload for m in stored])
+
+
+def test_native_log_ticket_projection_is_independent_of_split_and_bounded() -> None:
+    """Any split, including inside a key or a long value, produces one identical public reply."""
+    link = "[csv](https://files.example/files/agent-call/download?ticket=.prefix-" + "ab_CD.7-" * 32 + "&format=csv)"
+    original = link + " and " + link + " done"
+    expected = sanitize_log_payload(original)
+    assert isinstance(expected, str)
+    assert expected.count("[redacted]") == 2
+    for offset in range(len(original) + 1):
+        first = native_log_progress(None, original[:offset])
+        second = native_log_progress(first, original[offset:])
+        assert (native_log_text(first) or "") + (native_log_text(second) or "") == expected
+    boundary = native_log_progress(None, "x" * 16_384)
+    overflow = native_log_progress(boundary, "?ticket=secret")
+    assert native_log_text(overflow) == "[truncated]"
+    assert native_log_text(native_log_progress(overflow, "unseen")) == ""
+
+
+def test_native_ticket_context_is_per_call_and_survives_other_messages(logs: _Logs) -> None:
+    """Separate sibling calls with identical event IDs must never share stream context."""
+    first, other = logs.start(), logs.start()
+    for call_id in (first, other):
+        permit = logs.writer.dispatch(logs.scope, call_id)
+        assert permit is not None
+        logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+        text = "ticket=secret" if call_id == first else "Useful "
+        logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("1-0", text),))
+        logs.writer.append_supplement(logs.scope, call_id, "extra", "Keep going")
+        logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("2-0", "suffix"),))
+
+    resumed = AgentCallThinking(logs.reader, logs.scope)
+    details = {call.call_id: call for call in resumed.changes(force=True)}
+    assert details[first].messages[-1].payload == {"text": ""}
+    assert details[first].messages[1].payload == "Keep going"
+    assert details[other].messages[-1].payload == {"text": "suffix"}
+    assert "secret" not in details[first].model_dump_json()
+
+
+def test_legacy_native_progress_replays_from_its_own_call_across_pages(logs: _Logs) -> None:
+    """Existing fragment-local redactions must not leak a suffix when a request skips the prefix page."""
+    call_id = logs.start()
+    permit = logs.writer.dispatch(logs.scope, call_id)
+    assert permit is not None
+    logs.writer.record_started(logs.scope, call_id, permit.dispatch_token, _id())
+    for index, fragment in enumerate(("Report ?ticket=private", "suffix"), 1):
+        logs.writer.append_child_message(
+            logs.scope,
+            call_id,
+            permit.dispatch_token,
+            f"native-progress:{index}",
+            MessageKind.PROGRESS,
+            {"text": fragment},
+        )
+    assert logs.reader.detail(logs.scope, call_id, after_sequence=1, limit=1).messages[0].payload == {"text": ""}
+    logs.writer.append_native_progress(logs.scope, call_id, permit.dispatch_token, (("3-0", "-after-upgrade ready"),))
+    logs.writer.finish_call(
+        logs.scope,
+        call_id,
+        permit.dispatch_token,
+        TerminalResult("done", CallStatus.SUCCEEDED, "Report ?ticket=privatesuffix-after-upgrade ready"),
+    )
+    detail = logs.reader.detail(logs.scope, call_id)
+    assert detail.output == "Report ?ticket=[redacted] ready"
+    assert [message.payload for message in detail.messages] == [
+        {"text": "Report ?ticket=[redacted]"},
+        {"text": ""},
+        {"text": " ready"},
+    ]
 
 
 # spec: agent-v2-conversation-runtime/keep-partial-results-visible-on-failure
@@ -677,18 +841,7 @@ def test_input_gap_is_a_trusted_per_call_projection(
     logs: _Logs, kind: TargetKind, fmt: OutputFormat, reason: AgentCallInputGapReason
 ) -> None:
     """Keep normal replies intact even when identical to the previous call's incomplete result."""
-    if kind == TargetKind.TEMPORARY:
-        scope = replace(logs.scope, parent_run_id=_id(), root_run_id=_id())
-        writer = AgentCallService(SqlAlchemyAgentCallRepository(logs.sessions), _Policy(scope.parent_run_id))
-        source = _id()
-        config = ParentCallConfig(
-            source,
-            frozenset(),
-            True,
-            temporary_configuration=TemporaryCallConfiguration(source, "draft", {"model": "draft"}),
-        )
-        writer.register_parent(ParentRegistration(scope, naive_utc_now() + timedelta(minutes=3), config))
-        logs = replace(logs, scope=scope, writer=writer)
+    logs = _native_logs(logs, kind)
     target = Target(kind, _id())
     gap: dict[str, JsonValue] = {
         "completed_work": "Checked stock",
@@ -817,8 +970,13 @@ def test_history_scopes_direct_calls_to_the_message_and_principal(logs: _Logs, c
     assert permit is not None
     logs.writer.record_started(parent, call.call_id, permit.dispatch_token, _id())
     logs.writer.append_supplement(parent, call.call_id, "extra", "also check dates")
+    for index, fragment in enumerate(("Output?ticket=private", "suffix", " done"), 1):
+        logs.writer.append_native_progress(parent, call.call_id, permit.dispatch_token, ((f"{index}-0", fragment),))
     logs.writer.finish_call(
-        parent, call.call_id, permit.dispatch_token, TerminalResult("ok", CallStatus.SUCCEEDED, "done")
+        parent,
+        call.call_id,
+        permit.dispatch_token,
+        TerminalResult("ok", CallStatus.SUCCEEDED, "Output?ticket=privatesuffix done"),
     )
 
     def read(*, web: bool = True) -> dict[str, list[str]]:
@@ -837,10 +995,25 @@ def test_history_scopes_direct_calls_to_the_message_and_principal(logs: _Logs, c
         )
         encoded = data.model_dump_json()
         assert "secret-value" not in encoded
+        assert "suffix" not in encoded
+        assert "_native_log" not in encoded
+        for item in data.data:
+            for entry in item.agent_calls:
+                assert entry.output == "Output?ticket=[redacted] done"
+                assert [m.payload for m in entry.messages[1:]] == [
+                    {"text": "Output?ticket=[redacted]"},
+                    {"text": ""},
+                    {"text": " done"},
+                ]
         assert permit.dispatch_token not in encoded
         assert "internal_trace" not in encoded
         return {item.id: [entry.call_id for entry in item.agent_calls] for item in data.data}
 
+    assert read() == {message_id: [call.call_id], other_id: []}
+    # Before rolling projection was introduced, the suffix survived in the next stored delta.
+    with logs.sessions.begin() as session:
+        for event in session.scalars(select(AgentCallMessage).where(AgentCallMessage.call_id == call.call_id)):
+            event.log_payload = sanitize_log_payload(event.payload)
     assert read() == {message_id: [call.call_id], other_id: []}
     assert read(web=False) == {message_id: [], other_id: []}
     with logs.sessions.begin() as session:

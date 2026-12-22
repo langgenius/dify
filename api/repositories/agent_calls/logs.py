@@ -20,7 +20,13 @@ from models.agent_call import AgentCall, AgentCallFile, AgentCallMessage
 from repositories.file.icon_uploads import owned_icon_file_ids
 from services.agent_calls.contracts import CallNotFoundError, CallStatus, MessageKind, ParentScope, TargetKind
 from services.agent_calls.files import CallFileSlot
-from services.agent_calls.log_privacy import log_reason, partial_log_output, sanitize_log_payload
+from services.agent_calls.log_privacy import (
+    log_reason,
+    native_log_text,
+    partial_log_output,
+    replay_native_log_progress,
+    sanitize_log_payload,
+)
 from services.agent_calls.logs import (
     CallLogAuthorization,
     CallLogDetail,
@@ -38,7 +44,7 @@ from services.agent_calls.logs import (
     call_status_message,
 )
 
-from .repository import _call, _parent
+from .repository import _call, _native_log_rows, _parent
 
 _ACTIVE = (CallStatus.QUEUED.value, CallStatus.DISPATCHING.value, CallStatus.RUNNING.value)
 _EXTERNAL_ACTIONS = {
@@ -73,18 +79,7 @@ def _output(session: Session, call: AgentCall) -> tuple[JsonValue, frozenset[int
         or not call.terminal_message_sequence
     ):
         return output, frozenset()
-    progress = (
-        select(AgentCallMessage.sequence, AgentCallMessage.log_payload)
-        .where(
-            AgentCallMessage.tenant_id == call.tenant_id,
-            AgentCallMessage.call_id == call.id,
-            AgentCallMessage.kind == MessageKind.PROGRESS,
-            AgentCallMessage.message_key.startswith("native-progress:"),
-            AgentCallMessage.sequence <= call.terminal_message_sequence,
-        )
-        .order_by(AgentCallMessage.sequence)
-        .execution_options(yield_per=32)
-    )
+    progress = _native_log_rows(call, call.terminal_message_sequence)
     with session.execute(progress).tuples() as entries:
         return partial_log_output(entries)
 
@@ -242,7 +237,30 @@ def _summary(
     )
 
 
-def _message(row: AgentCallMessage, target_kind: TargetKind, hidden: frozenset[int]) -> CallLogMessage:
+def _legacy_sequences(rows: Iterable[AgentCallMessage], kind: TargetKind) -> set[int]:
+    """Only old native progress needs a replay. Current rows are safe independently of pagination."""
+    return {
+        row.sequence
+        for row in rows
+        if kind != TargetKind.EXTERNAL
+        and row.kind == MessageKind.PROGRESS
+        and row.message_key.startswith("native-progress:")
+        and native_log_text(row.log_payload) is None
+    }
+
+
+def _legacy_deltas(session: Session, call: AgentCall, wanted: set[int]) -> dict[int, str]:
+    """Read only the scoped public stream up to this page when a pre-upgrade row needs context."""
+    if not wanted:
+        return {}
+    with session.execute(_native_log_rows(call, max(wanted))).tuples() as rows:
+        repaired, _ = replay_native_log_progress(rows, wanted)
+        return repaired
+
+
+def _message(
+    row: AgentCallMessage, target_kind: TargetKind, hidden: frozenset[int], repaired: dict[int, str]
+) -> CallLogMessage:
     """Map a single actual exchange to its stable role and event type."""
     payload = _content(row.log_payload, row.payload)
     role = CallLogMessageRole.SUBAGENT
@@ -252,6 +270,9 @@ def _message(row: AgentCallMessage, target_kind: TargetKind, hidden: frozenset[i
             kind = CallLogMessageType.SUPPLEMENT
         case MessageKind.PROGRESS:
             kind = CallLogMessageType.PROGRESS
+            if target_kind != TargetKind.EXTERNAL and row.message_key.startswith("native-progress:"):
+                text = repaired.get(row.sequence, native_log_text(payload))
+                payload = {"text": text or ""}
             if row.sequence in hidden:
                 payload = {"text": "[redacted]"}
         case MessageKind.NEEDS_INPUT:
@@ -428,6 +449,7 @@ class SQLAlchemyAgentCallLogs:
                 .order_by(AgentCallFile.created_at, AgentCallFile.id)
             )
             page = events[:limit]
+            repaired = _legacy_deltas(session, call, _legacy_sequences(page, kind))
             return CallLogDetail(
                 **summary.model_dump(),
                 target_name=target_name,
@@ -436,7 +458,7 @@ class SQLAlchemyAgentCallLogs:
                 status_message=call_status_message(summary),
                 input=_content(call.log_input, call.input_data),
                 output=output,
-                messages=[_message(event, kind, hidden) for event in page],
+                messages=[_message(event, kind, hidden, repaired) for event in page],
                 files=_output_files(call, files),
                 has_more=len(events) > limit,
                 next_sequence=page[-1].sequence if page else after_sequence,

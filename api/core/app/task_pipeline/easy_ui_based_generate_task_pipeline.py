@@ -2,6 +2,7 @@ import json
 import logging
 import time
 from collections.abc import Generator, Mapping, Sequence
+from pathlib import PurePosixPath
 from threading import Thread
 from typing import Any, cast
 
@@ -13,9 +14,11 @@ from sqlalchemy.orm import Session
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import (
+    AgentAppGenerateEntity,
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
+    InvokeFrom,
     get_credit_usage_app_type,
 )
 from core.app.entities.queue_entities import (
@@ -71,6 +74,7 @@ from models.model import AppMode, Conversation, Message, MessageAgentThought, Me
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.entities.web_execution import EndUserBusyError
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.entities.message_entities import MessageAccount, MessageEndUser
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
@@ -105,6 +109,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         self._conversation_mode = conversation.mode
 
         self._message_id = message.id
+        self._has_delegation = False
         self._message_created_at = int(message.created_at.timestamp())
 
         self._task_state = EasyUITaskState(
@@ -399,6 +404,7 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     if annotation_content:
                         self._task_state.llm_result.message.content = annotation_content
                 case QueueAgentCallEvent():
+                    self._has_delegation = True
                     yield AgentCallStreamResponse(task_id=self._application_generate_entity.task_id, data=event.data)
                 case QueueAgentThoughtEvent():
                     agent_thought_response = self._agent_thought_to_stream_response(event)
@@ -599,6 +605,41 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             model, credentials, prompt_tokens, completion_tokens
         )
 
+    def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[Mapping[str, Any]]:
+        """Resolve reply cards for a streamed Agent turn after the message has committed."""
+        if not self._has_delegation or entity.invoke_from not in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
+            return []
+        from extensions.ext_application_services import application_services
+
+        actor = (
+            MessageAccount(entity.user_id)
+            if entity.invoke_from == InvokeFrom.DEBUGGER
+            else MessageEndUser(entity.user_id, is_web_app=True)
+        )
+        cards = application_services().agent_call_files.reply_files(
+            tenant_id=entity.app_config.tenant_id,
+            app_id=entity.app_config.app_id,
+            conversation_id=self._conversation_id,
+            actor=actor,
+            message_ids=(self._message_id,),
+        )
+        return [
+            {
+                "related_id": card.id,
+                "upload_file_id": "",
+                "remote_url": "",
+                "type": card.type,
+                "transfer_method": card.transfer_method,
+                "filename": card.filename,
+                "mime_type": card.mime_type,
+                "size": card.size,
+                "url": card.url,
+                "belongs_to": card.belongs_to,
+                "extension": PurePosixPath(card.filename or "").suffix,
+            }
+            for card in cards.get(self._message_id, [])
+        ]
+
     def _message_end_to_stream_response(self) -> MessageEndStreamResponse:
         """
         Message end to stream response.
@@ -606,6 +647,17 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         """
         self._task_state.metadata.usage = self._task_state.llm_result.usage
         metadata_dict = self._task_state.metadata.model_dump(exclude_none=True)
+
+        # Agent inputs belong on the question, never on the assistant's reply.
+        if isinstance(
+            self._application_generate_entity, AgentAppGenerateEntity
+        ) and self._application_generate_entity.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
+            return MessageEndStreamResponse(
+                task_id=self._application_generate_entity.task_id,
+                id=self._message_id,
+                metadata=metadata_dict,
+                files=self._agent_reply_files(self._application_generate_entity),
+            )
 
         # Fetch files associated with this message
         files: Sequence[Mapping[str, Any]] = []

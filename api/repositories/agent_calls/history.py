@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from models.agent_call import AgentCall, AgentCallMessage, AgentCallParentRun
 from models.model import App, AppMode
-from repositories.agent_calls.logs import _action, _content, _message, _summary, _target_displays
+from repositories.agent_calls.logs import _action, _content, _legacy_sequences, _message, _summary, _target_displays
 from repositories.agent_calls.runtime_registration import agent_app_call_root_id
 from services.agent_calls.contracts import CallStatus, MessageKind, ParentSurface, PrincipalKind, TargetKind
-from services.agent_calls.log_privacy import partial_log_output
+from services.agent_calls.log_privacy import partial_log_output, replay_native_log_progress
 from services.agent_calls.logs import CallLogExchange, agent_log_outcome, call_input_gap, call_status_message
 from services.entities.message_entities import MessageAccount, MessageActor, MessageRecord, MessageSource
 
@@ -40,13 +40,17 @@ def _exchange(call: AgentCall, events: list[AgentCallMessage]) -> CallLogExchang
             and event.sequence <= (call.terminal_message_sequence or 0)
         )
     page = events[:_HISTORY_PAGE_SIZE]
+    legacy = _legacy_sequences(page, kind)
+    repaired, _ = replay_native_log_progress(
+        ((row.sequence, row.log_payload) for row in page if row.sequence in legacy), legacy
+    )
     return CallLogExchange(
         **summary.model_dump(),
         input=_content(call.log_input, call.input_data),
         output=output,
         input_gap=call_input_gap(summary, call.output_data),
         status_message=call_status_message(summary),
-        messages=[_message(row, kind, hidden) for row in page],
+        messages=[_message(row, kind, hidden, repaired) for row in page],
         next_sequence=page[-1].sequence if page else 0,
         has_more=len(events) > len(page),
     )

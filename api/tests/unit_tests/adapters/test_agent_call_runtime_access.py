@@ -56,7 +56,6 @@ def harness(monkeypatch: pytest.MonkeyPatch) -> _AccessHarness:
     resources.get_app_maintainer.return_value = "maintainer"
     workspaces.get_active_account_role.return_value = TenantAccountRole.EDITOR
     end_users.get_run_access.return_value = EndUserRunAccess(True, None, False)
-    webapp.is_permission_check_required.side_effect = WebAppAccessQueryService.is_permission_check_required
     access = RuntimeAgentCallAccess(
         parents=parents,
         apps=apps,
