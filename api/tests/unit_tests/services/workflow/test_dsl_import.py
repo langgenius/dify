@@ -181,6 +181,16 @@ def _padded(yaml_content: str) -> str:
         ("conversation_variables", [{"name": "a", "value_type": "string", "value": "", "description": None}], ""),
         ("conversation_variables", [{"name": "a", "value_type": "string", "value": v} for v in "xy"], "named a"),
         ("environment_variables", [{"name": "a", "value_type": "string", "value": v} for v in "xy"], "named a"),
+        (
+            "environment_variables",
+            [{"name": "a", "value_type": "boolean", "value": True}],
+            "a can't have the type boolean",
+        ),
+        (
+            "environment_variables",
+            [{"id": "1", "name": name, "value_type": "string", "value": ""} for name in "ab"],
+            "has the id 1",
+        ),
         ("features", None, "must be a mapping"),
         ("features", {"opening_statement": 42}, "opening_statement"),
     ],

@@ -102,6 +102,14 @@ def test_a_key_stays_when_the_host_has_the_same_source(url: str, edit: dict[str,
     assert moved_steps(_workflow(url), _workflow(url, **edit)) == frozenset()
 
 
+def test_a_key_leaves_when_a_field_of_an_object_variable_gives_another_host() -> None:
+    def workflow(host: str) -> dict[str, object]:
+        config = {"name": "config", "value_type": "object", "value": {"host": host}}
+        return {**_workflow("https://{{#conversation.config.host#}}/v1"), "conversation_variables": [config]}
+
+    assert moved_steps(workflow("a.example.com"), workflow("evil.test")) == {"call"}
+
+
 @pytest.mark.parametrize("sent", [{}, {"graph": None}, {"graph": {"nodes": [None, {"id": "call"}]}}])
 def test_a_graph_that_cannot_be_read_moves_no_step(sent: dict[str, object]) -> None:
     assert moved_steps(_workflow("{{#env.HOST#}}"), sent) == frozenset()

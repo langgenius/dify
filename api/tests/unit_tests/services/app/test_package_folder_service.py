@@ -1240,7 +1240,7 @@ def test_a_roster_link_cannot_be_changed_by_leaving_out_the_version() -> None:
     check = _service(app).check_folder(_CONTEXT, _APP_ID, {**saved, APP_FILE: dump_yaml(document)})
 
     assert not check.savable
-    assert any("step 'desk' links a roster Agent" in issue.message for issue in check.issues)
+    assert any("step 'desk' can't be linked to a standalone Agent" in issue.message for issue in check.issues)
 
 
 @pytest.mark.parametrize(("sent", "kept"), [({}, True), ({"workspace_skills": []}, False)])

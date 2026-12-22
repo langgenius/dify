@@ -1147,7 +1147,9 @@ def edit_problems(current: Folder, sent: Folder) -> list[FolderProblem]:
     current_links, sent_links = _roster_links(current_app), _roster_links(sent_app)
     problems.extend(
         FolderProblem(
-            APP_FILE, f"step {node_id!r} links a roster Agent; linking or relinking one is not done in the folder"
+            APP_FILE,
+            f"step {node_id!r} can't be linked to a standalone Agent in the folder; a person links it on the canvas, "
+            "or the step gets its own Agent (binding_type inline_agent)",
         )
         for node_id, agent_id in sent_links.items()
         if current_links.get(node_id, object()) != agent_id

@@ -760,10 +760,14 @@ def test_edit_problems_keep_the_mode_the_version_roster_links_and_shared_skills(
         FolderProblem(APP_FILE, "app.mode must stay 'workflow', the mode of this app"),
         FolderProblem(APP_FILE, "version 3 cannot be saved here; keep the version export gave"),
         FolderProblem(
-            APP_FILE, "step 'roster-1' links a roster Agent; linking or relinking one is not done in the folder"
+            APP_FILE,
+            "step 'roster-1' can't be linked to a standalone Agent in the folder; a person links it on the canvas, "
+            "or the step gets its own Agent (binding_type inline_agent)",
         ),
         FolderProblem(
-            APP_FILE, "step 'roster-2' links a roster Agent; linking or relinking one is not done in the folder"
+            APP_FILE,
+            "step 'roster-2' can't be linked to a standalone Agent in the folder; a person links it on the canvas, "
+            "or the step gets its own Agent (binding_type inline_agent)",
         ),
         FolderProblem(
             "agents/helper/workspace_skills/house-style",

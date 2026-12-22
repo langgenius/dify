@@ -18,8 +18,9 @@ import yaml
 from constants import HIDDEN_VALUE
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
+from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from factories import variable_factory
-from graphon.variables import SecretVariable, SegmentType, VariableBase
+from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, SegmentType, StringVariable, VariableBase
 from graphon.variables.exc import VariableError
 from machinery.context import RequestContext
 from models import AppMode, Workflow
@@ -42,6 +43,15 @@ _FEATURES: Final = {
     AppMode.ADVANCED_CHAT: AdvancedChatAppConfigManager,
     AppMode.WORKFLOW: WorkflowAppConfigManager,
 }
+
+
+_ENVIRONMENT_VARIABLES: Final = (
+    StringVariable,
+    IntegerVariable,
+    FloatVariable,
+    SecretVariable,
+    LLMEnvironmentVariable,
+)
 
 
 class DslNotCheckableError(ValueError):
@@ -120,11 +130,23 @@ def _variables(
         variables = [build(item) for item in items]
     except (VariableError, TypeError, ValueError) as error:
         raise DslNotCheckableError(f"workflow.{key}: {error}") from error
-    named = {variable.name: variable for variable in variables}
-    if len(named) < len(variables):
-        repeated = [name for name, count in Counter(variable.name for variable in variables).items() if count > 1]
-        raise DslNotCheckableError(f"workflow.{key}: more than one variable is named {', '.join(repeated)}")
-    return named
+    _refuse_repeats(f"workflow.{key}: more than one variable is named", [variable.name for variable in variables])
+    _refuse_repeats(f"workflow.{key}: more than one variable has the id", [variable.id for variable in variables])
+    return {variable.name: variable for variable in variables}
+
+
+def _refuse_repeats(problem: str, values: Sequence[str]) -> None:
+    repeated = [value for value, count in Counter(values).items() if count > 1]
+    if repeated:
+        raise DslNotCheckableError(f"{problem} {', '.join(repeated)}")
+
+
+def _environment_variable(item: Mapping[str, Any]) -> VariableBase:
+    """The variable, when it has a type a saved workflow can be read back with."""
+    variable = variable_factory.build_environment_variable_from_mapping(item)
+    if not isinstance(variable, _ENVIRONMENT_VARIABLES):
+        raise VariableError(f"{variable.name} can't have the type {variable.value_type}")
+    return variable
 
 
 def _check_features(workflow: Mapping[str, Any], mode: AppMode, tenant_id: str) -> None:
@@ -170,9 +192,7 @@ class DslImportService:
         data = _parse(yaml_content)
         workflow = _section(data, "workflow")
         mode = _graph_mode(data, self._target(context, app_id))
-        environment = _variables(
-            workflow, "environment_variables", variable_factory.build_environment_variable_from_mapping
-        )
+        environment = _variables(workflow, "environment_variables", _environment_variable)
         # The import builds these too, and refuses what cannot be built.
         _variables(workflow, "conversation_variables", variable_factory.build_conversation_variable_from_mapping)
         _check_features(workflow, mode, context.active_workspace_id)

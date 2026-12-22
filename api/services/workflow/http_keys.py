@@ -114,6 +114,7 @@ def _source(workflow: Mapping[str, Any], selector: str) -> object:
     """What gives the variable its value: a stored variable's type and value, or the settings of the step."""
     owner, _, name = selector.partition(".")
     if owner in _VARIABLE_LISTS:
+        name = name.partition(".")[0]
         variables = _mappings(workflow.get(_VARIABLE_LISTS[owner]))
         return [(item.get("value_type"), item.get("value")) for item in variables if item.get("name") == name]
     step = _step_data(workflow).get(owner, {})
