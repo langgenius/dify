@@ -16,7 +16,7 @@ from models.provider import ProviderCredential, ProviderModelCredential
 from models.provider_ids import ModelProviderID
 from models.tools import BuiltinToolProvider
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
-from plugins.model_credentials import configured_provider_names
+from services.credentials.model_credentials import configured_provider_names
 from services.credentials.query import (
     CredentialQuery,
     DatasourceCredentialListItem,

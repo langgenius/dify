@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from enums.credentials import CredentialType, PermissionEnum
-from plugins.provider_id import normalize_provider_id
+from services.plugin.provider_id import normalize_provider_id
 
 
 class DatasourceAuthError(ValueError):

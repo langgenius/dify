@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.tool.entities import ToolProviderType
-from plugins.provider_id import normalize_tool_provider_id
+from services.plugin.provider_id import normalize_tool_provider_id
 from services.workflow.tool_credentials import ToolCredentialConfig, ToolNodeSpec
 
 

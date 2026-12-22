@@ -2,11 +2,11 @@
 
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.tools.tool_manager import ToolManager
-from plugins.model_credentials import configured_provider_names, secret_variables
-from plugins.provider_id import InvalidProviderIdError
+from services.credentials.model_credentials import configured_provider_names, secret_variables
 from services.credentials.query import ToolRuntimeCredential
 from services.credentials.runtime_types import ModelCredentialSchema, ModelSchemaLookup, ToolDecryptor
 from services.credentials.tool_runtime_adapters import decrypt_tool_snapshot, tool_snapshot_cache
+from services.plugin.provider_id import InvalidProviderIdError
 
 
 def load_model_schemas(workspace_id: str) -> ModelSchemaLookup:

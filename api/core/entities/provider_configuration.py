@@ -56,7 +56,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
-from plugins.model_credentials import configured_provider_names, secret_variables
+from services.credentials.model_credentials import configured_provider_names, secret_variables
 
 logger = logging.getLogger(__name__)
 

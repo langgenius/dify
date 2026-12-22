@@ -13,7 +13,6 @@ root_packages =
     libs
     machinery
     models
-    plugins
     repositories
     tasks
     services
@@ -83,11 +82,10 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:domain-boundary]
-name = Domain and plugin rules are independent of application, infrastructure, transport and legacy kernel code
+name = Domain code depends on no application, persistence, framework, configuration, queue, transport, or legacy kernel code
 type = forbidden
 source_modules =
     domain
-    plugins
 forbidden_modules =
     adapters
     celery
@@ -611,9 +609,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:tool-credential-application-boundary]
-name = Credential metadata and runtime services are framework and persistence neutral
+name = Plugin identities, credential metadata and runtime services are framework and persistence neutral
 type = forbidden
 source_modules =
+    services.plugin.provider_id
+    services.credentials.model_credentials
     services.credentials.tool_runtime
     services.credentials.refresh
     services.credentials.runtime
@@ -625,6 +625,7 @@ forbidden_modules =
     configs
     controllers
     core
+    enterprise
     extensions
     flask
     models

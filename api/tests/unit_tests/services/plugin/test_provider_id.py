@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-from plugins.provider_id import normalize_provider_id, normalize_tool_provider_id
+from services.plugin.provider_id import normalize_provider_id, normalize_tool_provider_id
 
 
 @pytest.mark.parametrize("provider", ["calendar", "jina", "siliconflow", "stepfun", "gitee_ai"])

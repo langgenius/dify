@@ -31,7 +31,7 @@ from graphon.model_runtime.model_providers.model_provider_factory import ModelPr
 from libs.datetime_utils import naive_utc_now
 from models.enums import CredentialSourceType
 from models.provider import LoadBalancingModelConfig, ProviderCredential, ProviderModelCredential
-from plugins.model_credentials import secret_variables
+from services.credentials.model_credentials import secret_variables
 
 logger = logging.getLogger(__name__)
 

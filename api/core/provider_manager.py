@@ -56,7 +56,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
-from plugins.model_credentials import secret_variables
+from services.credentials.model_credentials import secret_variables
 from services.feature_service import ProviderCatalogBilling
 
 if TYPE_CHECKING:

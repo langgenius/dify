@@ -30,7 +30,6 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData
 from machinery.context import RequestContext
-from plugins.provider_id import InvalidProviderIdError
 from services.dsl_source import YamlUrlFetchError
 from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration
@@ -40,6 +39,7 @@ from services.plugin.dependencies_analysis import (
     MissingProviderError,
     UndeclarablePluginError,
 )
+from services.plugin.provider_id import InvalidProviderIdError
 from services.rag_pipeline.dsl.contracts import (
     DeclaredDependencies,
     DslSourceFetcher,
