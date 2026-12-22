@@ -3,9 +3,12 @@
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { UseInfiniteQueryResult } from '@tanstack/react-query'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import {
   Combobox,
+  ComboboxChip,
+  ComboboxChipRemove,
+  ComboboxChips,
+  ComboboxChipText,
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
@@ -13,12 +16,16 @@ import {
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxItemText,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
   ComboboxPositioner,
+  ComboboxSeparator,
   ComboboxStatus,
   ComboboxTrigger,
+  ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import {
   Dialog,
@@ -31,7 +38,8 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
+import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useId, useMemo, useRef, useState } from 'react'
@@ -50,6 +58,20 @@ export type DatasetApiKeyScopeSelection = {
 }
 
 const PICKER_PAGE_SIZE = 20
+
+const getKbKey = (kb: SelectedKb) => `${kb.kind}:${kb.id}`
+const getKbLabel = (kb: SelectedKb) => kb.name
+const isKbEqual = (item: SelectedKb, value: SelectedKb) =>
+  item.kind === value.kind && item.id === value.id
+
+function renderPickerOption(kb: SelectedKb) {
+  return (
+    <ComboboxItem<SelectedKb> key={getKbKey(kb)} value={kb}>
+      <ComboboxItemText>{kb.name}</ComboboxItemText>
+      <ComboboxItemIndicator />
+    </ComboboxItem>
+  )
+}
 
 type DatasetScopeDialogProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> &
   Pick<DialogContentProps, 'finalFocus'> & {
@@ -74,11 +96,7 @@ export function DatasetScopeDialog({
         else onOpenChange(nextOpen, details)
       }}
     >
-      <DialogContent
-        finalFocus={finalFocus}
-        backdropProps={{ forceRender: true }}
-        className="w-140"
-      >
+      <DialogContent finalFocus={finalFocus} className="w-140">
         <DatasetScopeContent {...props} />
       </DialogContent>
     </Dialog>
@@ -137,6 +155,11 @@ function PickerPagination({
 
   if (!query.hasNextPage) return null
 
+  const loadMore = async () => {
+    await query.fetchNextPage()
+    onSettled()
+  }
+
   return (
     <div className="px-1 pb-1">
       <Button
@@ -145,10 +168,7 @@ function PickerPagination({
         className="w-full"
         loading={query.isFetchingNextPage}
         disabled={query.isFetchingNextPage}
-        onClick={async () => {
-          await query.fetchNextPage()
-          onSettled()
-        }}
+        onClick={() => void loadMore()}
       >
         {loadMoreLabel}
       </Button>
@@ -162,6 +182,7 @@ function DatasetScopeContent({
   onConfirm,
 }: Omit<DatasetScopeDialogProps, 'open' | 'finalFocus' | 'onOpenChange'>) {
   const { t } = useTranslation(['appApi', 'common'])
+  const direction = useDirection()
   const scopeId = useId()
   const { data: knowledgeFsEnabled = false } = useQuery(
     consoleQuery.features.get.queryOptions({
@@ -218,18 +239,24 @@ function DatasetScopeContent({
         })),
     [knowledgeSpacesQuery.data],
   )
-  const pickerItems = useMemo(() => [...knowledgeSpaces, ...datasets], [knowledgeSpaces, datasets])
+  const pickerItems = useMemo(
+    () => (knowledgeFsEnabled ? [...knowledgeSpaces, ...datasets] : datasets),
+    [knowledgeFsEnabled, knowledgeSpaces, datasets],
+  )
   const isLoading =
     datasetsQuery.isLoading || (knowledgeFsEnabled && knowledgeSpacesQuery.isLoading)
   // "No data" is only true once every enabled lookup succeeded; a failed lookup gets its own
   // error state so it is not mistaken for an empty search.
   const hasLookupError =
     datasetsQuery.isError || (knowledgeFsEnabled && knowledgeSpacesQuery.isError)
-  const selectedIds = useMemo(() => new Set(selected.map((kb) => kb.id)), [selected])
-  const addLabel = t(($) => $['apiKeyModal.addKnowledgeBase'], { ns: 'appApi' })
+  const selectedLabel = t(($) => $['apiKeyModal.selectedKnowledgeBases'], { ns: 'appApi' })
   const searchLabel = t(($) => $['apiKeyModal.searchKnowledgeBases'], { ns: 'appApi' })
-
-  const removeKb = (id: string) => setSelected((prev) => prev.filter((kb) => kb.id !== id))
+  const knowledgeSpaceBadge = t(($) => $['apiKeyModal.knowledgeSpaceBadge'], { ns: 'appApi' })
+  const chipRemoveHint = t(($) => $['apiKeyModal.chipRemoveHint'], { ns: 'appApi' })
+  const chipFocusHint =
+    direction === 'rtl'
+      ? t(($) => $['apiKeyModal.chipFocusHintRtl'], { ns: 'appApi' })
+      : t(($) => $['apiKeyModal.chipFocusHintLtr'], { ns: 'appApi' })
 
   const canCreate = !createDisabled && (scope === 'all' || selected.length > 0)
 
@@ -244,16 +271,6 @@ function DatasetScopeContent({
       knowledgeSpaceIds: selected.filter((kb) => kb.kind === 'knowledge_space').map((kb) => kb.id),
     })
   }
-
-  const renderPickerOption = (kb: SelectedKb) => (
-    <ComboboxItem<SelectedKb> key={kb.id} value={kb} className="grid-cols-[auto_1fr]">
-      {/* Visual only: the option owns the click target and the selected state. */}
-      <span aria-hidden inert className="flex">
-        <Checkbox checked={selectedIds.has(kb.id)} />
-      </span>
-      <span className="min-w-0 truncate system-sm-regular text-text-secondary">{kb.name}</span>
-    </ComboboxItem>
-  )
 
   return (
     <form
@@ -315,149 +332,136 @@ function DatasetScopeContent({
         </RadioGroup>
 
         {scope === 'specific' && (
-          <div className="flex flex-col gap-2">
-            <div className="system-sm-semibold text-text-secondary">
-              {t(($) => $['apiKeyModal.selectedKnowledgeBases'], { ns: 'appApi' })}
-            </div>
-            <div className="flex flex-col gap-2 rounded-lg border-[0.5px] border-divider-subtle bg-components-panel-bg p-3">
-              {selected.length === 0 ? (
-                <div className="py-0.5 system-xs-regular text-text-tertiary">
-                  {t(($) => $['apiKeyModal.noKnowledgeBasesSelected'], { ns: 'appApi' })}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  <div className="system-xs-regular text-text-tertiary">
-                    {t(($) => $['apiKeyModal.selectedKnowledgeBasesCount'], {
-                      ns: 'appApi',
-                      count: selected.length,
-                    })}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selected.map((kb) => (
-                      <div
-                        key={kb.id}
-                        className="flex items-center gap-1 rounded-md border-[0.5px] border-components-panel-border bg-components-panel-bg px-2 py-1"
+          <Field name="knowledgeBases">
+            <FieldLabel>{selectedLabel}</FieldLabel>
+            <Combobox<SelectedKb, true>
+              multiple
+              disabled={isCreating}
+              items={pickerItems}
+              filter={null}
+              value={selected}
+              inputValue={keyword}
+              itemToStringLabel={getKbLabel}
+              isItemEqualToValue={isKbEqual}
+              onValueChange={setSelected}
+              onInputValueChange={setKeyword}
+            >
+              <ComboboxInputGroup>
+                <ComboboxValue<SelectedKb, true>>
+                  {(selectedValues) => {
+                    const selectedKbs = selectedValues ?? []
+                    return (
+                      <ComboboxChips
+                        aria-label={selectedKbs.length > 0 ? selectedLabel : undefined}
                       >
-                        <span className="max-w-40 truncate system-xs-medium text-text-secondary">
-                          {kb.name}
-                        </span>
-                        {kb.kind === 'knowledge_space' && (
-                          <span className="shrink-0 rounded-sm bg-components-badge-bg-gray-soft px-1 system-2xs-medium-uppercase text-text-tertiary">
-                            {t(($) => $['apiKeyModal.knowledgeSpaceBadge'], { ns: 'appApi' })}
-                          </span>
-                        )}
-                        <IconButton
-                          size="xs"
-                          disabled={isCreating}
-                          aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${kb.name}`}
-                          className="shrink-0"
-                          onClick={() => removeKb(kb.id)}
-                        >
-                          <span aria-hidden className="i-ri-close-line size-3.5" />
-                        </IconButton>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <Combobox<SelectedKb, true>
-                multiple
-                disabled={isCreating}
-                items={pickerItems}
-                filter={null}
-                value={selected}
-                inputValue={keyword}
-                itemToStringLabel={(kb) => kb.name}
-                isItemEqualToValue={(item, value) => item.id === value.id}
-                onValueChange={setSelected}
-                onInputValueChange={(value, details) => {
-                  // Keep the query so several results of one search can be picked.
-                  if (details.isItemPress) details.cancel()
-                  else setKeyword(value)
-                }}
-              >
-                <ComboboxTrigger
-                  aria-label={addLabel}
-                  render={
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="w-full data-popup-open:bg-components-button-secondary-bg-hover data-popup-open:inset-ring-components-button-secondary-border-hover"
-                    />
-                  }
-                >
-                  <span aria-hidden className="me-1 i-ri-add-line size-4" />
-                  {addLabel}
-                </ComboboxTrigger>
-                <ComboboxPortal>
-                  <ComboboxPositioner align="center">
-                    <ComboboxPopup
-                      aria-label={searchLabel}
-                      className="w-[min(20rem,var(--available-width))]"
-                    >
-                      <ComboboxInputGroup>
+                        {selectedKbs.map((kb) => (
+                          <ComboboxChip
+                            key={getKbKey(kb)}
+                            aria-label={
+                              kb.kind === 'knowledge_space'
+                                ? `${kb.name} (${knowledgeSpaceBadge})`
+                                : kb.name
+                            }
+                            aria-description={chipRemoveHint}
+                          >
+                            <ComboboxChipText>{kb.name}</ComboboxChipText>
+                            {kb.kind === 'knowledge_space' && (
+                              <span className="shrink-0 rounded-sm bg-components-badge-bg-gray-soft px-1 system-2xs-medium-uppercase text-text-tertiary">
+                                {knowledgeSpaceBadge}
+                              </span>
+                            )}
+                            <ComboboxChipRemove
+                              aria-label={`${t(($) => $['operation.remove'], { ns: 'common' })} ${kb.name}`}
+                            />
+                          </ComboboxChip>
+                        ))}
                         <ComboboxInput
                           ref={pickerInputRef}
-                          aria-label={searchLabel}
                           placeholder={searchLabel}
+                          aria-description={
+                            selectedKbs.length > 0
+                              ? `${t(($) => $['apiKeyModal.selectedKnowledgeBasesCount'], {
+                                  ns: 'appApi',
+                                  count: selectedKbs.length,
+                                })} ${chipFocusHint}`
+                              : undefined
+                          }
                         />
-                      </ComboboxInputGroup>
-                      <ComboboxStatus>
-                        {isLoading ? t(($) => $.loading, { ns: 'common' }) : null}
-                      </ComboboxStatus>
-                      <ComboboxList<SelectedKb>
-                        aria-label={t(($) => $['apiKeyModal.scopeSpecificDatasets'], {
+                      </ComboboxChips>
+                    )
+                  }}
+                </ComboboxValue>
+                <ComboboxTrigger aria-label={searchLabel} />
+              </ComboboxInputGroup>
+              <ComboboxPortal>
+                <ComboboxPositioner>
+                  <ComboboxPopup className="max-w-(--available-width)">
+                    <ComboboxStatus>
+                      {isLoading ? t(($) => $.loading, { ns: 'common' }) : null}
+                    </ComboboxStatus>
+                    <ComboboxList<SelectedKb>
+                      aria-label={t(($) => $['apiKeyModal.scopeSpecificDatasets'], {
+                        ns: 'appApi',
+                      })}
+                    >
+                      {knowledgeFsEnabled ? (
+                        <>
+                          {knowledgeSpaces.length > 0 && (
+                            <ComboboxGroup items={knowledgeSpaces}>
+                              <ComboboxGroupLabel>
+                                {t(($) => $['apiKeyModal.pickerKnowledgeSpaces'], {
+                                  ns: 'appApi',
+                                })}
+                              </ComboboxGroupLabel>
+                              <ComboboxCollection<SelectedKb>>
+                                {renderPickerOption}
+                              </ComboboxCollection>
+                            </ComboboxGroup>
+                          )}
+                          {datasets.length > 0 && (
+                            <ComboboxGroup items={datasets}>
+                              {knowledgeSpaces.length > 0 && <ComboboxSeparator />}
+                              <ComboboxGroupLabel>
+                                {t(($) => $['apiKeyModal.pickerLegacyDatasets'], { ns: 'appApi' })}
+                              </ComboboxGroupLabel>
+                              <ComboboxCollection<SelectedKb>>
+                                {renderPickerOption}
+                              </ComboboxCollection>
+                            </ComboboxGroup>
+                          )}
+                        </>
+                      ) : (
+                        <ComboboxCollection<SelectedKb>>{renderPickerOption}</ComboboxCollection>
+                      )}
+                    </ComboboxList>
+                    <ComboboxEmpty>
+                      {isLoading || hasLookupError ? null : t(($) => $.noData, { ns: 'common' })}
+                    </ComboboxEmpty>
+                    {knowledgeFsEnabled && (
+                      <PickerPagination
+                        query={knowledgeSpacesQuery}
+                        errorLabel={t(($) => $['apiKeyModal.loadKnowledgeSpacesError'], {
                           ns: 'appApi',
                         })}
-                      >
-                        {knowledgeFsEnabled && (
-                          <ComboboxGroup items={knowledgeSpaces}>
-                            <ComboboxGroupLabel>
-                              {t(($) => $['apiKeyModal.pickerKnowledgeSpaces'], { ns: 'appApi' })}
-                            </ComboboxGroupLabel>
-                            <ComboboxCollection<SelectedKb>>
-                              {renderPickerOption}
-                            </ComboboxCollection>
-                          </ComboboxGroup>
-                        )}
-                        <ComboboxGroup items={datasets}>
-                          {knowledgeFsEnabled && (
-                            <ComboboxGroupLabel>
-                              {t(($) => $['apiKeyModal.pickerLegacyDatasets'], { ns: 'appApi' })}
-                            </ComboboxGroupLabel>
-                          )}
-                          <ComboboxCollection<SelectedKb>>{renderPickerOption}</ComboboxCollection>
-                        </ComboboxGroup>
-                      </ComboboxList>
-                      <ComboboxEmpty>
-                        {isLoading || hasLookupError ? null : t(($) => $.noData, { ns: 'common' })}
-                      </ComboboxEmpty>
-                      {knowledgeFsEnabled && (
-                        <PickerPagination
-                          query={knowledgeSpacesQuery}
-                          errorLabel={t(($) => $['apiKeyModal.loadKnowledgeSpacesError'], {
-                            ns: 'appApi',
-                          })}
-                          loadMoreLabel={t(($) => $['apiKeyModal.loadMoreKnowledgeSpaces'], {
-                            ns: 'appApi',
-                          })}
-                          onSettled={focusPickerInput}
-                        />
-                      )}
-                      <PickerPagination
-                        query={datasetsQuery}
-                        errorLabel={t(($) => $['apiKeyModal.loadDatasetsError'], { ns: 'appApi' })}
-                        loadMoreLabel={t(($) => $['apiKeyModal.loadMoreDatasets'], {
+                        loadMoreLabel={t(($) => $['apiKeyModal.loadMoreKnowledgeSpaces'], {
                           ns: 'appApi',
                         })}
                         onSettled={focusPickerInput}
                       />
-                    </ComboboxPopup>
-                  </ComboboxPositioner>
-                </ComboboxPortal>
-              </Combobox>
-            </div>
-          </div>
+                    )}
+                    <PickerPagination
+                      query={datasetsQuery}
+                      errorLabel={t(($) => $['apiKeyModal.loadDatasetsError'], { ns: 'appApi' })}
+                      loadMoreLabel={t(($) => $['apiKeyModal.loadMoreDatasets'], {
+                        ns: 'appApi',
+                      })}
+                      onSettled={focusPickerInput}
+                    />
+                  </ComboboxPopup>
+                </ComboboxPositioner>
+              </ComboboxPortal>
+            </Combobox>
+          </Field>
         )}
       </DialogBody>
 
@@ -465,7 +469,7 @@ function DatasetScopeContent({
         <DialogClose render={<Button variant="secondary" disabled={isCreating} />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
-        <Button type="submit" disabled={!canCreate} loading={isCreating}>
+        <Button variant="primary" type="submit" disabled={!canCreate} loading={isCreating}>
           {t(($) => $['operation.create'], { ns: 'common' })}
         </Button>
       </DialogFooter>

@@ -266,14 +266,6 @@
       "count": 1
     }
   },
-  "web/app/components/api-key/dataset-scope-dialog.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/app-info/__tests__/app-info-dialogs.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -697,11 +689,6 @@
       "count": 1
     }
   },
-  "web/app/components/apps/creators-filter.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/app/components/apps/import-from-marketplace-template-modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -714,11 +701,6 @@
     "typescript/no-floating-promises": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/auth-shell/header.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -4398,11 +4380,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/recipient/member-selector.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/test-email-sender.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -5850,11 +5827,6 @@
       "count": 1
     }
   },
-  "web/features/skills/detail/tags-editor.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    }
-  },
   "web/features/skills/detail/versions/action-bar.tsx": {
     "react/refs": {
       "count": 1
@@ -5881,17 +5853,11 @@
     }
   },
   "web/features/tag-management/tag-filter.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
   "web/features/tag-management/tag-selector.tsx": {
-    "dify/no-button-triggered-combobox": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }

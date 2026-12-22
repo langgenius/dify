@@ -1,21 +1,18 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setLocaleOnClient } from '@/i18n/client'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import { createDeferred } from '@/test/deferred'
 import Header from '../header'
 
 vi.mock('@/i18n/client', () => ({
   setLocaleOnClient: vi.fn(),
 }))
 
-vi.mock('next/dynamic', () => ({
+vi.mock('@/next/dynamic', () => ({
   default: () => () => null,
 }))
 
 const mockSetLocaleOnClient = vi.mocked(setLocaleOnClient)
-const navigation = vi.hoisted(() => ({ refresh: vi.fn() }))
-vi.mock('@/next/navigation', () => ({ useRouter: () => navigation }))
 
 describe('Signin Header', () => {
   it('uses the application title as the custom logo accessible name', () => {
@@ -56,18 +53,13 @@ describe('Signin Header', () => {
     expect(screen.getByRole('img', { name: 'Dify' })).toBeInTheDocument()
   })
 
-  it('refreshes server content only after the selected language is ready', async () => {
+  it('switches to the selected language', async () => {
     const user = userEvent.setup()
-    const languageChange = createDeferred()
-    mockSetLocaleOnClient.mockReturnValueOnce(languageChange.promise)
     render(<Header />)
 
     await user.click(screen.getByRole('button', { name: /English/i }))
     await user.click(screen.getByRole('menuitemradio', { name: '日本語 (日本)' }))
 
-    expect(mockSetLocaleOnClient).toHaveBeenCalledWith('ja-JP')
-    expect(navigation.refresh).not.toHaveBeenCalled()
-    await act(async () => languageChange.resolve())
-    await waitFor(() => expect(navigation.refresh).toHaveBeenCalledOnce())
+    expect(mockSetLocaleOnClient).toHaveBeenCalledExactlyOnceWith('ja-JP')
   })
 })

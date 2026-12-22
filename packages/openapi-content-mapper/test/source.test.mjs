@@ -6,7 +6,6 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { build, createServer } from 'vite'
-import loader from '../dist/tooling/loader.js'
 import { inspectSource, resolveDocument } from '../dist/tooling/source.js'
 import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from './rpc.mjs'
@@ -142,8 +141,8 @@ const output: string = null! as Outputs['pets']['get'];`,
   assert.match(untracked.stdout + untracked.stderr, /options.sources/)
 })
 
-test('Node, Vite and the Next loader consume the same command source and track its inputs', async (t) => {
-  const { directory, file, schema } = fixture(t)
+test('Node and Vite consume the same command source', async (t) => {
+  const { directory } = fixture(t)
   const consumer = join(directory, 'consumer.mjs')
   writeFileSync(
     consumer,
@@ -180,28 +179,6 @@ if (await load(undefined, {client: (await import('@dify/openapi-content-mapper')
   assert(code.includes('/pets'))
   assert(!code.includes('/unused'))
   assert(!code.includes('export.mjs'))
-  const dependencies = new Set()
-  const run = () =>
-    new Promise((resolve, reject) =>
-      loader.call({
-        resourcePath: join(root, 'dist/tooling/openapi-namespace.js'),
-        resourceQuery: `?${new URLSearchParams({ 'openapi-document': file, 'openapi-router': '[]' })}`,
-        getOptions: () => ({}),
-        getResolve: () => async () => {
-          throw new Error('Unexpected resolution')
-        },
-        addDependency: (file) => dependencies.add(file),
-        async: () => (error, code) => (error ? reject(error) : resolve(code)),
-      }),
-    )
-  const before = await run()
-  assert(before.includes('pets'))
-  assert(dependencies.has(schema))
-  const exporter = join(directory, 'export.mjs')
-  writeFileSync(exporter, readFileSync(exporter, 'utf8').replace("'/pets'", "'/animals'"))
-  const after = await run()
-  assert(after.includes('animals'))
-  assert(!after.includes('"pets"'))
 })
 
 for (const external of [false, true]) {

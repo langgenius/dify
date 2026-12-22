@@ -5,12 +5,12 @@ import MainNavLayout from '@/app/components/main-nav/server'
 import { ConsoleGlobalMounts } from './global-mounts'
 import { ConsoleContextProviders, ConsoleRuntimeProviders } from './providers'
 
-export default async function Layout({
+export default function Layout({
   children,
   detailSidebar,
 }: {
   children: ReactNode
-  detailSidebar: ReactNode
+  detailSidebar?: ReactNode
 }) {
   return (
     <Fragment>

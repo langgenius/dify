@@ -1,38 +1,33 @@
-import { dehydrate, HydrationBoundary } from '@tanstack/react-query'
-import { Suspense } from 'react'
-import { getQueryClient } from '@/app/get-query-client'
-import { getOptionalSystemFeatures } from '@/features/system-features/server'
-import { getLocaleOnServer } from '@/i18n/server'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Suspense, useEffect } from 'react'
+import { useLocale } from '#i18n'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { HomeContent } from './home-content/home-content'
 import { HomeShell } from './home-shell'
 import { HomeSkeleton } from './home-skeleton'
 import { prefetchHomeRouteQueries } from './queries'
 
-export async function HomePage() {
-  const homeQueryClient = getQueryClient()
-  const [locale, systemFeatures] = await Promise.all([
-    getLocaleOnServer(),
-    getOptionalSystemFeatures(),
-  ])
+export function HomePage() {
+  const queryClient = useQueryClient()
+  const locale = useLocale()
+  const { data: systemFeatures } = useQuery(systemFeaturesQueryOptions())
   const enableExploreBanner = systemFeatures?.enable_explore_banner ?? false
 
-  prefetchHomeRouteQueries(homeQueryClient, { locale, enableExploreBanner })
-
-  const dehydratedState = dehydrate(homeQueryClient)
+  useEffect(() => {
+    prefetchHomeRouteQueries(queryClient, { locale, enableExploreBanner })
+  }, [enableExploreBanner, locale, queryClient])
 
   return (
-    <HydrationBoundary state={dehydratedState}>
-      <Suspense
-        fallback={
-          <HomeShell>
-            <div className="flex flex-1 flex-col overflow-y-auto">
-              <HomeSkeleton showBanner={enableExploreBanner} />
-            </div>
-          </HomeShell>
-        }
-      >
-        <HomeContent />
-      </Suspense>
-    </HydrationBoundary>
+    <Suspense
+      fallback={
+        <HomeShell>
+          <div className="flex flex-1 flex-col overflow-y-auto">
+            <HomeSkeleton showBanner={enableExploreBanner} />
+          </div>
+        </HomeShell>
+      }
+    >
+      <HomeContent />
+    </Suspense>
   )
 }

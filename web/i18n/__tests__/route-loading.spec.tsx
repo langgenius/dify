@@ -3,12 +3,14 @@ import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { createToast, createToastManager } from '@langgenius/dify-ui/toast'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import Cookies from 'js-cookie'
 import { lazy, startTransition, Suspense, useState } from 'react'
 import { renderToString } from 'react-dom/server'
 import { useTranslation } from 'react-i18next'
 import { I18nClientProvider } from '@/app/components/provider/i18n'
 import { I18nServerProvider } from '@/app/components/provider/i18n-server'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { LOCALE_COOKIE_NAME } from '@/config'
 import { changeLanguage } from '../client'
 import { useLocale } from '../lib.client'
 
@@ -16,10 +18,6 @@ vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({
   pathname: '/signin',
   loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
-}))
-vi.mock('@/next/headers', () => ({
-  headers: async () => new Headers(),
-  cookies: async () => ({ get: () => ({ value: 'zh-Hans' }) }),
 }))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.loadResource }))
 
@@ -89,13 +87,14 @@ describe('on-demand translation loading', () => {
   })
 
   it('starts the root provider without preloading and loads common only when rendered', async () => {
-    const page = await I18nServerProvider({
-      children: (
+    Cookies.set(LOCALE_COOKIE_NAME, 'zh-Hans')
+    const page = (
+      <I18nServerProvider>
         <Suspense fallback={<span>Loading</span>}>
           <Label />
         </Suspense>
-      ),
-    })
+      </I18nServerProvider>
+    )
     expect(mocks.loadResource).not.toHaveBeenCalled()
     render(page)
     expect(await screen.findByText('保存 / Cancel')).toBeVisible()
@@ -103,6 +102,7 @@ describe('on-demand translation loading', () => {
       'en-US/common',
       'zh-Hans/common',
     ])
+    Cookies.remove(LOCALE_COOKIE_NAME)
   })
 
   it('switches language for requested namespaces and retains it on rerender', async () => {

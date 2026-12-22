@@ -5,9 +5,11 @@ from collections.abc import Generator, Sequence
 import pytest
 from pymysql.err import OperationalError as PyMySQLOperationalError
 from sqlalchemy import event
+from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
+from sqlalchemy.sql.selectable import Select
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
@@ -43,7 +45,7 @@ from repositories.workflow.upload_file_references import get_referenced_upload_f
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer
-from services.file_reference_parser import TextLinkedUploadFileId, trusted_upload_file_ids
+from services.file_reference_parser import TextFileReferenceId, TextLinkedUploadFileId, trusted_upload_file_ids
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_message, make_upload_file
 
 
@@ -224,6 +226,127 @@ def test_reference_lock_tolerates_missing_text_linked_files_only(sqlite_session:
             tenant_id="tenant-1",
             upload_file_ids=(TextLinkedUploadFileId(foreign_id), foreign_id),
         )
+
+
+def test_reference_lock_forces_primary_index_on_mysql_with_tenant_filter(sqlite_session: Session) -> None:
+    owned_first = "11111111-1111-4111-8111-111111111111"
+    foreign_id = "22222222-2222-4222-8222-222222222222"
+    owned_second = "33333333-3333-4333-8333-333333333333"
+    sqlite_session.add_all(
+        [
+            make_upload_file(file_id=owned_first, tenant_id="tenant-1", key="uploads/owned-1.png"),
+            make_upload_file(file_id=foreign_id, tenant_id="tenant-2", key="uploads/foreign.png"),
+            make_upload_file(file_id=owned_second, tenant_id="tenant-1", key="uploads/owned-2.png"),
+        ]
+    )
+    sqlite_session.flush()
+
+    upload_statements: list[Select[tuple[UploadFile]]] = []
+
+    def capture_upload_statements(orm_execute_state: ORMExecuteState) -> None:
+        if isinstance(orm_execute_state.statement, Select):
+            normalized = " ".join(str(orm_execute_state.statement).lower().split())
+            if " from upload_files " in normalized or normalized.endswith(" from upload_files"):
+                upload_statements.append(orm_execute_state.statement)
+
+    event.listen(sqlite_session, "do_orm_execute", capture_upload_statements)
+    try:
+        locked = lock_and_validate_owned_upload_files_in_session(
+            sqlite_session,
+            tenant_id="tenant-1",
+            upload_file_ids=(owned_second, owned_first),
+            optional_ids=(foreign_id,),
+        )
+    finally:
+        event.remove(sqlite_session, "do_orm_execute", capture_upload_statements)
+
+    assert set(locked) == {owned_first, owned_second}
+    assert len(upload_statements) == 1
+    stmt = upload_statements[0]
+
+    mysql_sql = " ".join(str(stmt.compile(dialect=mysql.dialect())).lower().split())
+    assert "from upload_files force index (primary)" in mysql_sql
+    assert "upload_files.tenant_id =" in mysql_sql
+    assert "upload_files.id in (" in mysql_sql
+    assert "order by upload_files.id" in mysql_sql
+    assert mysql_sql.endswith(("for share", "lock in share mode"))
+
+    pg_sql = " ".join(str(stmt.compile(dialect=postgresql.dialect())).lower().split())
+    assert "force index" not in pg_sql
+    assert "upload_files.tenant_id =" in pg_sql
+    assert "upload_files.id in (" in pg_sql
+    assert "order by upload_files.id" in pg_sql
+    assert pg_sql.endswith("for share")
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as required_error:
+        lock_and_validate_owned_upload_files_in_session(
+            sqlite_session,
+            tenant_id="tenant-1",
+            upload_file_ids=(owned_first, foreign_id),
+        )
+    assert required_error.value.missing_file_ids == (foreign_id,)
+
+    with pytest.raises(UploadFileReferenceNotFoundError) as text_ref_error:
+        lock_and_validate_owned_upload_files_in_session(
+            sqlite_session,
+            tenant_id="tenant-1",
+            upload_file_ids=(TextFileReferenceId(foreign_id),),
+        )
+    assert text_ref_error.value.missing_file_ids == (foreign_id,)
+
+
+def test_reclamation_lock_forces_primary_index_on_mysql_with_tenant_filter(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    owned_first = "11111111-1111-4111-8111-111111111111"
+    foreign_id = "22222222-2222-4222-8222-222222222222"
+    owned_second = "33333333-3333-4333-8333-333333333333"
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                make_upload_file(file_id=owned_second, tenant_id="tenant-1", key="uploads/owned-2.png"),
+                make_upload_file(file_id=foreign_id, tenant_id="tenant-2", key="uploads/foreign.png"),
+                make_upload_file(file_id=owned_first, tenant_id="tenant-1", key="uploads/owned-1.png"),
+            ]
+        )
+
+    upload_statements: list[Select[tuple[UploadFile]]] = []
+
+    def capture_upload_statements(orm_execute_state: ORMExecuteState) -> None:
+        if isinstance(orm_execute_state.statement, Select):
+            normalized = " ".join(str(orm_execute_state.statement).lower().split())
+            if " from upload_files " in normalized or normalized.endswith(" from upload_files"):
+                upload_statements.append(orm_execute_state.statement)
+
+    repository = UploadFileRepository(session_factory=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        event.listen(session, "do_orm_execute", capture_upload_statements)
+        try:
+            locked = repository.lock_reclamation_candidates_in_session(
+                session,
+                tenant_id="tenant-1",
+                file_ids=(owned_second, foreign_id, owned_first),
+            )
+        finally:
+            event.remove(session, "do_orm_execute", capture_upload_statements)
+
+    assert tuple(file.id for file in locked) == (owned_first, owned_second)
+    assert len(upload_statements) == 1
+    stmt = upload_statements[0]
+
+    mysql_sql = " ".join(str(stmt.compile(dialect=mysql.dialect())).lower().split())
+    assert "from upload_files force index (primary)" in mysql_sql
+    assert "upload_files.tenant_id =" in mysql_sql
+    assert "upload_files.id in (" in mysql_sql
+    assert "order by upload_files.id" in mysql_sql
+    assert mysql_sql.endswith("for update")
+
+    pg_sql = " ".join(str(stmt.compile(dialect=postgresql.dialect())).lower().split())
+    assert "force index" not in pg_sql
+    assert "upload_files.tenant_id =" in pg_sql
+    assert "upload_files.id in (" in pg_sql
+    assert "order by upload_files.id" in pg_sql
+    assert pg_sql.endswith("for update")
 
 
 def test_orphaned_offload_and_unbound_draft_file_do_not_retain_candidate(sqlite_session: Session) -> None:
