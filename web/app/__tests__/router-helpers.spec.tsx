@@ -5,8 +5,9 @@ import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import Link from '@/next/link'
 import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import ConsoleNotFound from '../(console)/not-found'
 import { I18nServerProvider } from '../components/provider/i18n-server'
-import { ErrorBoundary as ConsoleErrorBoundary } from '../console-route'
+import { ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
 import {
@@ -155,6 +156,39 @@ describe('RoutePage & Console detailSidebar routing', () => {
       }
     },
   )
+
+  it('catches console page errors below the console layout', async () => {
+    const matches = matchRoutes(appRoutes, '/apps') ?? []
+    const layoutIndex = matches.findIndex(
+      ({ route }) => (route.handle as RouteHandle | undefined)?.routeGroup === '(console)',
+    )
+    const layoutRoute = matches[layoutIndex]?.route
+    const boundaryRoute = matches[layoutIndex + 1]?.route
+
+    const loadRoute = async (route: typeof layoutRoute) =>
+      typeof route?.lazy === 'function' ? route.lazy() : undefined
+    const layout = await loadRoute(layoutRoute)
+    const boundary = await loadRoute(boundaryRoute)
+    expect(layout).toHaveProperty('Component')
+    expect(layout).not.toHaveProperty('ErrorBoundary')
+    expect(boundary).toMatchObject({ ErrorBoundary: ConsoleErrorBoundary })
+  })
+
+  it.each([
+    { pathname: '/app/app-1', found: false },
+    { pathname: '/datasets/dataset-1', found: false },
+    { pathname: '/datasets/new', found: false },
+    { pathname: '/external-agent', found: false },
+    { pathname: '/education', found: false },
+    { pathname: '/agents/agent-1', found: true },
+    { pathname: '/integrations', found: true },
+    { pathname: '/apps', found: true },
+  ])('resolves $pathname to a page: $found', ({ pathname, found }) => {
+    const leaf = matchRoutes(appRoutes, pathname)?.at(-1)?.route
+    expect(leaf).toBeDefined()
+    expect(leaf?.Component !== ConsoleNotFound).toBe(found)
+    expect(leaf?.children).toBeUndefined()
+  })
 
   it('matches consent and application routes case-sensitively', () => {
     for (const [canonicalPath, mixedCasePath] of [

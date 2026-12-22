@@ -35,9 +35,13 @@ export type RouteHandle = {
   }
 }
 
+/** React Router's key for a location whose history entry carries no key. */
+const INITIAL_ROUTER_KEY = 'default'
+
 let historyRevision = 0
 let syncedRouterKey: string | null = null
 let syncedRouterRevision = 0
+let historyLocation = { pathname: '/', search: '' }
 const patchedHistories = new WeakSet<History>()
 const historyListeners = new Set<() => void>()
 
@@ -57,6 +61,10 @@ function getReactRouterStateKey(state: unknown): string | null {
 
 function notifyHistoryListeners() {
   historyRevision += 1
+  historyLocation = {
+    pathname: stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH),
+    search: window.location.search,
+  }
   for (const listener of historyListeners) listener()
 }
 
@@ -77,7 +85,13 @@ function ensureHistoryPatched() {
 
   window.history.pushState = wrapHistoryWrite(window.history.pushState)
   window.history.replaceState = wrapHistoryWrite(window.history.replaceState)
-  window.addEventListener('popstate', notifyHistoryListeners)
+  window.addEventListener('popstate', () => {
+    // Back and forward to another route change the URL before that route commits. The outgoing
+    // route keeps its own location until then, as with the router's other transitions.
+    const poppedKey = getReactRouterStateKey(window.history.state) ?? INITIAL_ROUTER_KEY
+    if (syncedRouterKey !== null && poppedKey !== syncedRouterKey) return
+    notifyHistoryListeners()
+  })
 }
 
 function subscribeHistory(listener: () => void): () => void {
@@ -106,12 +120,7 @@ function resolveRouterWithHistoryLocation(
     syncedRouterRevision = revision
   }
 
-  if (typeof window !== 'undefined' && revision !== syncedRouterRevision) {
-    return {
-      pathname: stripBasePath(window.location.pathname, env.NEXT_PUBLIC_BASE_PATH),
-      search: window.location.search,
-    }
-  }
+  if (revision !== syncedRouterRevision) return historyLocation
 
   return {
     pathname: routerLocation.pathname,

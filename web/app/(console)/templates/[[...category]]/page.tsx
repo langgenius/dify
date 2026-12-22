@@ -1,3 +1,4 @@
+import { useDeferredValue } from 'react'
 import { Navigate } from 'react-router'
 import { useLocale } from '#i18n'
 import { MARKETPLACE_CONTAINER_ID } from '@/app/components/plugins/marketplace/constants'
@@ -25,7 +26,8 @@ const parsePage = (value: string | null) => {
 
 export default function TemplatesPage() {
   const params = useParams<{ category?: string[] }>()
-  const searchParams = useSearchParams()
+  // Keeps the current results on screen while the next filter loads.
+  const searchParams = useDeferredValue(useSearchParams())
   const locale = useLocale()
   const templateId = searchParams.get('tid')
 
