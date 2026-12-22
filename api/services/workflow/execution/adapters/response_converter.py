@@ -137,6 +137,7 @@ class WorkflowResponseConverter:
         return HumanInputRequiredResponse.Data(
             form_version=reason.form_version,
             form_id=reason.form_id,
+            node_execution_id=prepared.form.node_execution_id,
             node_id=node_id,
             node_title=reason.node_title,
             form_content=reason.form_content,
