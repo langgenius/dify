@@ -1825,7 +1825,8 @@ class TestInPlaceUpdateCases:
         assert _soul(sqlite_session, app_id).prompt.system_prompt == "Answer in French."
         now = _binding_facts(sqlite_session, app_id)
         assert now["node-2"] == was["node-2"]
-        # A roster link is bound again; it keeps its Agent, version and session.
+        # Chat history belongs to the binding, so a roster link keeps its own.
+        assert now["node-3"].binding_id == was["node-3"].binding_id
         assert (now["node-3"].agent_id, now["node-3"].snapshot_id, now["node-3"].job) == (
             was["node-3"].agent_id,
             was["node-3"].snapshot_id,
@@ -1934,28 +1935,42 @@ class TestInPlaceUpdateCases:
 
     @staticmethod
     @pytest.mark.usefixtures("retired")
-    def test_an_edited_task_of_a_linked_step_wins_over_its_exported_job(
+    def test_a_link_with_a_canvas_placeholder_over_it_is_dropped(
         sqlite_session: Session, storage: _MemoryStorage, app_id: str
     ) -> None:
-        def edit(app: dict[str, object]) -> None:
-            _node_data(app, "node-3")["agent_task"] = "Translate it"
+        draft = _draft(sqlite_session, app_id)
+        graph = draft.graph_dict
+        [step] = [node for node in graph["nodes"] if node["id"] == "node-3"]
+        step["data"]["agent_binding"] = {"binding_type": "inline_agent"}
+        draft.graph = json.dumps(graph)
+        sqlite_session.commit()
 
-        folder = _edited(_export_folder(sqlite_session, storage, app_id), edit)
+        folder = _export_folder(sqlite_session, storage, app_id)
         assert _save_in_place(sqlite_session, folder, app_id).status == ImportStatus.COMPLETED
 
-        job = _binding_facts(sqlite_session, app_id)["node-3"].job
-        assert job["workflow_prompt"] == "Translate it"
+        assert "node-3" not in _bindings_by_node(sqlite_session, app_id)
 
     @staticmethod
-    def test_a_job_that_overrides_agent_settings_is_refused_before_the_save(
-        sqlite_session: Session, storage: _MemoryStorage, app_id: str
+    @pytest.mark.parametrize(
+        ("job", "problem"),
+        [
+            ({"metadata": {"agent_soul": {}}}, "cannot override locked"),
+            (
+                {"declared_outputs": [{"name": "score", "type": "number"}, {"name": "score", "type": "number"}]},
+                "duplicate output name score",
+            ),
+            ({"previous_node_output_refs": [{"selector": ["search"]}]}, "incomplete previous node output ref"),
+        ],
+    )
+    def test_a_job_the_save_would_refuse_is_refused_by_the_check(
+        sqlite_session: Session, storage: _MemoryStorage, app_id: str, job: dict[str, object], problem: str
     ) -> None:
         def edit(app: dict[str, object]) -> None:
-            _node_data(app, "node-3")["agent_job"] = {"metadata": {"agent_soul": {}}}
+            _node_data(app, "node-3")["agent_job"] = job
 
         folder = _edited(_export_folder(sqlite_session, storage, app_id), edit)
 
-        with pytest.raises(InvalidRosterAgentPackageError, match="cannot override locked"):
+        with pytest.raises(InvalidRosterAgentPackageError, match=problem):
             AppPackageService().read_package(
                 io.BytesIO(package_of_folder(folder).package), accept_roster_references=True
             )

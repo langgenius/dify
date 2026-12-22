@@ -1236,6 +1236,24 @@ def test_a_step_that_leaves_out_its_version_gets_no_other_agents_approval() -> N
     assert saves.saved == []
 
 
+def test_an_edited_task_is_saved_in_the_job_the_step_runs() -> None:
+    document = yaml.safe_load(_app_yaml())
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_task": "Sum up"}
+    link = {"binding_type": "roster_agent", "agent_id": "agent-1"}
+    job = {"workflow_prompt": "Sum up"}
+    document["workflow"]["graph"]["nodes"].append(
+        {"id": "desk", "data": {**data, "agent_binding": link, "agent_job": job}}
+    )
+    app, saves = _Exports(folder={**_folder(), APP_FILE: dump_yaml(document)}), _Saves()
+    document["workflow"]["graph"]["nodes"][-1]["data"]["agent_task"] = "Translate"
+
+    result = _service(app, saves=saves).import_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(document)})
+
+    assert result.saved, result.check.issues
+    stored = yaml.safe_load(folder_of_package(saves.saved[0])[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]
+    assert (stored["agent_task"], stored["agent_job"]["workflow_prompt"]) == ("Translate", "Translate")
+
+
 def test_a_step_is_linked_to_another_standalone_agent_by_its_app_id() -> None:
     document = yaml.safe_load(_app_yaml())
     data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk"}

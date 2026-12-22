@@ -422,7 +422,7 @@ class AppPackageService(RosterAgentPackageReader):
                 raise invalid_part("App package agent_packages", exc) from exc
             references: set[str] = set()
             for node_id, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
-                WorkflowAgentNodeValidator.validate_locked_agent_soul_not_overridden(
+                WorkflowAgentNodeValidator.validate_node_job_fields(
                     node_id=node_id,
                     node_job=WorkflowNodeJobConfig.model_validate(node_data.get(AGENT_NODE_JOB_DSL_KEY) or {}),
                 )

@@ -343,7 +343,8 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
         in ``items`` order plus previously bound inline Agent IDs for post-commit retirement.
         With ``in_place``, an imported step whose binding points at an active workflow-only
         Agent keeps that binding and Agent (locked here), is updated by
-        ``_update_workflow_only_agent`` and is not a retirement candidate.
+        ``_update_workflow_only_agent`` and is not a retirement candidate. A step that uses a standalone Agent and is
+        not in ``items`` keeps its binding too, since its chat history belongs to it; the draft sync settles it.
         """
         previous_bindings = self._session.scalars(
             select(WorkflowAgentNodeBinding).where(
@@ -360,8 +361,16 @@ class SQLAlchemyWorkflowAgentPackageImportStore:
         }
         kept = self._kept_agents(previous_bindings, items=items) if in_place else {}
         retirement_candidates -= {agent.id for _, agent in kept.values()}
+        imported = {item.node_id for item in items}
+        untouched_links = {
+            binding.node_id
+            for binding in previous_bindings
+            if in_place
+            and binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+            and binding.node_id not in imported
+        }
         for previous_binding in previous_bindings:
-            if previous_binding.node_id not in kept:
+            if previous_binding.node_id not in kept.keys() | untouched_links:
                 self._session.delete(previous_binding)
         self._session.flush()
 

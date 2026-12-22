@@ -61,6 +61,7 @@ from services.app_package_service import AppPackageManifest
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
+from services.workflow.agent_job_fields import with_equal_job_fields
 from services.workflow.graph_check import well_formed_parts
 from services.workflow.graph_completion import CANVAS_VIEW_KEY, ToolDefaultsOf, complete_graph, no_tool_defaults
 from services.workflow.http_keys import TypedKey, without_saved_key
@@ -1061,8 +1062,9 @@ def complete_folder(
     shown = folder_graph(current)
     shown_data = {node["id"]: node["data"] for node in well_formed_parts(shown)[0]}
     nodes = [
-        {**node, "data": without_saved_key(node["data"], keys.get(node["id"]), shown=shown_data.get(node["id"], {}))}
+        {**node, "data": with_equal_job_fields(without_saved_key(node["data"], keys.get(node["id"]), shown=was), was)}
         for node in graph["nodes"]
+        for was in (shown_data.get(node["id"], {}),)
     ]
     completed = complete_graph({**graph, "nodes": nodes}, shown=shown, tool_defaults=tool_defaults)
     return dict(sent) if completed == graph else with_graph(sent, completed)

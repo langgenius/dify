@@ -279,6 +279,27 @@ class WorkflowAgentNodeValidator:
         cls.validate_node_job(session=session, binding=binding, node_job=node_job, topology=topology)
 
     @classmethod
+    def validate_node_job_fields(cls, *, node_id: str, node_job: WorkflowNodeJobConfig) -> None:
+        """The rules of a node job that need nothing but the job itself."""
+        cls._validate_locked_agent_soul_not_overridden(node_id=node_id, node_job=node_job)
+        names = [output.name for output in node_job.declared_outputs]
+        repeated = next((name for name in names if names.count(name) > 1), None)
+        if repeated is not None:
+            raise WorkflowAgentNodeValidationError(
+                f"Workflow Agent node {node_id} has duplicate output name {repeated}."
+            )
+        for ref in node_job.previous_node_output_refs:
+            selector = cls.selector_from_ref(ref)
+            if selector is None:
+                raise WorkflowAgentNodeValidationError(
+                    f"Workflow Agent node {node_id} has invalid previous node output ref."
+                )
+            if len(selector) < 2:
+                raise WorkflowAgentNodeValidationError(
+                    f"Workflow Agent node {node_id} has incomplete previous node output ref."
+                )
+
+    @classmethod
     def validate_node_job(
         cls,
         *,
@@ -287,15 +308,9 @@ class WorkflowAgentNodeValidator:
         node_job: WorkflowNodeJobConfig,
         topology: _WorkflowGraphTopology | None = None,
     ) -> None:
-        cls.validate_locked_agent_soul_not_overridden(node_id=binding.node_id, node_job=node_job)
+        cls.validate_node_job_fields(node_id=binding.node_id, node_job=node_job)
 
-        output_names: set[str] = set()
         for output in node_job.declared_outputs:
-            if output.name in output_names:
-                raise WorkflowAgentNodeValidationError(
-                    f"Workflow Agent node {binding.node_id} has duplicate output name {output.name}."
-                )
-            output_names.add(output.name)
             # Stage 4 §4.3: declared output carries a single optional check, gated by
             # ``check.enabled``. Only enabled checks need their benchmark file resolved.
             if output.check is not None and output.check.enabled and output.check.benchmark_file_ref is not None:
@@ -315,15 +330,7 @@ class WorkflowAgentNodeValidator:
         )
         for ref in [*node_job.previous_node_output_refs, *route_refs]:
             selector = cls.selector_from_ref(ref)
-            if selector is None:
-                raise WorkflowAgentNodeValidationError(
-                    f"Workflow Agent node {binding.node_id} has invalid previous node output ref."
-                )
-            if len(selector) < 2:
-                raise WorkflowAgentNodeValidationError(
-                    f"Workflow Agent node {binding.node_id} has incomplete previous node output ref."
-                )
-            if topology is None:
+            if topology is None or selector is None:
                 continue
             source_node_id = selector[0]
             if not topology.has_node(source_node_id):
@@ -389,7 +396,7 @@ class WorkflowAgentNodeValidator:
             ) from exc
 
     @classmethod
-    def validate_locked_agent_soul_not_overridden(
+    def _validate_locked_agent_soul_not_overridden(
         cls,
         *,
         node_id: str,

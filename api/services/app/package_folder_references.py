@@ -136,7 +136,12 @@ class LinkedAgents(ReferenceKind):
         kept = {
             step_id: saved_links[step_id]
             for step_id, binding in sent.items()
-            if step_id in saved_links and _names_the_same(binding, shown_bindings[step_id])
+            if step_id in saved_links
+            and (
+                _names_the_same(binding, shown_bindings[step_id])
+                # Exported before this Agent was shared with the caller.
+                or (_AGENT_KEY not in binding and binding.get(_AGENT_ID_KEY) == saved_links[step_id][_AGENT_ID_KEY])
+            )
         }
         kept_ids = {binding[_AGENT_ID_KEY] for binding in kept.values()}
         callable_ids = self._agents.callable_ids(context, kept_ids) if kept_ids else ()
