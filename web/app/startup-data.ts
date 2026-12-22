@@ -1,6 +1,8 @@
-import type { RouteObject } from 'react-router'
+import type { LoaderFunctionArgs, RouteObject } from 'react-router'
+import type { PageDataRoute } from './components/main-nav/route-prefetch'
+import type { Locale } from '@/i18n/locale'
 import type { Namespace } from '@/i18n/resources'
-import type { PrefetchQuery } from '@/service/prefetch-query'
+import { isEqual } from 'es-toolkit/predicate'
 import { delay } from 'es-toolkit/promise'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { APP_UNAVAILABLE_PATH } from '@/features/app-access-error/document-constants'
@@ -10,7 +12,7 @@ import { normalizeLocale } from '@/i18n/locale'
 import { loadLocaleBundle } from '@/i18n/locale-bundle'
 import { reportClientError } from '@/service/client-error'
 import { consoleQuery } from '@/service/console'
-import { prefetchQuery, retryUnlessRefused } from '@/service/prefetch-query'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { getQueryClient } from './get-query-client'
 
 type RouteLoader = Pick<RouteObject, 'loader' | 'shouldRevalidate'>
@@ -97,23 +99,42 @@ export const consoleLoader = loadOnce(() => {
 })
 
 /**
- * Requests a page's main content next to its code and the console data, so the page usually opens
- * complete. The page reads the same queries with Suspense, which covers a request that is slow or
- * fails. Cached content is accepted at any age, because the page refreshes it after it opens.
- * Following the link to the open page again retries content that failed to load.
+ * Requests a page's own data next to that of `consoleLoader`, instead of after the first render. The
+ * page reads the same queries, and shows its own loading and error states.
+ *
+ * With `wait`, for a page that reads its main content with Suspense, the page usually opens
+ * complete. It then accepts cached content at any age, because the page refreshes it after it
+ * opens, and following the link to the open page again retries content that failed to load.
  */
-export const pageQueriesLoader = (
-  importGetQueries: () => Promise<(searchParams: URLSearchParams) => PrefetchQuery[]>,
-): RouteLoader => ({
-  loader: async ({ request }) => {
-    const getQueries = await importGetQueries()
-    const requests = getQueries(new URL(request.url).searchParams).map((query) =>
-      prefetchQuery(getQueryClient(), query, { staleTime: 'static' }),
+export const pageDataLoader = (route: PageDataRoute, { wait = false } = {}): RouteLoader => {
+  const requestData = async ({ request, params }: LoaderFunctionArgs) => {
+    // Part of the navigation's chunk. A static import would add every list's code to the entry.
+    const { requestPageQueries } = await import('./components/main-nav/route-prefetch')
+    const requests = requestPageQueries(
+      getQueryClient(),
+      route,
+      {
+        params,
+        searchParams: new URL(request.url).searchParams,
+        locale: getRootI18n().language as Locale,
+      },
+      wait ? { staleTime: 'static' } : undefined,
     )
-    await settleSoon(Promise.all(requests))
-    return null
-  },
-})
+    await (wait ? settleSoon(requests) : requests)
+  }
+
+  return {
+    loader: async (args) => {
+      const loading = requestData(args).catch(reportClientError)
+      if (wait) await loading
+      return null
+    },
+    // Another app, agent or dataset is another page. New filters are up to the page.
+    ...(!wait && {
+      shouldRevalidate: ({ currentParams, nextParams }) => !isEqual(currentParams, nextParams),
+    }),
+  }
+}
 
 /** For routes that need only a few namespaces, not every translation. */
 export const namespacesLoader = (...namespaces: Namespace[]) =>

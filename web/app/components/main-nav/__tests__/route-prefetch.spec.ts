@@ -14,19 +14,14 @@ import {
 } from '@/features/home/queries'
 import { skillsListInfiniteOptions } from '@/features/skills/list/queries'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { consoleQuery } from '@/service/console'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { getLinkQueries } from '../route-prefetch'
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
-const getKeys = (
-  href: string,
-  currentPathname = '/integrations',
-  queryClient = new QueryClient(),
-) =>
-  getLinkQueries(href, currentPathname, { queryClient, locale: 'en-US' }).map(
-    ({ queryKey }) => queryKey,
-  )
+const getKeys = (href: string, queryClient = new QueryClient()) =>
+  getLinkQueries(href, { queryClient, locale: 'en-US' }).map(({ queryKey }) => queryKey)
 
 const studioQuery = buildAppListQueryInput({
   category: 'workflow',
@@ -69,6 +64,10 @@ it.each([
     href: '/published-apps',
     queries: [publishedAppsInfiniteOptions({ category: 'all', sortBy: 'recently_created' })],
   },
+  {
+    href: '/integrations/model-provider',
+    queries: [consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions()],
+  },
 ])('requests what $href shows first, with its filters', ({ href, queries }) => {
   expect(getKeys(href)).toEqual(queries.map(({ queryKey }) => queryKey))
 })
@@ -82,17 +81,18 @@ it('requests the home banners only when they are on', () => {
     systemFeaturesQueryOptions().queryKey,
     createSystemFeaturesFixture({ enable_explore_banner: true }),
   )
-  expect(getKeys('/', '/apps', queryClient)).toEqual(
+  expect(getKeys('/', queryClient)).toEqual(
     [...home, homeExploreBannersQueryOptions('en-US')].map(({ queryKey }) => queryKey),
   )
 })
 
 it.each([
-  { name: 'the open page', href: '/apps?category=workflow', currentPathname: '/apps' },
-  { name: 'the external agents tab', href: '/agents?agent_type=external', currentPathname: '/' },
-  { name: 'a page without a definition', href: '/my-apps', currentPathname: '/' },
-  { name: 'another site', href: 'https://example.com/apps', currentPathname: '/' },
-  { name: 'another site without a protocol', href: '//example.com/apps', currentPathname: '/' },
-])('requests nothing for $name', ({ href, currentPathname }) => {
-  expect(getKeys(href, currentPathname)).toEqual([])
+  { name: 'the external agents tab', href: '/agents?agent_type=external' },
+  { name: 'the agent view of knowledge', href: '/datasets?view=agent' },
+  { name: 'an integration without early requests', href: '/integrations/tools/mcp' },
+  { name: 'a page without a definition', href: '/my-apps' },
+  { name: 'another site', href: 'https://example.com/apps' },
+  { name: 'another site without a protocol', href: '//example.com/apps' },
+])('requests nothing for $name', ({ href }) => {
+  expect(getKeys(href)).toEqual([])
 })

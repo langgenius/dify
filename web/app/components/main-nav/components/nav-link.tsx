@@ -42,9 +42,10 @@ const NavLink = ({
   // New-window links must preserve the Webapp URL without Console's base path.
   const LinkComponent = isExternal ? 'a' : Link
   const prefetchHandlers = usePrefetchOnIntent({
-    enabled: !isExternal,
+    href,
+    enabled: !isExternal && href.split('?')[0] !== pathname,
     prefetchOnPointerDown: true,
-    getQueries: () => getLinkQueries(href, pathname, { queryClient, locale }),
+    getQueries: () => getLinkQueries(href, { queryClient, locale }),
   })
 
   const linkProps = isExternal

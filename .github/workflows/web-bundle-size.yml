@@ -54,6 +54,10 @@ jobs:
       - name: Full Vite build with official Rolldown analysis
         working-directory: web
         shell: bash
+        env:
+          # The merge build is the only pull request and merge queue build that checks for unused
+          # translations. Base revisions older than this option ignore it and still run the check.
+          DIFY_SKIP_I18N_ANALYSIS: ${{ matrix.revision == 'base' }}
         run: |
           set -o pipefail
           started=$SECONDS

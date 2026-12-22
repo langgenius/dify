@@ -19,6 +19,18 @@ groups are omitted from the URL pattern. Parallel slots include all built branch
 because their active page can depend on navigation history. Interception segments
 remain visible in labels; the source page disambiguates entries with the same URL.
 
+## Skipping the analysis
+
+The analysis takes longer than bundling and does not change the emitted assets.
+`web/vite.config.ts` leaves the plugin out when `DIFY_SKIP_I18N_ANALYSIS=true`; any
+other value keeps it, and `.env` files are not read for it. A skipped build writes no
+`dist/i18n-routes.json` and does not fail on unused keys.
+
+Set it only for a build whose revision is checked elsewhere. In pull requests and the
+merge queue, the merge build of `.github/workflows/web-bundle-size.yml` must keep the
+check, because every other build there skips it. `web/Dockerfile` also skips it, so a
+branch that is pushed without a pull request to `main` is not checked by its image build.
+
 ## Module resolution
 
 Vite owns module identity and runtime import resolution. Each completed environment

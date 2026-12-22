@@ -3,12 +3,15 @@ import type { PrefetchQuery } from '@/service/prefetch-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { preloadRouteCode } from '@/app/route-code'
 import { prefetchQuery } from '@/service/prefetch-query'
 
 export const DEFAULT_HOVER_INTENT_DELAY_MS = 150
 export const DEFAULT_FOCUS_INTENT_DELAY_MS = 150
 
 export type UsePrefetchOnIntentOptions = {
+  /** Destination of the link. Its page code is downloaded together with the queries. */
+  href?: string
   /** Disables scheduling and cancels pending intent timers when false. */
   enabled?: boolean
   /** Hover-intent delay in milliseconds before triggering prefetch. Defaults to 150ms. */
@@ -30,10 +33,11 @@ export type PrefetchIntentHandlers = {
 }
 
 /**
- * Returns pointer and focus handlers that trigger TanStack Query prefetches only after
+ * Returns pointer and focus handlers that prefetch queries and the code of the route only after
  * sustained hover or keyboard focus intent, cancelling pending timers on leave, blur, or unmount.
  */
 export function usePrefetchOnIntent({
+  href,
   enabled = true,
   hoverDelayMs = DEFAULT_HOVER_INTENT_DELAY_MS,
   focusDelayMs = DEFAULT_FOCUS_INTENT_DELAY_MS,
@@ -43,11 +47,11 @@ export function usePrefetchOnIntent({
   const queryClient = useQueryClient()
   const hoverTimeout = useTimeout()
   const focusTimeout = useTimeout()
-  const latestStateRef = useRef({ enabled, getQueries })
+  const latestStateRef = useRef({ enabled, href, getQueries })
 
   useEffect(() => {
-    latestStateRef.current = { enabled, getQueries }
-  }, [enabled, getQueries])
+    latestStateRef.current = { enabled, href, getQueries }
+  }, [enabled, href, getQueries])
 
   useEffect(() => {
     if (!enabled) {
@@ -57,8 +61,9 @@ export function usePrefetchOnIntent({
   }, [enabled, focusTimeout, hoverTimeout])
 
   const triggerPrefetch = useCallback(() => {
-    const { enabled: isEnabled, getQueries: readQueries } = latestStateRef.current
+    const { enabled: isEnabled, href: target, getQueries: readQueries } = latestStateRef.current
     if (!isEnabled) return
+    if (target) preloadRouteCode(target)
 
     for (const query of readQueries()) {
       const observerCount =

@@ -1,7 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router'
-import { ORPCError } from '@orpc/client'
-import { queryOptions } from '@tanstack/react-query'
-import { delay } from 'es-toolkit/promise'
+import type { LoaderFunctionArgs, ShouldRevalidateFunctionArgs } from 'react-router'
 import { createMemoryRouter, matchRoutes } from 'react-router'
 import { getStudioRouteQueries } from '@/app/components/apps/queries'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -17,15 +14,19 @@ import {
   accountLoader,
   consoleLoader,
   namespacesLoader,
-  pageQueriesLoader,
+  pageDataLoader,
   systemFeaturesLoader,
 } from '../startup-data'
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
-const runLoader = async ({ loader }: typeof accountLoader, path = '/apps') => {
+const runLoader = async (
+  { loader }: Pick<typeof accountLoader, 'loader'>,
+  path = '/apps',
+  params: LoaderFunctionArgs['params'] = {},
+) => {
   if (typeof loader !== 'function') throw new TypeError('Expected a loader function')
-  const args = { request: new Request(`http://localhost${path}`), params: {} }
+  const args = { request: new Request(`http://localhost${path}`), params }
   return loader(args as LoaderFunctionArgs)
 }
 
@@ -124,66 +125,161 @@ describe('startup data loaders', () => {
       expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
   })
 
-  describe('page queries', () => {
-    const tags = consoleQuery.tags.get.queryOptions({ input: { query: { type: 'app' } } })
-    const loader = pageQueriesLoader(async () => () => [tags])
+  it('starts the page requests with the filters of the URL and does not wait for them', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+
+    await expect(
+      runLoader(pageDataLoader('/apps'), '/apps?category=workflow&keywords=sales'),
+    ).resolves.toBeNull()
+
+    await vi.waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([input]) => new URL((input as Request).url))
+      const list = urls.find(({ pathname }) => pathname.endsWith('/apps'))
+      expect(list?.searchParams.get('mode')).toBe('workflow')
+      expect(list?.searchParams.get('name')).toBe('sales')
+      expect(urls.some(({ pathname }) => pathname.endsWith('/apps/starred'))).toBe(true)
+    })
+  })
+
+  it.each([true, false])(
+    'requests the home banners only when they are on: %s',
+    async (enable_explore_banner) => {
+      const requested: string[] = []
+      fetchMock.mockImplementation(async (input) => {
+        const { pathname } = new URL((input as Request).url)
+        requested.push(pathname.replace(/^.*\/console\/api/, ''))
+        return json(
+          pathname.endsWith('/system-features')
+            ? createSystemFeaturesFixture({ enable_explore_banner })
+            : {},
+        )
+      })
+
+      await runLoader(pageDataLoader('/'), '/')
+      await vi.waitFor(() => expect(requested).toContain('/apps/recent'))
+      await vi.waitFor(() =>
+        expect(getQueryClient().getQueryData(systemFeaturesQueryOptions().queryKey)).toBeDefined(),
+      )
+      await vi.waitFor(() => expect(getQueryClient().isFetching()).toBe(0))
+
+      expect(requested.includes('/explore/banners')).toBe(enable_explore_banner)
+    },
+  )
+
+  it.each([
+    ['/agents', '/agents?keyword=sales', {}, ['/agent?name=sales']],
+    ['/agents', '/agents?agent_type=external', {}, []],
+    ['/agents/:agentId', '/agents/a1/logs', { agentId: 'a1' }, ['/agent/a1']],
+    ['/skills', '/skills?keyword=sales', {}, ['/workspaces/current/skills?keyword=sales']],
+    ['/published-apps', '/published-apps?category=workflow', {}, ['/installed-apps?mode=workflow']],
+    // The draft is missing on purpose: the previous page may still be saving it.
+    ['/app/:appId', '/app/a1/workflow', { appId: 'a1' }, ['/apps/a1']],
+    ['/app/:appId/configuration', '/app/a1/configuration', { appId: 'a1' }, ['/files/upload']],
+    ['/datasets/:datasetId', '/datasets/d1/documents', { datasetId: 'd1' }, ['/datasets/d1']],
+    [
+      '/datasets/:datasetId/documents',
+      '/datasets/d1/documents?page=3&status=enabled&sort=hit_count',
+      { datasetId: 'd1' },
+      ['/datasets/d1/documents?page=3&status=available&sort=hit_count'],
+    ],
+    [
+      '/integrations/*',
+      '/integrations/model-provider',
+      { '*': 'model-provider' },
+      [
+        '/workspaces/current/model-providers/summary',
+        '/trial-models',
+        '/workspaces/current/model-providers/credits',
+      ],
+    ],
+    ['/integrations/*', '/integrations/tools/mcp', { '*': 'tools/mcp' }, []],
+  ] as const)('starts only the requests of %s for %s', async (route, path, params, expected) => {
+    getQueryClient().setQueryData(
+      systemFeaturesQueryOptions().queryKey,
+      createSystemFeaturesFixture({ deployment_edition: 'CLOUD' }),
+    )
+    fetchMock.mockImplementation(async () => json({}))
+
+    await runLoader(pageDataLoader(route), path, params)
+    await vi.dynamicImportSettled()
+    await vi.waitFor(() => expect(getQueryClient().isFetching()).toBe(0))
+
+    const paths = fetchMock.mock.calls.map(([input]) => {
+      const { pathname, searchParams } = new URL((input as Request).url)
+      return {
+        path: pathname.replace(/^.*\/console\/api/, ''),
+        ...Object.fromEntries(searchParams),
+      }
+    })
+    expect(paths).toHaveLength(expected.length)
+    for (const url of expected) {
+      const [path, search] = url.split('?')
+      const filters = Object.fromEntries(new URLSearchParams(search))
+      expect(paths).toContainEqual(expect.objectContaining({ path, ...filters }))
+    }
+  })
+
+  it.each([
+    ['/datasets/:datasetId', { datasetId: 'dataset-1' }, '/datasets/dataset-1'],
+    ['/agents/:agentId', { agentId: 'agent-1' }, '/agents/agent-1'],
+  ] as const)('gives up at once on a missing page of %s', async (route, params, path) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMock.mockImplementation(async () => json({ code: 'not_found', status: 404 }, 404))
+
+    await runLoader(pageDataLoader(route), path, params)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('starts the requests again for another app, but not for new filters', () => {
+    const { shouldRevalidate } = pageDataLoader('/app/:appId')
+    const revalidate = (currentParams: object, nextParams: object) =>
+      shouldRevalidate?.({ currentParams, nextParams } as ShouldRevalidateFunctionArgs)
+
+    expect(revalidate({ appId: 'a1' }, { appId: 'a2' })).toBe(true)
+    expect(revalidate({ appId: 'a1' }, { appId: 'a1' })).toBe(false)
+  })
+
+  describe('pages that wait for their main content', () => {
+    const loader = pageDataLoader('/apps', { wait: true })
+    const [list, starred] = getStudioRouteQueries(new URLSearchParams())
+    const listPage = { data: [], page: 1, limit: 30, total: 0, has_more: false }
+    const isStarred = (input: Parameters<typeof fetch>[0]) =>
+      (input as Request).url.includes('/starred')
+    const getStatus = (query = list) => getQueryClient().getQueryState(query!.queryKey)?.status
 
     it.each([
       { path: '/apps', getQueries: getStudioRouteQueries },
       { path: '/agents', getQueries: getRosterRouteQueries },
-    ])(
-      'requests what $path shows first when the route is entered',
-      async ({ path, getQueries }) => {
-        fetchMock.mockImplementation(async () => json({ data: [], has_more: false, page: 1 }))
-        const route = matchRoutes(appRoutes, path)!.at(-1)!.route
+    ])('has the content of $path ready before it renders', async ({ path, getQueries }) => {
+      fetchMock.mockImplementation(async () => json(listPage))
+      const route = matchRoutes(appRoutes, path)!.at(-1)!.route
 
-        await runLoader(route as typeof accountLoader, path)
+      await runLoader(route as typeof accountLoader, path)
 
-        const queries = getQueries(new URLSearchParams())
-        expect(queries).not.toHaveLength(0)
-        for (const { queryKey } of queries)
-          expect(getQueryClient().getQueryState(queryKey)?.status).toBe('success')
-      },
-    )
-
-    it('has the main content ready before the page renders', async () => {
-      fetchMock.mockImplementation(async () => json([]))
-
-      await runLoader(loader)
-
-      expect(getQueryClient().getQueryData(tags.queryKey)).toEqual([])
-    })
-
-    it('passes the address filters to the page queries', async () => {
-      const getQueries = vi.fn<(searchParams: URLSearchParams) => []>(() => [])
-
-      await runLoader(
-        pageQueriesLoader(async () => getQueries),
-        '/apps?category=chat',
-      )
-
-      expect(getQueries.mock.calls[0]![0].get('category')).toBe('chat')
-    })
-
-    it('opens the page when its content takes longer than a second', async () => {
-      vi.useFakeTimers()
-      fetchMock.mockImplementation(() => new Promise(() => {}))
-      let finished = false
-      const loading = runLoader(loader).then(() => {
-        finished = true
-      })
-
-      await vi.advanceTimersByTimeAsync(900)
-      expect(finished).toBe(false)
-      await vi.advanceTimersByTimeAsync(200)
-      await loading
-      expect(getQueryClient().getQueryState(tags.queryKey)?.status).toBe('pending')
+      const queries = getQueries(new URLSearchParams())
+      expect(queries).not.toHaveLength(0)
+      for (const query of queries) expect(getStatus(query)).toBe('success')
     })
 
     it.each([
-      { name: 'before the app renders', markup: '<div id="root"></div>' },
-      { name: 'while the app starts', markup: '<div id="root"><div data-app-loading></div></div>' },
-    ])('keeps the startup screen up to three seconds $name', async ({ markup }) => {
+      { name: 'one second inside the app', markup: '', waits: 900, opens: 1100 },
+      {
+        name: 'three seconds before the app renders',
+        markup: '<div id="root"></div>',
+        waits: 2900,
+        opens: 3100,
+      },
+      {
+        name: 'three seconds while the app starts',
+        markup: '<div id="root"><div data-app-loading></div></div>',
+        waits: 2900,
+        opens: 3100,
+      },
+    ])('waits at most $name', async ({ markup, waits, opens }) => {
+      await import('@/app/components/main-nav/route-prefetch')
       vi.useFakeTimers()
       document.body.innerHTML = markup
       onTestFinished(() => document.body.replaceChildren())
@@ -193,75 +289,66 @@ describe('startup data loaders', () => {
         finished = true
       })
 
-      await vi.advanceTimersByTimeAsync(2900)
+      await vi.advanceTimersByTimeAsync(waits)
       expect(finished).toBe(false)
-      await vi.advanceTimersByTimeAsync(200)
+      await vi.advanceTimersByTimeAsync(opens - waits)
       await loading
-      expect(finished).toBe(true)
+      expect(getStatus()).toBe('pending')
     })
 
     it('opens at once with content that is already loaded, however old', async () => {
-      getQueryClient().setQueryData(tags.queryKey, [], { updatedAt: 1 })
+      for (const { queryKey } of [list!, starred!])
+        getQueryClient().setQueryData(queryKey, listPage, { updatedAt: 1 })
 
       await runLoader(loader)
 
       expect(fetchMock).not.toHaveBeenCalled()
     })
 
+    it('keeps waiting for the other content when one request fails', async () => {
+      fetchMock.mockImplementation(async (input) => {
+        if (isStarred(input)) return json({ message: 'Forbidden' }, 403)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        return json(listPage)
+      })
+
+      await expect(runLoader(loader)).resolves.toBeNull()
+
+      expect(getStatus(starred)).toBe('error')
+      expect(getStatus()).toBe('success')
+    })
+
     it('requests failed content again when a link leads to the open page', async () => {
-      const queryFn = vi
-        .fn<() => Promise<unknown>>()
-        .mockRejectedValueOnce(new ORPCError('UNAUTHORIZED', { status: 401 }))
-        .mockResolvedValue([])
-      const list = queryOptions({ queryKey: ['list'], queryFn })
-      const router = createMemoryRouter(
-        [{ path: '/apps', ...pageQueriesLoader(async () => () => [list]) }],
-        { initialEntries: ['/apps'] },
-      )
+      fetchMock.mockImplementation(async () => json({ message: 'Forbidden' }, 403))
+      const router = createMemoryRouter([{ path: '/apps', ...loader }], {
+        initialEntries: ['/apps'],
+      })
       onTestFinished(() => router.dispose())
       await vi.waitFor(() => expect(router.state.initialized).toBe(true))
-      expect(getQueryClient().getQueryState(list.queryKey)?.status).toBe('error')
+      expect(getStatus()).toBe('error')
+      fetchMock.mockImplementation(async () => json(listPage))
+
+      await router.navigate('/apps')
+      expect(getStatus()).toBe('success')
 
       // Filters change the address without the router, so the link's address can differ from its own.
+      const [filtered] = getStudioRouteQueries(new URLSearchParams('category=chat'))
       await router.navigate('/apps?category=chat')
-
-      expect(getQueryClient().getQueryData(list.queryKey)).toEqual([])
-      await router.navigate('/apps?category=chat')
-      expect(queryFn).toHaveBeenCalledTimes(2)
+      expect(getStatus(filtered)).toBe('success')
     })
 
     it('retries content that a link already started to request', async () => {
+      await import('@/app/components/main-nav/route-prefetch')
       vi.useFakeTimers()
-      const queryFn = vi
-        .fn<() => Promise<unknown>>()
-        .mockRejectedValueOnce(new ORPCError('SERVICE_UNAVAILABLE', { status: 503 }))
-        .mockResolvedValue([])
-      const list = queryOptions({ queryKey: ['list'], queryFn })
+      fetchMock.mockImplementation(async () => json(listPage))
+      fetchMock.mockImplementationOnce(async () => json({ message: 'Unavailable' }, 503))
 
-      void prefetchQuery(getQueryClient(), list)
-      const loading = runLoader(pageQueriesLoader(async () => () => [list]))
-      await vi.advanceTimersByTimeAsync(1000)
+      void prefetchQuery(getQueryClient(), list!)
+      const loading = runLoader(loader)
+      await vi.advanceTimersByTimeAsync(1100)
       await loading
 
-      expect(getQueryClient().getQueryData(list.queryKey)).toEqual([])
-    })
-
-    it('keeps waiting for the other content when one request fails', async () => {
-      const failing = queryOptions({
-        queryKey: ['failing'],
-        queryFn: async (): Promise<unknown> => {
-          throw new ORPCError('UNAUTHORIZED', { status: 401 })
-        },
-      })
-      fetchMock.mockImplementation(async () => {
-        await delay(100)
-        return json([])
-      })
-
-      await runLoader(pageQueriesLoader(async () => () => [failing, tags]))
-
-      expect(getQueryClient().getQueryState(failing.queryKey)?.status).toBe('error')
-      expect(getQueryClient().getQueryData(tags.queryKey)).toEqual([])
+      expect(getStatus()).toBe('success')
     })
   })
 

@@ -18,6 +18,8 @@ export type PrefetchQuery =
     })
   | (AnyUseInfiniteQueryOptions & { queryKey: QueryKey })
 
+export type PrefetchPolicy = { meta?: QueryMeta; staleTime?: StaleTime }
+
 /** A signed-out, forbidden or missing answer stays the same, and retrying only delays its error page. */
 export const retryUnlessRefused = (failureCount: number, error: unknown) => {
   const status = getHttpErrorStatus(error)
@@ -31,7 +33,7 @@ export const retryUnlessRefused = (failureCount: number, error: unknown) => {
 export async function prefetchQuery(
   queryClient: QueryClient,
   query: PrefetchQuery,
-  policy?: { meta?: QueryMeta; staleTime?: StaleTime },
+  policy?: PrefetchPolicy,
 ): Promise<void> {
   if (query.queryFn === skipToken) return
 

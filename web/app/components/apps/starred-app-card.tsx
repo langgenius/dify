@@ -74,6 +74,7 @@ export const StarredAppCard = memo(
       toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
     }, [t])
     const intentHandlers = usePrefetchOnIntent({
+      href,
       enabled: !isPreviewOnly && Boolean(app.id),
       getQueries: () => [
         consoleQuery.apps.byAppId.get.queryOptions({

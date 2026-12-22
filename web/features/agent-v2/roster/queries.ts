@@ -38,6 +38,14 @@ function parseSearchParam<T>(
   return parser.parse(raw) ?? parser.defaultValue
 }
 
+/** The external tab has a list of its own. */
+export const isExternalRosterUrl = (searchParams: URLSearchParams) =>
+  parseSearchParam(
+    searchParams,
+    rosterQueryParamNames.type,
+    rosterTabQueryParsers[rosterQueryParamNames.type],
+  ) === 'external'
+
 export function parseDifyRosterUrlQuery(
   searchParams?: URLSearchParams | string,
 ): DifyRosterQueryParams {
