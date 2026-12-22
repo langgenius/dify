@@ -1,12 +1,12 @@
 'use client'
 
 import type { WorkflowProps } from '@/app/components/workflow'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store'
+import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { InputVar } from '@/models/pipeline'
 import type { SnippetCanvasData, SnippetDetailPayload } from '@/models/snippet'
 import type { SnippetDraftSyncPayload } from '@/types/snippet'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { WorkflowWithInnerContext } from '@/app/components/workflow'
@@ -14,14 +14,13 @@ import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/s
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useInspectVarsCrudCommon as useInspectVarsCrud } from '@/app/components/workflow/hooks/use-inspect-vars-crud-common'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useSnippetDraftStore } from '../draft-store'
 import { useFileSettings } from '../hooks/use-file-settings'
-import { useGetRunAndTraceUrl } from '../hooks/use-get-run-and-trace-url'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useSnippetRefreshDraft } from '../hooks/use-snippet-refresh-draft'
 import { useSnippetRun } from '../hooks/use-snippet-run'
@@ -32,6 +31,7 @@ import { useSnippetDSL } from './hooks/use-snippet-dsl'
 import { useSnippetInputFieldActions } from './hooks/use-snippet-input-field-actions'
 import { useSnippetPublish } from './hooks/use-snippet-publish'
 import SnippetChildren from './snippet-children'
+import SnippetWorkflowPanel from './workflow-panel'
 
 type SnippetMainProps = {
   payload: SnippetDetailPayload
@@ -45,7 +45,6 @@ type SnippetMainProps = {
 
 type SnippetMainContentProps = {
   snippetId: string
-  fields: InputVar[]
   canSave: boolean
   canEdit: boolean
   onBeforePublish: () => Promise<Omit<SnippetDraftSyncPayload, 'hash'> | void>
@@ -54,6 +53,7 @@ type SnippetMainContentProps = {
 
 const unsupportedSnippetBlockTypes = new Set<BlockEnum>([
   BlockEnum.HumanInput,
+  BlockEnum.HumanInputV2,
   BlockEnum.End,
   BlockEnum.KnowledgeRetrieval,
   BlockEnum.KnowledgeRetrievalV2,
@@ -77,7 +77,6 @@ const hasSnippetDraftNodes = (payload?: Omit<SnippetDraftSyncPayload, 'hash'> | 
 
 const SnippetMainContent = ({
   snippetId,
-  fields,
   canSave,
   canEdit,
   onBeforePublish,
@@ -105,8 +104,6 @@ const SnippetMainContent = ({
 
   return (
     <SnippetChildren
-      snippetId={snippetId}
-      fields={fields}
       canSave={canSave}
       canEdit={canEdit}
       isPublishing={isPublishing}
@@ -168,6 +165,7 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
 
     const {
       [BlockEnum.HumanInput]: _humanInput,
+      [BlockEnum.HumanInputV2]: _humanInputV2,
       [BlockEnum.End]: _end,
       [BlockEnum.KnowledgeRetrieval]: _knowledgeRetrieval,
       [BlockEnum.KnowledgeRetrievalV2]: _knowledgeRetrievalV2,
@@ -196,10 +194,16 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     snippetId,
   })
   const { handleExportDSL } = useSnippetDSL({ snippetId, snippetName: snippet.name })
+  const isExportingDraftRef = useRef(false)
+  const handleExportVersion = useCallback(
+    (workflowId: string) => {
+      void handleExportDSL(false, workflowId)
+    },
+    [handleExportDSL],
+  )
   const { handleStartWorkflowRun, handleWorkflowStartRunInWorkflow } = useSnippetStartRun({
     handleRun,
   })
-  const { getWorkflowRunAndTraceUrl } = useGetRunAndTraceUrl(snippetId)
   useEffect(() => {
     reset()
 
@@ -241,6 +245,26 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     },
     [canEditSnippet, syncWorkflowDraft],
   )
+
+  const handleExportDraft = useCallback(() => {
+    if (!canEditSnippet || isExportingDraftRef.current) return
+
+    isExportingDraftRef.current = true
+    void (async () => {
+      try {
+        let syncFailed = false
+        await doSyncWorkflowDraft(undefined, {
+          onError: () => {
+            syncFailed = true
+          },
+        })
+        if (syncFailed) return
+        await handleExportDSL(false)
+      } finally {
+        isExportingDraftRef.current = false
+      }
+    })()
+  }, [canEditSnippet, doSyncWorkflowDraft, handleExportDSL])
 
   const handleSyncWorkflowDraftWhenPageClose = useCallback(() => {
     if (!canEditSnippet) return
@@ -313,8 +337,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
       handleStopRun,
       handleStartWorkflowRun,
       handleWorkflowStartRunInWorkflow,
-      handleExportDSL,
-      getWorkflowRunAndTraceUrl,
       availableNodesMetaData,
       fetchInspectVars,
       hasNodeInspectVars,
@@ -360,8 +382,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     handleStartWorkflowRun,
     handleStopRun,
     handleWorkflowStartRunInWorkflow,
-    handleExportDSL,
-    getWorkflowRunAndTraceUrl,
     hasNodeInspectVars,
     hasSetInspectVar,
     invalidateConversationVarValues,
@@ -381,10 +401,16 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
           edges={effectiveDraftEdges}
           viewport={effectiveDraftViewport ?? graph.viewport}
           hooksStore={hooksStore as unknown as Partial<HooksStoreShape>}
+          onExportDSL={canEditSnippet ? handleExportDraft : undefined}
+          sidePanel={
+            <SnippetWorkflowPanel
+              fields={fields}
+              onExportDSL={canEditSnippet ? handleExportVersion : undefined}
+            />
+          }
         >
           <SnippetMainContent
             snippetId={snippetId}
-            fields={fields}
             canSave={canSave}
             canEdit={canEditSnippet}
             onBeforePublish={() => doSyncWorkflowDraft(true)}

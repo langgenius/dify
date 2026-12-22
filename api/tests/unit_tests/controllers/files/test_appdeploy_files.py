@@ -5,13 +5,14 @@ from collections.abc import Callable, Iterator
 from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
-from typing import IO, cast
+from typing import IO, cast, overload
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import jwt
 import pytest
 from flask import Flask
+from pydantic import TypeAdapter
 from sqlalchemy import null, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -32,14 +33,17 @@ from controllers.files.appdeploy_files import (
     ProducedFileApi,
 )
 from controllers.files.wraps import FileGrantInvalidError, GrantedFileNotFoundError
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import _build_file_grant_service
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
-from models.enums import CreatorUserRole, EndUserType
+from models.enums import EndUserType
 from models.model import EndUser, UploadFile
 from models.tools import ToolFile
+from repositories.file.file_grant_repository import FileGrantRepository
 from services.entities.file_grant_entities import FileGrantContext, FileGrantScope, FileKind, RemoteFile
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
+from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_CONTENT_AUDIENCE, FileGrantFileGateway
 from services.file_grant_service import MAX_FILE_GRANT_REFS, FileGrantService
 from tests.helpers.unit.file_grant_test_utils import issue_file_grant
@@ -101,12 +105,17 @@ def granted_config(config_overrides: Callable[..., None]) -> None:
         FILES_URL="https://files.example.com",
         INTERNAL_FILES_URL="http://dify-api.dify.svc:5001",
         FILES_ACCESS_TIMEOUT=300,
+        inner_upload_file_extension_blacklist="exe",
     )
 
 
 @pytest.fixture
 def sqlite_db(sqlite_engine: Engine) -> Iterator[FileGrantService]:
-    service = _build_file_grant_service(database_client=sessionmaker(bind=sqlite_engine, expire_on_commit=False))
+    factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
+    service = _build_file_grant_service(
+        files=build_file_service(session_factory=factory),
+        repository=FileGrantRepository(session_factory=factory),
+    )
     services = SimpleNamespace(file_grants=service)
     with (
         patch(f"{CONTROLLER_MODULE}.application_services", return_value=services),
@@ -144,6 +153,31 @@ def _bearer(*scopes: FileGrantScope, end_user_id: str, tenant_id: str = TENANT_I
         ttl_seconds=600,
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+type _UploadResource = GrantedFileUploadApi | GrantedRemoteFileUploadApi | ProducedFileApi
+type _UploadResult = tuple[dict[str, object], int]
+type _ResolveResult = dict[str, list[dict[str, object]]]
+
+
+@overload
+def _post_with_file_grant(resource: _UploadResource) -> _UploadResult: ...
+
+
+@overload
+def _post_with_file_grant(resource: GrantedFileResolveApi) -> _ResolveResult: ...
+
+
+def _post_with_file_grant(resource: _UploadResource | GrantedFileResolveApi) -> _UploadResult | _ResolveResult:
+    """Call the grant decorator and validate its raw response.
+
+    Preconditions: The resource owns a callable grant-decorated POST method.
+    Postconditions: Return its validated upload tuple or resolution dictionary.
+    Invalid response shapes raise a validation error. Grant admission is preserved.
+    """
+    post: Callable[..., object] = resource.post
+    result = post()
+    return TypeAdapter(_UploadResult | _ResolveResult).validate_python(result, strict=True)
 
 
 def _content_token(*, file_id: str, kind: FileKind, expires_in: int = 300) -> str:
@@ -227,7 +261,7 @@ def test_upload_stores_the_file_for_the_grant_end_user(
             data={"file": (BytesIO(b"pdf-bytes"), "report.pdf")},
             content_type="multipart/form-data",
         ):
-            body, status = GrantedFileUploadApi().post()
+            body, status = _post_with_file_grant(GrantedFileUploadApi())
 
     assert status == 201
     assert body["id"] == UPLOAD_FILE_ID
@@ -252,7 +286,7 @@ def test_upload_answers_in_dify_s_own_upload_shape(
             data={"file": (BytesIO(b"pdf-bytes"), "report.pdf")},
             content_type="multipart/form-data",
         ):
-            body, _ = GrantedFileUploadApi().post()
+            body, _ = _post_with_file_grant(GrantedFileUploadApi())
 
     source_url = body.pop("source_url")
     assert body == {
@@ -271,6 +305,7 @@ def test_upload_answers_in_dify_s_own_upload_shape(
         "conversation_id": None,
         "file_key": None,
     }
+    assert isinstance(source_url, str)
     assert source_url.startswith(f"https://files.example.com/files/appdeploy/{UPLOAD_FILE_ID}/content?token=")
 
 
@@ -285,7 +320,7 @@ def test_upload_carries_every_key_dify_s_web_client_reads(
             data={"file": (BytesIO(b"pdf-bytes"), "report.pdf")},
             content_type="multipart/form-data",
         ):
-            body, _ = GrantedFileUploadApi().post()
+            body, _ = _post_with_file_grant(GrantedFileUploadApi())
 
     assert set(body) >= WEB_CLIENT_KEYS
 
@@ -300,7 +335,7 @@ def test_upload_rejects_a_grant_from_another_tenant(app: Flask, end_user: EndUse
         content_type="multipart/form-data",
     ):
         with pytest.raises(GrantedFileNotFoundError):
-            GrantedFileUploadApi().post()
+            _post_with_file_grant(GrantedFileUploadApi())
 
 
 @pytest.mark.usefixtures("sqlite_db")
@@ -317,15 +352,11 @@ def test_upload_applies_the_shared_per_extension_size_limit(
         content_type="multipart/form-data",
     ):
         with pytest.raises(FileTooLargeError):
-            GrantedFileUploadApi().post()
+            _post_with_file_grant(GrantedFileUploadApi())
 
 
 @pytest.mark.usefixtures("sqlite_db")
-def test_upload_rejects_a_blacklisted_extension(
-    app: Flask, end_user: EndUser, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(inner_UPLOAD_FILE_EXTENSION_BLACKLIST="exe")
-
+def test_upload_rejects_a_blacklisted_extension(app: Flask, end_user: EndUser) -> None:
     with app.test_request_context(
         "/files/appdeploy/upload",
         method="POST",
@@ -334,7 +365,7 @@ def test_upload_rejects_a_blacklisted_extension(
         content_type="multipart/form-data",
     ):
         with pytest.raises(BlockedFileExtensionError):
-            GrantedFileUploadApi().post()
+            _post_with_file_grant(GrantedFileUploadApi())
 
 
 @pytest.mark.usefixtures("sqlite_db")
@@ -347,7 +378,7 @@ def test_upload_rejects_a_request_carrying_no_file(app: Flask, end_user: EndUser
         content_type="multipart/form-data",
     ):
         with pytest.raises(NoFileUploadedError):
-            GrantedFileUploadApi().post()
+            _post_with_file_grant(GrantedFileUploadApi())
 
 
 @pytest.mark.usefixtures("sqlite_db")
@@ -363,7 +394,7 @@ def test_upload_rejects_a_batch_of_files(app: Flask, end_user: EndUser) -> None:
         content_type="multipart/form-data",
     ):
         with pytest.raises(TooManyFilesError):
-            GrantedFileUploadApi().post()
+            _post_with_file_grant(GrantedFileUploadApi())
 
 
 @pytest.mark.usefixtures("sqlite_db")
@@ -376,7 +407,7 @@ def test_upload_rejects_a_file_without_a_name(app: Flask, end_user: EndUser) -> 
         content_type="multipart/form-data",
     ):
         with pytest.raises(FilenameNotExistsError):
-            GrantedFileUploadApi().post()
+            _post_with_file_grant(GrantedFileUploadApi())
 
 
 def test_remote_upload_fetches_through_the_ssrf_safe_fetcher(
@@ -400,7 +431,7 @@ def test_remote_upload_fetches_through_the_ssrf_safe_fetcher(
         ):
             with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
                 files_ns.payload = {"url": url}
-                body, status = GrantedRemoteFileUploadApi().post()
+                body, status = _post_with_file_grant(GrantedRemoteFileUploadApi())
 
     assert status == 201
     assert body["id"] == UPLOAD_FILE_ID
@@ -408,7 +439,8 @@ def test_remote_upload_fetches_through_the_ssrf_safe_fetcher(
     kwargs = upload_file.call_args.kwargs
     assert kwargs["source_url"] == url
     assert kwargs["content"] == b"pdf-bytes"
-    assert kwargs["user"].id == end_user.id
+    assert kwargs["actor"].id == end_user.id
+    assert kwargs["actor"].creator_role == CreatorUserRole.END_USER
 
 
 def test_remote_upload_answers_in_the_upload_shape_plus_dify_s_url_key(
@@ -437,11 +469,12 @@ def test_remote_upload_answers_in_the_upload_shape_plus_dify_s_url_key(
         ):
             with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
                 files_ns.payload = {"url": url}
-                body, _ = GrantedRemoteFileUploadApi().post()
+                body, _ = _post_with_file_grant(GrantedRemoteFileUploadApi())
 
     assert set(body) == DIFY_UPLOAD_RESPONSE_KEYS | {"url"}
     # The row records where the bytes came from; the response hands back the
     # signed URL that fetches them, exactly as dify's own remote upload does.
+    assert isinstance(body["source_url"], str)
     assert body["source_url"].startswith(f"https://files.example.com/files/appdeploy/{UPLOAD_FILE_ID}/content?token=")
     # One URL under both names, not two signings of the same file.
     assert body["url"] == body["source_url"]
@@ -463,7 +496,7 @@ def test_remote_upload_honours_the_size_precheck(app: Flask, end_user: EndUser, 
             with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
                 files_ns.payload = {"url": url}
                 with pytest.raises(FileTooLargeError):
-                    GrantedRemoteFileUploadApi().post()
+                    _post_with_file_grant(GrantedRemoteFileUploadApi())
 
 
 def test_produced_stores_a_tool_file_and_returns_both_urls(
@@ -484,13 +517,15 @@ def test_produced_stores_a_tool_file_and_returns_both_urls(
             data={"file": (BytesIO(b"0" * 16), "chart.png")},
             content_type="multipart/form-data",
         ):
-            body, status = ProducedFileApi().post()
+            body, status = _post_with_file_grant(ProducedFileApi())
 
     assert status == 201
     kwargs = create_file.call_args.kwargs
     assert kwargs["user_id"] == end_user.id
     assert kwargs["tenant_id"] == TENANT_ID
     assert kwargs["conversation_id"] is None
+    assert isinstance(body["url"], str)
+    assert isinstance(body["internal_url"], str)
     assert body["url"].startswith(f"https://files.example.com/files/appdeploy/{tool_file.id}/content?token=")
     assert body["internal_url"].startswith(
         f"http://dify-api.dify.svc:5001/files/appdeploy/{tool_file.id}/content?token="
@@ -510,7 +545,7 @@ def test_produced_rejects_a_grant_whose_subject_was_deleted(app: Flask, file_gat
             content_type="multipart/form-data",
         ):
             with pytest.raises(GrantedFileNotFoundError):
-                ProducedFileApi().post()
+                _post_with_file_grant(ProducedFileApi())
 
     create_file.assert_not_called()
 
@@ -548,7 +583,7 @@ def test_produced_accepts_a_file_of_exactly_the_per_extension_limit(
             data={"file": (BytesIO(b"0" * one_megabyte_image_limit), "chart.png")},
             content_type="multipart/form-data",
         ):
-            _, status = ProducedFileApi().post()
+            _, status = _post_with_file_grant(ProducedFileApi())
 
     assert status == 201
     assert len(create_file.call_args.kwargs["file_binary"]) == one_megabyte_image_limit
@@ -568,7 +603,7 @@ def test_produced_rejects_a_file_one_byte_over_the_per_extension_limit(
             content_type="multipart/form-data",
         ):
             with pytest.raises(FileTooLargeError) as raised:
-                ProducedFileApi().post()
+                _post_with_file_grant(ProducedFileApi())
 
     assert raised.value.code == 413
     create_file.assert_not_called()
@@ -632,12 +667,14 @@ def test_resolve_signs_urls_per_item_and_hides_foreign_files(
     ):
         with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
             files_ns.payload = payload
-            body = GrantedFileResolveApi().post()
+            body = _post_with_file_grant(GrantedFileResolveApi())
 
     resolved, hidden = body["files"]
     assert resolved["ok"] is True
     assert resolved["kind"] == "upload"
     assert resolved["extension"] == "pdf"
+    assert isinstance(resolved["url"], str)
+    assert isinstance(resolved["internal_url"], str)
     assert resolved["url"].startswith(f"https://files.example.com/files/appdeploy/{owned.id}/content?token=")
     assert resolved["internal_url"].startswith(
         f"http://dify-api.dify.svc:5001/files/appdeploy/{owned.id}/content?token="
@@ -679,7 +716,7 @@ def test_resolve_answers_a_mixed_batch_item_by_item(app: Flask, end_user: EndUse
     ):
         with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
             files_ns.payload = payload
-            body = GrantedFileResolveApi().post()
+            body = _post_with_file_grant(GrantedFileResolveApi())
 
     assert [(file["id"], file["ok"], file["kind"], file["error"]) for file in body["files"]] == [
         (owned_upload.id, True, "upload", None),
@@ -701,7 +738,7 @@ def test_resolve_returns_an_empty_batch_unchanged(app: Flask, end_user: EndUser)
     ):
         with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
             files_ns.payload = payload
-            assert GrantedFileResolveApi().post() == {"files": []}
+            assert _post_with_file_grant(GrantedFileResolveApi()) == {"files": []}
 
 
 def test_resolve_rejects_an_unbounded_batch(app: Flask, end_user: EndUser, sqlite_db: FileGrantService) -> None:
@@ -721,7 +758,7 @@ def test_resolve_rejects_an_unbounded_batch(app: Flask, end_user: EndUser, sqlit
         with patch(f"{CONTROLLER_MODULE}.files_ns") as files_ns:
             files_ns.payload = payload
             with pytest.raises(InvalidFileRequestError):
-                GrantedFileResolveApi().post()
+                _post_with_file_grant(GrantedFileResolveApi())
 
 
 @pytest.fixture

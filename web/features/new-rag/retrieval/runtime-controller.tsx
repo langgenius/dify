@@ -4,12 +4,16 @@ import type { KnowledgeFsResearchTaskResponse } from '@dify/contracts/api/consol
 import type { RetrievalTestMode } from './model'
 import type { KnowledgeQueryEvent } from './services/knowledge-query-events'
 import type { RetrievalComposerImage } from './state/scoped'
+import { Dialog } from '@langgenius/dify-ui/dialog'
+import { useMutation } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { v4 as uuid4 } from 'uuid'
 import { toast } from '@/app/notifications'
-import { consoleClient } from '@/service/console'
-import { KnowledgeModelSetupDialog } from '../components/knowledge-model-setup-dialog'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
+import { KnowledgeModelSetupDialogContent } from '../components/knowledge-model-setup-dialog'
 import { useKnowledgeModelSetupGuard } from '../use-knowledge-model-setup-guard'
 import { mergeResearchProgressEvent } from './history-utils'
 import {
@@ -23,9 +27,11 @@ import {
 import { streamKnowledgeQuery } from './services/knowledge-query-events'
 import { streamResearchTaskEvents } from './services/research-task-events'
 import {
+  retrievalComposerMetadataAtom,
   retrievalComposerModeAtom,
   retrievalComposerQueryAtom,
   retrievalComposerQueryImagesAtom,
+  retrievalComposerUploadPendingAtom,
   retrievalRetainedImagesAtom,
   retrievalRuntimeQueryFactsAtom,
   retrievalSelectedAtom,
@@ -41,7 +47,6 @@ import { retrievalRuntimeBridgeAtom } from './state/runtime'
 import {
   retrievalAdmittedResearchTasksAtom,
   retrievalComposerDraftAtom,
-  retrievalComposerUploadPendingAtom,
   retrievalLocalRunAtom,
   retrievalLocalSelectedAtom,
   retrievalRecordImagesAtom,
@@ -105,6 +110,7 @@ export function RetrievalRuntimeController() {
   const selectedQueryImages = useAtomValueRawSync(retrievalSelectedQueryImagesAtom)
   const retainedImages = useAtomValueRawSync(retrievalRetainedImagesAtom)
   const mode = useAtomValueRawSync(retrievalComposerModeAtom)
+  const composerMetadata = useAtomValueRawSync(retrievalComposerMetadataAtom)
   const localRun = useAtomValueRawSync(retrievalLocalRunAtom)
   const composerUploadPending = useAtomValueRawSync(retrievalComposerUploadPendingAtom)
   const selected = useAtomValueRawSync(retrievalSelectedAtom)
@@ -112,6 +118,16 @@ export function RetrievalRuntimeController() {
   const { refetchResearchDetail, refetchResearchPartials, refetchResearchTasks, refetchTraces } =
     useAtomValueRawSync(retrievalRuntimeQueryFactsAtom)
   const setRuntimeBridge = useSetAtom(retrievalRuntimeBridgeAtom)
+  const { mutateAsync: createResearchTask } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.researchTasks.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: deleteResearchTask } = useMutation(
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.researchTasks.byTaskId.delete.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const setComposerDraft = useSetAtom(retrievalComposerDraftAtom)
   const setLocalRun = useSetAtom(retrievalLocalRunAtom)
   const setLocalSelected = useSetAtom(retrievalLocalSelectedAtom)
@@ -120,13 +136,8 @@ export function RetrievalRuntimeController() {
   const setResearchEvents = useSetAtom(retrievalResearchEventsAtom)
   const setAdmittedResearchTasks = useSetAtom(retrievalAdmittedResearchTasksAtom)
   const setResearchRetryPending = useSetAtom(retrievalResearchRetryPendingAtom)
-  const {
-    configureModelSetup,
-    ensureModelReady,
-    modelReadiness,
-    modelSetupDialogOpen,
-    setModelSetupDialogOpen,
-  } = useKnowledgeModelSetupGuard(knowledgeSpaceId)
+  const { configureModelSetup, dialogHandle, ensureModelReady } =
+    useKnowledgeModelSetupGuard(knowledgeSpaceId)
   const sessionControllerRef = useRef<AbortController>(undefined)
   const queryAbortControllerRef = useRef<AbortController>(undefined)
   const consumedRetestTraceIdRef = useRef<string | undefined>(undefined)
@@ -274,6 +285,8 @@ export function RetrievalRuntimeController() {
       const cleanQuery = (input?.query ?? query).trim()
       const activeImages = input ? (input.images ?? []) : queryImages
       if (!canQuery || (!cleanQuery && activeImages.length === 0) || runInFlightRef.current) return
+      // Explicit history replays never borrow the composer's unsent conditions.
+      const customMetadata = input ? undefined : composerMetadata
       const imageReferences = activeImages.map((image) => ({ uploadFileId: image.uploadFileId }))
       runInFlightRef.current = true
       const requestedMode = input?.mode ?? mode
@@ -296,9 +309,9 @@ export function RetrievalRuntimeController() {
       queryAbortControllerRef.current?.abort()
       const controller = new AbortController()
       queryAbortControllerRef.current = controller
-      const id = crypto.randomUUID()
+      const id = uuid4()
       const startedAt = Date.now()
-      setComposerDraft({ mode: runMode, query: cleanQuery })
+      setComposerDraft({ customMetadata, mode: runMode, query: cleanQuery })
       setLocalRun({
         evidence: [],
         id,
@@ -317,6 +330,7 @@ export function RetrievalRuntimeController() {
             body: {
               mode: runMode,
               query: cleanQuery,
+              ...(customMetadata ? { filters: { customMetadata } } : {}),
               ...(imageReferences.length ? { queryImages: imageReferences } : {}),
             },
             params: { control_space_id: knowledgeSpaceId },
@@ -361,6 +375,13 @@ export function RetrievalRuntimeController() {
             : current,
         )
         if (traceId) {
+          if (customMetadata)
+            setComposerDraft({
+              customMetadata,
+              mode: runMode,
+              query: cleanQuery,
+              selectionKey: `trace:${traceId}`,
+            })
           if (activeImages.length > 0)
             setRecordImages((current) => ({ ...current, [`trace:${traceId}`]: activeImages }))
           setLocalSelected({ id: traceId, kind: 'trace' })
@@ -387,6 +408,7 @@ export function RetrievalRuntimeController() {
     },
     [
       canQuery,
+      composerMetadata,
       ensureModelReady,
       knowledgeSpaceId,
       mode,
@@ -427,7 +449,7 @@ export function RetrievalRuntimeController() {
             params: { control_space_id: knowledgeSpaceId },
           })
         if (session.signal.aborted) return
-        const task = await consoleClient.knowledgeFs.spaces.byControlSpaceId.researchTasks.post({
+        const task = await createResearchTask({
           body: {
             budgetUsd: plan.budget.budget_usd,
             mode: 'research',
@@ -453,15 +475,19 @@ export function RetrievalRuntimeController() {
           { history: 'push', shallow: false },
         )
         await refetchResearchTasks()
-      } catch {
+      } catch (error) {
         if (session.signal.aborted) return
-        toast.error(t(($) => $['retrievalTest.failedDescription'], { ns: 'knowledgeRetrieval' }))
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['retrievalTest.failedDescription'], { ns: 'knowledgeRetrieval' }),
+        )
       } finally {
         runInFlightRef.current = false
       }
     },
     [
       canQuery,
+      createResearchTask,
       ensureModelReady,
       knowledgeSpaceId,
       query,
@@ -481,15 +507,22 @@ export function RetrievalRuntimeController() {
     async (taskId: string) => {
       if (!canQuery) return
       try {
-        await consoleClient.knowledgeFs.spaces.byControlSpaceId.researchTasks.byTaskId.delete({
+        await deleteResearchTask({
           params: { control_space_id: knowledgeSpaceId, task_id: taskId },
         })
         await Promise.all([refetchResearchTasks(), refetchResearchPartials()])
-      } catch {
-        toast.error(t(($) => $.taskActionFailed))
+      } catch (error) {
+        toast.error(getErrorMessage(error) ?? t(($) => $.taskActionFailed))
       }
     },
-    [canQuery, knowledgeSpaceId, refetchResearchPartials, refetchResearchTasks, t],
+    [
+      canQuery,
+      deleteResearchTask,
+      knowledgeSpaceId,
+      refetchResearchPartials,
+      refetchResearchTasks,
+      t,
+    ],
   )
 
   const run = useCallback(() => {
@@ -594,11 +627,10 @@ export function RetrievalRuntimeController() {
   ])
 
   return (
-    <KnowledgeModelSetupDialog
-      open={modelSetupDialogOpen}
-      readiness={modelReadiness}
-      onConfigure={configureModelSetup}
-      onOpenChange={setModelSetupDialogOpen}
-    />
+    <Dialog handle={dialogHandle}>
+      {({ payload }) => (
+        <KnowledgeModelSetupDialogContent readiness={payload} onConfigure={configureModelSetup} />
+      )}
+    </Dialog>
   )
 }

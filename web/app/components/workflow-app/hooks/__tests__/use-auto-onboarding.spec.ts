@@ -1,4 +1,4 @@
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import { act } from '@testing-library/react'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'

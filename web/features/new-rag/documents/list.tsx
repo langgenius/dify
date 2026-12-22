@@ -3,6 +3,7 @@
 import type { DocumentDisplayStatus } from './model'
 import type { LogicalDocument } from './models'
 import type { DocumentFilter } from './query-state'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,11 +16,13 @@ import {
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -109,16 +112,11 @@ function DocumentStatus({
     <Popover>
       <PopoverTrigger
         openOnHover
-        delay={300}
-        closeDelay={200}
         render={
           <button
             type="button"
             aria-label={`${statusLabel}: ${failureReason}`}
-            className={cn(
-              className,
-              'rounded-sm text-start outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid',
-            )}
+            className={cn(className, 'rounded-sm text-start')}
           >
             {content}
           </button>
@@ -239,16 +237,12 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
         <span aria-hidden className="i-ri-file-text-line size-4.5 shrink-0 text-text-tertiary" />
         <Link
           id={`new-document-${document.id}`}
-          className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="truncate rounded text-[13px] leading-4.25 font-medium text-text-primary hover:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           href={documentHref}
         >
           {document.title}
         </Link>
-        {revision !== undefined && (
-          <span className="flex min-h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-regular px-1 system-2xs-medium text-text-tertiary">
-            v{revision}
-          </span>
-        )}
+        {revision !== undefined && <Badge size="xs">v{revision}</Badge>}
       </div>
     </td>
   )
@@ -323,10 +317,14 @@ function DocumentUpdatedCell({ updatedAt }: { updatedAt: string }) {
 const DocumentRow = memo(
   ({
     document,
+    onReindex,
     onRemove,
+    onRename,
   }: {
     document: LogicalDocument
+    onReindex: () => void
     onRemove: (row: HTMLTableRowElement | null) => void
+    onRename: () => void
   }) => {
     const rowRef = useRef<HTMLTableRowElement>(null)
     return (
@@ -337,7 +335,12 @@ const DocumentRow = memo(
         <DocumentStatusCell documentId={document.id} />
         <DocumentUpdatedCell updatedAt={document.updatedAt} />
         <td className="w-10 align-middle">
-          <DocumentActionsMenu document={document} onRemove={() => onRemove(rowRef.current)} />
+          <DocumentActionsMenu
+            document={document}
+            onReindex={onReindex}
+            onRemove={() => onRemove(rowRef.current)}
+            onRename={onRename}
+          />
         </td>
       </tr>
     )
@@ -399,9 +402,12 @@ export function DocumentsToolbar() {
           {t(($) => $.documentFilterLabel, { ns: 'knowledgeDocuments' })}
         </SelectLabel>
         <SelectTrigger className="@min-[768px]/knowledge-content:w-35">
-          {filter === 'all'
-            ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
-            : t(($) => $[`documentStatus.${filter}`])}
+          <SelectValue>
+            {filter === 'all'
+              ? t(($) => $.allDocumentStatuses, { ns: 'knowledgeDocuments' })
+              : t(($) => $[`documentStatus.${filter}`])}
+          </SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="all">
@@ -462,7 +468,7 @@ function DocumentsTableHeader() {
   return (
     <thead className="system-xs-regular text-text-tertiary">
       <tr>
-        <th className="py-2 font-normal">
+        <th className="py-2">
           <Checkbox
             className="flex"
             checked={allSelected}
@@ -481,29 +487,36 @@ function DocumentsTableHeader() {
             }}
           />
         </th>
-        <th className="py-2 pe-6 font-normal">{t(($) => $.documentColumn)}</th>
-        <th className="hidden w-58.5 py-2 pe-6 font-normal lg:table-cell">
-          {t(($) => $.sourceColumn)}
-        </th>
-        <th className="w-24 py-2 pe-2 font-normal sm:w-66 sm:pe-6">{t(($) => $.statusColumn)}</th>
-        <th className="hidden w-43.5 py-2 pe-6 font-normal lg:table-cell">
+        <th className="py-2 pe-6">{t(($) => $.documentColumn)}</th>
+        <th className="hidden w-58.5 py-2 pe-6 lg:table-cell">{t(($) => $.sourceColumn)}</th>
+        <th className="w-24 py-2 pe-2 sm:w-66 sm:pe-6">{t(($) => $.statusColumn)}</th>
+        <th className="hidden w-43.5 py-2 pe-6 lg:table-cell">
           {t(($) => $.updatedColumn, { ns: 'knowledgeDocuments' })}
         </th>
-        <th className="w-10 py-2 font-normal" aria-label={t(($) => $.actionsColumn)} />
+        <th className="w-10 py-2" aria-label={t(($) => $.actionsColumn)} />
       </tr>
     </thead>
   )
 }
 
 function DocumentsTable({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
-  const { documents, resultsIncomplete, sourcesPending, documentSnapshotPending } =
-    useAtomValueRawSync(documentTableContentFactsAtom)
+  const {
+    documents,
+    isPlaceholderData,
+    resultsIncomplete,
+    sourcesPending,
+    documentSnapshotPending,
+  } = useAtomValueRawSync(documentTableContentFactsAtom)
   const renderWindowKey = useAtomValueRawSync(documentRenderWindowIdentityAtom)
   const {
     completingResults,
@@ -555,33 +568,43 @@ function DocumentsTable({
         ref={resultsContainerRef}
         aria-labelledby="new-knowledge-documents-title"
         aria-busy={
-          completingResults || isFetchingNextPage || sourcesPending || documentSnapshotPending
+          isPlaceholderData ||
+          completingResults ||
+          isFetchingNextPage ||
+          sourcesPending ||
+          documentSnapshotPending
         }
-        className="mt-3 overflow-x-auto rounded-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="mt-3 overflow-x-auto rounded-lg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         role="region"
         tabIndex={-1}
       >
-        <table className="w-full table-fixed border-collapse text-start lg:table-auto">
+        <table className="w-full table-fixed border-collapse lg:table-auto">
           <DocumentsTableHeader />
-          <tbody>
+          <tbody className={cn(isPlaceholderData && 'opacity-60 transition-opacity')}>
             {visibleDocuments.map((document) => (
               <DocumentRow
                 key={document.id}
                 document={document}
+                onReindex={() => onReindex(document)}
                 onRemove={(row) => onRemove(document.id, row)}
+                onRename={() => onRename(document)}
               />
             ))}
           </tbody>
         </table>
-        {!documents.length && !completingResults && !isFetchNextPageError && !resultsIncomplete && (
-          <p
-            aria-live="polite"
-            className="py-16 text-center body-sm-regular text-text-tertiary"
-            role="status"
-          >
-            {t(($) => $.noMatchingDocuments, { ns: 'knowledgeDocuments' })}
-          </p>
-        )}
+        {!documents.length &&
+          !completingResults &&
+          !isFetchNextPageError &&
+          !resultsIncomplete &&
+          !isPlaceholderData && (
+            <p
+              aria-live="polite"
+              className="py-16 text-center body-sm-regular text-text-tertiary"
+              role="status"
+            >
+              {t(($) => $.noMatchingDocuments, { ns: 'knowledgeDocuments' })}
+            </p>
+          )}
         {resultsIncomplete && (
           <p
             id={PARTIAL_RESULTS_DESCRIPTION_ID}
@@ -665,16 +688,20 @@ function DocumentsTable({
 }
 
 export function DocumentsList({
+  onReindex,
   onRemove,
+  onRename,
 }: {
+  onReindex: (document: LogicalDocument) => void
   onRemove: (documentId: string, row: HTMLTableRowElement | null) => void
+  onRename: (document: LogicalDocument) => void
 }) {
   const { t } = useTranslation(['knowledgeDocuments'])
 
   return (
     <>
       <div className="min-w-0">
-        <DocumentsTable onRemove={onRemove} />
+        <DocumentsTable onReindex={onReindex} onRemove={onRemove} onRename={onRename} />
       </div>
       <p className="flex min-h-4 items-center gap-1.5 system-xs-regular text-text-tertiary">
         <span aria-hidden className="i-ri-information-2-line size-3.5" />

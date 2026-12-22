@@ -1,18 +1,41 @@
+import type { ComponentProps } from 'react'
 import type { UpdateFromGitHubPayload } from '../../../types'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
-import InstallFromGitHub from '../index'
+import useHideLogic from '../../hooks/use-hide-logic'
+import { GitHubInstallContent } from '../dialog'
+import Installer from '../index'
+
+function InstallFromGitHub(
+  props: Omit<ComponentProps<typeof Installer>, 'onStartInstalling' | 'onFinishInstalling'>,
+) {
+  const { popupRef, foldAnimInto, handleStartToInstall, setIsInstalling } = useHideLogic(
+    props.onClose,
+  )
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) foldAnimInto()
+      }}
+    >
+      <GitHubInstallContent popupRef={popupRef}>
+        <Installer
+          {...props}
+          onStartInstalling={handleStartToInstall}
+          onFinishInstalling={() => setIsInstalling(false)}
+        />
+      </GitHubInstallContent>
+    </Dialog>
+  )
+}
 
 const { uploadGitHub, updateFromGitHub } = vi.hoisted(() => ({
   uploadGitHub: vi.fn(),
   updateFromGitHub: vi.fn(),
-}))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadGitHub,
-  updateFromGitHub,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -20,6 +43,8 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.upload.github.post': uploadGitHub,
+      'workspaces.current.plugin.upgrade.github.post': updateFromGitHub,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
     }),
   }
@@ -85,17 +110,21 @@ it('updates a GitHub plugin using the selected release and the existing installa
   await user.click(await screen.findByRole('option', { name: 'plugin.difypkg' }))
   await user.click(screen.getByRole('button', { name: 'plugin.installModal.next' }))
   const install = await screen.findByRole('button', { name: 'plugin.installModal.install' })
-  expect(uploadGitHub).toHaveBeenCalledExactlyOnceWith('owner/repo', 'v2.0.0', 'plugin.difypkg')
+  expect(uploadGitHub).toHaveBeenCalledExactlyOnceWith({
+    body: { repo: 'owner/repo', version: 'v2.0.0', package: 'plugin.difypkg' },
+  })
   await user.click(install)
   await screen.findByRole('dialog', { name: 'plugin.installFromGitHub.installedSuccessfully' })
 
-  expect(updateFromGitHub).toHaveBeenCalledExactlyOnceWith(
-    'owner/repo',
-    'v2.0.0',
-    'plugin.difypkg',
-    'github-original-id',
-    'github-target-id',
-  )
+  expect(updateFromGitHub).toHaveBeenCalledExactlyOnceWith({
+    body: {
+      repo: 'owner/repo',
+      version: 'v2.0.0',
+      package: 'plugin.difypkg',
+      original_plugin_unique_identifier: 'github-original-id',
+      new_plugin_unique_identifier: 'github-target-id',
+    },
+  })
   expect(onSave).toHaveBeenCalledOnce()
   expect(onCancel).not.toHaveBeenCalled()
 })

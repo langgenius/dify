@@ -1,6 +1,8 @@
 import logging
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
@@ -9,19 +11,63 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
+from core.entities.provider_configuration import ProviderModelBundle
+from core.entities.provider_entities import CustomProviderConfiguration
+from core.model_manager import ModelManager
+from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
+from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
 from core.rag.models.document import AttachmentDocument, Document
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ImagePromptMessageContent
-from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature, ModelType
 from models.account import Account
 from models.dataset import Dataset, DocumentCreatedFrom, DocumentSegment, SegmentAttachmentBinding
 from models.dataset import Document as DatasetDocument
-from models.enums import CreatorUserRole, DataSourceType
+from models.enums import DataSourceType
 from models.model import UploadFile
+from services.moderation_service import ModerationPhase
+from tests.helpers.unit.core.model_fixtures import make_model_config
+from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moderated_model, make_moderated_manager
+
+
+@dataclass(frozen=True)
+class _ModelSchema:
+    features: list[ModelFeature]
+
+
+class _SummaryModelType:
+    def __init__(self, features: list[ModelFeature]) -> None:
+        self._schema = _ModelSchema(features)
+
+    def get_model_schema(self, model_name: str, credentials: dict[str, str]) -> _ModelSchema:
+        del model_name, credentials
+        return self._schema
+
+
+class _SummaryModelInstance:
+    def __init__(
+        self,
+        *,
+        features: list[ModelFeature],
+        result: object | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.credentials = {"k": "v"}
+        self.model_type_instance = _SummaryModelType(features)
+        self._result = result
+        self._error = error
+
+    def invoke_llm(self, **kwargs: object) -> object:
+        del kwargs
+        if self._error is not None:
+            raise self._error
+        return self._result
 
 
 class TestParagraphIndexProcessor:
@@ -69,7 +115,7 @@ class TestParagraphIndexProcessor:
         return document
 
     @pytest.fixture
-    def process_rule(self) -> dict:
+    def process_rule(self) -> dict[str, object]:
         return {
             "mode": "custom",
             "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 10, "separator": "\n"}},
@@ -111,28 +157,25 @@ class TestParagraphIndexProcessor:
         upload_file.id = file_id
         return upload_file
 
-    def test_extract_forwards_automatic_flag(self, processor: ParagraphIndexProcessor) -> None:
-        extract_setting = Mock()
-        session = self.session
-        expected_docs = [Document(page_content="chunk", metadata={})]
-
-        with patch(
-            "core.rag.index_processor.processor.paragraph_index_processor.ExtractProcessor.extract"
-        ) as mock_extract:
-            mock_extract.return_value = expected_docs
-            docs = processor.extract(extract_setting, process_rule_mode="hierarchical", session=session)
-
-        assert docs == expected_docs
-        mock_extract.assert_called_once_with(extract_setting=extract_setting, is_automatic=True, session=session)
-
     def test_transform_validates_process_rule(self, processor: ParagraphIndexProcessor) -> None:
         session = self.session
+        on_file_created = Mock()
         with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform([Document(page_content="text", metadata={})], process_rule=None, session=session)
+            processor.transform(
+                [Document(page_content="text", metadata={})],
+                process_rule={},
+                tenant_id="tenant-1",
+                on_upload_file_created=on_file_created,
+                session=session,
+            )
 
         with pytest.raises(ValueError, match="No rules found in process rule"):
             processor.transform(
-                [Document(page_content="text", metadata={})], process_rule={"mode": "custom"}, session=session
+                [Document(page_content="text", metadata={})],
+                process_rule={"mode": "custom"},
+                tenant_id="tenant-1",
+                on_upload_file_created=on_file_created,
+                session=session,
             )
 
     def test_transform_validates_segmentation(
@@ -149,6 +192,8 @@ class TestParagraphIndexProcessor:
                 processor.transform(
                     [Document(page_content="text", metadata={})],
                     process_rule={"mode": "custom", "rules": {"enabled": True}},
+                    tenant_id="tenant-1",
+                    on_upload_file_created=Mock(),
                     session=session,
                 )
 
@@ -162,6 +207,7 @@ class TestParagraphIndexProcessor:
             Document(page_content=".first", metadata={}),
             Document(page_content=" ", metadata={}),
         ]
+        on_file_created = Mock()
 
         with (
             patch(
@@ -183,19 +229,21 @@ class TestParagraphIndexProcessor:
             ),
             patch.object(
                 processor, "_get_content_files", return_value=[AttachmentDocument(page_content="image", metadata={})]
-            ),
+            ) as get_content_files,
         ):
             documents = processor.transform(
                 [source_document],
                 process_rule=process_rule,
                 tenant_id="tenant-1",
                 session=session,
+                on_upload_file_created=on_file_created,
             )
 
         assert len(documents) == 1
         assert documents[0].page_content == "first"
         assert documents[0].attachments is not None
         assert documents[0].metadata["doc_hash"] == "hash"
+        assert get_content_files.call_args.kwargs["on_upload_file_created"] is on_file_created
 
     def test_transform_automatic_mode_uses_default_rules(self, processor: ParagraphIndexProcessor) -> None:
         splitter = Mock()
@@ -226,6 +274,7 @@ class TestParagraphIndexProcessor:
                 [Document(page_content="text", metadata={})],
                 process_rule={"mode": "automatic"},
                 tenant_id="tenant-1",
+                on_upload_file_created=Mock(),
                 session=session,
             )
 
@@ -248,19 +297,6 @@ class TestParagraphIndexProcessor:
         vector.create.assert_called_once_with(docs)
         vector.create_multimodal.assert_called_once_with(multimodal_docs)
         mock_keyword_cls.assert_not_called()
-
-    def test_load_uses_keyword_add_texts_with_keywords_when_economy(
-        self, processor: ParagraphIndexProcessor, dataset: Dataset
-    ) -> None:
-        dataset.indexing_technique = IndexTechniqueType.ECONOMY
-        docs = [Document(page_content="chunk", metadata={})]
-        session = self.session
-        keywords_list = [["k1"], ["k2"]]
-
-        with patch("core.rag.index_processor.processor.paragraph_index_processor.Keyword") as mock_keyword_cls:
-            processor.load(dataset, docs, keywords_list=keywords_list, session=session)
-
-        mock_keyword_cls.return_value.add_texts.assert_called_once_with(docs, session, keywords_list=keywords_list)
 
     def test_load_uses_keyword_add_texts_without_keywords_when_economy(
         self, processor: ParagraphIndexProcessor, dataset: Dataset
@@ -563,10 +599,7 @@ class TestParagraphIndexProcessor:
         )
 
     def test_generate_summary_propagates_model_invocation_errors(self) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(features=[])
-        model_instance.invoke_llm.side_effect = RuntimeError("invocation failed")
+        model_instance = _SummaryModelInstance(features=[], error=RuntimeError("invocation failed"))
 
         with patch(
             "core.rag.index_processor.processor.paragraph_index_processor.ModelManager.for_tenant"
@@ -580,14 +613,110 @@ class TestParagraphIndexProcessor:
                     session=self.session,
                 )
 
-    def test_generate_summary_handles_vision_and_image_conversion(self) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(
-            features=[ModelFeature.VISION]
+    @pytest.mark.parametrize(
+        ("model_output", "expected_summary"),
+        [
+            pytest.param(
+                "<think>\nstep one\nstep two\n</think>\nFinal summary.",
+                "Final summary.",
+                id="closed-multiline",
+            ),
+            pytest.param("<THINK>hidden</THINK>Visible", "Visible", id="case-insensitive"),
+            pytest.param(
+                '<think type="reasoning">hidden</think>Visible',
+                "Visible",
+                id="tag-attributes",
+            ),
+            pytest.param(
+                "Start<think>one</think> middle <think>two</think>end",
+                "Start middle end",
+                id="multiple-blocks",
+            ),
+            pytest.param(
+                "Visible summary\n<think>unfinished",
+                "Visible summary",
+                id="trailing-unclosed",
+            ),
+            pytest.param("<think>unfinished", "", id="reasoning-only-unclosed"),
+            pytest.param("Plain summary", "Plain summary", id="no-reasoning"),
+        ],
+    )
+    def test_generate_summary_from_inputs_strips_reasoning_and_preserves_usage(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        model_output: str,
+        expected_summary: str,
+    ) -> None:
+        model_config = make_model_config(provider="provider-a", model="model-a", mode="chat")
+        bundle = model_config.provider_model_bundle
+        credentials = {"api_key": "test-key"}
+        bundle.configuration.tenant_id = "tenant-1"
+        bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(credentials=credentials)
+
+        assembly = create_plugin_model_assembly(tenant_id="tenant-1")
+
+        def get_provider_model_bundle(*, tenant_id: str, provider: str, model_type: ModelType) -> ProviderModelBundle:
+            assert (tenant_id, provider, model_type) == ("tenant-1", "provider-a", ModelType.LLM)
+            return bundle
+
+        def for_tenant(*, tenant_id: str) -> ModelManager:
+            assert tenant_id == "tenant-1"
+            return assembly.model_manager
+
+        def get_model_schema(model: str, resolved_credentials: dict[str, Any]) -> AIModelEntity:
+            assert model == "model-a"
+            assert resolved_credentials == credentials
+            return model_config.model_schema
+
+        usage = LLMUsage(
+            prompt_tokens=11,
+            prompt_unit_price=Decimal("0.001"),
+            prompt_price_unit=Decimal("0.001"),
+            prompt_price=Decimal("0.011"),
+            completion_tokens=7,
+            completion_unit_price=Decimal("0.002"),
+            completion_price_unit=Decimal("0.001"),
+            completion_price=Decimal("0.014"),
+            total_tokens=18,
+            total_price=Decimal("0.025"),
+            currency="USD",
+            latency=0.25,
         )
-        model_instance.invoke_llm.return_value = self._llm_result("vision summary")
-        image_file = SimpleNamespace()
+        llm_result = LLMResult(
+            model="model-a",
+            message=AssistantPromptMessage(content=model_output),
+            usage=usage,
+        )
+        invocations: list[dict[str, object]] = []
+
+        def invoke(**kwargs: object) -> LLMResult:
+            invocations.append(kwargs)
+            return llm_result
+
+        monkeypatch.setattr(assembly.provider_manager, "get_provider_model_bundle", get_provider_model_bundle)
+        monkeypatch.setattr(ModelManager, "for_tenant", staticmethod(for_tenant))
+        monkeypatch.setattr(bundle.model_type_instance, "get_model_schema", get_model_schema)
+        monkeypatch.setattr(bundle.model_type_instance, "invoke", invoke)
+
+        summary, returned_usage = ParagraphIndexProcessor.generate_summary_from_inputs(
+            "tenant-1",
+            "text content",
+            {"enable": True, "model_name": "model-a", "model_provider_name": "provider-a"},
+            document_language="English",
+            image_loader=lambda: [],
+        )
+
+        assert summary == expected_summary
+        assert returned_usage is usage
+        assert len(invocations) == 1
+        assert invocations[0]["stream"] is False
+
+    def test_generate_summary_handles_vision_and_image_conversion(self) -> None:
+        model_instance = _SummaryModelInstance(
+            features=[ModelFeature.VISION],
+            result=self._llm_result("vision summary"),
+        )
+        image_file = object()
         image_content = ImagePromptMessageContent(format="url", mime_type="image/png", url="http://example.com/a.png")
 
         with (
@@ -616,13 +745,8 @@ class TestParagraphIndexProcessor:
         mock_extract_text.assert_not_called()
 
     def test_generate_summary_fallbacks_for_prompt_and_result_types(self, caplog: pytest.LogCaptureFixture) -> None:
-        model_instance = Mock()
-        model_instance.credentials = {"k": "v"}
-        model_instance.model_type_instance.get_model_schema.return_value = SimpleNamespace(
-            features=[ModelFeature.VISION]
-        )
-        model_instance.invoke_llm.return_value = object()
-        image_file = SimpleNamespace()
+        model_instance = _SummaryModelInstance(features=[ModelFeature.VISION], result=object())
+        image_file = object()
 
         with (
             patch(
@@ -728,7 +852,7 @@ class TestParagraphIndexProcessor:
             ParagraphIndexProcessor._extract_images_from_text("tenant-1", text, session)
 
         record = next(r for r in caplog.records if r.levelno == logging.WARNING)
-        assert record.exc_info is not None
+        assert isinstance(record.exc_info, tuple)
         _, exc_value, exc_traceback = record.exc_info
         assert isinstance(exc_value, RuntimeError)
         assert exc_traceback is not None
@@ -775,3 +899,31 @@ class TestParagraphIndexProcessor:
         empty_files = ParagraphIndexProcessor._extract_images_from_segment_attachments("tenant-1", "seg-1", session)
 
         assert empty_files == []
+
+
+@pytest.mark.parametrize("processor_class", [ParagraphIndexProcessor, ParentChildIndexProcessor])
+@pytest.mark.parametrize("phase", ["input", "output"])
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_summary_preview_preserves_model_moderation_errors(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    processor_class: type[ParagraphIndexProcessor] | type[ParentChildIndexProcessor],
+    phase: ModerationPhase,
+    unavailable: bool,
+) -> None:
+    instance, _ = make_failing_moderated_model(phase=phase, unavailable=unavailable)
+    assert instance.moderation is not None
+    manager, _, provider = make_moderated_manager(moderation=instance.moderation, cache=False, system=False)
+    schema = make_model_config(provider="test-provider", model="test-model", mode="chat").model_schema
+    monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: manager)
+    monkeypatch.setattr(provider, "get_model_schema", lambda _model, _credentials: schema)
+
+    with pytest.raises(ModerationInvocationError) as rejected:
+        processor_class().generate_summary_preview(
+            "test-tenant-id",
+            [PreviewDetail(content="content")],
+            {"enable": True, "model_name": "test-model", "model_provider_name": "test-provider"},
+            session=sqlite_session,
+        )
+    assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
+    assert provider.invocations == (0 if phase == "input" else 1)

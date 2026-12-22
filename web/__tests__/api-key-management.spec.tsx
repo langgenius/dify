@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { ApiSecretKeyButton } from '@/app/components/app/access-point/built-in-access-points/api-secret-key-button'
 import { EnvironmentApiKeyButton } from '@/app/components/app/access-point/deployed-environment-access-points/environment-api-key-button'
 import { ServiceApi } from '@/app/components/datasets/extra-info/service-api'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 
@@ -81,8 +82,11 @@ async function renderDialog(
   scope: typeof appScope | typeof datasetScope | typeof environmentScope,
 ) {
   const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    // Like the app's client: a key write refreshes the key's access settings in the background.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     workspacePermissionKeys: ['dataset.api_key.manage'],
     currentWorkspace: { id: 'workspace-1', name: 'Test Workspace' },
+    features: {},
   })
   const user = userEvent.setup()
   render(
@@ -239,22 +243,19 @@ describe('API key management', () => {
     await user.click(screen.getByText('appApi.apiKeyModal.createNewSecretKey'))
     await user.click(await screen.findByRole('radio', { name: /scopeSpecificDatasets/ }))
     expect(screen.getByRole('button', { name: 'common.operation.create' })).toBeDisabled()
-    await user.click(screen.getByRole('combobox', { name: 'appApi.apiKeyModal.addKnowledgeBase' }))
-    await user.type(
-      await screen.findByRole('combobox', { name: 'appApi.apiKeyModal.searchKnowledgeBases' }),
-      'engineering',
-    )
+    const pickerInput = screen.getByRole('combobox', {
+      name: 'appApi.apiKeyModal.selectedKnowledgeBases',
+    })
+    await user.click(pickerInput)
+    await user.type(pickerInput, 'engineering')
 
+    const engineeringOption = await screen.findByRole('option', { name: 'Engineering' })
     expect(screen.queryByRole('option', { name: 'Support' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('option', { name: 'Engineering' }))
-    expect(screen.getByRole('option', { name: 'Engineering' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    await user.click(engineeringOption)
+    expect(pickerInput).toHaveValue('')
     expect(
-      screen.getByRole('combobox', { name: 'appApi.apiKeyModal.searchKnowledgeBases' }),
-    ).toHaveValue('engineering')
-    await user.keyboard('{Escape}')
+      screen.getByRole('button', { name: 'common.operation.remove Engineering' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
     await waitFor(() => {
@@ -413,7 +414,8 @@ describe('API key management', () => {
       })
       await user.click(confirm)
       await waitFor(() => expect(dialog).not.toBeInTheDocument())
-      await waitFor(() => expect(apiMocks[list]).toHaveBeenCalledTimes(2))
+      // The policy waits for the list; the invalidation fallback may read it once more.
+      await waitFor(() => expect(apiMocks[list].mock.calls.length).toBeGreaterThanOrEqual(2))
       expect(
         screen.queryByRole('button', { name: 'common.operation.delete key-s...cret' }),
       ).not.toBeInTheDocument()

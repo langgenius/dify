@@ -1,19 +1,15 @@
-"""
-Comprehensive unit tests for DatasetCollectionBindingService.
+"""Integration tests for the canonical dataset collection binding repository."""
 
-This module contains extensive unit tests for the DatasetCollectionBindingService class,
-which handles dataset collection binding operations for vector database collections.
-"""
-
-from itertools import starmap
 from uuid import uuid4
 
-import pytest
 from sqlalchemy.orm import Session
 
 from models.dataset import DatasetCollectionBinding
 from models.enums import CollectionBindingType
-from services.knowledge.dataset_service import DatasetCollectionBindingService
+from repositories.knowledge.dataset_read_repository import (
+    get_dataset_collection_binding,
+    get_or_create_dataset_collection_binding,
+)
 
 
 class DatasetCollectionBindingTestDataFactory:
@@ -58,15 +54,10 @@ class DatasetCollectionBindingTestDataFactory:
         return binding
 
 
-class TestDatasetCollectionBindingServiceGetBinding:
-    """
-    Comprehensive unit tests for DatasetCollectionBindingService.get_dataset_collection_binding method.
+class TestGetOrCreateDatasetCollectionBinding:
+    """Exercise repository retrieval and creation for collection bindings."""
 
-    This test class covers the main collection binding retrieval/creation functionality,
-    including various provider/model combinations, collection types, and edge cases.
-    """
-
-    def test_get_dataset_collection_binding_existing_binding_success(self, db_session_with_containers: Session):
+    def test_get_dataset_collection_binding_existing_binding_success(self, db_session_with_containers: Session) -> None:
         """
         Test successful retrieval of an existing collection binding.
 
@@ -87,15 +78,20 @@ class TestDatasetCollectionBindingServiceGetBinding:
         )
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding(
-            provider_name, model_name, session=db_session_with_containers, collection_type=collection_type
+        result = get_or_create_dataset_collection_binding(
+            db_session_with_containers,
+            provider_name=provider_name,
+            model_name=model_name,
+            collection_type=collection_type,
         )
 
         # Assert
         assert result.id == existing_binding.id
         assert result.collection_name == "existing-collection"
 
-    def test_get_dataset_collection_binding_create_new_binding_success(self, db_session_with_containers: Session):
+    def test_get_dataset_collection_binding_create_new_binding_success(
+        self, db_session_with_containers: Session
+    ) -> None:
         """
         Test successful creation of a new collection binding when none exists.
 
@@ -108,8 +104,11 @@ class TestDatasetCollectionBindingServiceGetBinding:
         collection_type = CollectionBindingType.DATASET
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding(
-            provider_name, model_name, session=db_session_with_containers, collection_type=collection_type
+        result = get_or_create_dataset_collection_binding(
+            db_session_with_containers,
+            provider_name=provider_name,
+            model_name=model_name,
+            collection_type=collection_type,
         )
 
         # Assert
@@ -119,7 +118,9 @@ class TestDatasetCollectionBindingServiceGetBinding:
         assert result.type == collection_type
         assert result.collection_name is not None
 
-    def test_get_dataset_collection_binding_different_collection_type(self, db_session_with_containers: Session):
+    def test_get_dataset_collection_binding_different_collection_type(
+        self, db_session_with_containers: Session
+    ) -> None:
         """Test get_dataset_collection_binding with different collection type."""
         # Arrange
         provider_name = "openai"
@@ -127,8 +128,11 @@ class TestDatasetCollectionBindingServiceGetBinding:
         collection_type = "custom_type"
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding(
-            provider_name, model_name, session=db_session_with_containers, collection_type=collection_type
+        result = get_or_create_dataset_collection_binding(
+            db_session_with_containers,
+            provider_name=provider_name,
+            model_name=model_name,
+            collection_type=collection_type,
         )
 
         # Assert
@@ -136,15 +140,17 @@ class TestDatasetCollectionBindingServiceGetBinding:
         assert result.provider_name == provider_name
         assert result.model_name == model_name
 
-    def test_get_dataset_collection_binding_default_collection_type(self, db_session_with_containers: Session):
+    def test_get_dataset_collection_binding_default_collection_type(self, db_session_with_containers: Session) -> None:
         """Test get_dataset_collection_binding with default collection type parameter."""
         # Arrange
         provider_name = "openai"
         model_name = "text-embedding-ada-002"
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding(
-            provider_name, model_name, session=db_session_with_containers
+        result = get_or_create_dataset_collection_binding(
+            db_session_with_containers,
+            provider_name=provider_name,
+            model_name=model_name,
         )
 
         # Assert
@@ -154,7 +160,7 @@ class TestDatasetCollectionBindingServiceGetBinding:
 
     def test_get_dataset_collection_binding_different_provider_model_combination(
         self, db_session_with_containers: Session
-    ):
+    ) -> None:
         """Test get_dataset_collection_binding with various provider/model combinations."""
         # Arrange
         combinations = [
@@ -164,7 +170,14 @@ class TestDatasetCollectionBindingServiceGetBinding:
         ]
 
         # Act
-        results = list(starmap(DatasetCollectionBindingService.get_dataset_collection_binding, combinations))
+        results = [
+            get_or_create_dataset_collection_binding(
+                db_session_with_containers,
+                provider_name=provider,
+                model_name=model,
+            )
+            for provider, model in combinations
+        ]
 
         # Assert
         assert len(results) == 3
@@ -173,15 +186,10 @@ class TestDatasetCollectionBindingServiceGetBinding:
             assert result.model_name == model
 
 
-class TestDatasetCollectionBindingServiceGetBindingByIdAndType:
-    """
-    Comprehensive unit tests for DatasetCollectionBindingService.get_dataset_collection_binding_by_id_and_type method.
+class TestGetDatasetCollectionBinding:
+    """Exercise repository lookup by binding ID and collection type."""
 
-    This test class covers retrieval of specific collection bindings by ID and type,
-    including successful retrieval and error handling for missing bindings.
-    """
-
-    def test_get_dataset_collection_binding_by_id_and_type_success(self, db_session_with_containers: Session):
+    def test_get_dataset_collection_binding_by_id_and_type_success(self, db_session_with_containers: Session) -> None:
         """Test successful retrieval of collection binding by ID and type."""
         # Arrange
         binding = DatasetCollectionBindingTestDataFactory.create_collection_binding(
@@ -193,31 +201,38 @@ class TestDatasetCollectionBindingServiceGetBindingByIdAndType:
         )
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding_by_id_and_type(
-            binding.id, session=db_session_with_containers, collection_type=CollectionBindingType.DATASET
+        result = get_dataset_collection_binding(
+            db_session_with_containers,
+            binding_id=binding.id,
+            collection_type=CollectionBindingType.DATASET,
         )
 
         # Assert
+        assert result is not None
         assert result.id == binding.id
         assert result.provider_name == "openai"
         assert result.model_name == "text-embedding-ada-002"
         assert result.collection_name == "test-collection"
         assert result.type == CollectionBindingType.DATASET
 
-    def test_get_dataset_collection_binding_by_id_and_type_not_found_error(self, db_session_with_containers: Session):
-        """Test error handling when collection binding is not found by ID and type."""
+    def test_get_dataset_collection_binding_by_id_and_type_not_found(self, db_session_with_containers: Session) -> None:
+        """Test lookup when a collection binding does not exist."""
         # Arrange
         non_existent_id = str(uuid4())
 
-        # Act & Assert
-        with pytest.raises(ValueError, match="Dataset collection binding not found"):
-            DatasetCollectionBindingService.get_dataset_collection_binding_by_id_and_type(
-                non_existent_id, session=db_session_with_containers, collection_type=CollectionBindingType.DATASET
-            )
+        # Act
+        result = get_dataset_collection_binding(
+            db_session_with_containers,
+            binding_id=non_existent_id,
+            collection_type=CollectionBindingType.DATASET,
+        )
+
+        # Assert
+        assert result is None
 
     def test_get_dataset_collection_binding_by_id_and_type_different_collection_type(
         self, db_session_with_containers: Session
-    ):
+    ) -> None:
         """Test retrieval by ID and type with different collection type."""
         # Arrange
         binding = DatasetCollectionBindingTestDataFactory.create_collection_binding(
@@ -229,17 +244,20 @@ class TestDatasetCollectionBindingServiceGetBindingByIdAndType:
         )
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding_by_id_and_type(
-            binding.id, session=db_session_with_containers, collection_type="custom_type"
+        result = get_dataset_collection_binding(
+            db_session_with_containers,
+            binding_id=binding.id,
+            collection_type="custom_type",
         )
 
         # Assert
+        assert result is not None
         assert result.id == binding.id
         assert result.type == "custom_type"
 
     def test_get_dataset_collection_binding_by_id_and_type_default_collection_type(
         self, db_session_with_containers: Session
-    ):
+    ) -> None:
         """Test retrieval by ID with default collection type."""
         # Arrange
         binding = DatasetCollectionBindingTestDataFactory.create_collection_binding(
@@ -251,16 +269,17 @@ class TestDatasetCollectionBindingServiceGetBindingByIdAndType:
         )
 
         # Act
-        result = DatasetCollectionBindingService.get_dataset_collection_binding_by_id_and_type(
-            binding.id, session=db_session_with_containers
-        )
+        result = get_dataset_collection_binding(db_session_with_containers, binding_id=binding.id)
 
         # Assert
+        assert result is not None
         assert result.id == binding.id
         assert result.type == CollectionBindingType.DATASET
 
-    def test_get_dataset_collection_binding_by_id_and_type_wrong_type_error(self, db_session_with_containers: Session):
-        """Test error when binding exists but with wrong collection type."""
+    def test_get_dataset_collection_binding_by_id_and_type_wrong_type(
+        self, db_session_with_containers: Session
+    ) -> None:
+        """Test lookup when a binding exists under another collection type."""
         # Arrange
         binding = DatasetCollectionBindingTestDataFactory.create_collection_binding(
             db_session_with_containers,
@@ -270,8 +289,12 @@ class TestDatasetCollectionBindingServiceGetBindingByIdAndType:
             collection_type=CollectionBindingType.DATASET,
         )
 
-        # Act & Assert
-        with pytest.raises(ValueError, match="Dataset collection binding not found"):
-            DatasetCollectionBindingService.get_dataset_collection_binding_by_id_and_type(
-                binding.id, session=db_session_with_containers, collection_type="wrong_type"
-            )
+        # Act
+        result = get_dataset_collection_binding(
+            db_session_with_containers,
+            binding_id=binding.id,
+            collection_type="wrong_type",
+        )
+
+        # Assert
+        assert result is None

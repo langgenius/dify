@@ -4,18 +4,25 @@ import type {
   KnowledgeFsQualityReplayEvidenceItem,
   KnowledgeFsQualityReplayResponse,
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type { BadgeTone } from '@langgenius/dify-ui/badge'
+import type { DialogActions, DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { RetrievalMode } from '../components/retrieval-mode-segmented-control'
+import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
+  createDialogHandle,
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
+  DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import {
   queryOptions,
@@ -27,10 +34,12 @@ import {
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import { v4 as uuid4 } from 'uuid'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { getErrorMessage } from '@/utils/error-message'
 import { RetrievalModeSegmentedControl } from '../components/retrieval-mode-segmented-control'
 import { useKnowledgeSpace, useKnowledgeSpacePermission } from '../space/context'
 import { formatQualityEvaluationCreatedAt, formatQualityReportCreatedAt } from './quality-model'
@@ -43,11 +52,11 @@ const goldenQuestionPageSize = 100
 const replayRefreshInterval = 1000
 const activeReplayStates = new Set<ReplayState>(['queued', 'running'])
 
-function evaluationStateClassName(state: ReplayState) {
-  if (state === 'passed') return 'border-state-success-solid text-text-success'
-  if (state === 'failed') return 'border-state-destructive-solid text-text-destructive'
-  if (state === 'canceled') return 'border-divider-deep text-text-tertiary'
-  return 'border-state-accent-solid text-text-accent'
+function evaluationStateTone(state: ReplayState): BadgeTone {
+  if (state === 'passed') return 'success'
+  if (state === 'failed') return 'destructive'
+  if (state === 'canceled') return 'neutral'
+  return 'accent'
 }
 
 function percent(value: number, locale: string) {
@@ -77,14 +86,9 @@ function keepLatestReplay(
 function EvaluationState({ state }: { state: ReplayState }) {
   const { t } = useTranslation(['knowledgeQuality'])
   return (
-    <span
-      className={cn(
-        'inline-flex w-fit items-center rounded-[5px] border bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase',
-        evaluationStateClassName(state),
-      )}
-    >
+    <Badge tone={evaluationStateTone(state)}>
       {t(($) => $[`qualityPage.evaluation.state.${state}`], { ns: 'knowledgeQuality' })}
-    </span>
+    </Badge>
   )
 }
 
@@ -100,9 +104,10 @@ export function EvaluationReport({
   const { i18n, t } = useTranslation(['knowledgeQuality', 'knowledgeSpace'])
   const { t: tWorkflow } = useTranslation(['workflow'])
   const { space } = useKnowledgeSpace()
+  const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
-  const [runDialogOpen, setRunDialogOpen] = useState(false)
-  const [selectedEvidenceItemId, setSelectedEvidenceItemId] = useState<string>()
+  const runDialogActionsRef = useRef<DialogActions>(null)
+  const [evidenceDialog] = useState(() => createDialogHandle<ReplayItem>())
   const detailOptions =
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.byRunId.get.queryOptions({
       input: { params: { control_space_id: knowledgeSpaceId, run_id: runId } },
@@ -148,7 +153,7 @@ export function EvaluationReport({
       <div className="flex h-6 items-center">
         <button
           type="button"
-          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex items-center gap-1 rounded-md system-sm-medium text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onBack}
         >
           <span aria-hidden className="i-ri-arrow-left-line size-4" />
@@ -168,15 +173,25 @@ export function EvaluationReport({
             {formatQualityReportCreatedAt(run.created_at, i18n.language)}
           </p>
         </div>
-        <Button onClick={() => setRunDialogOpen(true)}>
-          {tWorkflow(($) => $['singleRun.reRun'])}
-        </Button>
+        {canEdit && (
+          <Dialog actionsRef={runDialogActionsRef}>
+            <DialogTrigger render={<Button>{tWorkflow(($) => $['singleRun.reRun'])}</Button>} />
+            <DialogContent>
+              <RunEvaluationForm
+                onClose={() => runDialogActionsRef.current?.close()}
+                onRunStarted={onRunStarted}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       {run.error && (
-        <div className="mt-4 rounded-lg border border-state-destructive-border bg-state-destructive-hover p-3 system-xs-regular text-text-destructive">
-          {t(($) => $['qualityPage.evaluation.executionFailed'], { ns: 'knowledgeQuality' })}
-        </div>
+        <Alert type="error" className="mt-4">
+          <AlertTitle>
+            {t(($) => $['qualityPage.evaluation.executionFailed'], { ns: 'knowledgeQuality' })}
+          </AlertTitle>
+        </Alert>
       )}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -222,7 +237,7 @@ export function EvaluationReport({
       <div className="mt-4 overflow-x-auto">
         <table
           aria-label={t(($) => $['qualityPage.evaluation.reportTitle'], { ns: 'knowledgeQuality' })}
-          className="w-full min-w-190 table-fixed border-collapse text-left"
+          className="w-full min-w-190 table-fixed border-collapse"
         >
           <colgroup>
             <col />
@@ -232,16 +247,16 @@ export function EvaluationReport({
           </colgroup>
           <thead>
             <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-              <th scope="col" className="pr-3 font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.question'], { ns: 'knowledgeSpace' })}
               </th>
-              <th scope="col" className="pr-3 font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="pr-3 font-medium">
+              <th scope="col" className="pe-3">
                 {t(($) => $['qualityPage.evaluation.evidenceHit'], { ns: 'knowledgeQuality' })}
               </th>
-              <th scope="col" className="font-medium">
+              <th scope="col">
                 {t(($) => $['qualityPage.evaluation.duration'], { ns: 'knowledgeQuality' })}
               </th>
             </tr>
@@ -251,28 +266,25 @@ export function EvaluationReport({
               const diff = item.result?.evidence_diff
               return (
                 <tr key={item.id} className="h-12 border-t border-divider-subtle">
-                  <th
-                    scope="row"
-                    className="truncate pr-3 text-left system-sm-medium text-text-primary"
-                  >
+                  <th scope="row" className="truncate pe-3 system-sm-medium text-text-primary">
                     {item.question}
                   </th>
-                  <td className="pr-3">
+                  <td className="pe-3">
                     <EvaluationState state={item.state} />
                   </td>
-                  <td className="pr-3">
+                  <td className="pe-3">
                     {diff ? (
                       <Button
                         variant="ghost"
-                        size="small"
-                        className="-ml-2 w-fit px-2 text-text-accent"
+                        size="sm"
+                        className="-ms-2 w-fit px-2 text-text-accent"
                         aria-label={t(($) => $['qualityPage.evaluation.openEvidenceDetails'], {
                           ns: 'knowledgeQuality',
                           expected: diff.expected_count,
                           matched: diff.matched_count,
                           question: item.question,
                         })}
-                        onClick={() => setSelectedEvidenceItemId(item.id)}
+                        onClick={() => evidenceDialog.openWithPayload(item)}
                       >
                         {new Intl.NumberFormat(i18n.language).format(diff.matched_count)} /{' '}
                         {new Intl.NumberFormat(i18n.language).format(diff.expected_count)}
@@ -292,37 +304,14 @@ export function EvaluationReport({
         </table>
       </div>
 
-      <EvidenceDetailsDialog
-        item={run.items.find((item) => item.id === selectedEvidenceItemId)}
-        runId={runId}
-        onOpenChange={(open) => {
-          if (!open) setSelectedEvidenceItemId(undefined)
-        }}
-      />
-      <RunEvaluationDialog
-        open={runDialogOpen}
-        onOpenChange={setRunDialogOpen}
-        onRunStarted={onRunStarted}
-      />
+      <Dialog handle={evidenceDialog}>
+        {({ payload }) => (
+          <DialogContent className="w-160 overflow-hidden">
+            {payload && <EvidenceDetailsContent item={payload} runId={runId} />}
+          </DialogContent>
+        )}
+      </Dialog>
     </section>
-  )
-}
-
-function EvidenceDetailsDialog({
-  item,
-  onOpenChange,
-  runId,
-}: {
-  item?: ReplayItem
-  onOpenChange: (open: boolean) => void
-  runId: string
-}) {
-  return (
-    <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
-      <DialogContent className="w-160 overflow-hidden">
-        {item && <EvidenceDetailsContent item={item} runId={runId} />}
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -394,16 +383,9 @@ function EvidenceDetailsContent({ item, runId }: { item: ReplayItem; runId: stri
               <section key={String(group.matched)} aria-label={group.title}>
                 <div className="mb-2 flex items-center gap-2">
                   <h3 className="system-sm-semibold text-text-primary">{group.title}</h3>
-                  <span
-                    className={cn(
-                      'inline-flex min-w-4 items-center justify-center rounded-[5px] border bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium',
-                      group.matched
-                        ? 'border-state-success-solid text-text-success'
-                        : 'border-state-destructive-solid text-text-destructive',
-                    )}
-                  >
+                  <Badge tone={group.matched ? 'success' : 'destructive'} size="xs">
                     {group.items.length}
-                  </span>
+                  </Badge>
                 </div>
                 {group.items.length === 0 ? (
                   <p className="rounded-lg border border-divider-subtle px-3 py-3 system-sm-regular text-text-tertiary">
@@ -459,39 +441,24 @@ function EvidenceDetailCard({ evidence }: { evidence: KnowledgeFsQualityReplayEv
   )
 }
 
-function RunEvaluationButton({ onClick }: { onClick: () => void }) {
+function RunEvaluationButton({ handle }: { handle: DialogHandle<unknown> }) {
   const { t } = useTranslation(['knowledgeQuality'])
 
   return (
-    <Button variant="primary" onClick={onClick}>
-      <span aria-hidden className="i-ri-play-circle-line size-4" />
-      {t(($) => $['qualityPage.evaluation.run'], { ns: 'knowledgeQuality' })}
-    </Button>
-  )
-}
-
-function RunEvaluationDialog({
-  onOpenChange,
-  onRunStarted,
-  open,
-}: {
-  onOpenChange: (open: boolean) => void
-  onRunStarted: (runId: string) => void
-  open: boolean
-}) {
-  const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
-
-  return (
-    <Dialog open={canEdit && open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <RunEvaluationForm onClose={() => onOpenChange(false)} onRunStarted={onRunStarted} />
-      </DialogContent>
-    </Dialog>
+    <DialogTrigger
+      handle={handle}
+      render={
+        <Button variant="primary">
+          <span aria-hidden className="i-ri-play-circle-line size-4" />
+          {t(($) => $['qualityPage.evaluation.run'], { ns: 'knowledgeQuality' })}
+        </Button>
+      }
+    />
   )
 }
 
 // The run evaluates every active question, so count across all pages before describing it.
-// Both the count and its pages sit under goldenQuestionQueriesKey, which mutations invalidate.
+// Both the count and its pages sit under goldenQuestions.get for the space, which mutations invalidate.
 function useActiveGoldenQuestionCount(knowledgeSpaceId: string) {
   const queryClient = useQueryClient()
   const pageOptions = (cursor?: string) =>
@@ -529,21 +496,22 @@ function RunEvaluationForm({
   const { t } = useTranslation(['knowledgeQuality'])
   const { space } = useKnowledgeSpace()
   const knowledgeSpaceId = space.control_space_id
-  const queryClient = useQueryClient()
   const [mode, setMode] = useState<RetrievalMode>('fast')
   const activeCountQuery = useActiveGoldenQuestionCount(knowledgeSpaceId)
   // A retry after an unknown outcome must replay the same operation, so the key stays bound to
   // the submitted payload until the server definitively answers or the payload changes.
   const submissionRef = useRef<{ idempotencyKey: string; mode: RetrievalMode }>(undefined)
   const createMutation = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.post.mutationOptions(),
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
 
   const startEvaluation = async () => {
     const submission =
       submissionRef.current?.mode === mode
         ? submissionRef.current
-        : { idempotencyKey: crypto.randomUUID(), mode }
+        : { idempotencyKey: uuid4(), mode }
     submissionRef.current = submission
     try {
       const run = await createMutation.mutateAsync({
@@ -555,27 +523,16 @@ function RunEvaluationForm({
         params: { control_space_id: knowledgeSpaceId },
       })
       submissionRef.current = undefined
-      const detailOptions =
-        consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.byRunId.get.queryOptions(
-          {
-            input: { params: { control_space_id: knowledgeSpaceId, run_id: run.id } },
-          },
-        )
-      queryClient.setQueryData(detailOptions.queryKey, (current) => keepLatestReplay(current, run))
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.get.key({
-          input: { params: { control_space_id: knowledgeSpaceId } },
-          type: 'infinite',
-        }),
-        refetchType: 'none',
-      })
       onClose()
       onRunStarted(run.id)
       toast.success(t(($) => $['qualityPage.evaluation.startedToast'], { ns: 'knowledgeQuality' }))
     } catch (error) {
       const status = getHttpErrorStatus(error)
       if (status !== undefined && status < 500) submissionRef.current = undefined
-      toast.error(t(($) => $['qualityPage.evaluation.startError'], { ns: 'knowledgeQuality' }))
+      toast.error(
+        getErrorMessage(error) ??
+          t(($) => $['qualityPage.evaluation.startError'], { ns: 'knowledgeQuality' }),
+      )
     }
   }
 
@@ -618,9 +575,9 @@ function RunEvaluationForm({
         />
       </DialogBody>
       <DialogFooter>
-        <Button type="button" disabled={createMutation.isPending} onClick={onClose}>
+        <DialogClose render={<Button type="button" disabled={createMutation.isPending} />}>
           {t(($) => $['qualityPage.cancel'], { ns: 'knowledgeQuality' })}
-        </Button>
+        </DialogClose>
         <Button type="submit" variant="primary" loading={createMutation.isPending}>
           {t(($) => $['qualityPage.evaluation.start'], { ns: 'knowledgeQuality' })}
         </Button>
@@ -641,7 +598,7 @@ export function QualityEvaluationPanel({
   const canEdit = useKnowledgeSpacePermission('knowledge_space_edit')
   const knowledgeSpaceId = space.control_space_id
   const queryClient = useQueryClient()
-  const [dialogOpen, setDialogOpen] = useState(false)
+  const [runDialog] = useState(() => createDialogHandle())
   const listOptions =
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.quality.replayRuns.get.infiniteOptions({
       input: (pageParam) => ({
@@ -680,7 +637,7 @@ export function QualityEvaluationPanel({
       <section className="min-w-0">
         {canEdit && runs.length > 0 && !actionSlot && (
           <div className="flex justify-end">
-            <RunEvaluationButton onClick={() => setDialogOpen(true)} />
+            <RunEvaluationButton handle={runDialog} />
           </div>
         )}
 
@@ -709,7 +666,7 @@ export function QualityEvaluationPanel({
             </p>
             {canEdit && (
               <div className="mt-3">
-                <RunEvaluationButton onClick={() => setDialogOpen(true)} />
+                <RunEvaluationButton handle={runDialog} />
               </div>
             )}
           </div>
@@ -717,7 +674,7 @@ export function QualityEvaluationPanel({
           <div className="mt-2.5 overflow-x-auto pt-3">
             <table
               aria-label={t(($) => $['qualityPage.evaluationTab'], { ns: 'knowledgeQuality' })}
-              className="w-full min-w-185 table-fixed border-collapse text-left"
+              className="w-full min-w-185 table-fixed border-collapse"
             >
               <colgroup>
                 <col className="w-40.5" />
@@ -729,19 +686,19 @@ export function QualityEvaluationPanel({
               </colgroup>
               <thead>
                 <tr className="h-9 system-2xs-medium-uppercase text-text-tertiary">
-                  <th scope="col" className="pr-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.createdAt'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pr-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.statusLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pr-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.modeLabel'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pr-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.hitRate'], { ns: 'knowledgeQuality' })}
                   </th>
-                  <th scope="col" className="pr-3 font-medium">
+                  <th scope="col" className="pe-3">
                     {t(($) => $['qualityPage.evaluation.progress'], { ns: 'knowledgeQuality' })}
                   </th>
                   <td />
@@ -750,35 +707,32 @@ export function QualityEvaluationPanel({
               <tbody>
                 {runs.map((run) => (
                   <tr key={run.id} className="h-12 border-t border-divider-subtle">
-                    <th
-                      scope="row"
-                      className="pr-3 text-left system-xs-regular font-normal text-text-secondary"
-                    >
+                    <th scope="row" className="pe-3 system-xs-regular text-text-secondary">
                       {formatQualityEvaluationCreatedAt(
                         run.created_at,
                         t(($) => $['retrievalTest.justNow'], { ns: 'knowledgeSpace' }),
                         i18n.language,
                       )}
                     </th>
-                    <td className="pr-3">
+                    <td className="pe-3">
                       <EvaluationState state={run.state} />
                     </td>
-                    <td className="pr-3 system-xs-regular text-text-secondary">
+                    <td className="pe-3 system-xs-regular text-text-secondary">
                       {t(($) => $[`qualityPage.evaluation.mode.${run.mode}`], {
                         ns: 'knowledgeQuality',
                       })}
                     </td>
-                    <td className="pr-3 system-sm-medium text-text-primary">
+                    <td className="pe-3 system-sm-medium text-text-primary">
                       {run.summary.completed > 0
                         ? percent(run.summary.hit_rate, i18n.language)
                         : '—'}
                     </td>
-                    <td className="pr-3 system-xs-regular text-text-secondary">
+                    <td className="pe-3 system-xs-regular text-text-secondary">
                       {new Intl.NumberFormat(i18n.language).format(run.summary.completed)} /{' '}
                       {new Intl.NumberFormat(i18n.language).format(run.summary.total)}
                     </td>
-                    <td className="text-right">
-                      <Button variant="secondary" size="small" onClick={() => openReport(run)}>
+                    <td className="text-end">
+                      <Button variant="secondary" size="sm" onClick={() => openReport(run)}>
                         {t(($) => $['qualityPage.evaluation.viewReport'], {
                           ns: 'knowledgeQuality',
                         })}
@@ -803,14 +757,14 @@ export function QualityEvaluationPanel({
       </section>
 
       {canEdit && runs.length > 0 && actionSlot
-        ? createPortal(<RunEvaluationButton onClick={() => setDialogOpen(true)} />, actionSlot)
+        ? createPortal(<RunEvaluationButton handle={runDialog} />, actionSlot)
         : null}
 
-      <RunEvaluationDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        onRunStarted={onOpenReport}
-      />
+      <Dialog handle={runDialog}>
+        <DialogContent>
+          <RunEvaluationForm onClose={() => runDialog.close()} onRunStarted={onOpenReport} />
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

@@ -1,12 +1,15 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { MouseEvent, SyntheticEvent } from 'react'
+import type { DocumentToRename } from '../../rename-document-form'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { pick } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ChunkingModeLabel from '@/app/components/datasets/common/chunking-mode-label'
 import Operations from '@/app/components/datasets/documents/components/operations'
@@ -33,9 +36,9 @@ type DocumentTableRowProps = {
   isGeneralMode: boolean
   isQAMode: boolean
   embeddingAvailable: boolean
-  onShowRenameModal: (doc: LocalDoc) => void
+  renameDialog: DialogHandle<DocumentToRename>
   onDelete: (row: HTMLTableRowElement | null) => void
-  onUpdate: () => void
+  onUpdate: (operationName?: string) => void
 }
 
 const renderCount = (count?: number | null) => {
@@ -46,7 +49,7 @@ const renderCount = (count?: number | null) => {
   return `${formatNumber((count / 1000).toFixed(1))}k`
 }
 
-const DocumentTableRow = React.memo(
+const DocumentTableRow = memo(
   ({
     doc,
     index,
@@ -54,7 +57,7 @@ const DocumentTableRow = React.memo(
     isGeneralMode,
     isQAMode,
     embeddingAvailable,
-    onShowRenameModal,
+    renameDialog,
     onUpdate,
     onDelete,
   }: DocumentTableRowProps) => {
@@ -62,15 +65,15 @@ const DocumentTableRow = React.memo(
     const { formatTime } = useTimestamp()
     const router = useRouter()
     const searchParams = useSearchParams()
-    const rowRef = React.useRef<HTMLTableRowElement>(null)
-    const documentNameId = React.useId()
+    const rowRef = useRef<HTMLTableRowElement>(null)
+    const documentNameId = useId()
     const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
     const { data: currentUserId } = useSuspenseQuery({
       ...userProfileQueryOptions(),
       select: (data) => data.profile.id,
     })
     const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-    const datasetACLCapabilities = React.useMemo(
+    const datasetACLCapabilities = useMemo(
       () =>
         getDatasetACLCapabilities(dataset?.permission_keys, {
           currentUserId,
@@ -86,24 +89,16 @@ const DocumentTableRow = React.memo(
 
     const documentHref = `/datasets/${datasetId}/documents/${doc.id}${queryString ? `?${queryString}` : ''}`
     const handleRowClick = useCallback(
-      (event: React.MouseEvent<HTMLTableRowElement>) => {
+      (event: MouseEvent<HTMLTableRowElement>) => {
         if ((event.target as HTMLElement).closest('a, button, input')) return
         router.push(documentHref)
       },
       [router, documentHref],
     )
 
-    const stopPropagation = useCallback((e: React.SyntheticEvent) => {
+    const stopPropagation = useCallback((e: SyntheticEvent) => {
       e.stopPropagation()
     }, [])
-
-    const handleRenameClick = useCallback(
-      (e: React.MouseEvent) => {
-        e.stopPropagation()
-        onShowRenameModal(doc)
-      },
-      [doc, onShowRenameModal],
-    )
 
     return (
       <tr
@@ -112,8 +107,8 @@ const DocumentTableRow = React.memo(
         onClick={handleRowClick}
       >
         <td className="text-start align-middle text-xs text-text-tertiary">
-          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Only stops child control events from reaching row navigation. */}
           <div
+            role="presentation"
             className="flex items-center gap-2"
             onClick={stopPropagation}
             onKeyDown={stopPropagation}
@@ -151,12 +146,20 @@ const DocumentTableRow = React.memo(
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <IconButton
-                        aria-label={t(($) => $['list.table.rename'], { ns: 'datasetDocuments' })}
-                        onClick={handleRenameClick}
-                      >
-                        <span aria-hidden="true" className="i-ri-edit-line size-4" />
-                      </IconButton>
+                      <DialogTrigger
+                        handle={renameDialog}
+                        payload={{ id: doc.id, name: doc.name }}
+                        onClick={stopPropagation}
+                        render={
+                          <IconButton
+                            aria-label={t(($) => $['list.table.rename'], {
+                              ns: 'datasetDocuments',
+                            })}
+                          >
+                            <span aria-hidden="true" className="i-ri-edit-line size-4" />
+                          </IconButton>
+                        }
+                      />
                     }
                   />
                   <TooltipContent>
@@ -182,11 +185,12 @@ const DocumentTableRow = React.memo(
         </td>
         <td>
           {isDocumentDisplayStatus(doc.display_status) && (
-            <StatusItem status={doc.display_status} />
+            <StatusItem status={doc.display_status} errorMessage={doc.error ?? undefined} />
           )}
         </td>
         <td>
           <Operations
+            onRename={() => renameDialog.openWithPayload({ id: doc.id, name: doc.name })}
             embeddingAvailable={embeddingAvailable}
             datasetId={datasetId}
             detail={pick(doc, [
@@ -195,6 +199,7 @@ const DocumentTableRow = React.memo(
               'archived',
               'id',
               'data_source_type',
+              'data_source_info',
               'doc_form',
               'display_status',
             ])}

@@ -11,9 +11,11 @@ import {
   getStepByStepTourTargetSelector,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { PluginCategoryEnum } from '../../types'
 import { PluginPageContext } from '../context'
 import PluginsPanel from '../plugins-panel'
@@ -35,21 +37,21 @@ vi.mock('../../hooks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks')>()),
   usePluginsWithLatestVersion: (plugins: PluginDetail[] = []) => plugins,
 }))
-vi.mock('@/context/modal-context', () => ({
-  useModalContext: () => ({ setShowUpdatePluginModal: vi.fn() }),
-}))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: vi.fn() }),
 }))
 
 // Detail editors and marketplace catalogs are independently tested feature boundaries.
 vi.mock('@/app/components/tools/provider/detail', () => ({
-  default: ({ collection, onHide }: { collection: Collection; onHide: () => void }) => (
-    <section aria-label="Builtin tool details">
-      <span>{collection.id}</span>
-      <button onClick={onHide}>Close builtin details</button>
-    </section>
-  ),
+  default: ({ collection, onHide }: { collection?: Collection; onHide: () => void }) =>
+    collection ? (
+      <section aria-label="Builtin tool details">
+        <span>{collection.id}</span>
+        <button type="button" onClick={onHide}>
+          Close builtin details
+        </button>
+      </section>
+    ) : null,
 }))
 vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
   default: ({
@@ -64,8 +66,12 @@ vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
     detail ? (
       <section aria-label="Plugin details">
         <span>{detail.plugin_id}</span>
-        <button onClick={onHide}>Close plugin details</button>
-        <button onClick={onUpdate}>Refresh plugin details</button>
+        <button type="button" onClick={onHide}>
+          Close plugin details
+        </button>
+        <button type="button" onClick={onUpdate}>
+          Refresh plugin details
+        </button>
       </section>
     ) : null,
 }))
@@ -151,29 +157,29 @@ function Harness({
   const [filters, setFilters] = useState(initial)
   const [selectedItem, setSelectedItem] = useState(selection)
   return (
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
-        containerRef: { current: null },
         filters,
         setFilters,
         selectedItem,
         setSelectedItem,
-        activeTab: 'plugins',
-        setActiveTab: () => {},
-        options: [],
       }}
     >
       {children}
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
+
+const render = createNuqsTestRenderer(renderWithConsoleQuery)
+
 const renderPanel = async (
   props: ComponentProps<typeof PluginsPanel> = {},
   filters = initialFilters,
   marketplace = true,
   selection?: PluginPageSelection,
 ) => {
-  const result = renderWithConsoleQuery(
+  const result = render(
     <Harness filters={filters} selection={selection}>
       <PluginsPanel {...props} />
     </Harness>,
@@ -232,12 +238,12 @@ describe('Plugin list panel', () => {
     ]
     await renderPanel({
       fixedCategory: PluginCategoryEnum.trigger,
-      toolbarAction: <button>Update settings</button>,
+      toolbarAction: <button type="button">Update settings</button>,
     })
     expect(pluginButton('Trigger Plugin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
-    expect(pluginButton('common.tag.tags')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'common.tag.tags' })).toBeInTheDocument()
     expect(pluginButton('Update settings')).toBeInTheDocument()
     expect(requests.list).toHaveBeenCalledWith({
       params: { category: PluginCategoryEnum.trigger },
@@ -257,8 +263,8 @@ describe('Plugin list panel', () => {
       createBuiltinTool('rag-builtin', 'Rag Builtin', ['rag']),
     ]
     await renderPanel({ fixedCategory: PluginCategoryEnum.tool })
-    await user.click(pluginButton('common.tag.tags'))
-    await user.click(await screen.findByRole('checkbox', { name: 'pluginTags.tags.search' }))
+    await user.click(screen.getByRole('combobox', { name: 'common.tag.tags' }))
+    await user.click(await screen.findByRole('option', { name: 'pluginTags.tags.search' }))
     await user.keyboard('{Escape}')
     await act(async () => vi.advanceTimersByTimeAsync(600))
     expect(await screen.findByRole('button', { name: 'Search Plugin' })).toBeVisible()
@@ -322,8 +328,10 @@ describe('Plugin list panel', () => {
       expect(
         screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
       ).toHaveAttribute('href', `#plugin-category-marketplace-${category}`)
-      expect(screen.queryByRole('button', { name: 'plugin.allCategories' })).not.toBeInTheDocument()
-      expect(!!screen.queryByRole('button', { name: 'common.tag.tags' })).toBe(supportsTags)
+      expect(
+        screen.queryByRole('combobox', { name: 'plugin.allCategories' }),
+      ).not.toBeInTheDocument()
+      expect(!!screen.queryByRole('combobox', { name: 'common.tag.tags' })).toBe(supportsTags)
       expect(document.querySelector(getStepByStepTourTargetSelector(target))).toContainElement(
         screen.getByText(`plugin.list.${empty}`),
       )
@@ -338,7 +346,7 @@ describe('Plugin list panel', () => {
         screen.queryByRole('region', { name: `${category} marketplace` }),
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
+        screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
       ).not.toBeInTheDocument()
     },
   )

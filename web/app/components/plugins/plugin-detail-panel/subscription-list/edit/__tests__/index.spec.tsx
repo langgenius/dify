@@ -11,10 +11,10 @@ import { EditModal } from '../index'
 const requests = vi.hoisted(() => ({ update: vi.fn(), verify: vi.fn(), refetch: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.triggerProvider.bySubscriptionId.subscriptions.update.post':
         requests.update,
       'workspaces.current.triggerProvider.byProvider.subscriptions.verify.bySubscriptionId.post':
@@ -111,13 +111,10 @@ it('verifies edited API credentials before saving them with the configuration', 
     await screen.findByRole('button', { name: 'pluginTrigger.modal.common.verifying' }),
   ).toBeDisabled()
   expect(requests.update).not.toHaveBeenCalled()
-  expect(requests.verify).toHaveBeenCalledWith(
-    {
-      params: { provider: 'provider-a', subscription_id: 'subscription-1' },
-      body: { credentials: { api_key: 'new-secret' } },
-    },
-    { context: { silent: true } },
-  )
+  expect(requests.verify).toHaveBeenCalledWith({
+    params: { provider: 'provider-a', subscription_id: 'subscription-1' },
+    body: { credentials: { api_key: 'new-secret' } },
+  })
   verification.resolve({ verified: true })
   await screen.findByRole('textbox', { name: subscriptionName })
   await user.click(save())

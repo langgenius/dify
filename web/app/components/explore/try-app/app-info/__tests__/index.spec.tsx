@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import type { consoleClient } from '@/service/console'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createTrialAppDetailFixture } from '@/test/fixtures/app'
@@ -109,6 +109,39 @@ it('lists the agent model and enabled tools, using the builtin tool icon alias',
   ).toBeInTheDocument()
 })
 
+it('keeps typed Agent tools without display names and resolves only public artwork', () => {
+  setup({
+    appDetail: createTrialAppDetailFixture({ mode: 'agent' }),
+    agentComposer: {
+      variant: 'agent_app',
+      active_config_is_published: true,
+      save_options: [],
+      agent: {
+        id: 'agent-id',
+        name: 'Research',
+        description: '',
+        scope: 'roster',
+        status: 'active',
+      },
+      agent_soul: {
+        tools: {
+          dify_tools: [
+            { provider_type: 'mcp', provider_id: 'jina', tool_name: 'private_search' },
+            { provider_type: 'builtin', provider_id: 'acme/jina/search', tool_name: null },
+          ],
+        },
+      },
+    },
+  })
+  expect(requirementNames()).toEqual(['private_search', 'acme/jina/search'])
+  const items = within(requirements()).getAllByRole('listitem')
+  expect(items[0]?.querySelector('img')).toBeNull()
+  expect(items[1]?.querySelector('img')).toHaveAttribute(
+    'src',
+    `${MARKETPLACE_API_PREFIX}/plugins/acme/jina/icon`,
+  )
+})
+
 it('shows deduplicated model and tool requirements after the requested workflow loads', async () => {
   const request = createDeferred<Awaited<ReturnType<typeof getWorkflow>>>()
   getWorkflow.mockReturnValue(request.promise)
@@ -127,6 +160,16 @@ it('shows deduplicated model and tool requirements after the requested workflow 
           nodes: [
             { id: 'llm-1', data: model },
             { id: 'llm-2', data: model },
+            {
+              id: 'private',
+              data: {
+                type: BlockEnum.Tool,
+                provider_id: 'jina',
+                provider_type: 'mcp',
+                tool_label: 'Jina Search',
+                tool_name: 'search',
+              },
+            },
             {
               id: 'llm-3',
               data: {
@@ -157,7 +200,21 @@ it('shows deduplicated model and tool requirements after the requested workflow 
     ),
   )
   await screen.findByRole('region', { name: 'explore.tryApp.requirements' })
-  expect(requirementNames()).toEqual(['GPT-4', 'Claude', 'Google Search', 'Jina Search'])
+  expect(requirementNames()).toEqual([
+    'GPT-4',
+    'Claude',
+    'Jina Search',
+    'Google Search',
+    'Jina Search',
+  ])
+  const jinaRows = within(requirements())
+    .getAllByText('Jina Search')
+    .map((label) => label.closest('li'))
+  expect(jinaRows[0]?.querySelector('img')).toBeNull()
+  expect(jinaRows[1]?.querySelector('img')).toHaveAttribute(
+    'src',
+    `${MARKETPLACE_API_PREFIX}/plugins/langgenius/jina_tool/icon`,
+  )
   expect(getWorkflow).toHaveBeenCalledWith({ params: { app_id: 'template-id' } })
 })
 

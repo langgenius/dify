@@ -1,5 +1,5 @@
 import type { ScheduleTriggerNodeType } from '../types'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { renderNodePanel } from '../../__tests__/render-node-panel'
@@ -35,13 +35,21 @@ const cronButton = () =>
 const frequencyPicker = () => screen.getByRole('combobox', { name: /frequencyLabel/ })
 
 describe('TriggerSchedulePanel', () => {
-  it('prevents time editing when the workflow is read only', async () => {
+  it('lets a read-only workflow browse the time without editing it', async () => {
     const user = userEvent.setup()
     const { data } = renderPanel(createData(), true)
     const trigger = screen.getByRole('button', { name: /11:30 AM.*UTC/ })
+    expect(trigger).toHaveAttribute('data-readonly')
     await user.click(trigger)
-    expect(trigger).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    const [hours] = screen.getAllByRole('listbox')
+    await user.click(within(hours!).getByRole('option', { name: '2' }))
+    expect(within(hours!).getByRole('option', { name: '11' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.queryByRole('button', { name: /operation\.ok/i })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
     expect(data()).toMatchObject(createData())
   })
 
@@ -134,23 +142,32 @@ describe('TriggerSchedulePanel', () => {
     expect(data().visual_config?.on_minute).toBe(16)
   })
 
-  it.each(['weekly', 'monthly', 'hourly'] as const)(
-    'disables schedule editing in read-only %s mode',
-    async (frequency) => {
-      const user = userEvent.setup()
-      const initial = createData({ frequency })
-      const { data } = renderPanel(initial, true)
-      expect(cronButton()).toBeDisabled()
-      await user.click(cronButton())
-      expect(frequencyPicker()).toBeDisabled()
-      if (frequency !== 'hourly') {
-        const day = screen.getByRole('button', { name: frequency === 'weekly' ? 'Wed' : '2' })
-        expect(day).toBeDisabled()
-        await user.click(day)
-      } else expect(screen.getByRole('slider')).toBeDisabled()
-      expect(data()).toMatchObject(initial)
-    },
-  )
+  async function renderReadOnlySchedule(frequency: 'weekly' | 'monthly' | 'hourly') {
+    const user = userEvent.setup()
+    const initial = createData({ frequency })
+    const { data } = renderPanel(initial, true)
+    expect(cronButton()).toBeDisabled()
+    await user.click(cronButton())
+    expect(frequencyPicker()).toBeDisabled()
+    return { user, initial, data }
+  }
+
+  it.each([
+    { frequency: 'weekly' as const, dayLabel: 'Wed' },
+    { frequency: 'monthly' as const, dayLabel: '2' },
+  ])('disables schedule editing in read-only $frequency mode', async ({ frequency, dayLabel }) => {
+    const { user, initial, data } = await renderReadOnlySchedule(frequency)
+    const day = screen.getByRole('button', { name: dayLabel })
+    expect(day).toBeDisabled()
+    await user.click(day)
+    expect(data()).toMatchObject(initial)
+  })
+
+  it('disables schedule editing in read-only hourly mode', async () => {
+    const { initial, data } = await renderReadOnlySchedule('hourly')
+    expect(screen.getByRole('slider')).toBeDisabled()
+    expect(data()).toMatchObject(initial)
+  })
 
   it('keeps cron expressions read-only when editing is denied', async () => {
     const user = userEvent.setup()

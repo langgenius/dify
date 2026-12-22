@@ -12,6 +12,7 @@ import services.installed_app_generation_service as completion_service_module
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import App, AppMode, Conversation, InstalledApp, Tenant
+from models.enums import ConversationFromSource
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.account_errors import AccountNotFoundError
 from services.app_generate_service import AppGenerateService
@@ -25,6 +26,7 @@ from tests.unit_tests.controllers.console.explore.test_installed_app_admission i
     _Harness,
     _set_app_mode,
 )
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _installed_app_completion_all__ = ["harness"]
 
@@ -211,14 +213,16 @@ class TestInstalledAppCompletionCases:
             _installed_app_completion_url(harness), json={"inputs": {}, "response_mode": "streaming"}, buffered=False
         )
 
-        assert response.status_code == 200
-        assert dict(response.headers) == {"Content-Type": "text/event-stream; charset=utf-8"}
-        if consume_all:
-            assert response.data == 'data: {"answer":"你好"}\n\ndata: [DONE]\n\n'.encode()
-        else:
-            assert next(iter(response.response)) == 'data: {"answer":"你好"}\n\n'.encode()
-            assert closed == []
-        response.close()
+        with response:
+            assert response.status_code == 200
+            assert response.headers["Content-Type"] == "text/event-stream; charset=utf-8"
+            assert response.headers["Cache-Control"] == "no-cache"
+            assert response.headers["X-Accel-Buffering"] == "no"
+            if consume_all:
+                assert response.data == 'data: {"answer":"你好"}\n\ndata: [DONE]\n\n'.encode()
+            else:
+                assert next(iter(response.response)) == 'data: {"answer":"你好"}\n\n'.encode()
+                assert closed == []
         assert closed == [True]
         assert runtime.calls == [
             _InstalledAppCompletionRuntimecall(
@@ -438,7 +442,10 @@ class TestInstalledAppCompletionCases:
             installed_apps=_InstalledAppCompletionInstalledappservices(
                 generation=InstalledAppGenerationService(
                     usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
-                    runtime=AppGenerateServiceRuntime(session_factory=sqlite_session_factory),
+                    runtime=AppGenerateServiceRuntime(
+                        session_factory=sqlite_session_factory,
+                        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+                    ),
                 )
             )
         )
@@ -568,10 +575,12 @@ class TestCompletionCases:
         chat_runtime.response = chunks()
         response = harness.app.test_client().post(_completion_url(harness), json=payload)
 
-        assert response.status_code == 200
-        assert dict(response.headers) == {"Content-Type": "text/event-stream; charset=utf-8"}
-        assert response.data == 'data: {"answer":"你好","metadata":{},"usage":null}\n\n'.encode()
-        response.close()
+        with response:
+            assert response.status_code == 200
+            assert response.headers["Content-Type"] == "text/event-stream; charset=utf-8"
+            assert response.headers["Cache-Control"] == "no-cache"
+            assert response.headers["X-Accel-Buffering"] == "no"
+            assert response.data == 'data: {"answer":"你好","metadata":{},"usage":null}\n\n'.encode()
         expected_args = {"retriever_from": "explore_app", **expected_args, "auto_generate_name": False}
         assert chat_runtime.calls == [
             _CompletionRuntimeCall(harness.target_app.id, harness.account.id, expected_args, True)
@@ -603,14 +612,16 @@ class TestCompletionCases:
             _completion_url(harness), json={"inputs": {}, "query": "Hi"}, buffered=False
         )
 
-        assert response.status_code == 200
-        assert dict(response.headers) == {"Content-Type": "text/event-stream; charset=utf-8"}
-        if consume_all:
-            assert response.data == b'data: {"answer":"Hello"}\n\ndata: [DONE]\n\n'
-        else:
-            assert next(iter(response.response)) == b'data: {"answer":"Hello"}\n\n'
-            assert closed == []
-        response.close()
+        with response:
+            assert response.status_code == 200
+            assert response.headers["Content-Type"] == "text/event-stream; charset=utf-8"
+            assert response.headers["Cache-Control"] == "no-cache"
+            assert response.headers["X-Accel-Buffering"] == "no"
+            if consume_all:
+                assert response.data == b'data: {"answer":"Hello"}\n\ndata: [DONE]\n\n'
+            else:
+                assert next(iter(response.response)) == b'data: {"answer":"Hello"}\n\n'
+                assert closed == []
         assert closed == [True]
         assert len(chat_runtime.calls) == 1
         assert chat_runtime.calls[0].streaming is True
@@ -815,7 +826,9 @@ class TestCompletionCases:
                         id=conversation_id,
                         app_id=str(uuid4()) if rejection == "other_app" else harness.target_app.id,
                         from_account_id=str(uuid4()) if rejection == "other_account" else harness.account.id,
-                        from_source="api" if rejection == "api" else "console",
+                        from_source=ConversationFromSource.API
+                        if rejection == "api"
+                        else ConversationFromSource.CONSOLE,
                         mode=AppMode.CHAT,
                         name="Existing conversation",
                         _inputs={},
@@ -827,7 +840,10 @@ class TestCompletionCases:
             installed_apps=_CompletionInstalledAppServices(
                 generation=InstalledAppGenerationService(
                     usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
-                    runtime=AppGenerateServiceRuntime(session_factory=sqlite_session_factory),
+                    runtime=AppGenerateServiceRuntime(
+                        session_factory=sqlite_session_factory,
+                        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+                    ),
                 )
             )
         )

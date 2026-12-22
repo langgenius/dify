@@ -3,7 +3,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Generator, Mapping
-from typing import Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, copy_current_request_context, current_app
 from pydantic import ValidationError
@@ -23,17 +23,23 @@ from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, I
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import extract_trace_session_id_from_args
-from core.ops.ops_trace_manager import TraceQueueManager
 from extensions.ext_database import db
+from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account, App, Conversation, EndUser, Message
 from models.model import load_annotation_reply_config
 
+if TYPE_CHECKING:
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+
 logger = logging.getLogger(__name__)
 
 
 class CompletionAppGenerator(MessageBasedAppGenerator):
+    def __init__(self, *, knowledge_retrieval: "KnowledgeRetriever") -> None:
+        self._knowledge_retrieval = knowledge_retrieval
+
     @overload
     def generate(
         self,
@@ -151,9 +157,13 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
                 annotation_reply=annotation_reply,
             )
 
-            # get tracing instance
-            trace_manager = TraceQueueManager(
-                app_id=app_model.id, user_id=user.id if isinstance(user, Account) else user.session_id
+            extras = extract_trace_session_id_from_args(args)
+            trace_scope = create_trace_scope(
+                tenant_id=app_model.tenant_id,
+                app_id=app_model.id,
+                app_tracing=app_model.tracing,
+                user_id=user.id if isinstance(user, Account) else user.session_id,
+                extras=extras,
             )
 
             # init application generate entity
@@ -170,10 +180,8 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
                 user_id=user.id,
                 stream=streaming,
                 invoke_from=invoke_from,
-                extras={
-                    **extract_trace_session_id_from_args(args),
-                },
-                trace_manager=trace_manager,
+                extras=extras,
+                trace_scope=trace_scope,
             )
 
             # init generate records
@@ -262,7 +270,7 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
                 message = self._get_message(message_id)
 
                 # chatbot app
-                runner = CompletionAppRunner()
+                runner = CompletionAppRunner(knowledge_retrieval=self._knowledge_retrieval)
                 with session_factory.create_session() as session:
                     runner.run(
                         application_generate_entity=application_generate_entity,

@@ -1,31 +1,31 @@
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { Plugin } from '@/app/components/plugins/types'
+import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useTheme } from 'next-themes'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
-import { getMarketplaceCategoryUrl } from '@/app/components/plugins/marketplace/utils'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import Link from '@/next/link'
-import { useMarketplaceAllPlugins } from './hooks'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { useMarketplaceAllPlugins } from './hooks/use-marketplace-all-plugins'
 
 type InstallFromMarketplaceProps = {
-  onOpenMarketplace?: () => void
+  marketplace: MarketplaceLinks
   providers: DatasourceProviderAuthResponse[]
   searchText: string
 }
 const InstallFromMarketplace = ({
-  onOpenMarketplace,
+  marketplace,
   providers,
   searchText,
 }: InstallFromMarketplaceProps) => {
   const { t } = useTranslation(['plugin', 'modelProvider'])
-  const { theme } = useTheme()
+  const theme = useResolvedTheme()
   const { canInstallPlugin } = usePluginSettingsAccess()
   const [collapse, setCollapse] = useState(false)
   const { plugins: allPlugins, isLoading: isAllPluginsLoading } = useMarketplaceAllPlugins(
@@ -33,11 +33,21 @@ const InstallFromMarketplace = ({
     searchText,
   )
 
-  const cardRender = useCallback((plugin: Plugin) => {
-    if (plugin.type === 'bundle') return null
+  const cardRender = useCallback(
+    (plugin: Plugin) => {
+      if (plugin.type === 'bundle') return null
 
-    return <ProviderCard key={plugin.plugin_id} className="h-36.5" payload={plugin} />
-  }, [])
+      return (
+        <ProviderCard
+          key={plugin.plugin_id}
+          className="h-36.5"
+          marketplace={marketplace}
+          payload={plugin}
+        />
+      )
+    },
+    [marketplace],
+  )
 
   return (
     <div className="mb-2">
@@ -46,7 +56,7 @@ const InstallFromMarketplace = ({
         <button
           type="button"
           aria-expanded={!collapse}
-          className="flex cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-start system-md-semibold text-text-primary"
+          className="flex items-center gap-1 border-none bg-transparent p-0 text-start system-md-semibold text-text-primary"
           onClick={() => setCollapse(!collapse)}
         >
           <span
@@ -59,32 +69,13 @@ const InstallFromMarketplace = ({
           <span className="pe-1 system-sm-regular text-text-tertiary">
             {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
           </span>
-          {onOpenMarketplace ? (
-            <button
-              type="button"
-              className="inline-flex items-center border-0 bg-transparent p-0 system-sm-medium text-text-accent"
-              onClick={onOpenMarketplace}
-            >
-              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              <span
-                className="i-ri-arrow-right-up-line size-4 rtl:-scale-x-100"
-                aria-hidden="true"
-              />
-            </button>
-          ) : (
-            <Link
-              target="_blank"
-              rel="noopener noreferrer"
-              href={getMarketplaceCategoryUrl(PluginCategoryEnum.datasource, { theme })}
-              className="inline-flex items-center system-sm-medium text-text-accent"
-            >
-              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              <span
-                className="i-ri-arrow-right-up-line size-4 rtl:-scale-x-100"
-                aria-hidden="true"
-              />
-            </Link>
-          )}
+          <TextLink
+            target="_blank"
+            href={marketplace.category(PluginCategoryEnum.datasource, { theme })}
+            className="system-sm-medium"
+          >
+            {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+          </TextLink>
         </div>
       </div>
       {!!searchText.trim() && !isAllPluginsLoading && !collapse && (

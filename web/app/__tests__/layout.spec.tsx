@@ -1,8 +1,16 @@
+import type { DehydratedState } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
+import { dehydrate, QueryClient } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createTestNavigation } from '@/test/next-navigation'
 
 const mocks = vi.hoisted(() => ({
-  dehydrateSystemFeatures: vi.fn(() => ({ mutations: [], queries: [] })),
+  dehydrateSystemFeatures: vi.fn<() => DehydratedState>(() => ({ mutations: [], queries: [] })),
   getOptionalSystemFeatures: vi.fn(),
+  getDatasetMap: vi.fn<() => Record<string, string>>(() => ({})),
   headers: vi.fn(async () => new Headers()),
 }))
 
@@ -18,7 +26,7 @@ vi.mock('@/env', async (importOriginal) => {
 
   return {
     ...actual,
-    getDatasetMap: () => ({}),
+    getDatasetMap: mocks.getDatasetMap,
   }
 })
 
@@ -30,9 +38,18 @@ vi.mock('@/next/headers', () => ({
   headers: mocks.headers,
 }))
 
+// boundary: renderToStaticMarkup cannot execute nested async Server Components.
+vi.mock('../components/base/analytics-consent/cloud-analytics', () => ({
+  CloudAnalytics: () => null,
+}))
+vi.mock('../components/provider/i18n-server', () => ({
+  I18nServerProvider: ({ children }: { children: ReactNode }) => children,
+}))
+
 describe('Root layout System Features bootstrap', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getDatasetMap.mockReturnValue({})
     mocks.headers.mockResolvedValue(new Headers())
   })
 
@@ -65,6 +82,22 @@ describe('Root layout System Features bootstrap', () => {
       expect(mocks.dehydrateSystemFeatures).not.toHaveBeenCalled()
     },
   )
+
+  it('makes runtime configuration available on html before head scripts', async () => {
+    const dataset = {
+      'data-api-prefix': 'https://runtime.example.com/console/api',
+      'data-enable-hitl-im': 'true',
+    }
+    mocks.getDatasetMap.mockReturnValue(dataset)
+    mocks.headers.mockResolvedValue(new Headers({ 'x-dify-pathname': '/webapp-unavailable' }))
+    const { default: RootLayout } = await import('../layout')
+    const html = renderToStaticMarkup(await RootLayout({ children: <main>App unavailable</main> }))
+    const document = new DOMParser().parseFromString(html, 'text/html')
+    for (const [key, value] of Object.entries(dataset)) {
+      expect(document.documentElement).toHaveAttribute(key, value)
+      expect(document.body).not.toHaveAttribute(key)
+    }
+  })
 
   it('uses optional System Features for branded metadata', async () => {
     mocks.getOptionalSystemFeatures.mockResolvedValue({
@@ -138,4 +171,35 @@ describe('Root layout System Features bootstrap', () => {
       },
     })
   })
+
+  it.each([
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', '⌘ K'],
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Ctrl+K'],
+    ['Mozilla/5.0 (X11; Linux x86_64)', 'Ctrl+K'],
+  ])(
+    'provides the SSR hotkey platform from user-agent %s as %s',
+    async (userAgent, expectedShortcut) => {
+      const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const queryClient = new QueryClient()
+      queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, createSystemFeaturesFixture())
+      mocks.dehydrateSystemFeatures.mockReturnValue(dehydrate(queryClient))
+      mocks.headers.mockResolvedValue(new Headers({ 'user-agent': userAgent }))
+
+      function ShortcutProbe() {
+        const formatForDisplay = useFormatForDisplay()
+        return <kbd data-testid="shortcut">{formatForDisplay('Mod+K')}</kbd>
+      }
+
+      const { NavigationProvider } = createTestNavigation({ url: '/' })
+      const { default: RootLayout } = await import('../layout')
+      const layoutElement = await RootLayout({ children: <ShortcutProbe /> })
+      const html = renderToStaticMarkup(<NavigationProvider>{layoutElement}</NavigationProvider>)
+      const document = new DOMParser().parseFromString(html, 'text/html')
+
+      expect(document.querySelector('[data-testid="shortcut"]')).toHaveTextContent(expectedShortcut)
+      expect(consoleWarn).not.toHaveBeenCalled()
+      consoleWarn.mockRestore()
+      queryClient.clear()
+    },
+  )
 })

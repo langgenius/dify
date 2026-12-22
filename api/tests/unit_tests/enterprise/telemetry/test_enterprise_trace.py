@@ -4,13 +4,22 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.ops.entities.trace_entity import (
+from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
+from enterprise.telemetry.entities import (
+    EnterpriseTelemetryCounter,
+    EnterpriseTelemetryEvent,
+    EnterpriseTelemetryHistogram,
+    EnterpriseTelemetrySpan,
+)
+from services.tracing.records import (
+    BaseTraceInfo,
     DatasetRetrievalTraceInfo,
     DraftNodeExecutionTrace,
     GenerateNameTraceInfo,
@@ -19,15 +28,9 @@ from core.ops.entities.trace_entity import (
     PromptGenerationTraceInfo,
     SuggestedQuestionTraceInfo,
     ToolTraceInfo,
+    TraceMessage,
     WorkflowNodeTraceInfo,
     WorkflowTraceInfo,
-)
-from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
-from enterprise.telemetry.entities import (
-    EnterpriseTelemetryCounter,
-    EnterpriseTelemetryEvent,
-    EnterpriseTelemetryHistogram,
-    EnterpriseTelemetrySpan,
 )
 
 # ---------------------------------------------------------------------------
@@ -59,8 +62,31 @@ _T0 = datetime(2024, 1, 10, 12, 0, 0, tzinfo=UTC)
 _T1 = datetime(2024, 1, 10, 12, 0, 5, tzinfo=UTC)
 
 
+def _trace_message() -> TraceMessage:
+    return TraceMessage(
+        id="msg-001",
+        app_id="app-001",
+        conversation_id="conv-001",
+        workflow_run_id=None,
+        query="user input",
+        answer="assistant output",
+        error=None,
+        created_at=_T0,
+        model_provider="openai",
+        model_id="gpt-4",
+        total_price=None,
+        currency="USD",
+    )
+
+
 def make_workflow_info(**overrides) -> WorkflowTraceInfo:
     defaults: dict[str, Any] = {
+        "node_executions": [],
+        "conversation_id": None,
+        "message_started_at": None,
+        "workflow_app_log_id": None,
+        "error": None,
+        "invoked_by": None,
         "workflow_id": "wf-001",
         "tenant_id": "tenant-abc",
         "workflow_run_id": "run-001",
@@ -141,6 +167,12 @@ def make_draft_node_info(**overrides) -> DraftNodeExecutionTrace:
 def make_message_info(**overrides) -> MessageTraceInfo:
     defaults: dict[str, Any] = {
         "message_id": "msg-001",
+        "message_data": _trace_message(),
+        "error": None,
+        "file_list": [],
+        "gen_ai_server_time_to_first_token": None,
+        "llm_streaming_time_to_generate": None,
+        "is_streaming_request": False,
         "conversation_model": "gpt-4",
         "message_tokens": 40,
         "answer_tokens": 60,
@@ -172,6 +204,8 @@ def make_tool_info(**overrides) -> ToolTraceInfo:
         "tool_config": {"max_results": 5},
         "tool_parameters": {"verbose": True},
         "time_cost": 1.5,
+        "error": None,
+        "file_url": None,
         "metadata": {"app_id": "app-001", "tenant_id": "tenant-abc"},
     }
     defaults.update(overrides)
@@ -198,6 +232,12 @@ def make_suggested_question_info(**overrides) -> SuggestedQuestionTraceInfo:
         "suggested_question": ["Question A?", "Question B?"],
         "level": "info",
         "status": "succeeded",
+        "status_message": None,
+        "error": None,
+        "from_account_id": None,
+        "agent_based": False,
+        "from_source": "api",
+        "workflow_run_id": None,
         "model_provider": "openai",
         "model_id": "gpt-3.5-turbo",
         "start_time": _T0,
@@ -223,6 +263,7 @@ def make_dataset_retrieval_info(**overrides) -> DatasetRetrievalTraceInfo:
             }
         ],
         "inputs": "search query",
+        "error": None,
         "metadata": {
             "app_id": "app-001",
             "tenant_id": "tenant-abc",
@@ -266,6 +307,9 @@ def make_prompt_generation_info(**overrides) -> PromptGenerationTraceInfo:
         "model_provider": "openai",
         "model_name": "gpt-4",
         "latency": 3.2,
+        "total_price": None,
+        "currency": None,
+        "error": None,
         "metadata": {"app_id": "app-001", "tenant_id": "tenant-abc"},
     }
     defaults.update(overrides)
@@ -550,24 +594,6 @@ class TestWorkflowTrace:
         assert hist_call[0][0] == EnterpriseTelemetryHistogram.WORKFLOW_DURATION
         assert hist_call[0][1] == pytest.approx(5.0)
 
-    def test_duration_falls_back_to_elapsed_time_when_timestamps_missing(
-        self, trace_handler: EnterpriseOtelTrace, mock_exporter
-    ):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(start_time=None, end_time=None, workflow_run_elapsed_time=7.3)
-            trace_handler._workflow_trace(info)
-
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][1] == pytest.approx(7.3)
-
-    def test_duration_defaults_to_zero_when_no_timing(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
-        with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
-            info = make_workflow_info(start_time=None, end_time=None, workflow_run_elapsed_time=0)
-            trace_handler._workflow_trace(info)
-
-        hist_call = mock_exporter.record_histogram.call_args
-        assert hist_call[0][1] == pytest.approx(0.0)
-
     def test_error_path_increments_error_counter(self, trace_handler: EnterpriseOtelTrace, mock_exporter):
         with patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log"):
             info = make_workflow_info(error="Something went wrong", workflow_run_status="failed")
@@ -620,7 +646,7 @@ class TestWorkflowTrace:
             # object so the repository factory is reachable (the mocked repo never opens a session).
             patch("extensions.ext_database.db", MagicMock()),
             patch(
-                "repositories.factory.DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository",
+                "repositories.workflow.factory.WorkflowRepositoryFactory.create_api_workflow_node_execution_repository",
                 return_value=mock_repo,
             ) as mock_create,
         ):
@@ -1419,3 +1445,68 @@ class TestPromptGenerationTrace:
             trace_handler._prompt_generation_trace(make_prompt_generation_info())
 
         assert mock_emit.call_args[1]["tenant_id"] == "tenant-abc"
+
+
+# ---------------------------------------------------------------------------
+# Error text gating
+# ---------------------------------------------------------------------------
+
+_ERROR_TEXT = "failed on: user text"
+
+
+def _emitted_attributes(
+    trace_handler: EnterpriseOtelTrace, mock_exporter: MagicMock, info: BaseTraceInfo
+) -> list[dict[str, object]]:
+    """Return the attributes of every span and log emitted for one trace record."""
+    with (
+        patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as log,
+        patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as event,
+    ):
+        trace_handler.trace(info)
+    emitted = [call.kwargs["attributes"] for call in (*log.call_args_list, *event.call_args_list)]
+    return emitted + [call.args[1] for call in mock_exporter.export_span.call_args_list]
+
+
+def _generate_name_info(error: str | None) -> GenerateNameTraceInfo:
+    return make_generate_name_info(metadata={"app_id": "app-001", "tenant_id": "tenant-abc", "error": error})
+
+
+@pytest.mark.parametrize(
+    ("make_info", "name", "ref"),
+    [
+        (lambda error: make_workflow_info(error=error), "workflow", "ref:workflow_run_id=run-001"),
+        (lambda error: make_node_info(error=error), "node", "ref:node_execution_id=ne-001"),
+        (lambda error: make_draft_node_info(error=error), "node", "ref:node_execution_id=ne-draft-001"),
+        (lambda error: make_message_info(error=error), "message", "ref:message_id=msg-001"),
+        (lambda error: make_tool_info(error=error), "tool", "ref:message_id=msg-001"),
+        (lambda error: make_suggested_question_info(error=error), "suggested_question", "ref:message_id=msg-001"),
+        (lambda error: make_dataset_retrieval_info(error=error), "retrieval", "ref:message_id=msg-001"),
+        (_generate_name_info, "generate_name", "ref:conversation_id=conv-001"),
+        (
+            lambda error: make_prompt_generation_info(error=error, trace_id="t-1"),
+            "prompt_generation",
+            "ref:trace_id=t-1",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("include_content", "error"), [(False, _ERROR_TEXT), (True, _ERROR_TEXT), (False, None), (True, None)]
+)
+def test_error_text_follows_include_content(
+    make_info: Callable[[str | None], BaseTraceInfo],
+    name: str,
+    ref: str,
+    include_content: bool,
+    error: str | None,
+    trace_handler: EnterpriseOtelTrace,
+    mock_exporter: MagicMock,
+) -> None:
+    mock_exporter.include_content = include_content
+    expected = ref if error and not include_content else error
+
+    emitted = _emitted_attributes(trace_handler, mock_exporter, make_info(error))
+
+    assert emitted
+    for attributes in emitted:
+        assert attributes[f"dify.{name}.error"] == expected
+        assert f"dify.{name}.status" in attributes

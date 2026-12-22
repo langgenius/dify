@@ -1,6 +1,7 @@
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ChatContext } from '@/app/components/base/chat/chat/context'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import MarkdownForm from '../form'
 
 it('blocks chat submission for a cleared required picker and sends the confirmed civil date', async () => {
@@ -8,8 +9,7 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
   const onSend = vi.fn()
   try {
     const screen = await render(
-      // oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its custom Provider.
-      <ChatContext.Provider value={{ chatList: [], onSend }}>
+      <ContextSelectorProvider context={ChatContext} value={{ chatList: [], onSend }}>
         <MarkdownForm
           node={{
             type: 'element',
@@ -42,15 +42,15 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
             ],
           }}
         />
-      </ChatContext.Provider>,
+      </ContextSelectorProvider>,
     )
     await screen.getByRole('button', { name: 'common.operation.clear' }).click()
     await screen.getByRole('button', { name: 'Submit booking' }).click()
-    expect(onSend).not.toHaveBeenCalled()
-    const trigger = screen.getByRole('button', { name: 'Departure' })
+    const trigger = screen.getByRole('button', { name: 'Departure time.operation.pickDate' })
     await expect.element(trigger).toHaveFocus()
     await expect.element(trigger).toHaveAttribute('aria-invalid', 'true')
     await expect.element(trigger).toHaveAccessibleDescription(/time.picker.required/)
+    expect(onSend).not.toHaveBeenCalled()
     await userEvent.keyboard('{Enter}')
     await expect.element(screen.getByRole('dialog', { name: 'Departure' })).toBeVisible()
     await userEvent.keyboard('{Enter}')

@@ -1,16 +1,15 @@
+import type { MouseEvent, SyntheticEvent } from 'react'
 import type { OperationName } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isDownloadableFileDocument } from '@/app/components/datasets/documents/document-source'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { DataSourceType, DocumentActionType } from '@/models/datasets'
@@ -18,9 +17,11 @@ import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { asyncRunSafe } from '@/utils'
 import { downloadUrl } from '@/utils/download'
-import { RenameDocumentForm } from './rename-document-form'
+import { getErrorMessage } from '@/utils/error-message'
+import { useDocumentStatusMutation } from '../hooks/use-document-status-mutation'
 
 type OperationsProps = {
+  onRename: () => void
   embeddingAvailable: boolean
   detail: {
     id: string
@@ -28,6 +29,7 @@ type OperationsProps = {
     enabled?: boolean | null
     archived?: boolean | null
     data_source_type?: string | null
+    data_source_info?: Record<string, unknown> | null
     doc_form?: string | null
     display_status?: string | null
   }
@@ -42,6 +44,7 @@ type OperationsProps = {
   canViewSettings: boolean
 }
 const Operations = ({
+  onRename,
   embeddingAvailable,
   datasetId,
   detail,
@@ -59,38 +62,54 @@ const Operations = ({
     select: ({ deployment_edition }) => deployment_edition,
   })
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
-  const { id, name, data_source_type, display_status } = detail
-  const enabled = detail.enabled ?? false
-  const archived = detail.archived ?? false
+  const { id, name, data_source_type, data_source_info, display_status } = detail
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const router = useRouter()
   const documents = consoleQuery.datasets.byDatasetId.documents
-  const { mutateAsync: changeDocumentStatus } = useMutation(
-    documents.status.byAction.batch.patch.mutationOptions(),
-  )
+  const { optimisticStatus, isLocalStatusMutationPending, mutateDocumentStatus } =
+    useDocumentStatusMutation({
+      datasetId,
+      documentId: id,
+      currentStatus: { enabled: detail.enabled, archived: detail.archived, display_status },
+    })
+  const enabled = optimisticStatus?.enabled ?? detail.enabled ?? false
+  const archived = optimisticStatus?.archived ?? detail.archived ?? false
   const { mutateAsync: downloadDocument, isPending: isDownloading } = useMutation(
-    documents.byDocumentId.download.get.mutationOptions(),
+    documents.byDocumentId.download.get.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: syncNotionDocument } = useMutation(
-    documents.byDocumentId.notion.sync.get.mutationOptions(),
+    documents.byDocumentId.notion.sync.get.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: syncWebsiteDocument } = useMutation(
-    documents.byDocumentId.websiteSync.get.mutationOptions(),
+    documents.byDocumentId.websiteSync.get.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: generateSummary } = useMutation(
-    documents.generateSummary.post.mutationOptions(),
+    documents.generateSummary.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: pauseDocument } = useMutation(
-    documents.byDocumentId.processing.pause.patch.mutationOptions(),
+    documents.byDocumentId.processing.pause.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: resumeDocument } = useMutation(
-    documents.byDocumentId.processing.resume.patch.mutationOptions(),
+    documents.byDocumentId.processing.resume.patch.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const isListScene = scene === 'list'
   const canShowRenameAction = canEdit && !archived
   const canShowSummaryAction = canEdit && !archived && isNonCloudEdition
   const canShowSettingsAction = canViewSettings
-  const canShowDownloadAction = canDownload && data_source_type === DataSourceType.FILE
+  const canShowDownloadAction =
+    canDownload && isDownloadableFileDocument(data_source_type, data_source_info)
   const canShowSyncAction =
     canEdit &&
     !archived &&
@@ -113,6 +132,12 @@ const Operations = ({
   const onOperate = useCallback(
     async (operationName: Exclude<OperationName, 'delete'>) => {
       if (!canEdit) return
+      const isStatusMutation =
+        operationName === 'archive' ||
+        operationName === 'un_archive' ||
+        operationName === 'enable' ||
+        operationName === 'disable'
+      if (isStatusMutation && isLocalStatusMutationPending()) return
 
       const documentParams = { dataset_id: datasetId, document_id: id }
       const runOperation = (): Promise<unknown> => {
@@ -121,10 +146,7 @@ const Operations = ({
           case 'un_archive':
           case 'enable':
           case 'disable':
-            return changeDocumentStatus({
-              params: { dataset_id: datasetId, action: operationName },
-              query: { document_id: [id] },
-            })
+            return mutateDocumentStatus(operationName)
           case 'sync':
             return data_source_type === 'notion_import'
               ? syncNotionDocument({ params: documentParams })
@@ -147,16 +169,19 @@ const Operations = ({
           toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
         onUpdate(operationName)
       } else {
-        toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+        toast.error(
+          getErrorMessage(e) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+        )
       }
     },
     [
       canEdit,
-      changeDocumentStatus,
       data_source_type,
       datasetId,
       generateSummary,
       id,
+      isLocalStatusMutationPending,
+      mutateDocumentStatus,
       onUpdate,
       pauseDocument,
       resumeDocument,
@@ -165,20 +190,16 @@ const Operations = ({
       t,
     ],
   )
-  const { run: handleSwitch } = useDebounceFn(
-    (operationName: Exclude<OperationName, 'delete'>) => {
-      if (!canEdit) return
+  const handleSwitch = useCallback(
+    (operationName: 'enable' | 'disable') => {
+      if (!canEdit || isLocalStatusMutationPending() || archived) return
       if (operationName === DocumentActionType.enable && enabled) return
       if (operationName === DocumentActionType.disable && !enabled) return
-      onOperate(operationName)
+      void onOperate(operationName)
     },
-    { wait: 500 },
+    [archived, canEdit, enabled, isLocalStatusMutationPending, onOperate],
   )
-  const [renameOpen, setRenameOpen] = useState(false)
-  const handleRenamed = useCallback(() => {
-    onUpdate()
-  }, [onUpdate])
-  const stopPropagation = useCallback((e: React.SyntheticEvent) => {
+  const stopPropagation = useCallback((e: SyntheticEvent) => {
     e.stopPropagation()
   }, [])
   const handleDownload = useCallback(async () => {
@@ -190,15 +211,14 @@ const Operations = ({
       downloadDocument({ params: { dataset_id: datasetId, document_id: id } }),
     )
     if (e || !res?.url) {
-      toast.error(t(($) => $['actionMsg.downloadUnsuccessfully'], { ns: 'common' }))
+      toast.error(
+        getErrorMessage(e) ?? t(($) => $['actionMsg.downloadUnsuccessfully'], { ns: 'common' }),
+      )
       return
     }
     // Trigger download without navigating away (helps avoid duplicate downloads in some browsers).
     downloadUrl({ url: res.url, fileName: name ?? undefined })
   }, [canDownload, datasetId, downloadDocument, id, isDownloading, name, t])
-  const handleShowRename = () => {
-    if (canEdit) setRenameOpen(true)
-  }
   const handleMenuOperation = useCallback(
     (operationName: Exclude<OperationName, 'delete'>) => {
       void onOperate(operationName)
@@ -211,7 +231,7 @@ const Operations = ({
     onDelete()
   }, [canDelete, onDelete])
   const handleDownloadClick = useCallback(
-    (evt: React.MouseEvent<HTMLElement>) => {
+    (evt: MouseEvent<HTMLElement>) => {
       evt.preventDefault()
       evt.stopPropagation()
       evt.nativeEvent.stopImmediatePropagation?.()
@@ -224,7 +244,7 @@ const Operations = ({
   const menuActionClassName = 'h-9 w-[calc(100%-8px)] gap-2 px-3 py-2 text-start'
   const menuDeleteActionClassName = cn(menuActionClassName, 'group')
   const handleSettingsClick = useCallback(
-    (evt: React.MouseEvent<HTMLElement>) => {
+    (evt: MouseEvent<HTMLElement>) => {
       evt.preventDefault()
       evt.stopPropagation()
       evt.nativeEvent.stopImmediatePropagation?.()
@@ -291,8 +311,12 @@ const Operations = ({
   }
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Only stops child control events from reaching row navigation.
-    <div className="flex items-center" onClick={stopPropagation} onKeyDown={stopPropagation}>
+    <div
+      role="presentation"
+      className="flex items-center"
+      onClick={stopPropagation}
+      onKeyDown={stopPropagation}
+    >
       {isListScene && !embeddingAvailable && (
         <Switch
           aria-label={enabledLabel}
@@ -340,7 +364,7 @@ const Operations = ({
               {canShowPrimarySection && (
                 <>
                   {canShowRenameAction && (
-                    <MenuItem className={menuActionClassName} onClick={handleShowRename}>
+                    <MenuItem className={menuActionClassName} onClick={onRename}>
                       <span aria-hidden className="i-ri-edit-line size-4 text-text-tertiary" />
                       <span className="text-sm text-text-secondary">
                         {t(($) => $['list.table.rename'], { ns: 'datasetDocuments' })}
@@ -452,19 +476,7 @@ const Operations = ({
           </Menu>
         </>
       )}
-
-      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
-        <DialogContent>
-          <RenameDocumentForm
-            datasetId={datasetId}
-            documentId={id}
-            name={name ?? ''}
-            onSaved={handleRenamed}
-            onClose={() => setRenameOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
-export default React.memo(Operations)
+export default memo(Operations)

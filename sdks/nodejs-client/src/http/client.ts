@@ -9,6 +9,7 @@ import type {
   RequestMethod,
 } from '../types/common'
 import type { SdkFormData } from './form-data'
+import { Buffer } from 'node:buffer'
 import { Readable } from 'node:stream'
 import { validateParams } from '../client/validation'
 import {
@@ -68,6 +69,8 @@ export type RequestOptions<TResponseType extends HttpResponseType = 'json'> = {
   data?: HttpRequestBody
   headers?: Headers
   responseType?: TResponseType
+  /** Body fields whose API contract accepts text beyond the generic string limit. */
+  unboundedBodyStringFields?: readonly string[]
 }
 
 export type HttpClientSettings = Required<Omit<DifyClientConfig, 'apiKey'>> & {
@@ -111,16 +114,6 @@ const normalizeHeaders = (headers: globalThis.Headers): Headers => {
 const resolveRequestId = (headers: Headers): string | undefined =>
   headers['x-request-id'] ?? headers['x-requestid']
 
-const buildRequestUrl = (baseUrl: string, path: string, query?: QueryParams): string => {
-  const trimmed = baseUrl.replace(/\/+$/, '')
-  const url = new URL(`${trimmed}${path}`)
-  const queryString = buildQueryString(query)
-  if (queryString) {
-    url.search = queryString
-  }
-  return url.toString()
-}
-
 const buildQueryString = (params?: QueryParams): string => {
   if (!params) {
     return ''
@@ -139,6 +132,16 @@ const buildQueryString = (params?: QueryParams): string => {
     searchParams.append(key, String(value))
   })
   return searchParams.toString()
+}
+
+const buildRequestUrl = (baseUrl: string, path: string, query?: QueryParams): string => {
+  const trimmed = baseUrl.replace(/\/+$/, '')
+  const url = new URL(`${trimmed}${path}`)
+  const queryString = buildQueryString(query)
+  if (queryString) {
+    url.search = queryString
+  }
+  return url.toString()
 }
 
 const parseRetryAfterSeconds = (headerValue?: string): number | undefined => {
@@ -491,13 +494,13 @@ export class HttpClient {
     }
 
     if (isRecord(data) && !Array.isArray(data) && !isFormData(data) && !isPipeableStream(data)) {
-      validateParams(data)
+      validateParams(data, options.unboundedBodyStringFields)
     }
 
     const url = buildRequestUrl(this.settings.baseUrl, path, query)
 
     if (enableLogging) {
-      console.info(`dify-client-node request ${method} ${url}`)
+      console.warn(`dify-client-node request ${method} ${url}`)
     }
 
     let attempt = 0
@@ -551,7 +554,7 @@ export class HttpClient {
         }
 
         if (enableLogging) {
-          console.info(`dify-client-node response ${response.status} ${method} ${url}`)
+          console.warn(`dify-client-node response ${response.status} ${method} ${url}`)
         }
 
         return response
@@ -570,7 +573,7 @@ export class HttpClient {
         const retryAfterSeconds = mapped instanceof RateLimitError ? mapped.retryAfter : undefined
         const delay = getRetryDelayMs(attempt + 1, retryDelay, retryAfterSeconds)
         if (enableLogging) {
-          console.info(`dify-client-node retry ${attempt + 1} in ${delay}ms for ${method} ${url}`)
+          console.warn(`dify-client-node retry ${attempt + 1} in ${delay}ms for ${method} ${url}`)
         }
         attempt += 1
         await sleep(delay)

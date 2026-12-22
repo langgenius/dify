@@ -1,28 +1,26 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import * as React from 'react'
-import Icon from '@/app/components/plugins/card/base/card-icon'
-import { MARKETPLACE_API_PREFIX } from '@/config'
+import { memo } from 'react'
 import { useGetLanguage } from '@/context/i18n'
 import { renderI18nObject } from '@/i18n/metadata'
+import PluginIcon from './plugin-icon'
 
-type Props = Readonly<{
+type Props = {
   payload: PluginDetail
   isChecked?: boolean
   onCheckChange: () => void
-}>
+}
 
-const ToolItem: FC<Props> = ({ payload, isChecked, onCheckChange }) => {
+const ToolItem = ({ payload, isChecked, onCheckChange }: Props) => {
   const language = useGetLanguage()
 
   const { plugin_id, declaration } = payload
   const { label, author: org } = declaration
   return (
-    <div className="flex w-full items-center gap-1 rounded-lg py-1 pr-2 pl-3 select-none hover:bg-state-base-hover">
-      <div className="flex min-w-0 grow items-center gap-2 pr-2">
-        <Icon size="tiny" src={`${MARKETPLACE_API_PREFIX}/plugins/${plugin_id}/icon`} />
+    <div className="flex w-full items-center gap-1 rounded-lg py-1 ps-3 pe-2 select-none hover:bg-state-base-hover">
+      <div className="flex min-w-0 grow items-center gap-2 pe-2">
+        <PluginIcon id={plugin_id} plugin={payload} />
         <div className="min-w-0 truncate system-sm-medium text-text-secondary">
           {renderI18nObject(label, language)}
         </div>
@@ -37,4 +35,4 @@ const ToolItem: FC<Props> = ({ payload, isChecked, onCheckChange }) => {
     </div>
   )
 }
-export default React.memo(ToolItem)
+export default memo(ToolItem)

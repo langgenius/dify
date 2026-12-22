@@ -12,20 +12,28 @@ from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast, overload, override
-from uuid import UUID
 from zoneinfo import available_timezones
 
 from flask import Request, Response, stream_with_context
 from flask_restx import fields
-from pydantic import BaseModel, ConfigDict, TypeAdapter, WithJsonSchema, with_config
+from pydantic import BaseModel, ConfigDict, TypeAdapter, with_config
 from pydantic.functional_validators import AfterValidator
 from typing_extensions import TypedDict
 
 from configs import dify_config
 from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from extensions.ext_redis import redis_client
+from extensions.redis_names import serialize_redis_name
 from graphon.file import helpers as file_helpers
 from graphon.model_runtime.utils.encoders import jsonable_encoder
+from libs import uuid_utils
+
+# Keep the established helper imports while the implementation lives in the
+# framework-neutral UUID library used by shared domain contracts.
+UUIDStr = uuid_utils.UUIDStr
+UUIDStrOrEmpty = uuid_utils.UUIDStrOrEmpty
+normalize_uuid = uuid_utils.normalize_uuid
+uuid_value = uuid_utils.uuid_value
 
 if TYPE_CHECKING:
     from models import Account
@@ -225,7 +233,10 @@ def current_timestamp() -> int:
 
 def email(email):
     # Define a regex pattern for email addresses
-    pattern = r"^[\w\.!#$%&'*+\-/=?^_`{|}~]+@([\w-]+\.)+[\w-]{2,}$"
+    # A local part is a dot-atom: dots may separate atoms but may not lead,
+    # trail, or repeat. Folding `.` into the atom character class allowed all
+    # three malformed forms through.
+    pattern = r"^[\w!#$%&'*+\-/=?^_`{|}~]+(?:\.[\w!#$%&'*+\-/=?^_`{|}~]+)*@([\w-]+\.)+[\w-]{2,}$"
     # Reject trailing newlines as well as other unconsumed input.
     if re.fullmatch(pattern, email) is not None:
         return email
@@ -235,31 +246,6 @@ def email(email):
 
 
 EmailStr = Annotated[str, AfterValidator(email)]
-
-
-def uuid_value(value: str | UUID) -> str:
-    if isinstance(value, UUID):
-        return str(value)
-
-    if value == "":
-        return str(value)
-
-    try:
-        uuid_obj = uuid.UUID(value)
-        return str(uuid_obj)
-    except ValueError as caught_error:
-        error = f"{value} is not a valid uuid."
-        raise ValueError(error) from caught_error
-
-
-def normalize_uuid(value: str | UUID) -> str:
-    if not value:
-        return ""
-
-    try:
-        return uuid_value(value)
-    except ValueError as exc:
-        raise ValueError("must be a valid UUID") from exc
 
 
 def parse_uuid_str_or_none(value: str | None) -> str | None:
@@ -272,25 +258,6 @@ def parse_uuid_str_or_none(value: str | None) -> str | None:
     if value is None or not str(value).strip():
         return None
     return str(value)
-
-
-UUIDStrOrEmpty = Annotated[str, AfterValidator(normalize_uuid)]
-
-
-def _strict_uuid(value: str | UUID) -> str:
-    if not value:
-        raise ValueError("must be a non-empty valid UUID")
-    try:
-        return uuid_value(value)
-    except ValueError as exc:
-        raise ValueError("must be a valid UUID") from exc
-
-
-UUIDStr = Annotated[
-    str,
-    AfterValidator(_strict_uuid),
-    WithJsonSchema({"format": "uuid", "type": "string"}),
-]
 
 
 def alphanumeric(value: str):
@@ -422,6 +389,7 @@ def compact_generate_response(
             _stream_with_request_context(generate()),
             status=200,
             mimetype="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
 
@@ -561,6 +529,7 @@ class TokenManager:
 
 
 class _RateLimiterRedisClient(Protocol):
+    def eval(self, script: str, numkeys: int, *args: str | int) -> object: ...
     def register_script(self, script: str) -> Callable[..., Any]: ...
 
     def zadd(self, name: str | bytes, mapping: dict[str | bytes | int | float, float | int | str | bytes]) -> int: ...
@@ -577,6 +546,44 @@ class _RateLimiterRedisClient(Protocol):
 def _default_rate_limit_member_factory() -> str:
     current_time = int(time.time())
     return f"{current_time}:{secrets.token_urlsafe(nbytes=8)}"
+
+
+_ACQUIRE_RATE_LIMIT_LUA = """
+-- EVAL contract: exactly 1 key and 4 arguments.
+-- KEYS[1]: Physical Redis ZSET key for one rate-limit subject. Members are
+--          unique request IDs; scores are Redis Unix timestamps in seconds.
+-- ARGV[1]: Positive rolling-window duration in seconds.
+-- ARGV[2]: Positive maximum number of accepted requests within that window.
+-- ARGV[3]: Minimum seconds between accepted requests, from 0 to ARGV[1].
+-- ARGV[4]: Unique, nonempty request ID to consume a slot if allowed; an empty
+--          string only queries the delay without consuming a slot.
+-- Returns: 0 when allowed; otherwise the positive number of milliseconds to wait,
+--          rounded up and accounting for both the window limit and cooldown.
+-- Every call removes scores <= now - window, retaining (now - window, now].
+-- Only an allowed, nonempty request ID is inserted and refreshes the key TTL.
+-- Rejected requests and delay queries do not consume quota or refresh TTL.
+-- Redis TIME and atomic execution keep these decisions consistent across nodes.
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) + tonumber(clock[2]) / 1000000
+local window = tonumber(ARGV[1])
+local maximum = tonumber(ARGV[2])
+local cooldown = tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+local count = redis.call('ZCARD', KEYS[1])
+local wait = 0
+if count >= maximum then
+    local oldest = redis.call('ZRANGE', KEYS[1], count - maximum, count - maximum, 'WITHSCORES')
+    wait = math.max(wait, tonumber(oldest[2]) + window - now)
+end
+local latest = redis.call('ZREVRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+if #latest > 0 then wait = math.max(wait, tonumber(latest[2]) + cooldown - now) end
+if wait > 0 then return math.ceil(wait * 1000) end
+if ARGV[4] ~= '' then
+    redis.call('ZADD', KEYS[1], now, ARGV[4])
+    redis.call('EXPIRE', KEYS[1], math.max(window, cooldown))
+end
+return 0
+"""
 
 
 class RateLimiter:
@@ -622,6 +629,12 @@ class RateLimiter:
             raise
 
     def is_rate_limited(self, email: str) -> bool:
+        """Legacy non-consuming limit query, retained for existing admission policies.
+
+        New callers should use acquire() for atomic admission or retry_after()
+        for a delay query. Migrating existing callers requires auditing when
+        their events should consume quota.
+        """
         key = self._get_key(email)
         current_time = int(time.time())
         window_start_time = current_time - self.time_window
@@ -632,6 +645,11 @@ class RateLimiter:
         return bool(attempts and int(attempts) >= self.max_attempts)
 
     def increment_rate_limit(self, email: str):
+        """Record an event unconditionally, without enforcing admission limits.
+
+        For atomic check-and-consume admission, use acquire() instead of calling
+        is_rate_limited() and this method separately.
+        """
         key = self._get_key(email)
         member = self._member_factory()
         current_time = int(time.time())
@@ -639,11 +657,41 @@ class RateLimiter:
         self._redis_client.zadd(key, {member: current_time})
         self._redis_client.expire(key, self.time_window * 2)
 
+    def acquire(self, subject: str, *, cooldown_seconds: int = 0) -> int:
+        """Atomically consume a slot, or return seconds to wait without consuming it."""
+        return (self.acquire_ms(subject, cooldown_seconds=cooldown_seconds) + 999) // 1000
+
+    def acquire_ms(self, subject: str, *, cooldown_seconds: int = 0) -> int:
+        """Consume one slot on success (0), else return milliseconds until the next possible slot."""
+        return self._atomic_wait_ms(subject, cooldown_seconds, self._member_factory())
+
+    def retry_after(self, subject: str, *, cooldown_seconds: int = 0) -> int:
+        """Read the combined cooldown/window delay in rounded-up seconds without consuming a slot."""
+        return (self._atomic_wait_ms(subject, cooldown_seconds, "") + 999) // 1000
+
+    def _atomic_wait_ms(self, subject: str, cooldown_seconds: int, member: str) -> int:
+        if self.max_attempts <= 0 or self.time_window <= 0 or not 0 <= cooldown_seconds <= self.time_window:
+            raise ValueError("Atomic rate limits require positive limits and a cooldown within the window")
+        # eval bypasses the wrapper's key prefix; Redis time prevents replica clock skew.
+        remaining = self._redis_client.eval(
+            _ACQUIRE_RATE_LIMIT_LUA,
+            1,
+            serialize_redis_name(self._get_key(subject)),
+            self.time_window,
+            self.max_attempts,
+            cooldown_seconds,
+            member,
+        )
+        if type(remaining) is not int or remaining < 0:
+            raise ValueError("Invalid Redis rate limit response")
+        return remaining
+
     def seconds_until_available(self, email: str) -> int:
         """Seconds until the oldest in-window entry expires, freeing a slot.
 
         Defensive floor of 1 second. Caller should only invoke this after
-        is_rate_limited() returned True.
+        is_rate_limited() returned True. New callers should use retry_after(),
+        which returns 0 when no delay is required.
         """
         key = self._get_key(email)
         oldest = cast(Any, self._redis_client).zrange(key, 0, 0, withscores=True)

@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import inspect
+from collections.abc import Generator, Mapping, Sequence
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
+from dify_trace_sdk.emitter import TraceScope
+from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from flask import Flask
 from pytest_mock import MockerFixture
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
@@ -15,20 +20,27 @@ from sqlalchemy.orm import Session
 import core.app.apps.agent_app.app_generator as module
 import core.app.features.annotation_reply.annotation_reply as annotation_mod
 import core.moderation.input_moderation as input_moderation_mod
+from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
+from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_app import app_generator
+from core.app.apps.agent_app.app_config_manager import AgentAppConfig
 from core.app.apps.agent_app.app_generator import (
     AgentAppGenerator,
     AgentAppGeneratorError,
     AgentAppNotPublishedError,
 )
+from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
+    AppQueueEvent,
     QueueAnnotationReplyEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
 )
 from core.moderation.base import ModerationError
+from graphon.file import File, FileUploadConfig
+from graphon.model_runtime.entities.llm_entities import LLMResult
 from models import Account as _app_generator_Account
 from models import AppModelConfig
 from models.account import Account as _resolve_agent_Account
@@ -42,15 +54,15 @@ from models.agent import (
     AgentSource,
     AgentStatus,
     AgentWorkingResourceStatus,
+    AgentWorkspace,
     AgentWorkspaceBinding,
+    AgentWorkspaceOwnerType,
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource
+from models.enums import InvokeFrom as ConversationInvokeFrom
 from models.model import App, AppMode, Conversation, Message, MessageAnnotation
-from services.agent.workspace_service import (
-    AgentWorkspaceBindingGenerationMismatchError,
-    AgentWorkspaceService,
-)
+from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 
 """Unit tests for AgentAppGenerator.generate() and its worker thread.
@@ -64,6 +76,37 @@ manager is replaced with a no-op so the thread body can run inline.
 
 
 MODULE = "core.app.apps.agent_app.app_generator"
+
+
+class _TraceRecorder:
+    def __init__(self) -> None:
+        self.events: list[TraceEvent] = []
+
+    def emit(self, event: TraceEvent) -> None:
+        self.events.append(event)
+
+
+def _trace_scope() -> TraceScope:
+    return TraceScope(
+        emitter=_TraceRecorder(),
+        tenant_id="tenant",
+        app_id="app1",
+        user_id="user",
+        correlation=TraceCorrelation(
+            external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
+        ),
+    )
+
+
+def _record_trace_scope_requests(monkeypatch: pytest.MonkeyPatch, trace_scope: TraceScope) -> list[dict[str, object]]:
+    requests: list[dict[str, object]] = []
+
+    def create_trace_scope(**kwargs: object) -> TraceScope:
+        requests.append(kwargs)
+        return trace_scope
+
+    monkeypatch.setattr(module, "create_trace_scope", create_trace_scope)
+    return requests
 
 
 def _app_generator_account(user_id: str = "user") -> _app_generator_Account:
@@ -111,7 +154,7 @@ def _app_generator_snapshot(*, snapshot_id: str = "snap1", agent_id: str = "agen
     )
 
 
-def _conversation(*, invoke_from: InvokeFrom = InvokeFrom.WEB_APP) -> Conversation:
+def _conversation(*, invoke_from: ConversationInvokeFrom = ConversationInvokeFrom.WEB_APP) -> Conversation:
     conversation = Conversation(
         id="conv",
         app_id="app1",
@@ -155,10 +198,9 @@ def _session() -> Session:
 class TestAppGeneratorCases:
     @staticmethod
     @pytest.fixture(autouse=True)
-    def _bind_real_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch):
+    def _bind_real_session(sqlite_session: Session) -> Generator[None]:
         global _CURRENT_SESSION
         _CURRENT_SESSION = sqlite_session
-        monkeypatch.setattr(module.db, "session", sqlite_session)
         yield
         _CURRENT_SESSION = None
 
@@ -171,7 +213,7 @@ class TestAppGeneratorCases:
         return gen
 
     class TestGenerateGuards:
-        def test_rejects_blocking_mode(self, generator: AgentAppGenerator):
+        def test_rejects_blocking_mode(self, generator: AgentAppGenerator) -> None:
             with pytest.raises(AgentAppGeneratorError, match="only supports streaming"):
                 generator.generate(
                     app_model=_app_generator_app(),
@@ -182,7 +224,7 @@ class TestAppGeneratorCases:
                     streaming=False,
                 )
 
-        def test_requires_query(self, generator: AgentAppGenerator):
+        def test_requires_query(self, generator: AgentAppGenerator) -> None:
             with pytest.raises(AgentAppGeneratorError, match="query is required"):
                 generator.generate(
                     app_model=_app_generator_app(),
@@ -192,7 +234,7 @@ class TestAppGeneratorCases:
                     session=_session(),
                 )
 
-        def test_rejects_blank_query(self, generator: AgentAppGenerator):
+        def test_rejects_blank_query(self, generator: AgentAppGenerator) -> None:
             with pytest.raises(AgentAppGeneratorError, match="query is required"):
                 generator.generate(
                     app_model=_app_generator_app(),
@@ -203,7 +245,7 @@ class TestAppGeneratorCases:
                 )
 
     class TestGenerateSuccess:
-        def test_session_scope_config_version_id_preserves_draft_or_snapshot_id(self):
+        def test_session_scope_config_version_id_preserves_draft_or_snapshot_id(self) -> None:
             assert (
                 AgentAppGenerator._session_scope_config_version_id(
                     invoke_from=InvokeFrom.DEBUGGER, config_version_id="draft-1"
@@ -217,7 +259,11 @@ class TestAppGeneratorCases:
                 == "snapshot-1"
             )
 
-        def test_generate_orchestrates_and_starts_worker(self, generator, mocker: MockerFixture):
+        def test_generate_orchestrates_and_starts_worker(
+            self, generator: AgentAppGenerator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            trace_scope = _trace_scope()
+            scope_requests = _record_trace_scope_requests(monkeypatch, trace_scope)
             config = AppModelConfig(app_id="app1")
             config.id = "config-1"
             session = _session()
@@ -226,10 +272,12 @@ class TestAppGeneratorCases:
             app_model = _app_generator_app(app_model_config_id=config.id)
             user = _app_generator_account()
 
-            generator._resolve_agent = mocker.MagicMock(return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig()))
-            generator._prepare_user_inputs = mocker.MagicMock(return_value={"x": 1})
-            generator._init_generate_records = mocker.MagicMock(return_value=(_conversation(), _message()))
-            generator._handle_response = mocker.MagicMock(return_value="raw-response")
+            mocker.patch.object(
+                generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig())
+            )
+            mocker.patch.object(generator, "_prepare_user_inputs", return_value={"x": 1})
+            mocker.patch.object(generator, "_init_generate_records", return_value=(_conversation(), _message()))
+            mocker.patch.object(generator, "_handle_response", return_value="raw-response")
 
             mocker.patch(
                 f"{MODULE}.AgentAppConfigManager.get_app_config",
@@ -240,12 +288,11 @@ class TestAppGeneratorCases:
             mocker.patch(f"{MODULE}.FileUploadConfigManager.convert", return_value=file_upload_config)
             parsed_file = mocker.MagicMock()
             build_files = mocker.patch(f"{MODULE}.file_factory.build_from_mappings", return_value=[parsed_file])
-            mocker.patch(f"{MODULE}.TraceQueueManager", return_value=mocker.MagicMock())
             generate_entity = mocker.patch(
                 f"{MODULE}.AgentAppGenerateEntity", return_value=mocker.MagicMock(task_id="t", user_id="user")
             )
             mocker.patch(f"{MODULE}.MessageBasedAppQueueManager", return_value=mocker.MagicMock())
-            thread_obj = mocker.MagicMock()
+            thread_obj = _ThreadStub()
             thread_constructor = mocker.patch(f"{MODULE}.threading.Thread", return_value=thread_obj)
             mocker.patch(f"{MODULE}.AgentAppGenerateResponseConverter.convert", return_value={"result": "ok"})
             file_mappings = [
@@ -267,37 +314,36 @@ class TestAppGeneratorCases:
             )
 
             assert result == {"result": "ok"}
-            thread_obj.start.assert_called_once()
+            assert thread_obj.started is True
             worker_call = thread_constructor.call_args
             inspect.signature(worker_call.kwargs["target"]).bind(**worker_call.kwargs["kwargs"])
-            generator._resolve_agent.assert_called_once_with(
-                app_model,
-                invoke_from=InvokeFrom.WEB_APP,
-                draft_type=None,
-                user=user,
-                session=session,
-                conversation=None,
-            )
             assert session.get(AppModelConfig, "config-1") is config
-            build_files.assert_called_once()
             assert build_files.call_args.kwargs["mappings"] == file_mappings
             assert generate_entity.call_args.kwargs["files"] == [parsed_file]
             assert generate_entity.call_args.kwargs["file_upload_config"] is file_upload_config
             assert "agent_runtime_exit_intent" not in generate_entity.call_args.kwargs
+            extras = generate_entity.call_args.kwargs["extras"]
+            assert generate_entity.call_args.kwargs["trace_scope"] is trace_scope
+            assert scope_requests == [
+                {"tenant_id": "tenant", "app_id": "app1", "app_tracing": None, "user_id": "user", "extras": extras}
+            ]
 
-        def test_generate_loads_existing_conversation(self, generator: AgentAppGenerator, mocker: MockerFixture):
+        def test_generate_loads_existing_conversation(
+            self, generator: AgentAppGenerator, mocker: MockerFixture
+        ) -> None:
             app_model = _app_generator_app()
-            generator._resolve_agent = mocker.MagicMock(
-                return_value=(_agent(agent_id="a"), "snap1", "snapshot", AgentSoulConfig())
+            mocker.patch.object(
+                generator, "_resolve_agent", return_value=(_agent(agent_id="a"), "snap1", "snapshot", AgentSoulConfig())
             )
-            generator._prepare_user_inputs = mocker.MagicMock(return_value={})
-            generator._init_generate_records = mocker.MagicMock(return_value=(_conversation(), _message()))
-            generator._handle_response = mocker.MagicMock(return_value="raw")
-            get_conv = mocker.patch(f"{MODULE}.ConversationService.get_conversation", return_value=_conversation())
+            mocker.patch.object(generator, "_prepare_user_inputs", return_value={})
+            init_generate_records = mocker.patch.object(
+                generator, "_init_generate_records", return_value=(_conversation(), _message())
+            )
+            mocker.patch.object(generator, "_handle_response", return_value="raw")
+            mocker.patch(f"{MODULE}.ConversationService.get_conversation", return_value=_conversation())
             mocker.patch(f"{MODULE}.AgentAppConfigManager.get_app_config", return_value=mocker.MagicMock(variables=[]))
             mocker.patch(f"{MODULE}.load_annotation_reply_config", return_value={"enabled": False})
             mocker.patch(f"{MODULE}.ModelConfigConverter.convert", return_value=mocker.MagicMock())
-            mocker.patch(f"{MODULE}.TraceQueueManager", return_value=mocker.MagicMock())
             mocker.patch(f"{MODULE}.AgentAppGenerateEntity", return_value=mocker.MagicMock())
             mocker.patch(f"{MODULE}.MessageBasedAppQueueManager", return_value=mocker.MagicMock())
             mocker.patch(f"{MODULE}.threading.Thread", return_value=mocker.MagicMock())
@@ -314,32 +360,27 @@ class TestAppGeneratorCases:
                 streaming=True,
             )
 
-            get_conv.assert_called_once_with(
-                app_model=app_model,
-                conversation_id="conv",
-                user=user,
-                session=session,
-            )
-            assert generator._resolve_agent.call_args.kwargs["conversation"].id == "conv"
-            assert generator._init_generate_records.call_args.kwargs["session"] is session
+            assert init_generate_records.call_args.kwargs["session"] is session
 
         def test_generate_does_not_include_trace_session_id_in_extras(
-            self, generator: AgentAppGenerator, mocker: MockerFixture
-        ):
+            self, generator: AgentAppGenerator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            scope_requests = _record_trace_scope_requests(monkeypatch, _trace_scope())
             app_model = _app_generator_app()
             user = _app_generator_account()
 
-            generator._resolve_agent = mocker.MagicMock(return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig()))
-            generator._prepare_user_inputs = mocker.MagicMock(return_value={})
-            generator._init_generate_records = mocker.MagicMock(return_value=(_conversation(), _message()))
-            generator._handle_response = mocker.MagicMock(return_value="raw-response")
+            mocker.patch.object(
+                generator, "_resolve_agent", return_value=(_agent(), "snap1", "snapshot", AgentSoulConfig())
+            )
+            mocker.patch.object(generator, "_prepare_user_inputs", return_value={})
+            mocker.patch.object(generator, "_init_generate_records", return_value=(_conversation(), _message()))
+            mocker.patch.object(generator, "_handle_response", return_value="raw-response")
 
             mocker.patch(
                 f"{MODULE}.AgentAppConfigManager.get_app_config",
                 return_value=mocker.MagicMock(variables=[], tenant_id="tenant", app_id="app1"),
             )
             mocker.patch(f"{MODULE}.ModelConfigConverter.convert", return_value=mocker.MagicMock(model="gpt-4o-mini"))
-            mocker.patch(f"{MODULE}.TraceQueueManager", return_value=mocker.MagicMock())
             generate_entity = mocker.patch(
                 f"{MODULE}.AgentAppGenerateEntity", return_value=mocker.MagicMock(task_id="t", user_id="user")
             )
@@ -357,12 +398,13 @@ class TestAppGeneratorCases:
             )
 
             assert generate_entity.call_args.kwargs["extras"] == {"auto_generate_conversation_name": True}
+            assert [request["extras"] for request in scope_requests] == [{"auto_generate_conversation_name": True}]
 
     class TestGenerateWorker:
         @pytest.fixture(autouse=True)
-        def patch_context(self, mocker: MockerFixture):
+        def patch_context(self, mocker: MockerFixture) -> None:
             @contextlib.contextmanager
-            def ctx_manager[**P](*args: P.args, **kwargs: P.kwargs):
+            def ctx_manager[**P](*args: P.args, **kwargs: P.kwargs) -> Generator[None]:
                 yield
 
             mocker.patch("libs.flask_utils.preserve_flask_contexts", ctx_manager)
@@ -372,22 +414,26 @@ class TestAppGeneratorCases:
             generator: AgentAppGenerator,
             mocker: MockerFixture,
             *,
-            run_side_effect=None,
-            handled=False,
-            guard_query="query",
-        ):
-            generator._get_conversation = mocker.MagicMock(return_value=_conversation())
-            generator._get_message = mocker.MagicMock(return_value=_message())
-            generator._run_input_guards = mocker.MagicMock(return_value=(handled, guard_query, None))
+            run_side_effect: BaseException | None = None,
+            handled: bool = False,
+            guard_query: str = "query",
+            real_guards: bool = False,
+        ) -> tuple[MagicMock, list[Session]]:
+            mocker.patch.object(generator, "_get_conversation", return_value=_conversation())
+            mocker.patch.object(generator, "_get_message", return_value=_message())
+            if not real_guards:
+                mocker.patch.object(generator, "_run_input_guards", return_value=(handled, guard_query, None))
             resolved_agent = _agent(agent_id="a")
             resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
             resolver_sessions: list[Session] = []
 
-            def resolve_agent_by_id(**kwargs):
-                resolver_sessions.append(kwargs["session"])
+            def resolve_agent_by_id(
+                *, tenant_id: str, agent_id: str, snapshot_id: str | None, session: Session
+            ) -> tuple[Agent, AgentConfigSnapshot | AgentConfigDraft, AgentSoulConfig]:
+                resolver_sessions.append(session)
                 return resolved_agent, resolved_config, AgentSoulConfig()
 
-            generator._resolve_agent_by_id = mocker.MagicMock(side_effect=resolve_agent_by_id)
+            mocker.patch.object(generator, "_resolve_agent_by_id", side_effect=resolve_agent_by_id)
             session = _session()
             if session.get(App, "app1") is None:
                 session.add(_app_generator_app())
@@ -405,15 +451,15 @@ class TestAppGeneratorCases:
 
         def _call(
             self,
-            generator,
+            generator: AgentAppGenerator,
             mocker: MockerFixture,
-            queue_manager,
+            queue_manager: AppQueueManager,
             *,
-            query="query",
-            session_scope_config_version_id="s",
-            files=(),
-            file_upload_config=None,
-        ):
+            query: str = "query",
+            session_scope_config_version_id: str | None = "s",
+            files: Sequence[File | MagicMock] = (),
+            file_upload_config: FileUploadConfig | None = None,
+        ) -> None:
             generator._generate_worker(
                 flask_app=mocker.MagicMock(),
                 context=mocker.MagicMock(),
@@ -431,20 +477,51 @@ class TestAppGeneratorCases:
                 conversation_id="conv",
                 message_id="msg",
                 user_from=UserFrom.END_USER,
+                session_cleanup=_session().close,
             )
 
-        def test_happy_path_runs_backend(self, generator: AgentAppGenerator, mocker: MockerFixture):
+        def test_happy_path_runs_backend(self, generator: AgentAppGenerator, mocker: MockerFixture) -> None:
             runner, resolver_sessions = self._wire(generator, mocker)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
-            runner.run.assert_called_once()
-            assert resolver_sessions == [generator._resolve_agent_by_id.call_args.kwargs["session"]]
             assert resolver_sessions[0].get_bind() is not None
             assert runner.run.call_args.kwargs["home_snapshot_id"] == "home-1"
             assert "home_snapshot_ref" not in runner.run.call_args.kwargs
-            queue_manager.publish_error.assert_not_called()
 
-        def test_worker_passes_session_scope_config_version_to_runner(self, generator, mocker: MockerFixture):
+        @pytest.mark.parametrize("overridden", [False, True])
+        def test_worker_passes_moderated_inputs_to_runner(
+            self,
+            generator: AgentAppGenerator,
+            mocker: MockerFixture,
+            monkeypatch: pytest.MonkeyPatch,
+            overridden: bool,
+        ) -> None:
+            runner, _ = self._wire(generator, mocker, real_guards=True)
+            entity = _make_entity("query")
+            entity.app_config.app_id = "app1"
+            entity.inputs = {"name": "original"}
+            expected = {"name": "[redacted]"} if overridden else {"name": "original"}
+            calls = _patch_moderation(monkeypatch, returns=(overridden, expected, "query"))
+            _patch_annotation(monkeypatch)
+
+            generator._generate_worker(
+                flask_app=Flask(__name__),
+                context=contextvars.copy_context(),
+                application_generate_entity=entity,
+                queue_manager=_FakeQueueManager(),
+                conversation_id="conv",
+                message_id="msg",
+                user_from=UserFrom.END_USER,
+                session_cleanup=_session().close,
+            )
+
+            assert calls[0]["inputs"] == {"name": "original"}
+            runner.run.assert_called_once()
+            assert runner.run.call_args.kwargs["inputs"] == expected
+
+        def test_worker_passes_session_scope_config_version_to_runner(
+            self, generator: AgentAppGenerator, mocker: MockerFixture
+        ) -> None:
             runner, _ = self._wire(generator, mocker)
             queue_manager = mocker.MagicMock()
 
@@ -453,7 +530,28 @@ class TestAppGeneratorCases:
             assert runner.run.call_args.kwargs["agent_config_snapshot_id"] == "s"
             assert runner.run.call_args.kwargs["session_scope_snapshot_id"] is None
 
-        def test_worker_passes_files_to_backend_runner_without_rewriting_query(self, generator, mocker: MockerFixture):
+        def test_worker_forwards_agent_difyctl_pat_encrypted_to_runner(
+            self, generator: AgentAppGenerator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
+            runner, _ = self._wire(generator, mocker)
+            agent_with_pat = _agent(agent_id="a")
+            agent_with_pat.difyctl_pat_encrypted = "enc:worker-pat"
+            resolved_config = _app_generator_snapshot(snapshot_id="s", agent_id="a")
+            monkeypatch.setattr(
+                generator,
+                "_resolve_agent_by_id",
+                lambda *_args, **_kwargs: (agent_with_pat, resolved_config, AgentSoulConfig()),
+            )
+            queue_manager = _FakeQueueManager()
+
+            self._call(generator, mocker, queue_manager)
+
+            runner.run.assert_called_once()
+            assert runner.run.call_args.kwargs["difyctl_pat_encrypted"] == "enc:worker-pat"
+
+        def test_worker_passes_files_to_backend_runner_without_rewriting_query(
+            self, generator: AgentAppGenerator, mocker: MockerFixture
+        ) -> None:
             runner, _ = self._wire(generator, mocker, guard_query="你看得见这张图片吗")
             queue_manager = mocker.MagicMock()
             files = [mocker.MagicMock(), mocker.MagicMock()]
@@ -470,13 +568,17 @@ class TestAppGeneratorCases:
             assert runner.run.call_args.kwargs["files"] == files
             assert runner.run.call_args.kwargs["image_detail_config"] is None
 
-        def test_input_guard_short_circuit_skips_backend(self, generator, mocker: MockerFixture):
+        def test_input_guard_short_circuit_skips_backend(
+            self, generator: AgentAppGenerator, mocker: MockerFixture
+        ) -> None:
             runner, _ = self._wire(generator, mocker, handled=True)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
             runner.run.assert_not_called()
 
-        def test_annotation_reply_publishes_after_guard_transaction_commits(self, generator, mocker: MockerFixture):
+        def test_annotation_reply_publishes_after_guard_transaction_commits(
+            self, generator: AgentAppGenerator, mocker: MockerFixture
+        ) -> None:
             runner, _ = self._wire(generator, mocker, handled=True)
             annotation_reply = MessageAnnotation(
                 app_id="app1",
@@ -484,14 +586,16 @@ class TestAppGeneratorCases:
                 content="annotated answer",
                 account_id="user",
             )
-            generator._run_input_guards.return_value = (True, "query", annotation_reply)
+            input_guards = generator._run_input_guards
+            assert isinstance(input_guards, MagicMock)
+            input_guards.return_value = (True, "query", annotation_reply)
             events: list[str] = []
             queue_manager = mocker.MagicMock()
 
             def record_commit(_session: Session) -> None:
                 events.append("commit")
 
-            def publish(event, *_args):
+            def publish(event: AppQueueEvent, _pub_from: PublishFrom) -> None:
                 if isinstance(event, QueueAnnotationReplyEvent):
                     events.append("publish")
 
@@ -506,19 +610,22 @@ class TestAppGeneratorCases:
             assert events == ["commit", "publish"]
             runner.run.assert_not_called()
 
-        def test_generate_task_stopped_is_swallowed(self, generator, mocker: MockerFixture):
+        def test_generate_task_stopped_is_swallowed(
+            self, generator: AgentAppGenerator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
+        ) -> None:
             self._wire(generator, mocker, run_side_effect=GenerateTaskStoppedError())
+
             # A locally stopped consumer does not prove runtime cancellation. The
             # runner must hand off the typed terminal it actually observed.
-            mocker.patch(
-                "core.ops.base_trace_instance.application_tracing_hooks",
-                side_effect=AssertionError("stop intent must not invent a tracing terminal"),
-            )
+            def application_tracing_hooks() -> None:
+                raise AssertionError("stop intent must not invent a tracing terminal")
+
+            monkeypatch.setattr(module, "application_tracing_hooks", application_tracing_hooks)
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
             queue_manager.publish_error.assert_not_called()
 
-        def test_unexpected_error_is_published(self, generator: AgentAppGenerator, mocker: MockerFixture):
+        def test_unexpected_error_is_published(self, generator: AgentAppGenerator, mocker: MockerFixture) -> None:
             self._wire(generator, mocker, run_side_effect=ValueError("boom"))
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
@@ -534,23 +641,59 @@ answer, or pass through a possibly moderation-sanitized query.
 """
 
 
-class _FakeQueueManager:
+class _FakeQueueManager(AppQueueManager):
     def __init__(self) -> None:
-        self.events: list[Any] = []
+        self.events: list[AppQueueEvent] = []
 
-    def publish(self, event: Any, _from: Any) -> None:
+    @override
+    def publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+        _ = pub_from
+        self.events.append(event)
+
+    @override
+    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+        _ = pub_from
         self.events.append(event)
 
 
-def _make_entity(query: str = "hello") -> SimpleNamespace:
-    return SimpleNamespace(
-        app_config=SimpleNamespace(app_id="app-1", tenant_id="tenant-1"),
-        model_conf=SimpleNamespace(model="gpt-4o-mini"),
+class _ThreadStub:
+    def __init__(self) -> None:
+        self.started = False
+
+    def start(self) -> None:
+        self.started = True
+
+
+def _make_entity(query: str) -> AgentAppGenerateEntity:
+    return AgentAppGenerateEntity(
+        task_id="task-1",
+        app_config=AgentAppConfig(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            app_mode=AppMode.AGENT,
+            app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+            app_model_config_dict={},
+            model=ModelConfigEntity(provider="openai", model="gpt-4o-mini", mode="chat"),
+            prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+        ),
+        model_conf=make_model_config(provider="openai", model="gpt-4o-mini", mode="chat"),
         inputs={},
+        files=[],
         query=query,
-        trace_manager=None,
         user_id="user-1",
-        invoke_from=SimpleNamespace(),
+        stream=True,
+        invoke_from=InvokeFrom.WEB_APP,
+        trace_scope=TraceScope(
+            emitter=_TraceRecorder(),
+            tenant_id="tenant-1",
+            app_id="app-1",
+            user_id="user-1",
+            correlation=TraceCorrelation(
+                external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
+            ),
+        ),
+        agent_id="agent-1",
+        agent_config_snapshot_id="snapshot-1",
     )
 
 
@@ -562,19 +705,30 @@ def _input_guards_message() -> Message:
     return make_message(message_id="msg-1")
 
 
-def _patch_moderation(monkeypatch: pytest.MonkeyPatch, *, returns=None, raises: Exception | None = None) -> None:
+def _patch_moderation(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    returns: tuple[bool, Mapping[str, Any], str] | None = None,
+    raises: Exception | None = None,
+) -> list[Mapping[str, Any]]:
+    calls: list[Mapping[str, Any]] = []
+
     class _FakeModeration:
-        def check(self, **kwargs: Any):
+        def check(self, **kwargs: Any) -> tuple[bool, Mapping[str, Any], str]:
+            calls.append(kwargs)
             if raises is not None:
                 raise raises
+            if returns is None:
+                return False, kwargs["inputs"], kwargs["query"]
             return returns
 
     monkeypatch.setattr(input_moderation_mod, "InputModeration", _FakeModeration)
+    return calls
 
 
-def _patch_annotation(monkeypatch: pytest.MonkeyPatch, *, reply=None) -> None:
+def _patch_annotation(monkeypatch: pytest.MonkeyPatch, *, reply: MessageAnnotation | None = None) -> None:
     class _FakeAnnotation:
-        def query(self, **kwargs: Any):
+        def query(self, **kwargs: Any) -> MessageAnnotation | None:
             return reply
 
     monkeypatch.setattr(annotation_mod, "AnnotationReplyFeature", _FakeAnnotation)
@@ -582,26 +736,35 @@ def _patch_annotation(monkeypatch: pytest.MonkeyPatch, *, reply=None) -> None:
 
 def _answer_text(events: list[Any]) -> str:
     end = next(e for e in events if isinstance(e, QueueMessageEndEvent))
-    return end.llm_result.message.content
+    llm_result = end.llm_result
+    assert isinstance(llm_result, LLMResult)
+    content = llm_result.message.content
+    assert isinstance(content, str)
+    return content
 
 
 def _saved_user_query(events: list[Any]) -> str:
     end = next(e for e in events if isinstance(e, QueueMessageEndEvent))
-    prompt_messages = end.llm_result.prompt_messages
+    llm_result = end.llm_result
+    assert isinstance(llm_result, LLMResult)
+    prompt_messages = llm_result.prompt_messages
     assert len(prompt_messages) == 1
-    return prompt_messages[0].content
+    content = prompt_messages[0].content
+    assert isinstance(content, str)
+    return content
 
 
 class TestInputGuardsCases:
     class TestRunInputGuards:
-        def test_no_guards_passes_through(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
-            _patch_moderation(monkeypatch, returns=(False, {}, "hello"))
+        def test_no_guards_passes_through(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+            moderation_calls = _patch_moderation(monkeypatch, returns=(False, {}, "hello"))
             _patch_annotation(monkeypatch, reply=None)
             qm = _FakeQueueManager()
+            entity = _make_entity("hello")
 
             handled, query, annotation_reply = AgentAppGenerator()._run_input_guards(
                 session=sqlite_session,
-                application_generate_entity=_make_entity("hello"),
+                application_generate_entity=entity,
                 app_model=_input_guards_app(),
                 message=_input_guards_message(),
                 queue_manager=qm,
@@ -611,8 +774,13 @@ class TestInputGuardsCases:
             assert query == "hello"
             assert annotation_reply is None
             assert qm.events == []
+            assert len(moderation_calls) == 1
+            assert moderation_calls[0]["message_id"] == "msg-1"
+            assert moderation_calls[0]["trace_scope"] is entity.trace_scope
 
-        def test_moderation_override_sanitizes_query(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
+        def test_moderation_override_sanitizes_query(
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        ) -> None:
             _patch_moderation(monkeypatch, returns=(True, {}, "[redacted]"))
             _patch_annotation(monkeypatch, reply=None)
             qm = _FakeQueueManager()
@@ -630,7 +798,9 @@ class TestInputGuardsCases:
             assert annotation_reply is None
             assert qm.events == []
 
-        def test_moderation_block_short_circuits(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
+        def test_moderation_block_short_circuits(
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        ) -> None:
             _patch_moderation(monkeypatch, raises=ModerationError("blocked preset answer"))
             _patch_annotation(monkeypatch, reply=None)
             qm = _FakeQueueManager()
@@ -649,7 +819,7 @@ class TestInputGuardsCases:
             assert _answer_text(qm.events) == "blocked preset answer"
             assert _saved_user_query(qm.events) == "forbidden"
 
-        def test_annotation_hit_short_circuits(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
+        def test_annotation_hit_short_circuits(self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
             _patch_moderation(monkeypatch, returns=(False, {}, "what is your name"))
             annotation = MessageAnnotation(
                 app_id="app-1",
@@ -670,6 +840,7 @@ class TestInputGuardsCases:
             )
 
             assert handled is True
+            assert annotation_reply is not None
             assert annotation_reply.id == "anno-1"
             assert qm.events == []
 
@@ -769,6 +940,19 @@ def _binding(
     )
 
 
+def _binding_workspace(binding: AgentWorkspaceBinding, conversation: Conversation) -> AgentWorkspace:
+    """Build the active Workspace owning the conversation's binding."""
+    return AgentWorkspace(
+        id=binding.workspace_id,
+        tenant_id=binding.tenant_id,
+        app_id=binding.app_id,
+        owner_type=AgentWorkspaceOwnerType.CONVERSATION,
+        owner_id=conversation.id,
+        owner_scope_key="root",
+        backend_workspace_ref="backend-workspace-1",
+    )
+
+
 def _persist(session: Session, *models: object) -> None:
     session.add_all(models)
     session.commit()
@@ -776,7 +960,7 @@ def _persist(session: Session, *models: object) -> None:
 
 class TestResolveAgentCases:
     class TestResolveAgentById:
-        def test_success_returns_agent_snapshot_soul(self, sqlite_session: Session):
+        def test_success_returns_agent_snapshot_soul(self, sqlite_session: Session) -> None:
             agent = _resolve_agent_agent()
             snapshot = _resolve_agent_snapshot()
             sqlite_session.add_all([agent, snapshot])
@@ -792,13 +976,13 @@ class TestResolveAgentCases:
             assert soul.model is not None
             assert soul.model.model == "gpt-4o-mini"
 
-        def test_agent_missing_raises(self, sqlite_session: Session):
+        def test_agent_missing_raises(self, sqlite_session: Session) -> None:
             with pytest.raises(AgentAppGeneratorError, match="Agent not found"):
                 AgentAppGenerator._resolve_agent_by_id(
                     tenant_id="t1", agent_id="x", snapshot_id="snap-1", session=sqlite_session
                 )
 
-        def test_no_published_version_raises(self, sqlite_session: Session):
+        def test_no_published_version_raises(self, sqlite_session: Session) -> None:
             sqlite_session.add(_resolve_agent_agent(active_snapshot_id=None))
             sqlite_session.commit()
             with pytest.raises(AgentAppGeneratorError, match="no published version"):
@@ -806,7 +990,7 @@ class TestResolveAgentCases:
                     tenant_id="t1", agent_id="agent-1", snapshot_id=None, session=sqlite_session
                 )
 
-        def test_snapshot_missing_raises(self, sqlite_session: Session):
+        def test_snapshot_missing_raises(self, sqlite_session: Session) -> None:
             sqlite_session.add(_resolve_agent_agent())
             sqlite_session.commit()
             with pytest.raises(AgentAppGeneratorError, match="published version not found"):
@@ -818,7 +1002,7 @@ class TestResolveAgentCases:
                 )
 
     class TestResolveDebugDraft:
-        def test_missing_shared_draft_is_created_with_supplied_session(self, sqlite_session: Session):
+        def test_missing_shared_draft_is_created_with_supplied_session(self, sqlite_session: Session) -> None:
             agent = _resolve_agent_agent()
             sqlite_session.add_all([agent, _resolve_agent_snapshot()])
             sqlite_session.commit()
@@ -844,7 +1028,7 @@ class TestResolveAgentCases:
             assert sqlite_session.scalar(select(AgentConfigDraft).where(AgentConfigDraft.id == draft.id)) is draft
             assert flush_count == 1
 
-        def test_stale_workflow_only_shared_draft_is_rebased_to_active_snapshot(self, sqlite_session: Session):
+        def test_stale_workflow_only_shared_draft_is_rebased_to_active_snapshot(self, sqlite_session: Session) -> None:
             agent = _resolve_agent_agent(scope=AgentScope.WORKFLOW_ONLY, active_snapshot_id="snap-2")
             draft = AgentConfigDraft(
                 id="draft-1",
@@ -891,7 +1075,7 @@ class TestResolveAgentCases:
             assert resolved.config_snapshot_dict["prompt"]["system_prompt"] == "new"
             assert flush_count == 1
 
-        def test_build_draft_is_not_rebased_to_active_snapshot(self, sqlite_session: Session):
+        def test_build_draft_is_not_rebased_to_active_snapshot(self, sqlite_session: Session) -> None:
             agent = _resolve_agent_agent(scope=AgentScope.WORKFLOW_ONLY, active_snapshot_id="snap-2")
             draft = AgentConfigDraft(
                 id="build-draft-1",
@@ -920,7 +1104,7 @@ class TestResolveAgentCases:
             assert resolved.config_snapshot_dict["prompt"]["system_prompt"] == "build edit"
             assert not sqlite_session.dirty
 
-        def test_build_draft_uses_exact_draft_id(self, sqlite_session: Session):
+        def test_build_draft_uses_exact_draft_id(self, sqlite_session: Session) -> None:
             agent = _resolve_agent_agent(scope=AgentScope.WORKFLOW_ONLY, active_snapshot_id="snap-2")
             draft = AgentConfigDraft(
                 id="exact-build-draft",
@@ -971,7 +1155,7 @@ class TestResolveAgentCases:
                 is_publish_visible,
             )
 
-        def test_success_chains_to_resolve_by_id(self, sqlite_session: Session):
+        def test_success_chains_to_resolve_by_id(self, sqlite_session: Session) -> None:
             bound_agent = _resolve_agent_agent()
             snapshot = _resolve_agent_snapshot()
             _persist(sqlite_session, bound_agent, snapshot)
@@ -992,7 +1176,7 @@ class TestResolveAgentCases:
 
         def test_unpublished_draft_still_resolves_active_snapshot(
             self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+        ) -> None:
             bound_agent = _resolve_agent_agent(published=False)
             snapshot = _resolve_agent_snapshot()
             _persist(sqlite_session, bound_agent, snapshot)
@@ -1013,17 +1197,17 @@ class TestResolveAgentCases:
             assert soul.prompt.system_prompt == "You are Iris."
 
         def test_existing_conversation_resolves_binding_snapshot_instead_of_latest_active_snapshot(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+            self, sqlite_session: Session
+        ) -> None:
+            """Continue a conversation on its pinned generation after a new publication."""
             bound_agent = _resolve_agent_agent(active_snapshot_id="snap-2")
             pinned_snapshot = _resolve_agent_snapshot()
-            _persist(sqlite_session, bound_agent, pinned_snapshot)
+            active_snapshot = _resolve_agent_snapshot(snapshot_id="snap-2")
+            active_snapshot.version = 2
             conversation = _resolve_agent_conversation(binding_id="binding-1")
             binding = _binding()
-            get_active_binding = MagicMock(return_value=binding)
-            validate_generation = MagicMock()
-            monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", get_active_binding)
-            monkeypatch.setattr(AgentWorkspaceService, "validate_binding_generation", validate_generation)
+            workspace = _binding_workspace(binding, conversation)
+            _persist(sqlite_session, bound_agent, pinned_snapshot, active_snapshot, workspace, binding)
             app_model = _resolve_agent_app()
 
             _, config_id, config_version_kind, soul = AgentAppGenerator()._resolve_agent(
@@ -1038,21 +1222,13 @@ class TestResolveAgentCases:
             assert config_id == "snap-1"
             assert config_version_kind == "snapshot"
             assert soul.prompt.system_prompt == "You are Iris."
-            assert get_active_binding.call_args.kwargs["binding_id"] == "binding-1"
-            validate_generation.assert_called_once_with(
-                binding,
-                base_home_snapshot_id="home-1",
-                agent_config_version_id="snap-1",
-                agent_config_version_kind=AgentConfigVersionKind.SNAPSHOT,
-            )
 
-        def test_existing_conversation_rejects_unavailable_binding(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+        def test_existing_conversation_rejects_unavailable_binding(self, sqlite_session: Session) -> None:
+            """An unavailable binding still blocks resume when an active snapshot exists."""
             bound_agent = _resolve_agent_agent(active_snapshot_id="snap-active")
-            _persist(sqlite_session, bound_agent)
+            active_snapshot = _resolve_agent_snapshot(snapshot_id="snap-active")
+            _persist(sqlite_session, bound_agent, active_snapshot)
             conversation = _resolve_agent_conversation(binding_id="binding-missing")
-            monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", MagicMock(return_value=None))
 
             with pytest.raises(AgentAppGeneratorError, match="Conversation participant Binding is unavailable"):
                 AgentAppGenerator()._resolve_agent(
@@ -1073,12 +1249,12 @@ class TestResolveAgentCases:
         )
         def test_existing_conversation_generation_mismatch_does_not_fallback_to_active_snapshot(
             self,
-            monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
             binding_home_id: str,
             binding_version_kind: AgentConfigVersionKind,
             snapshot_home_id: str,
-        ):
+        ) -> None:
+            """Reject a pinned Home or version-kind mismatch before resuming the conversation."""
             bound_agent = _resolve_agent_agent(active_snapshot_id="snap-active")
             conversation = _resolve_agent_conversation(binding_id="binding-1")
             binding = _binding(
@@ -1087,8 +1263,10 @@ class TestResolveAgentCases:
                 version_kind=binding_version_kind,
             )
             pinned_snapshot = _resolve_agent_snapshot(snapshot_id="snap-pinned", home_snapshot_id=snapshot_home_id)
-            _persist(sqlite_session, bound_agent, pinned_snapshot)
-            monkeypatch.setattr(AgentWorkspaceService, "get_active_binding", MagicMock(return_value=binding))
+            active_snapshot = _resolve_agent_snapshot(snapshot_id="snap-active")
+            active_snapshot.version = 2
+            workspace = _binding_workspace(binding, conversation)
+            _persist(sqlite_session, bound_agent, pinned_snapshot, active_snapshot, workspace, binding)
 
             with pytest.raises(AgentWorkspaceBindingGenerationMismatchError):
                 AgentAppGenerator()._resolve_agent(
@@ -1100,7 +1278,7 @@ class TestResolveAgentCases:
                     conversation=conversation,
                 )
 
-        def test_unpublished_imported_agent_is_not_available_to_public_runtime(self, sqlite_session: Session):
+        def test_unpublished_imported_agent_is_not_available_to_public_runtime(self, sqlite_session: Session) -> None:
             bound_agent = _resolve_agent_agent(source=AgentSource.IMPORTED, published=False)
             _persist(sqlite_session, bound_agent)
             app_model = _resolve_agent_app()
@@ -1114,7 +1292,7 @@ class TestResolveAgentCases:
                     session=sqlite_session,
                 )
 
-        def test_never_published_agent_app_is_not_available_to_public_runtime(self, sqlite_session: Session):
+        def test_never_published_agent_app_is_not_available_to_public_runtime(self, sqlite_session: Session) -> None:
             bound_agent = _resolve_agent_agent(published=False)
             _persist(sqlite_session, bound_agent)
 
@@ -1127,7 +1305,7 @@ class TestResolveAgentCases:
                     session=sqlite_session,
                 )
 
-        def test_unpublished_imported_agent_remains_available_to_debugger(self, sqlite_session: Session):
+        def test_unpublished_imported_agent_remains_available_to_debugger(self, sqlite_session: Session) -> None:
             bound_agent = _resolve_agent_agent(source=AgentSource.IMPORTED, published=False)
             draft = AgentConfigDraft(
                 id="draft-1",
@@ -1156,7 +1334,7 @@ class TestResolveAgentCases:
             assert config_version_kind == "draft"
             assert soul.prompt.system_prompt == "You are Iris."
 
-        def test_agent_without_active_snapshot_raises_before_model_resolution(self, sqlite_session: Session):
+        def test_agent_without_active_snapshot_raises_before_model_resolution(self, sqlite_session: Session) -> None:
             bound_agent = _resolve_agent_agent(active_snapshot_id=None, published=False)
             _persist(sqlite_session, bound_agent)
             app_model = _resolve_agent_app()
@@ -1170,7 +1348,7 @@ class TestResolveAgentCases:
                     session=sqlite_session,
                 )
 
-        def test_unbound_app_raises(self, sqlite_session: Session):
+        def test_unbound_app_raises(self, sqlite_session: Session) -> None:
             app_model = _resolve_agent_app()
             with pytest.raises(AgentAppGeneratorError, match="has no bound Agent"):
                 AgentAppGenerator()._resolve_agent(

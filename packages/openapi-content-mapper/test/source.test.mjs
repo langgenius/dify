@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/no-import-node-test, antfu/no-import-dist -- Exercise command sources through the real compiler and adapters. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +10,6 @@ import loader from '../dist/tooling/loader.js'
 import { inspectSource, resolveDocument } from '../dist/tooling/source.js'
 import { openapi } from '../dist/tooling/vite.js'
 import { rpcProcess } from './rpc.mjs'
-/* oxlint-enable vitest/no-import-node-test, antfu/no-import-dist */
 
 const root = resolve(import.meta.dirname, '..')
 const compiler = join(root, 'node_modules/typescript/bin/tsc')
@@ -231,7 +229,11 @@ for (const external of [false, true]) {
       root: frontend,
       logLevel: 'silent',
       plugins: [openapi()],
-      server: { port: 0, fs: { allow: [directory] } },
+      server: {
+        port: 0,
+        fs: { allow: [directory] },
+        watch: { useFsEvents: false, usePolling: false },
+      },
     })
     t.after(() => server.close())
     // New files created during the initial scan are ignored by Chokidar.

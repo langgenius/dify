@@ -15,6 +15,7 @@ from typing import cast, override
 import pytest
 import sqlalchemy as sa
 from click.testing import CliRunner
+from flask import Flask
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
@@ -24,6 +25,7 @@ from commands import data_migration
 from commands.data_migration import (
     CONFLICT_STRATEGY_CHOICES,
     ID_STRATEGY_CHOICES,
+    WizardToolMap,
     _confirm_wizard_summary,
     _print_auto_tools,
     _print_final_tool_selection,
@@ -31,20 +33,23 @@ from commands.data_migration import (
     _prompt_additional_tools,
     _prompt_output_file,
     _prompt_tool_category,
-    _resolve_mcp_tool_names,
+    _resolve_auto_tool_names,
     export_migration_data,
     export_migration_data_template,
     import_migration_data,
     migration_data_wizard,
     parse_index_selection,
 )
+from core.tools.entities.tool_entities import ApiProviderSchemaType
+from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
 from models import Dataset, DatasetPermission, DatasetPermissionEnum, TenantAccountJoin, TenantAccountRole
 from models.account import Tenant
 from models.base import TypeBase
 from models.enums import CredentialSourceType
+from models.model import AppMode
 from models.provider import LoadBalancingModelConfig, ProviderModel
-from models.tools import MCPToolProvider
+from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
 from services import legacy_model_type_migration as migration_module
 from services.data_migration.entities import (
     ConflictStrategy,
@@ -54,6 +59,7 @@ from services.data_migration.entities import (
     MigrationPackage,
     ReportContext,
 )
+from services.data_migration.import_service import ImportRequest
 from services.enterprise.rbac_service import ReplaceMemberBindings, ReplaceUserAccessPolicies
 from tests.helpers.legacy_model_type_migration import (
     ALL_TABLE_NAMES,
@@ -66,6 +72,8 @@ from tests.helpers.legacy_model_type_migration import (
     seed_legacy_model_type_dirty_data,
     snapshot_legacy_model_type_state,
 )
+from tests.helpers.unit.model_factories import make_app, make_workflow
+from tests.helpers.workflow_test_credentials import tool_node
 
 """CLI migration tests using real command-owned SQLite sessions.
 
@@ -76,7 +84,7 @@ CLI parsing and session lifecycle without fabricating the SQLAlchemy boundary.
 
 class TestDataMigrationCommandsCases:
     @staticmethod
-    def test_export_command_requires_input_and_output():
+    def test_export_command_requires_input_and_output() -> None:
         result = CliRunner().invoke(export_migration_data, [])
 
         assert result.exit_code != 0
@@ -85,7 +93,7 @@ class TestDataMigrationCommandsCases:
         assert "--output" in result.output
 
     @staticmethod
-    def test_import_command_requires_input_and_target_tenant_or_package_metadata():
+    def test_import_command_requires_input_and_target_tenant_or_package_metadata() -> None:
         result = CliRunner().invoke(import_migration_data, [])
 
         assert result.exit_code != 0
@@ -93,11 +101,11 @@ class TestDataMigrationCommandsCases:
         assert "--input" in result.output
 
     @staticmethod
-    def test_import_command_does_not_expose_unimplemented_map_id_strategy():
+    def test_import_command_does_not_expose_unimplemented_map_id_strategy() -> None:
         assert ID_STRATEGY_CHOICES == ["preserve-id", "generate-new-id"]
 
     @staticmethod
-    def test_export_template_command_prints_scripted_json_template():
+    def test_export_template_command_prints_scripted_json_template() -> None:
         result = CliRunner().invoke(export_migration_data_template, [])
 
         assert result.exit_code == 0
@@ -117,7 +125,7 @@ class TestDataMigrationCommandsCases:
         }
 
     @staticmethod
-    def test_export_template_command_writes_output_file(tmp_path: Path):
+    def test_export_template_command_writes_output_file(tmp_path: Path) -> None:
         output_file = tmp_path / "export-template.json"
 
         result = CliRunner().invoke(export_migration_data_template, ["--output", str(output_file)])
@@ -127,7 +135,7 @@ class TestDataMigrationCommandsCases:
         assert json.loads(output_file.read_text())["apps"]["all"] is True
 
     @staticmethod
-    def test_export_template_command_requires_overwrite_for_existing_output(tmp_path: Path):
+    def test_export_template_command_requires_overwrite_for_existing_output(tmp_path: Path) -> None:
         output_file = tmp_path / "export-template.json"
         output_file.write_text("{}")
 
@@ -137,7 +145,9 @@ class TestDataMigrationCommandsCases:
         assert "already exists" in result.output
 
     @staticmethod
-    def test_export_command_uses_cli_owned_session(monkeypatch, tmp_path: Path, sqlite_engine: Engine):
+    def test_export_command_uses_cli_owned_session(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sqlite_engine: Engine
+    ) -> None:
         captured: dict[str, object] = {}
         input_file = tmp_path / "export-config.json"
         output_file = tmp_path / "migration-package.json"
@@ -145,13 +155,13 @@ class TestDataMigrationCommandsCases:
         package = MigrationPackage.from_mapping({"metadata": {"version": "1", "source_scope": "single"}})
 
         class FakeMigrationExportService:
-            def export(self, selection, *, session):
+            def export(self, selection: object, *, session: Session) -> ExportResult:
                 captured["session"] = session
                 captured["selection"] = selection
                 return ExportResult(package=package, report_items=[], report_context=ReportContext())
 
         class FakeMigrationPackageService:
-            def save_package(self, package_to_save, path, *, overwrite):
+            def save_package(self, package_to_save: MigrationPackage, path: str, *, overwrite: bool) -> None:
                 captured["package"] = package_to_save
                 captured["path"] = path
                 captured["overwrite"] = overwrite
@@ -174,7 +184,9 @@ class TestDataMigrationCommandsCases:
         assert captured["overwrite"] is False
 
     @staticmethod
-    def test_import_command_uses_cli_owned_session(monkeypatch, tmp_path: Path, sqlite_engine: Engine):
+    def test_import_command_uses_cli_owned_session(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sqlite_engine: Engine
+    ) -> None:
         captured: dict[str, object] = {}
         input_file = tmp_path / "migration-package.json"
         input_file.write_text("{}")
@@ -190,13 +202,13 @@ class TestDataMigrationCommandsCases:
         )
 
         class FakeMigrationImportService:
-            def import_package(self, request, *, session):
+            def import_package(self, request: ImportRequest, *, session: Session) -> ImportResult:
                 captured["session"] = session
                 captured["request"] = request
                 return ImportResult(report_items=[], report_context=ReportContext(target_tenant="target"))
 
         class FakeMigrationPackageService:
-            def load_package(self, path):
+            def load_package(self, path: str) -> MigrationPackage:
                 captured["path"] = path
                 return package
 
@@ -215,6 +227,7 @@ class TestDataMigrationCommandsCases:
         assert captured_session.in_transaction() is False
         assert captured["path"] == str(input_file)
         request = captured["request"]
+        assert isinstance(request, ImportRequest)
         assert request.package is package
         assert request.options_override == ImportOptions(conflict_strategy=ConflictStrategy.SKIP)
 
@@ -385,31 +398,106 @@ class TestDataMigrationWizardCases:
         assert "- none" in output_lines
 
     @staticmethod
-    @pytest.mark.parametrize("sqlite_session", [(MCPToolProvider,)], indirect=True)
-    def test_resolve_mcp_tool_names_does_not_compare_non_uuid_identifier_to_uuid_id(
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
+    @pytest.fixture
+    def wizard_api_provider() -> ApiToolProvider:
+        """Build an unsaved API provider for a single source tenant."""
+        return ApiToolProvider(
+            name="weather",
+            icon="{}",
+            schema="openapi: 3.0.0",
+            schema_type_str=ApiProviderSchemaType.OPENAPI,
+            user_id="d13f1f2a-5c68-4a2f-8d76-cb59cefe95b8",
+            tenant_id="49a99e46-bc2c-4885-91fa-47615f6192b5",
+            description="",
+            tools_str="[]",
+            credentials_str="{}",
+        )
+
+    @staticmethod
+    def test_resolve_auto_tool_names_uses_only_the_supplied_tenant_and_session(
+        sqlite_session: Session, wizard_api_provider: ApiToolProvider
     ) -> None:
-        tenant_id = "49a99e46-bc2c-4885-91fa-47615f6192b5"
-        provider = MCPToolProvider(
+        """Resolve uncommitted providers for their tenant and preserve the original references for another."""
+        api = wizard_api_provider
+        tenant_id = api.tenant_id
+        user_id = api.user_id
+        workflow = WorkflowToolProvider(
+            name="forecast",
+            label="Forecast",
+            icon="{}",
+            app_id="1245d8c5-b167-4b69-b695-c6b3c52a8912",
+            version="",
+            user_id=user_id,
+            tenant_id=tenant_id,
+            description="",
+        )
+        mcp = MCPToolProvider(
             name="resolved-provider",
             server_identifier="my-test-mcp",
             server_url="encrypted-url",
             server_url_hash="server-url-hash",
             icon=None,
             tenant_id=tenant_id,
-            user_id="d13f1f2a-5c68-4a2f-8d76-cb59cefe95b8",
-            encrypted_credentials=None,
-            authed=False,
-            tools="[]",
+            user_id=user_id,
         )
-        sqlite_session.add(provider)
+        sqlite_session.add_all([api, workflow, mcp])
+        sqlite_session.flush()
+        by_name: WizardToolMap = {
+            "api_tools": {api.name: None},
+            "workflow_tools": {workflow.name: None},
+            "mcp_tools": {mcp.name: None},
+        }
+        by_id: WizardToolMap = {
+            "api_tools": {"api-alias": api.id},
+            "workflow_tools": {"workflow-alias": workflow.id},
+            "mcp_tools": {"mcp-alias": mcp.id},
+        }
+        expected: WizardToolMap = {
+            "api_tools": {api.name: api.id},
+            "workflow_tools": {workflow.name: workflow.id},
+            "mcp_tools": {mcp.name: mcp.id},
+        }
+
+        assert _resolve_auto_tool_names(tenant_id, by_name, session=sqlite_session) == expected
+        assert _resolve_auto_tool_names(tenant_id, by_id, session=sqlite_session) == expected
+        by_server_id: WizardToolMap = {**by_id, "mcp_tools": {"alias": mcp.server_identifier}}
+        assert _resolve_auto_tool_names(tenant_id, by_server_id, session=sqlite_session) == expected
+
+        other_tenant = "01212d9d-bfd7-48bd-8b7a-1f136728898b"
+        assert _resolve_auto_tool_names(other_tenant, by_name, session=sqlite_session) == by_name
+        assert _resolve_auto_tool_names(other_tenant, by_server_id, session=sqlite_session) == by_server_id
+        sqlite_session.rollback()
+        assert _resolve_auto_tool_names(tenant_id, by_id, session=sqlite_session) == by_id
+
+    @staticmethod
+    def test_wizard_displays_resolved_tool_before_manual_selection(
+        sqlite_session: Session, sqlite_engine: Engine, wizard_api_provider: ApiToolProvider
+    ) -> None:
+        """Read a draft with a stale API tool name and show the current name before the user cancels."""
+        provider = wizard_api_provider
+        tenant = Tenant(name="Source")
+        tenant.id = provider.tenant_id
+        app = make_app(tenant_id=tenant.id, mode=AppMode.WORKFLOW)
+        node = tool_node("weather", provider_type="api", provider_id=provider.id, provider_name="old-name")
+        draft = make_workflow(tenant_id=tenant.id, app_id=app.id, graph={"nodes": [node], "edges": []})
+        sqlite_session.add_all([tenant, app, draft, provider])
         sqlite_session.commit()
-        monkeypatch.setattr(data_migration.db, "session", sqlite_session)
 
-        resolved = _resolve_mcp_tool_names(tenant_id, {"alias": provider.server_identifier})
+        cli_app = Flask(__name__)
+        cli_app.config["SQLALCHEMY_DATABASE_URI"] = str(sqlite_engine.url)
+        db.init_app(cli_app)
+        with cli_app.app_context():
+            engine = db.engine
+        try:
+            with cli_app.app_context():
+                result = CliRunner().invoke(migration_data_wizard, input="1\nall\ny\n")
+        finally:
+            engine.dispose()
 
-        assert resolved == {provider.name: provider.id}
+        assert result.exit_code == 1
+        assert "Aborted!" in result.output
+        assert f"- {provider.name}: {provider.id}" in result.output
+        assert "Export additional tools manually?" in result.output
 
     @staticmethod
     def test_prompt_additional_tools_prints_final_selection_when_skipped(monkeypatch: pytest.MonkeyPatch) -> None:

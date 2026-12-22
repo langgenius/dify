@@ -1,5 +1,5 @@
 import type { PipelineTemplate } from '@/models/pipeline'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ChunkingMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
@@ -16,7 +16,7 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 // Mock amplitude tracking
-vi.mock('@/app/components/base/amplitude', () => ({
+vi.mock('@/app/components/base/amplitude/utils', () => ({
   trackEvent: vi.fn(),
 }))
 
@@ -48,8 +48,9 @@ vi.mock('@/app/components/workflow/workflow-preview', () => ({
 }))
 
 const mockCreateDataset = vi.fn()
+const getDraft = vi.fn()
+const saveDraft = vi.fn()
 const mockGetPipelineTemplateInfo = vi.fn()
-const mockDeletePipeline = vi.fn()
 const mockExportPipelineDSL = vi.fn()
 const mockHandleCheckPluginDependencies = vi.fn()
 
@@ -77,21 +78,27 @@ const createPipelineTemplate = (overrides: Partial<PipelineTemplate> = {}): Pipe
   ...overrides,
 })
 
+// boundary: control template and draft requests while keeping authorization reset and navigation ordering real.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': (input) => getDraft(input),
+      'rag.pipelines.byPipelineId.workflows.draft.post': (input) => saveDraft(input),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipeline.dataset.post': (input) => mockCreateDataset(input),
       'rag.pipeline.templates.byTemplateId.get': (input) => mockGetPipelineTemplateInfo(input),
-      'rag.pipeline.customized.templates.byTemplateId.delete': (input) => mockDeletePipeline(input),
       'rag.pipeline.customized.templates.byTemplateId.post': (input) =>
         mockExportPipelineDSL(input),
     }),
   }
 })
 const template = createPipelineTemplate()
+const detailIcon = { ...template.icon, icon: '📈' }
 const datasetListKey = consoleQuery.datasets.get.queryKey({ input: { query: { page: 1 } } })
 const templateListKey = consoleQuery.rag.pipeline.templates.get.queryKey({
   input: { query: { type: 'customized' } },
@@ -106,7 +113,7 @@ function setup() {
     has_more: false,
   })
   queryClient.setQueryData(templateListKey, { pipeline_templates: [] })
-  render(<TemplateCard pipeline={template} type="customized" />, { queryClient })
+  render(<TemplateCard pipeline={template} type="customized" onDelete={vi.fn()} />, { queryClient })
   return queryClient
 }
 async function action(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -114,10 +121,17 @@ async function action(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(await screen.findByRole('menuitem', { name }))
 }
 beforeEach(() => {
+  getDraft.mockReset().mockResolvedValue({
+    graph: {
+      nodes: [{ id: 'tool', data: { type: 'tool', credential_source: 'end_user' } }],
+      edges: [],
+    },
+    hash: 'initial',
+  })
+  saveDraft.mockReset().mockResolvedValue({ hash: 'saved', updated_at: 1 })
   mockCreateDataset
     .mockReset()
     .mockResolvedValue({ dataset_id: 'created-dataset', pipeline_id: 'created-pipeline' })
-  mockDeletePipeline.mockReset().mockResolvedValue({ result: 'success' })
   mockExportPipelineDSL.mockReset().mockResolvedValue({ data: 'yaml_export' })
   mockHandleCheckPluginDependencies.mockReset().mockResolvedValue(undefined)
   mockGetPipelineTemplateInfo.mockReset().mockResolvedValue({
@@ -125,12 +139,13 @@ beforeEach(() => {
     name: 'Test Pipeline',
     description: 'Description',
     export_data: 'yaml_template',
-    icon_info: {},
+    icon_info: detailIcon,
     chunk_structure: 'text_model',
     graph: { nodes: [], edges: [] },
   })
 })
 
+// spec: credential-management/import-tools-into-a-knowledge-pipeline-or-snippet
 it.each(['card', 'details'])(
   'creates a dataset from the %s entry and checks dependencies before navigating',
   async (entry) => {
@@ -153,12 +168,22 @@ it.each(['card', 'details'])(
       query: { type: 'customized' },
     })
     expect(mockCreateDataset).toHaveBeenCalledExactlyOnceWith({
-      body: { yaml_content: 'yaml_template' },
+      body: { yaml_content: 'yaml_template', icon_info: detailIcon },
     })
     expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(true)
     expect(mockPush).not.toHaveBeenCalled()
     await act(async () => dependencies.resolve())
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
+    expect(saveDraft).toHaveBeenCalledExactlyOnceWith({
+      params: { pipeline_id: 'created-pipeline' },
+      body: expect.objectContaining({
+        graph: {
+          nodes: [{ id: 'tool', data: { type: 'tool', credential_source: 'workspace' } }],
+          edges: [],
+        },
+        hash: 'initial',
+      }),
+    })
   },
 )
 
@@ -169,21 +194,33 @@ it('navigates without a dependency check when the created dataset has no pipelin
   await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
   await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/created-dataset/pipeline'))
   expect(mockHandleCheckPluginDependencies).not.toHaveBeenCalled()
+  expect(getDraft).not.toHaveBeenCalled()
 })
 
-it.each(['fetch', 'create'])('keeps the template available after a %s failure', async (stage) => {
-  const user = userEvent.setup()
-  if (stage === 'fetch') mockGetPipelineTemplateInfo.mockRejectedValueOnce(new Error('offline'))
-  else mockCreateDataset.mockRejectedValueOnce(new Error('offline'))
-  const queryClient = setup()
-  await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
-  await waitFor(() =>
-    expect(mockToastError).toHaveBeenCalledWith('datasetPipeline.creation.errorTip'),
-  )
-  expect(mockPush).not.toHaveBeenCalled()
-  expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
-  if (stage === 'fetch') expect(mockCreateDataset).not.toHaveBeenCalled()
-})
+it.each([
+  {
+    stage: 'fetch',
+    failStage: () => mockGetPipelineTemplateInfo.mockRejectedValueOnce(new Error('offline')),
+    expectedCreateCalls: 0,
+  },
+  {
+    stage: 'create',
+    failStage: () => mockCreateDataset.mockRejectedValueOnce(new Error('offline')),
+    expectedCreateCalls: 1,
+  },
+])(
+  'keeps the template available after a $stage failure',
+  async ({ failStage, expectedCreateCalls }) => {
+    const user = userEvent.setup()
+    failStage()
+    const queryClient = setup()
+    await user.click(screen.getByRole('button', { name: 'datasetPipeline.operations.choose' }))
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(queryClient.getQueryState(datasetListKey)?.isInvalidated).toBe(false)
+    expect(mockCreateDataset).toHaveBeenCalledTimes(expectedCreateCalls)
+  },
+)
 
 it('downloads the exported YAML once while an export is pending', async () => {
   const user = userEvent.setup()
@@ -212,34 +249,8 @@ it('reports an export failure without downloading a file', async () => {
   mockExportPipelineDSL.mockRejectedValueOnce(new Error('offline'))
   setup()
   await action(user, 'datasetPipeline.operations.exportPipeline')
-  await waitFor(() =>
-    expect(mockToastError).toHaveBeenCalledWith('datasetPipeline.exportDSL.errorTip'),
-  )
+  await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('offline'))
   expect(downloadBlob).not.toHaveBeenCalled()
-})
-
-it('deletes only after confirmation and invalidates customized templates', async () => {
-  const user = userEvent.setup()
-  const queryClient = setup()
-  await action(user, 'common.operation.delete')
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', {
-      name: 'common.operation.cancel',
-    }),
-  )
-  expect(mockDeletePipeline).not.toHaveBeenCalled()
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  await action(user, 'common.operation.delete')
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', {
-      name: 'common.operation.confirm',
-    }),
-  )
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-  expect(mockDeletePipeline).toHaveBeenCalledExactlyOnceWith({
-    params: { template_id: 'pipeline-1' },
-  })
-  expect(queryClient.getQueryState(templateListKey)?.isInvalidated).toBe(true)
 })
 
 it('opens editing for the chosen template and discards canceled changes', async () => {

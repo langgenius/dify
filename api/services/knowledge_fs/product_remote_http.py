@@ -7,7 +7,7 @@ import logging
 import math
 import re
 from http import HTTPStatus
-from typing import Literal, cast
+from typing import Literal, NotRequired, TypedDict, cast
 from urllib.parse import urlencode
 
 import httpx
@@ -15,6 +15,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from core.helper import ssrf_proxy
 from core.tools.errors import ToolSSRFError
+from services.knowledge_fs.errors import KnowledgeFSFailure
 from services.knowledge_fs.product_dto import (
     KnowledgeFSBatchTechnicalSummaryResponse,
     KnowledgeFSPublicFailureResponse,
@@ -52,6 +53,15 @@ _SSE_RESPONSE_HEADERS = (
     "x-trace-id",
 )
 _BASE64URL_HEADER_VALUE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+class _RequestKwargs(TypedDict):
+    headers: dict[str, str]
+    params: tuple[tuple[str, str], ...]
+    timeout: float | httpx.Timeout
+    follow_redirects: bool
+    content: NotRequired[bytes]
+    json: NotRequired[JsonValue]
 
 
 class HTTPKnowledgeFSProductRemoteClient:
@@ -205,16 +215,16 @@ class HTTPKnowledgeFSProductRemoteClient:
             if response.status_code == HTTPStatus.NOT_FOUND:
                 raise KnowledgeFSProductResourceNotFoundError(
                     "KnowledgeFS resource was not found",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
                 raise KnowledgeFSProductRemoteError(
                     f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             try:
                 return _JSON_ADAPTER.validate_python(response.json())
-            except (ValueError, ValidationError) as exc:
+            except ValueError as exc:
                 raise KnowledgeFSProductRemoteError("KnowledgeFS returned invalid JSON") from exc
         finally:
             response.close()
@@ -295,16 +305,16 @@ class HTTPKnowledgeFSProductRemoteClient:
             if response.status_code == HTTPStatus.NOT_FOUND:
                 raise KnowledgeFSProductResourceNotFoundError(
                     "KnowledgeFS resource was not found",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
                 raise KnowledgeFSProductRemoteError(
                     f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             try:
                 return _JSON_ADAPTER.validate_python(response.json())
-            except (ValueError, ValidationError) as exc:
+            except ValueError as exc:
                 raise KnowledgeFSProductRemoteError("KnowledgeFS returned invalid JSON") from exc
         finally:
             response.close()
@@ -346,7 +356,7 @@ class HTTPKnowledgeFSProductRemoteClient:
             "X-Trace-Id": request.trace_id,
             _ERROR_CONTRACT_HEADER: _ERROR_CONTRACT_VERSION,
         }
-        request_kwargs: dict[str, object] = {
+        request_kwargs: _RequestKwargs = {
             "headers": headers,
             "params": request.query,
             "timeout": httpx.Timeout(
@@ -456,7 +466,7 @@ class HTTPKnowledgeFSProductRemoteClient:
             request_size += len(name.encode("utf-8")) + len(value.encode("utf-8")) + 4
         if request_size > max_request_bytes:
             raise KnowledgeFSProductRequestRejectedError(status_code=413)
-        request_kwargs: dict[str, object] = {
+        request_kwargs: _RequestKwargs = {
             "headers": headers,
             "params": query,
             "timeout": (
@@ -498,16 +508,16 @@ class HTTPKnowledgeFSProductRemoteClient:
             if response.status_code == HTTPStatus.NOT_FOUND:
                 raise KnowledgeFSProductResourceNotFoundError(
                     "KnowledgeFS resource was not found",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
                 raise KnowledgeFSProductRemoteError(
                     f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             try:
                 return _JSON_ADAPTER.validate_python(response.json())
-            except (ValueError, ValidationError) as exc:
+            except ValueError as exc:
                 raise KnowledgeFSProductRemoteError("KnowledgeFS returned invalid JSON") from exc
         finally:
             response.close()
@@ -517,7 +527,7 @@ def _request_rejected(response: httpx.Response) -> KnowledgeFSProductRequestReje
     status_code = cast(Literal[400, 403, 409, 413, 422, 429, 503, 504], response.status_code)
     return KnowledgeFSProductRequestRejectedError(
         status_code=status_code,
-        failure=_public_failure_from_response(response),
+        failure=_failure_from_response(response),
         violations=_public_violations_from_response(response),
     )
 
@@ -574,8 +584,13 @@ def _public_failure_from_response(response: httpx.Response) -> KnowledgeFSPublic
         if not isinstance(failure, dict):
             return None
         return KnowledgeFSPublicFailureResponse.model_validate(failure)
-    except (ValueError, ValidationError):
+    except ValueError:
         return None
+
+
+def _failure_from_response(response: httpx.Response) -> KnowledgeFSFailure | None:
+    failure = _public_failure_from_response(response)
+    return failure.as_failure() if failure is not None else None
 
 
 def _log_upstream_rejection(*, operation_id: str, trace_id: str, response: httpx.Response) -> None:

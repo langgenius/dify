@@ -1,5 +1,7 @@
 'use client'
+import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { MenuContentProps } from '@langgenius/dify-ui/menu'
+import type { MarketplacePluginRef } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -10,31 +12,34 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { useLocale } from '#i18n'
+import { useMarketplace } from '@/features/marketplace/client'
+import { useResolvedTheme } from '@/features/theme/hooks'
+import { PluginUpgradeBadge } from '../plugin-page/plugin-upgrade-badge'
 import { PluginSource } from '../types'
 
-type OperationMenuProps = Readonly<
-  Pick<MenuContentProps, 'side' | 'align'> & {
-    source: PluginSource
-    onInfo: () => void
-    onCheckVersion: () => void
-    onRemove: () => void
-    onViewReadme?: () => void
-    detailUrl: string
-    popupClassName?: string
-    triggerSize?: 'm' | 'xs'
-    triggerAriaLabel?: string
-    destructiveRemove?: boolean
-    showCheckVersion?: boolean
-    showRemove?: boolean
-  }
->
+type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
+  source: PluginSource
+  marketplacePlugin?: MarketplacePluginRef
+  repo?: string
+  onInfo: () => void
+  onCheckVersion: () => void
+  onRemove: () => void
+  onViewReadme?: () => void
+  popupClassName?: string
+  triggerSize?: IconButtonProps['size']
+  triggerAriaLabel?: string
+  destructiveRemove?: boolean
+  showCheckVersion?: boolean
+  requiresUpgrade?: boolean
+  showRemove?: boolean
+}
 
 export function OperationMenu({
   source,
-  detailUrl,
+  marketplacePlugin,
+  repo,
   onInfo,
   onCheckVersion,
   onRemove,
@@ -42,31 +47,30 @@ export function OperationMenu({
   side,
   align,
   popupClassName,
-  triggerSize = 'm',
+  triggerSize = 'md',
   triggerAriaLabel,
   destructiveRemove = false,
   showCheckVersion = true,
+  requiresUpgrade = false,
   showRemove = true,
 }: OperationMenuProps) {
   const { t } = useTranslation(['plugin'])
-  const { data: enable_marketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (s) => s.enable_marketplace,
-  })
+  const marketplace = useMarketplace()
+  const locale = useLocale()
+  const theme = useResolvedTheme()
   const showInfo = source === PluginSource.github
   const showCheckVersionAction = showCheckVersion && source === PluginSource.github
-  const showMarketplaceDetail =
-    (source === PluginSource.marketplace || source === PluginSource.github) && enable_marketplace
+  const detailUrl = !marketplace
+    ? undefined
+    : source === PluginSource.marketplace && marketplacePlugin
+      ? marketplace.plugin(marketplacePlugin, { language: locale, theme })
+      : source === PluginSource.github && repo
+        ? `https://github.com/${repo}`
+        : undefined
   const showRemoveAction = showRemove
-  const showSeparator = showRemoveAction && (showMarketplaceDetail || !!onViewReadme)
+  const showSeparator = showRemoveAction && (!!detailUrl || !!onViewReadme)
 
-  if (
-    !showInfo &&
-    !showCheckVersionAction &&
-    !showMarketplaceDetail &&
-    !onViewReadme &&
-    !showRemoveAction
-  )
+  if (!showInfo && !showCheckVersionAction && !detailUrl && !onViewReadme && !showRemoveAction)
     return null
 
   return (
@@ -77,14 +81,22 @@ export function OperationMenu({
             aria-label={
               triggerAriaLabel ?? t(($) => $['detailPanel.operation.moreActions'], { ns: 'plugin' })
             }
-            size={triggerSize === 'xs' ? 'xs' : 'md'}
+            size={triggerSize}
             className="data-popup-open:bg-state-base-hover"
           >
             <span aria-hidden className="i-ri-more-fill size-4" />
           </IconButton>
         }
       />
-      <MenuContent side={side} align={align} className={cn('w-48 py-1', popupClassName)}>
+      <MenuContent
+        side={side}
+        align={align}
+        className={cn(
+          'w-48 py-1',
+          showCheckVersionAction && requiresUpgrade && 'w-max max-w-(--available-width) min-w-48',
+          popupClassName,
+        )}
+      >
         {showInfo && (
           <MenuItem className="px-2 py-1 system-md-regular text-text-secondary" onClick={onInfo}>
             <span className="min-w-0 grow truncate px-1 py-0.5">
@@ -100,9 +112,10 @@ export function OperationMenu({
             <span className="min-w-0 grow truncate px-1 py-0.5">
               {t(($) => $['detailPanel.operation.checkUpdate'], { ns: 'plugin' })}
             </span>
+            {requiresUpgrade && <PluginUpgradeBadge />}
           </MenuItem>
         )}
-        {showMarketplaceDetail && (
+        {detailUrl && (
           <MenuLinkItem
             className="px-2 py-1 system-md-regular text-text-secondary"
             href={detailUrl}

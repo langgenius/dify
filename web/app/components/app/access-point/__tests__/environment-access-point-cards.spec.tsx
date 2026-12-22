@@ -472,9 +472,7 @@ describe('environment access point cards', () => {
       input: { params: { app_id: 'app-1' } },
     })
     await waitFor(() =>
-      expect(
-        queryClient.getQueryData<ReturnType<typeof createEnvironmentApp>>(appKey)?.site?.title,
-      ).toBe('Environment portal'),
+      expect(queryClient.getQueryData(appKey)?.site?.title).toBe('Environment portal'),
     )
 
     await user.click(screen.getByRole('button', { name: /settings\.settings/ }))
@@ -562,7 +560,7 @@ describe('environment access point cards', () => {
     await waitFor(() => {
       expect(accessSwitch).toHaveAttribute('aria-checked', 'true')
     })
-    expect(toast.error).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully')
+    expect(toast.error).toHaveBeenCalledWith('request failed')
     expect(toast.success).not.toHaveBeenCalled()
   })
 

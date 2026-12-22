@@ -3,7 +3,9 @@ import type { ToolWithProvider } from '../../types'
 import type { VarInInspect } from '@/types/workflow'
 import { act } from '@testing-library/react'
 import { useReactFlow } from 'reactflow'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNode } from '../../__tests__/fixtures'
@@ -22,6 +24,7 @@ const schemaTypeDefinitions: SchemaDefinitionItemResponse[] = [
   },
 ]
 
+vi.mock('@/app/query-error-toast', () => ({ reportRequestError: vi.fn() }))
 vi.mock('@/service/workflow', () => ({
   fetchAllInspectVars: (...args: unknown[]) => mockFetchAllInspectVars(...args),
 }))
@@ -62,7 +65,7 @@ const variableQueryKeys = [
   consoleQuery.apps.byAppId.workflows.draft.systemVariables.get,
 ].map((endpoint) => endpoint.queryKey({ input: { params: { app_id: 'app-1' } } }))
 
-function setup(canvasNodes = nodes) {
+function setup(canvasNodes = nodes, appId = 'app-1') {
   const { queryClient } = createConsoleQueryWrapper()
   seedToolProviders(queryClient, {
     builtInTools: [],
@@ -84,7 +87,12 @@ function setup(canvasNodes = nodes) {
         ...useSetWorkflowVarsWithValue(),
         getNodes: useReactFlow().getNodes,
       }),
-      { nodes: canvasNodes, queryClient, initialStoreState: { dataSourceList: [] } },
+      {
+        nodes: canvasNodes,
+        queryClient,
+        resource: { kind: 'app', appId, mode: 'workflow' },
+        initialStoreState: { dataSourceList: [] },
+      },
     ),
     queryClient,
   }
@@ -116,6 +124,7 @@ describe('use-fetch-workflow-inspect-vars', () => {
       kind: 'app',
       appId: 'app-1',
       mode: 'workflow',
+      collaborationEnabled: false,
     })
     expect(result.current.getNodes()[0]!.data._runningStatus).toBeUndefined()
     expect(store.getState().nodesWithInspectVars).toEqual([
@@ -133,6 +142,21 @@ describe('use-fetch-workflow-inspect-vars', () => {
         ],
       }),
     ])
+  })
+
+  it('reports a failed refresh for the run callers that do not await it', async () => {
+    const error = createHttpError(
+      { status: 500, statusText: '', headers: new Headers() },
+      { message: 'Unavailable' },
+    )
+    mockFetchAllInspectVars.mockRejectedValueOnce(error)
+    const { result } = setup()
+
+    await act(async () => {
+      await expect(result.current.fetchInspectVars({})).rejects.toBe(error)
+    })
+
+    expect(reportRequestError).toHaveBeenCalledExactlyOnceWith(error)
   })
 
   it('accepts passed-in vars and plugin metadata without refetching from the API', async () => {
@@ -167,6 +191,51 @@ describe('use-fetch-workflow-inspect-vars', () => {
       value: 'passed-in',
       schemaType: undefined,
     })
+  })
+
+  it('registers a first human-input node from persisted variables when no cache entry exists', async () => {
+    mockFetchAllInspectVars.mockResolvedValue([
+      createInspectVar({
+        id: 'action-result',
+        name: '__action_id',
+        selector: ['human-input-node', '__action_id'],
+        value: 'approve',
+      }),
+    ])
+    const { result, store } = setup(
+      [
+        createNode({
+          id: 'human-input-node',
+          data: {
+            type: BlockEnum.HumanInput,
+            title: 'Human Input',
+            desc: '',
+            inputs: [],
+            user_actions: [],
+          },
+        }),
+      ],
+      'flow-id',
+    )
+    expect(store.getState().nodesWithInspectVars).toEqual([])
+    await act(async () => {
+      await result.current.fetchInspectVars({})
+    })
+    expect(mockFetchAllInspectVars).toHaveBeenCalledWith({
+      kind: 'app',
+      appId: 'flow-id',
+      mode: 'workflow',
+      collaborationEnabled: false,
+    })
+    expect(store.getState().nodesWithInspectVars).toEqual([
+      expect.objectContaining({
+        nodeId: 'human-input-node',
+        nodeType: BlockEnum.HumanInput,
+        vars: [
+          expect.objectContaining({ id: 'action-result', name: '__action_id', value: 'approve' }),
+        ],
+      }),
+    ])
   })
 })
 

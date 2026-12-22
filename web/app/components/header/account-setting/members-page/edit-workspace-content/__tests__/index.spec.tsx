@@ -5,7 +5,7 @@ import { createRef } from 'react'
 import { vi } from 'vite-plus/test'
 import { consoleClient } from '@/service/console'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
-import EditWorkspaceContent from '../index'
+import { EditWorkspaceContent } from '../index'
 
 const toastMocks = vi.hoisted(() => ({
   mockNotify: vi.fn(),
@@ -14,13 +14,19 @@ let isOwner = true
 
 const getSaveButton = () => screen.getByRole('button', { name: /operation\.(save|saving)/i })
 
-vi.mock('@/service/console', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/console')>()),
-  consoleClient: (await import('@/test/console/service-responses')).withConsoleClientResponses(
-    (await importOriginal<typeof import('@/service/console')>()).consoleClient,
-    { 'workspaces.info.post': vi.fn() },
-  ),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const responses = { 'workspaces.info.post': vi.fn() }
+  const consoleClient = withConsoleClientResponses(actual.consoleClient, responses)
+  return {
+    ...actual,
+    consoleClient,
+    consoleQuery: createConsoleQuery(consoleClient),
+  }
+})
+
 vi.mock('@/app/notifications', () => ({
   default: {
     notify: (args: unknown) => toastMocks.mockNotify(args),
@@ -66,7 +72,10 @@ describe('EditWorkspaceContent', () => {
     const user = userEvent.setup()
     const mockAssign = vi.fn()
     vi.stubGlobal('location', {
-      ...window.location,
+      href: window.location.href,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
       assign: mockAssign,
       origin: 'http://localhost',
     })
@@ -83,9 +92,12 @@ describe('EditWorkspaceContent', () => {
     await user.click(getSaveButton())
 
     await waitFor(() => {
-      expect(consoleClient.workspaces.info.post).toHaveBeenCalledWith({
-        body: { name: 'Renamed Workspace' },
-      })
+      expect(consoleClient.workspaces.info.post).toHaveBeenCalledWith(
+        {
+          body: { name: 'Renamed Workspace' },
+        },
+        expect.anything(),
+      )
       expect(mockAssign).toHaveBeenCalledWith('http://localhost')
     })
 
@@ -119,6 +131,37 @@ describe('EditWorkspaceContent', () => {
     })
   })
 
+  it('still redirects when the dialog closes before the update resolves', async () => {
+    const user = userEvent.setup()
+    const mockAssign = vi.fn()
+    vi.stubGlobal('location', {
+      href: window.location.href,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
+      assign: mockAssign,
+      origin: 'http://localhost',
+    })
+    let resolveUpdate!: (value: { result: 'success'; tenant: { id: string } }) => void
+    vi.mocked(consoleClient.workspaces.info.post).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpdate = resolve
+        }),
+    )
+    renderModal()
+    const input = screen.getByLabelText(/account\.workspaceName/i)
+    await user.clear(input)
+    await user.type(input, 'Renamed Workspace')
+    await user.click(getSaveButton())
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    resolveUpdate({ result: 'success', tenant: { id: 'workspace-id' } })
+    await waitFor(() => expect(mockAssign).toHaveBeenCalledWith('http://localhost'))
+  })
+
   it('should show error toast when update fails', async () => {
     const user = userEvent.setup()
 
@@ -150,7 +193,7 @@ describe('EditWorkspaceContent', () => {
 
     expect(getSaveButton()).toBeDisabled()
     expect(input).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(input).toHaveAccessibleDescription(/common\.errorMsg\.fieldRequired/)
   })
 
   it('should not submit when the form is submitted while save is disabled', async () => {

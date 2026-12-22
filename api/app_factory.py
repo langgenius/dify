@@ -186,9 +186,9 @@ def initialize_extensions(app: DifyApp):
         ext_database,
         ext_enterprise_telemetry,
         ext_fastopenapi,
-        ext_forward_refs,
         ext_hosting_provider,
         ext_import_modules,
+        ext_json,
         ext_key_provider,
         ext_knowledge_fs_observability,
         ext_logging,
@@ -196,8 +196,6 @@ def initialize_extensions(app: DifyApp):
         ext_logstore,
         ext_mail,
         ext_migrate,
-        ext_oauth_bearer,
-        ext_orjson,
         ext_otel,
         ext_proxy_fix,
         ext_redis,
@@ -217,8 +215,7 @@ def initialize_extensions(app: DifyApp):
         ext_logging,
         ext_warnings,
         ext_import_modules,
-        ext_orjson,
-        ext_forward_refs,
+        ext_json,
         ext_compress,
         ext_code_based_extension,
         ext_database,
@@ -244,7 +241,6 @@ def initialize_extensions(app: DifyApp):
         ext_session_factory,
         ext_knowledge_fs_observability,
         ext_application_services,
-        ext_oauth_bearer,
     ]
     for ext in extensions:
         short_name = ext.__name__.split(".")[-1]

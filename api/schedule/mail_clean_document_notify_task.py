@@ -3,9 +3,9 @@ import time
 from collections import defaultdict
 
 import click
+from celery import shared_task
 from sqlalchemy import select
 
-import app
 from configs import dify_config
 from core.db.session_factory import session_factory
 from enums import CloudPlan
@@ -18,12 +18,12 @@ from services.feature_service import FeatureService
 logger = logging.getLogger(__name__)
 
 
-@app.celery.task(queue="dataset")
+@shared_task(queue="dataset")
 def mail_clean_document_notify_task():
-    """
-    Async Send document clean notify mail
+    """Notify workspace owners of newly disabled documents in their preferred language.
 
-    Usage: mail_clean_document_notify_task.delay()
+    The task groups unnotified logs by workspace and passes document counts as data for
+    localized rendering. It commits the notification markers after processing the batch.
     """
     if not mail.is_inited():
         return
@@ -45,10 +45,9 @@ def mail_clean_document_notify_task():
                 dataset_auto_disable_logs_map[dataset_auto_disable_log.tenant_id].append(dataset_auto_disable_log)
             url = f"{dify_config.CONSOLE_WEB_URL}/datasets"
             for tenant_id, tenant_dataset_auto_disable_logs in dataset_auto_disable_logs_map.items():
-                features = FeatureService.get_features(tenant_id, exclude_vector_space=True)
-                plan = features.billing.subscription.plan
-                if plan != CloudPlan.SANDBOX:
-                    knowledge_details = []
+                plan = FeatureService.get_workspace_plan(tenant_id)
+                if plan is not None and plan != CloudPlan.SANDBOX:
+                    knowledge_details: list[tuple[str, int]] = []
                     # check tenant
                     tenant = session.scalar(select(Tenant).where(Tenant.id == tenant_id))
                     if not tenant:
@@ -76,13 +75,12 @@ def mail_clean_document_notify_task():
                     for dataset_id, document_ids in dataset_auto_dataset_map.items():
                         dataset = session.scalar(select(Dataset).where(Dataset.id == dataset_id))
                         if dataset:
-                            document_count = len(document_ids)
-                            knowledge_details.append(rf"Knowledge base {dataset.name}: {document_count} documents")
+                            knowledge_details.append((dataset.name, len(document_ids)))
                     if knowledge_details:
                         email_service = get_email_i18n_service()
                         email_service.send_email(
                             email_type=EmailType.DOCUMENT_CLEAN_NOTIFY,
-                            language_code="en-US",
+                            language_code=account.interface_language or "en-US",
                             to=account.email,
                             template_context={
                                 "userName": account.email,

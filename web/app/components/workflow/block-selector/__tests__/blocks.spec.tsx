@@ -2,16 +2,16 @@ import type {
   AgentInviteOptionResponse,
   AgentInviteOptionsResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { Node as FlowNode } from 'reactflow'
 import type { NodeDefault } from '../../types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render as baseRender, screen, waitFor } from '@testing-library/react'
+import { render as baseRender, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReactFlow, { ReactFlowProvider, useNodes } from 'reactflow'
 import { EditorResourceScope } from '../../editor-resource/provider'
-import { HooksStoreContext } from '../../hooks-store/provider'
-import { createHooksStore } from '../../hooks-store/store'
+import { createHooksStore, HooksStoreContext } from '../../hooks-store/store'
+import { HumanInputMigrationContext } from '../../nodes/human-input-v2/migration/context'
 import { BlockEnum } from '../../types'
 import Blocks from '../blocks'
 import { BlockClassification } from '../types'
@@ -20,11 +20,19 @@ const runtimeState = vi.hoisted(() => ({
   nodes: [] as FlowNode[],
 }))
 
+const closedMigrationDialog = {
+  ownerId: null,
+  nodeCount: 1,
+  onConfirm: vi.fn(),
+  onOpenChange: vi.fn(),
+}
+
 const queryMocks = vi.hoisted(() => ({
   request: vi.fn(),
   toastError: vi.fn(),
 }))
 
+// boundary: serve console API requests from the Workflow picker locally.
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: (...args: unknown[]) => queryMocks.request(...args),
@@ -94,19 +102,22 @@ const createJsonResponse = (body: unknown) =>
     },
   })
 
+const inviteOptionsPath = '/console/api/agent/invite-options'
+
 const mockInviteOptionsResponse = (agents: AgentInviteOptionResponse[]) => {
-  queryMocks.request.mockImplementation(() =>
-    Promise.resolve(createJsonResponse(createInviteOptionsResponse(agents))),
-  )
+  queryMocks.request.mockImplementation(async (url: string) => {
+    const { pathname } = new URL(url, window.location.origin)
+    if (pathname === '/console/api/tags') return createJsonResponse([])
+    if (pathname === inviteOptionsPath)
+      return createJsonResponse(createInviteOptionsResponse(agents))
+    throw new Error(`Unexpected picker request: ${url}`)
+  })
 }
 
-const expectLastInviteOptionsRequest = () => {
-  const [url] = queryMocks.request.mock.calls.at(-1) ?? []
-  const requestURL = new URL(String(url), window.location.origin)
-
-  expect(requestURL.pathname).toBe('/console/api/agent/invite-options')
-  return requestURL
-}
+const getInviteOptionsRequests = () =>
+  queryMocks.request.mock.calls
+    .map(([url]) => new URL(url, window.location.origin))
+    .filter(({ pathname }) => pathname === inviteOptionsPath)
 
 describe('Blocks', () => {
   beforeEach(() => {
@@ -185,6 +196,123 @@ describe('Blocks', () => {
     expect(screen.getByText('workflow.tabs.noResult')).toBeInTheDocument()
   })
 
+  it('offers migration instead of insertion for Human Input while a legacy node exists', async () => {
+    const user = userEvent.setup()
+    const onSelect = vi.fn()
+    const openMigrationDialog = vi.fn()
+    const contextValue = {
+      policy: {
+        hasLegacyHumanInput: true,
+        canAddHumanInputV2: false,
+        canAddLegacyHumanInput: false,
+        candidateCount: 1 as const,
+      },
+      canEdit: true,
+      pending: false,
+      openMigrationDialog,
+      releaseDialogOwner: vi.fn(),
+      dialog: closedMigrationDialog,
+    }
+    runtimeState.nodes = [
+      {
+        id: 'legacy',
+        position: { x: 0, y: 0 },
+        data: { type: BlockEnum.HumanInput, title: 'Human Input', desc: '' },
+      },
+    ]
+
+    const { rerender } = render(
+      <HumanInputMigrationContext value={contextValue}>
+        <Blocks
+          searchText="Human"
+          onSelect={onSelect}
+          availableBlocksTypes={[BlockEnum.HumanInputV2]}
+          blocks={[createBlock(BlockEnum.HumanInputV2, 'Human Input')]}
+        />
+      </HumanInputMigrationContext>,
+    )
+
+    const humanInputButton = screen.getByRole('button', { name: /^Human Input/ })
+    expect(humanInputButton).toHaveAttribute('aria-expanded', 'false')
+    expect(humanInputButton).toHaveAccessibleDescription(
+      expect.stringContaining('workflow.nodes.humanInputMigration.disabledReason'),
+    )
+    expect(screen.getByText('workflow.nodes.humanInputMigration.disabledBadge')).toBeInTheDocument()
+
+    await user.click(humanInputButton)
+    expect(onSelect).not.toHaveBeenCalled()
+    const card = await screen.findByRole('dialog', { name: 'Human Input' })
+    const migrateNow = within(card).getByRole('button', {
+      name: /workflow.nodes.humanInputMigration.action.migrateNow/,
+    })
+    expect(
+      within(card).getByText('workflow.nodes.humanInputMigration.preview.description'),
+    ).toBeInTheDocument()
+    await user.click(migrateNow)
+    expect(openMigrationDialog).toHaveBeenCalledTimes(1)
+
+    runtimeState.nodes = []
+    rerender(
+      <HumanInputMigrationContext value={contextValue}>
+        <Blocks
+          searchText="Human"
+          onSelect={onSelect}
+          availableBlocksTypes={[BlockEnum.HumanInputV2]}
+          blocks={[createBlock(BlockEnum.HumanInputV2, 'Human Input')]}
+        />
+      </HumanInputMigrationContext>,
+    )
+    const enabledButton = screen.getByRole('button', { name: /^Human Input/ })
+    await user.click(enabledButton)
+    expect(onSelect).toHaveBeenCalledWith(BlockEnum.HumanInputV2)
+  })
+
+  it('keeps migration preview guidance read-only when editing is unavailable', async () => {
+    const user = userEvent.setup()
+    runtimeState.nodes = [
+      {
+        id: 'legacy',
+        position: { x: 0, y: 0 },
+        data: { type: BlockEnum.HumanInput, title: 'Human Input', desc: '' },
+      },
+    ]
+
+    render(
+      <HumanInputMigrationContext
+        value={{
+          policy: {
+            hasLegacyHumanInput: true,
+            canAddHumanInputV2: false,
+            canAddLegacyHumanInput: false,
+            candidateCount: 1,
+          },
+          canEdit: false,
+          pending: false,
+          openMigrationDialog: vi.fn(),
+          releaseDialogOwner: vi.fn(),
+          dialog: closedMigrationDialog,
+        }}
+      >
+        <Blocks
+          searchText="Human"
+          onSelect={vi.fn()}
+          availableBlocksTypes={[BlockEnum.HumanInputV2]}
+          blocks={[createBlock(BlockEnum.HumanInputV2, 'Human Input')]}
+        />
+      </HumanInputMigrationContext>,
+    )
+
+    await user.hover(screen.getByRole('button', { name: /^Human Input/ }))
+    expect(
+      await screen.findByText('workflow.nodes.humanInputMigration.preview.description'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', {
+        name: /workflow.nodes.humanInputMigration.action.migrateNow/,
+      }),
+    ).not.toBeInTheDocument()
+  })
+
   it('opens the agent selector on Agent block hover', async () => {
     const user = userEvent.setup()
     mockInviteOptionsResponse([])
@@ -210,14 +338,15 @@ describe('Blocks', () => {
       </QueryClientProvider>,
     )
 
-    const agentBlock = screen.getByRole('button', { name: /Agent/ })
-    expect(agentBlock).toHaveTextContent('navigation.menus.status')
+    const agentBlock = screen.getByRole('button', { name: /^Agent$/ })
 
     await user.hover(agentBlock)
 
     expect(
       await screen.findByRole('dialog', { name: 'agentRoster.roster.nodeSelector.dialogLabel' }),
     ).toBeInTheDocument()
+    // Wait for the hover query to settle before the next test resets its request spy.
+    expect(await screen.findByText('agentRoster.roster.empty')).toBeInTheDocument()
   })
 
   it('opens the agent selector from the Agent block and selects an agent', async () => {
@@ -271,7 +400,7 @@ describe('Blocks', () => {
     expect(await screen.findByText('Nadia')).toBeInTheDocument()
     expect(screen.getByText('Researcher')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('menuitem', { name: 'Nadia Researcher' }))
+    await user.click(screen.getByRole('button', { name: /Nadia.*Researcher/ }))
 
     expect(onSelect).toHaveBeenCalledWith(BlockEnum.AgentV2, {
       agent_binding: {
@@ -281,40 +410,14 @@ describe('Blocks', () => {
       agent_node_kind: 'dify_agent',
       version: '2',
     })
-    const requestURL = expectLastInviteOptionsRequest()
-    expect(requestURL.searchParams.get('app_id')).toBe('app-1')
-    expect(requestURL.searchParams.get('limit')).toBe('8')
-    expect(requestURL.searchParams.get('page')).toBe('1')
+    expect(
+      getInviteOptionsRequests().map((url) => Object.fromEntries(url.searchParams)),
+    ).toMatchObject([{ app_id: 'app-1', limit: '8', page: '1' }])
   })
 
   it('should refresh Agent v2 roster options when the selector is reopened', async () => {
     const user = userEvent.setup()
-    queryMocks.request
-      .mockImplementationOnce(() =>
-        Promise.resolve(
-          createJsonResponse(
-            createInviteOptionsResponse([
-              createInviteOption({
-                id: 'agent-1',
-                name: 'Nadia',
-              }),
-            ]),
-          ),
-        ),
-      )
-      .mockImplementation(() =>
-        Promise.resolve(
-          createJsonResponse(
-            createInviteOptionsResponse([
-              createInviteOption({
-                id: 'agent-2',
-                name: 'Bruno',
-                role: 'Planner',
-              }),
-            ]),
-          ),
-        ),
-      )
+    mockInviteOptionsResponse([createInviteOption({ id: 'agent-1', name: 'Nadia' })])
     const queryClient = new QueryClient({
       defaultOptions: {
         queries: {
@@ -349,11 +452,14 @@ describe('Blocks', () => {
       ).not.toBeInTheDocument()
     })
 
+    mockInviteOptionsResponse([
+      createInviteOption({ id: 'agent-2', name: 'Bruno', role: 'Planner' }),
+    ])
     await user.click(screen.getByRole('button', { name: /Agent/ }))
 
     expect(await screen.findByText('Bruno')).toBeInTheDocument()
     expect(screen.getByText('Planner')).toBeInTheDocument()
-    await waitFor(() => expect(queryMocks.request).toHaveBeenCalledTimes(2))
+    expect(getInviteOptionsRequests()).toHaveLength(2)
     expect(screen.queryByText('Nadia')).not.toBeInTheDocument()
   })
 
@@ -393,11 +499,14 @@ describe('Blocks', () => {
     await user.click(screen.getByRole('button', { name: /Agent/ }))
     expect(await screen.findByText('Nadia')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('menuitem', { name: 'Nadia Researcher' }))
+    await user.click(screen.getByRole('button', { name: /Nadia.*Researcher/ }))
 
-    await waitFor(() =>
-      expect(queryMocks.toastError).toHaveBeenCalledWith('workflow.nodes.agent.modelNotSelected'),
+    expect(screen.getByRole('button', { name: /Nadia.*Researcher/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
     )
+    expect(screen.getByText('workflow.nodes.agent.modelNotSelected')).toBeInTheDocument()
+    expect(queryMocks.toastError).not.toHaveBeenCalled()
     expect(onSelect).not.toHaveBeenCalled()
   })
 
@@ -428,14 +537,14 @@ describe('Blocks', () => {
     )
 
     await user.click(screen.getByRole('button', { name: /Agent/ }))
-    const consoleLink = await screen.findByRole('menuitem', {
+    const consoleLink = await screen.findByRole('link', {
       name: 'agentRoster.roster.nodeSelector.manageInAgentConsole',
     })
     expect(consoleLink).toHaveAttribute('href', '/agents')
     expect(consoleLink).toHaveAttribute('target', '_blank')
     expect(consoleLink).toHaveAttribute('rel', 'noopener noreferrer')
     await user.click(
-      await screen.findByRole('menuitem', {
+      await screen.findByRole('button', {
         name: 'agentRoster.roster.nodeSelector.startFromScratch',
       }),
     )
@@ -450,18 +559,22 @@ describe('Blocks', () => {
   })
 })
 
-function ReadyBlocks({ children }: { children: ReactElement }) {
+function ReadyBlocks({ children }: { children: ReactNode }) {
   const nodes = useNodes()
   return nodes.length === runtimeState.nodes.length ? children : null
 }
 
 function render(ui: ReactElement) {
-  return baseRender(
-    <EditorResourceScope resource={{ kind: 'app', appId: 'app-1', mode: 'workflow' }}>
-      <ReactFlowProvider>
-        <ReactFlow nodes={runtimeState.nodes} edges={[]} />
-        <ReadyBlocks>{ui}</ReadyBlocks>
-      </ReactFlowProvider>
-    </EditorResourceScope>,
-  )
+  return baseRender(ui, {
+    wrapper: ({ children }) => (
+      <EditorResourceScope
+        resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
+      >
+        <ReactFlowProvider>
+          <ReactFlow nodes={runtimeState.nodes} edges={[]} />
+          <ReadyBlocks>{children}</ReadyBlocks>
+        </ReactFlowProvider>
+      </EditorResourceScope>
+    ),
+  })
 }

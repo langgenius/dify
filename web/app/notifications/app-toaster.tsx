@@ -1,41 +1,32 @@
 'use client'
 
-import type { ToasterProps, ToastManager } from '@langgenius/dify-ui/toast'
-import { ToastCard, Toaster, useToasts } from '@langgenius/dify-ui/toast'
+import type { ToasterProps } from '@langgenius/dify-ui/toast'
+import { Toaster } from '@langgenius/dify-ui/toast'
+import { useTranslation } from 'react-i18next'
 import { manager } from '.'
-import { CopyErrorAction } from './copy-error-action'
 
-export type AppToasterProps = {
-  manager?: ToastManager
-  timeout?: number
-  limit?: number
-  offset?: ToasterProps['offset']
-}
-
-function Notifications() {
-  const toasts = useToasts()
-  return toasts.map((item) => {
-    const parts = [item.title, item.description]
-    const text = parts.every((part) => part == null || typeof part === 'string')
-      ? parts.filter(Boolean).join('\n')
-      : ''
-    return (
-      <ToastCard key={item.id} toast={item}>
-        {item.type === 'error' && text && <CopyErrorAction text={text} />}
-      </ToastCard>
-    )
-  })
-}
+export type AppToasterProps = Omit<ToasterProps, 'toastManager'> &
+  Partial<Pick<ToasterProps, 'toastManager'>>
 
 export function AppToaster({
-  manager: toastManager = manager,
+  toastManager = manager,
   timeout = 5000,
   limit = 3,
-  offset,
+  labels,
+  ...props
 }: AppToasterProps) {
+  const { t } = useTranslation(['common'])
+
   return (
-    <Toaster toastManager={toastManager} timeout={timeout} limit={limit} offset={offset}>
-      <Notifications />
-    </Toaster>
+    <Toaster
+      {...props}
+      toastManager={toastManager}
+      timeout={timeout}
+      limit={limit}
+      labels={{
+        notifications: labels?.notifications ?? t(($) => $['toast.notifications']),
+        close: labels?.close ?? t(($) => $['toast.close']),
+      }}
+    />
   )
 }

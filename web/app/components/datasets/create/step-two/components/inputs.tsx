@@ -4,7 +4,7 @@ import type {
   NumberFieldProps,
   NumberFieldSize,
 } from '@langgenius/dify-ui/number-field'
-import type { FC, PropsWithChildren, ReactNode } from 'react'
+import type { PropsWithChildren, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
@@ -21,7 +21,7 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { env } from '@/env'
 
-const FormField: FC<PropsWithChildren<{ label: ReactNode }>> = (props) => {
+const FormField = (props: PropsWithChildren<{ label: ReactNode }>) => {
   return (
     // Reflow on the container (a @container/chunkfields ancestor), not the
     // viewport. Below 552px the fields stack one per row, each capped at
@@ -35,12 +35,15 @@ const FormField: FC<PropsWithChildren<{ label: ReactNode }>> = (props) => {
   )
 }
 
-export const DelimiterInput: FC<
-  Omit<InputProps, 'onChange' | 'onValueChange'> & {
-    tooltip?: string
-    onValueChange?: (value: string) => void
-  }
-> = ({ tooltip, onValueChange, value, ...rest }) => {
+export const DelimiterInput = ({
+  tooltip,
+  onValueChange,
+  value,
+  ...rest
+}: Omit<InputProps, 'onChange' | 'onValueChange'> & {
+  tooltip?: string
+  onValueChange?: (value: string) => void
+}) => {
   const labelId = useId()
 
   const { t } = useTranslation(['datasetCreation'])
@@ -53,7 +56,7 @@ export const DelimiterInput: FC<
     <FormField
       label={
         <div className="mb-1 flex items-center">
-          <label id={labelId} htmlFor={inputId} className="mr-0.5 system-sm-semibold">
+          <label id={labelId} htmlFor={inputId} className="me-0.5 system-sm-semibold">
             {t(($) => $['stepTwo.separator'], { ns: 'datasetCreation' })}
           </label>
           <Infotip>
@@ -66,10 +69,10 @@ export const DelimiterInput: FC<
       }
     >
       <Input
+        size="lg"
         id={inputId}
         type="text"
-        className="h-9"
-        placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })!}
+        placeholder={t(($) => $['stepTwo.separatorPlaceholder'], { ns: 'datasetCreation' })}
         value={isComposing.current ? compositionValue : value}
         onValueChange={(value) => {
           if (isComposing.current) setCompositionValue(value)
@@ -92,7 +95,7 @@ export const DelimiterInput: FC<
 }
 
 type CompoundNumberInputProps = Omit<NumberFieldProps, 'children' | 'className' | 'onValueChange'> &
-  Omit<NumberFieldInputProps, 'children' | 'size' | 'onChange'> & {
+  Omit<NumberFieldInputProps, 'children' | 'onChange'> & {
     label: string
     unit?: ReactNode
     size?: NumberFieldSize
@@ -103,7 +106,7 @@ function CompoundNumberInput({
   label,
   onChange,
   unit,
-  size = 'large',
+  size = 'lg',
   className,
   ...props
 }: CompoundNumberInputProps) {
@@ -141,17 +144,16 @@ function CompoundNumberInput({
         <NumberFieldInput
           {...inputProps}
           aria-label={label}
-          size={size}
           // min-w-[64px] overrides the component's default min-w-0 so the input
           // can never collapse to an unusable sliver, even in an unforeseen
           // container; belt to the row's flex-wrap braces.
           className={cn('min-w-16', className)}
           onBlur={onBlur}
         />
-        {Boolean(unit) && <NumberFieldUnit size={size}>{unit}</NumberFieldUnit>}
+        {Boolean(unit) && <NumberFieldUnit>{unit}</NumberFieldUnit>}
         <NumberFieldControls>
-          <NumberFieldIncrement size={size} />
-          <NumberFieldDecrement size={size} />
+          <NumberFieldIncrement />
+          <NumberFieldDecrement />
         </NumberFieldControls>
       </NumberFieldGroup>
     </NumberField>
@@ -160,7 +162,7 @@ function CompoundNumberInput({
 
 type LabeledCompoundNumberInputProps = Omit<CompoundNumberInputProps, 'label'>
 
-export const MaxLengthInput: FC<LabeledCompoundNumberInputProps> = (props) => {
+export const MaxLengthInput = (props: LabeledCompoundNumberInputProps) => {
   const maxValue = env.NEXT_PUBLIC_INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
 
   const { t } = useTranslation(['datasetCreation'])
@@ -169,7 +171,7 @@ export const MaxLengthInput: FC<LabeledCompoundNumberInputProps> = (props) => {
     <FormField label={<div className="mb-1 system-sm-semibold">{label}</div>}>
       <CompoundNumberInput
         label={label}
-        size="large"
+        size="lg"
         placeholder={`≤ ${maxValue}`}
         max={maxValue}
         min={1}
@@ -179,7 +181,7 @@ export const MaxLengthInput: FC<LabeledCompoundNumberInputProps> = (props) => {
   )
 }
 
-export const OverlapInput: FC<LabeledCompoundNumberInputProps> = (props) => {
+export const OverlapInput = (props: LabeledCompoundNumberInputProps) => {
   const labelId = useId()
 
   const { t } = useTranslation(['datasetCreation'])
@@ -200,13 +202,7 @@ export const OverlapInput: FC<LabeledCompoundNumberInputProps> = (props) => {
         </div>
       }
     >
-      <CompoundNumberInput
-        label={label}
-        size="large"
-        placeholder={label || ''}
-        min={1}
-        {...props}
-      />
+      <CompoundNumberInput label={label} size="lg" placeholder={label || ''} min={1} {...props} />
     </FormField>
   )
 }

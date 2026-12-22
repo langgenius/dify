@@ -13,10 +13,12 @@ from sqlalchemy import Connection, Engine, delete, event, select, text
 from sqlalchemy.orm import Session, SessionTransaction, object_session, sessionmaker
 from werkzeug.test import TestResponse
 
+from clients.plugin.auth import PluginCredentialAuthClient
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.message import MessageSuggestedApi
 from controllers.service_api.flask_admission import service_api_end_user_admission
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from core.plugin.plugin_service import PluginService
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -31,10 +33,13 @@ from models.resource_access_token import ResourceAccessToken, ResourceAccessToke
 from models.workflow import Workflow, WorkflowType
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.message_repository import MessageRepository
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.auth.resource_access_token_contracts import ResourceAccessTokenCreateResult, ResourceAccessTokenResource
+from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
+from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
@@ -45,6 +50,7 @@ from services.message_suggested_questions_service import (
 )
 from services.resource_access_token_service import ResourceAccessTokenService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message
+from tests.helpers.unit.services.tracing_ports import untraced_scopes
 
 
 @dataclass(frozen=True)
@@ -186,10 +192,20 @@ def harness(
     queries = SuggestedQuestionsQuery(
         session_factory=query_factory, repository=MessageRepository(session_factory=query_factory)
     )
-    service = MessageSuggestedQuestionsService(queries=queries, generator=SuggestedQuestionsGenerator())
+    service = MessageSuggestedQuestionsService(
+        queries=queries, generator=SuggestedQuestionsGenerator(trace_scopes=untraced_scopes())
+    )
     app.extensions["application_services"] = _Services(
         app_definitions=AppDefinitionQueryService(
-            definitions=AppDefinitionQueryRepository(session_factory=admission_factory), builtin_icon_url_prefix=""
+            definitions=AppDefinitionQueryRepository(session_factory=admission_factory),
+            builtin_icon_url_prefix="",
+            connection_revisions=PluginConnectionRevisions(
+                providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
+                snapshots=EndUserConnectionRepository(session_factory=admission_factory),
+            ),
+            plugin_verified=PluginService.is_plugin_verified,
+            plugin_readme=PluginService.fetch_plugin_readme,
+            plugin_asset=PluginService.extract_asset,
         ),
         message_suggested_questions=service,
         app_scoped_end_users=_EndUsers(
@@ -227,6 +243,7 @@ def harness(
 def test_admitted_identity_and_mode_return_empty_questions_for_invalid_provider_config(
     harness: _Harness, mode: AppMode, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Given an admitted caller and invalid saved provider settings, return no questions and log the cause."""
     with harness.factory.begin() as session:
         target = session.get(App, harness.target.id)
         assert target is not None
@@ -251,7 +268,7 @@ def test_admitted_identity_and_mode_return_empty_questions_for_invalid_provider_
     failures = [
         record.exc_info[1]
         for record in caplog.records
-        if record.name == "services.message_suggested_questions_generator" and record.exc_info is not None
+        if record.name == "services.message_suggested_questions_generator" and isinstance(record.exc_info, tuple)
     ]
     assert len(failures) == 1
     assert isinstance(failures[0], ValueError)
@@ -559,8 +576,11 @@ def test_default_admission_keeps_legacy_app_attached(harness: _Harness) -> None:
     harness.app.add_url_rule("/legacy", view_func=view)
     with harness.app.test_request_context("/legacy?user=alice", headers={"Authorization": "Bearer test-token"}):
         assert harness.app.dispatch_request() == "legacy"
-        assert db.session().in_transaction()
-        assert harness.admissions == []
+        # The app stays attached to the request session, but admission no longer leaves that
+        # session holding a pooled connection for the handler.
+        assert not db.session().in_transaction()
+        assert harness.admissions
+        assert all(not admission.in_transaction() and not admission.identity_map for admission in harness.admissions)
 
 
 def test_request_identity_remains_installed_after_generation(harness: _Harness) -> None:

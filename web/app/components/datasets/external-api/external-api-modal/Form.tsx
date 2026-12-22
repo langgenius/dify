@@ -1,13 +1,16 @@
-import type { FC, SubmitEventHandler } from 'react'
+import type { SubmitEventHandler } from 'react'
 import type { CreateExternalAPIReq, FormSchema } from '../declarations'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Field, FieldError } from '@langgenius/dify-ui/field'
+import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiBookOpenLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 
-type FormProps = {
+type ExternalAPIFormProps = {
   id: string
   onSubmit: SubmitEventHandler<HTMLFormElement>
   className?: string
@@ -20,7 +23,7 @@ type FormProps = {
   errors?: Partial<Record<'api_key' | 'endpoint' | 'name', string>>
 }
 
-const Form: FC<FormProps> = React.memo(
+const ExternalAPIForm = memo(
   ({
     id,
     onSubmit,
@@ -32,7 +35,7 @@ const Form: FC<FormProps> = React.memo(
     formSchemas,
     inputClassName,
     errors,
-  }) => {
+  }: ExternalAPIFormProps) => {
     const { t, i18n } = useTranslation(['common', 'dataset'])
     const docLink = useDocLink()
 
@@ -56,70 +59,64 @@ const Form: FC<FormProps> = React.memo(
         variable === 'name'
           ? value[variable]
           : value.settings[variable as keyof typeof value.settings] || ''
-      const fieldError = errors?.[variable as keyof typeof errors]
-      const errorId = `${variable}-error`
+
+      const inputProps = {
+        id: variable,
+        placeholder: t(($) => $['placeholder.input'], { ns: 'common' }),
+        value: fieldValue,
+        onValueChange: (value: string) => handleFormChange(variable, value),
+        required,
+        className: cn(inputClassName),
+      }
 
       return (
-        <div
-          key={variable}
-          className={cn(itemClassName, 'flex flex-col items-start gap-1 self-stretch')}
-        >
+        <Field key={variable} name={variable} className={cn(itemClassName, 'self-stretch')}>
           <div className="flex w-full items-center justify-between">
             <label
               className={cn(fieldLabelClassName, 'system-sm-semibold text-text-secondary')}
               htmlFor={variable}
             >
               {label[i18n.language] || label.en_US}
-              {required && <span className="ml-1 text-red-500">*</span>}
+              {required && <span className="ms-1 text-red-500">*</span>}
             </label>
             {variable === 'endpoint' && (
-              <a
+              <TextLink
                 href={docLink('/use-dify/knowledge/external-knowledge-api') || '/'}
                 target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center body-xs-regular text-text-accent"
+                className="body-xs-regular"
               >
-                <RiBookOpenLine className="mr-1 size-3 text-text-accent" />
                 {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
-              </a>
+              </TextLink>
             )}
           </div>
-          <Input
-            type={type === 'secret' ? 'password' : 'text'}
-            autoComplete="off"
-            inputMode={variable === 'endpoint' ? 'url' : undefined}
-            placeholder={t(($) => $['placeholder.input'], { ns: 'common' }) || ''}
-            spellCheck={variable === 'endpoint' || type === 'secret' ? false : undefined}
-            id={variable}
-            name={variable}
-            aria-describedby={fieldError ? errorId : undefined}
-            aria-invalid={Boolean(fieldError)}
-            value={fieldValue}
-            onChange={(val) => handleFormChange(variable, val.target.value)}
-            required={required}
-            className={cn(inputClassName)}
-          />
-          {fieldError && (
-            <p id={errorId} className="system-xs-regular text-text-destructive" role="alert">
-              {fieldError}
-            </p>
+          {type === 'secret' ? (
+            <SecretInput {...inputProps} />
+          ) : (
+            <Input
+              {...inputProps}
+              autoComplete="off"
+              inputMode={variable === 'endpoint' ? 'url' : undefined}
+              spellCheck={variable === 'endpoint' ? false : undefined}
+            />
           )}
-        </div>
+          <FieldError />
+        </Field>
       )
     }
 
     return (
-      <form
+      <Form
         id={id}
+        errors={errors}
         onSubmit={onSubmit}
         className={cn('flex flex-col items-start justify-center gap-4 self-stretch', className)}
       >
         {formSchemas.map((formSchema) => renderField(formSchema))}
-      </form>
+      </Form>
     )
   },
 )
 
-Form.displayName = 'Form'
+ExternalAPIForm.displayName = 'ExternalAPIForm'
 
-export default Form
+export default ExternalAPIForm

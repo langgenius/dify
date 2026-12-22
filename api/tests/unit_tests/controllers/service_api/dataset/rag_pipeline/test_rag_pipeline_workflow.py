@@ -1,928 +1,363 @@
-import ast
+"""Exercise dataset-token admission, scoped pipeline execution and file upload through the Service API."""
+
 import io
-import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from uuid import uuid4
 
 import pytest
-from flask import Flask
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
-from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import Forbidden, NotFound
+from flask.testing import FlaskClient
+from flask_login import LoginManager
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.common.errors import (
-    FilenameNotExistsError,
-    NoFileUploadedError,
-    TooManyFilesError,
-)
-from controllers.common.errors import (
-    FileTooLargeError as FileTooLargeHTTPError,
-)
-from controllers.common.errors import (
-    UnsupportedFileTypeError as UnsupportedFileTypeHTTPError,
-)
-from controllers.service_api.dataset.error import PipelineRunError
-from controllers.service_api.dataset.rag_pipeline import rag_pipeline_workflow as workflow_module
-from controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow import (
-    DatasourceNodeRunApi,
-    DatasourceNodeRunPayload,
-    DatasourcePluginsApi,
-    KnowledgebasePipelineFileUploadApi,
-    PipelineRunApi,
-    PipelineUploadFileResponse,
-)
+from configs import dify_config
+from controllers.service_api import bp, flask_admission
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
-from extensions.storage.storage_type import StorageType
-from libs.helper import dump_response
-from models.account import Account
+from dify_app import DifyApp
+from enums.account import TenantAccountRole
+from enums.creator import CreatorUserRole
+from extensions.ext_application_services import build_application_services
+from extensions.ext_redis import RedisClientWrapper
+from models.account import Account, TenantAccountJoin
 from models.dataset import Dataset, Pipeline
-from models.enums import CreatorUserRole
-from models.model import UploadFile
-from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
-from services.data_source.provider_service import DatasourceProviderService
-from services.errors.file import FileTooLargeError as FileTooLargeServiceError
-from services.errors.file import UnsupportedFileTypeError
-from services.rag_pipeline.entity.pipeline_service_api_entities import (
-    DatasourceNodeRunApiEntity,
-    PipelineRunApiEntity,
+from models.enums import ApiTokenType, PermissionEnum
+from models.model import ApiToken, DatasetApiTokenBinding
+from models.oauth import DatasourceProvider
+from models.workflow import Workflow
+from services.data_source.credential_gateway import (
+    ActorAwareDatasourceCredentialGateway,
+    DatasourceCredentialNotFoundError,
 )
-from services.rag_pipeline.rag_pipeline import RagPipelineService
-from tests.helpers.unit.model_factories import make_upload_file
+from services.entities.upload_file import FileUploadActor, UploadFileRecord
+from services.errors.file import FileTooLargeError, UnsupportedFileTypeError
+from services.feature_service import FeatureService
+from services.file_service import FileService
+from tests.helpers.unit.model_factories import make_account, make_dataset, make_tenant, make_workflow
 
-"""
-Unit tests for Service API RAG Pipeline Workflow controllers.
-
-Tests coverage for:
-- DatasourceNodeRunPayload Pydantic model
-- PipelineRunApiEntity / DatasourceNodeRunApiEntity model validation
-- RAG pipeline service interfaces
-- File upload validation for pipelines
-- Endpoint tests for DatasourcePluginsApi, DatasourceNodeRunApi,
-  PipelineRunApi, and KnowledgebasePipelineFileUploadApi
-
-Strategy:
-- Endpoint methods on these resources have no billing decorators on the method
-  itself.  ``method_decorators = [validate_dataset_token]`` is only invoked by
-  Flask-RESTx dispatch, not by direct calls, so we call methods directly.
-- Dataset ownership checks run against the shared SQLite fixture; pipeline and
-  upload responses use real mapped instances while external services stay mocked.
-"""
+WORKSPACE = "10000000-0000-0000-0000-000000000001"
+OWNER = "10000000-0000-0000-0000-000000000002"
+DATASET = "10000000-0000-0000-0000-000000000003"
+PIPELINE = "10000000-0000-0000-0000-000000000004"
+CREDENTIAL = "10000000-0000-0000-0000-000000000005"
+BASE = f"/v1/datasets/{DATASET}/pipeline"
+FILE_URL = "/v1/datasets/pipeline/file-upload"
 
 
-def _persist_dataset(session: Session, *, tenant_id: str, dataset_id: str) -> Dataset:
-    dataset = Dataset(
-        id=dataset_id,
-        tenant_id=tenant_id,
-        name="Pipeline dataset",
-        created_by="account-1",
-        data_source_type=None,
-        indexing_technique=None,
-    )
-    session.add(dataset)
-    session.commit()
-    return dataset
-
-
-def _persist_pipeline(session: Session, *, tenant_id: str) -> Pipeline:
-    pipeline = Pipeline(tenant_id=tenant_id, name="Knowledge pipeline")
-    session.add(pipeline)
-    session.commit()
-    return pipeline
-
-
-class TestRagPipelineWorkflowCases:
-    @staticmethod
-    @pytest.fixture(autouse=True)
-    def _bind_database(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch):
-        session_proxy = scoped_session(sqlite_session_factory)
-        monkeypatch.setattr(workflow_module.db, "session", session_proxy)
-        query = CredentialQueryRepository(session_factory=sqlite_session_factory)
-        providers = DatasourceProviderService(
-            credentials=SQLAlchemyDatasourceCredentialRepository(session_factory=sqlite_session_factory)
-        )
-        monkeypatch.setattr(
-            workflow_module,
-            "application_services",
-            lambda: SimpleNamespace(credential_queries=query, data_sources=SimpleNamespace(providers=providers)),
-        )
-        yield
-        session_proxy.remove()
-
-    class TestDatasourceNodeRunPayload:
-        """Test suite for DatasourceNodeRunPayload Pydantic model."""
-
-        def test_payload_with_required_fields(self):
-            """Test payload with required fields."""
-            payload = DatasourceNodeRunPayload(
-                inputs={"key": "value"}, datasource_type="online_document", is_published=True
-            )
-            assert payload.inputs == {"key": "value"}
-            assert payload.datasource_type == "online_document"
-            assert payload.is_published is True
-            assert payload.credential_id is None
-
-        def test_payload_with_credential_id(self):
-            """Test payload with optional credential_id."""
-            payload = DatasourceNodeRunPayload(
-                inputs={"url": "https://example.com"},
-                datasource_type="online_document",
-                credential_id="cred_123",
-                is_published=False,
-            )
-            assert payload.credential_id == "cred_123"
-            assert payload.is_published is False
-
-        def test_payload_with_complex_inputs(self):
-            """Test payload with complex nested inputs."""
-            complex_inputs = {
-                "config": {"url": "https://api.example.com", "headers": {"Authorization": "Bearer token"}},
-                "parameters": {"limit": 100, "offset": 0},
-                "options": ["opt1", "opt2"],
-            }
-            payload = DatasourceNodeRunPayload(inputs=complex_inputs, datasource_type="api", is_published=True)
-            assert payload.inputs == complex_inputs
-
-        def test_payload_with_empty_inputs(self):
-            """Test payload with empty inputs dict."""
-            payload = DatasourceNodeRunPayload(inputs={}, datasource_type="local_file", is_published=True)
-            assert payload.inputs == {}
-
-        @pytest.mark.parametrize("datasource_type", ["online_document", "local_file", "api", "database", "website"])
-        def test_payload_common_datasource_types(self, datasource_type):
-            """Test payload with common datasource types."""
-            payload = DatasourceNodeRunPayload(inputs={}, datasource_type=datasource_type, is_published=True)
-            assert payload.datasource_type == datasource_type
-
-    class TestPipelineErrors:
-        """Test pipeline-related error types."""
-
-        def test_pipeline_run_error_can_be_raised(self):
-            """Test PipelineRunError can be raised."""
-            error = PipelineRunError(description="Pipeline execution failed")
-            assert error is not None
-
-        def test_pipeline_run_error_with_description(self):
-            """Test PipelineRunError captures description."""
-            error = PipelineRunError(description="Timeout during node execution")
-            # The error should have the description attribute
-            assert hasattr(error, "description")
-
-    class TestFileUploadErrors:
-        """Test file upload error types for pipelines."""
-
-        def test_no_file_uploaded_error(self):
-            """Test NoFileUploadedError can be raised."""
-            error = NoFileUploadedError()
-            assert error is not None
-
-        def test_too_many_files_error(self):
-            """Test TooManyFilesError can be raised."""
-            error = TooManyFilesError()
-            assert error is not None
-
-        def test_filename_not_exists_error(self):
-            """Test FilenameNotExistsError can be raised."""
-            error = FilenameNotExistsError()
-            assert error is not None
-
-        def test_file_too_large_error(self):
-            """Test FileTooLargeError can be raised."""
-            error = FileTooLargeServiceError("File exceeds size limit")
-            assert error is not None
-
-        def test_unsupported_file_type_error(self):
-            """Test UnsupportedFileTypeError can be raised."""
-            error = UnsupportedFileTypeError()
-            assert error is not None
-
-    class TestRagPipelineService:
-        """Test RagPipelineService interface."""
-
-        def test_get_datasource_plugins_method_exists(self):
-            """Test RagPipelineService.get_datasource_plugins exists."""
-            assert hasattr(RagPipelineService, "get_datasource_plugins")
-
-        def test_get_pipeline_method_exists(self):
-            """Test RagPipelineService.get_pipeline exists."""
-            assert hasattr(RagPipelineService, "get_pipeline")
-
-        def test_run_datasource_workflow_node_method_exists(self):
-            """Test RagPipelineService.run_datasource_workflow_node exists."""
-            assert hasattr(RagPipelineService, "run_datasource_workflow_node")
-
-        def test_get_pipeline_templates_method_exists(self):
-            """Test RagPipelineService.get_pipeline_templates exists."""
-            assert hasattr(RagPipelineService, "get_pipeline_templates")
-
-        def test_get_pipeline_template_detail_method_exists(self):
-            """Test RagPipelineService.get_pipeline_template_detail exists."""
-            assert hasattr(RagPipelineService, "get_pipeline_template_detail")
-
-    class TestInvokeFrom:
-        """Test InvokeFrom enum for pipeline invocation."""
-
-        def test_published_pipeline_invoke_from(self):
-            """Test PUBLISHED_PIPELINE InvokeFrom value exists."""
-            assert hasattr(InvokeFrom, "PUBLISHED_PIPELINE")
-
-        def test_debugger_invoke_from(self):
-            """Test DEBUGGER InvokeFrom value exists."""
-            assert hasattr(InvokeFrom, "DEBUGGER")
-
-    class TestPipelineResponseModes:
-        """Test pipeline response mode patterns."""
-
-        def test_streaming_mode(self):
-            """Test streaming response mode."""
-            mode = "streaming"
-            valid_modes = ["streaming", "blocking"]
-            assert mode in valid_modes
-
-        def test_blocking_mode(self):
-            """Test blocking response mode."""
-            mode = "blocking"
-            valid_modes = ["streaming", "blocking"]
-            assert mode in valid_modes
-
-    class TestDatasourceTypes:
-        """Test common datasource types for pipelines."""
-
-        @pytest.mark.parametrize("ds_type", ["online_document", "local_file", "website", "api", "database"])
-        def test_datasource_type_valid(self, ds_type):
-            """Test common datasource types are strings."""
-            assert isinstance(ds_type, str)
-            assert len(ds_type) > 0
-
-    class TestPipelineFileUploadResponse:
-        """Test file upload response structure for pipelines."""
-
-        def test_upload_response_fields(self):
-            """Test expected fields in upload response."""
-            expected_fields = ["id", "name", "size", "extension", "mime_type", "created_by", "created_at"]
-
-            # Create mock response
-            mock_response = {
-                "id": str(uuid.uuid4()),
-                "name": "document.pdf",
-                "size": 1024,
-                "extension": "pdf",
-                "mime_type": "application/pdf",
-                "created_by": str(uuid.uuid4()),
-                "created_at": "2024-01-01T00:00:00Z",
-            }
-
-            for field in expected_fields:
-                assert field in mock_response
-
-    class TestPipelineNodeExecution:
-        """Test pipeline node execution patterns."""
-
-        def test_node_id_is_string(self):
-            """Test node_id is a string identifier."""
-            node_id = "node_abc123"
-            assert isinstance(node_id, str)
-            assert len(node_id) > 0
-
-        def test_pipeline_id_is_uuid(self):
-            """Test pipeline_id is a valid UUID string."""
-            pipeline_id = str(uuid.uuid4())
-            assert len(pipeline_id) == 36
-            assert "-" in pipeline_id
-
-    class TestCredentialHandling:
-        """Test credential handling patterns."""
-
-        def test_credential_id_is_optional(self):
-            """Test credential_id can be None."""
-            payload = DatasourceNodeRunPayload(
-                inputs={}, datasource_type="local_file", is_published=True, credential_id=None
-            )
-            assert payload.credential_id is None
-
-        def test_credential_id_can_be_provided(self):
-            """Test credential_id can be set."""
-            payload = DatasourceNodeRunPayload(
-                inputs={}, datasource_type="api", is_published=True, credential_id="cred_oauth_123"
-            )
-            assert payload.credential_id == "cred_oauth_123"
-
-    class TestPublishedVsDraft:
-        """Test published vs draft pipeline patterns."""
-
-        def test_is_published_true(self):
-            """Test is_published=True for published pipelines."""
-            payload = DatasourceNodeRunPayload(inputs={}, datasource_type="online_document", is_published=True)
-            assert payload.is_published is True
-
-        def test_is_published_false_for_draft(self):
-            """Test is_published=False for draft pipelines."""
-            payload = DatasourceNodeRunPayload(inputs={}, datasource_type="online_document", is_published=False)
-            assert payload.is_published is False
-
-    class TestPipelineInputVariables:
-        """Test pipeline input variable patterns."""
-
-        def test_inputs_as_dict(self):
-            """Test inputs are passed as dictionary."""
-            inputs = {"url": "https://example.com/doc.pdf", "timeout": 30, "retry": True}
-            payload = DatasourceNodeRunPayload(inputs=inputs, datasource_type="online_document", is_published=True)
-            assert payload.inputs["url"] == "https://example.com/doc.pdf"
-            assert payload.inputs["timeout"] == 30
-            assert payload.inputs["retry"] is True
-
-        def test_inputs_with_list_values(self):
-            """Test inputs with list values."""
-            inputs = {"urls": ["https://example.com/1", "https://example.com/2"], "tags": ["tag1", "tag2", "tag3"]}
-            payload = DatasourceNodeRunPayload(inputs=inputs, datasource_type="online_document", is_published=True)
-            assert len(payload.inputs["urls"]) == 2
-            assert len(payload.inputs["tags"]) == 3
-
-    # ---------------------------------------------------------------------------
-    # PipelineRunApiEntity / DatasourceNodeRunApiEntity Model Tests
-    # ---------------------------------------------------------------------------
-
-    class TestPipelineRunApiEntity:
-        """Test PipelineRunApiEntity Pydantic model."""
-
-        def test_entity_with_all_fields(self):
-            """Test entity with all required fields."""
-            entity = PipelineRunApiEntity(
-                inputs={"key": "value"},
-                datasource_type="online_document",
-                datasource_info_list=[{"url": "https://example.com"}],
-                start_node_id="node_1",
-                is_published=True,
-                response_mode="streaming",
-            )
-            assert entity.datasource_type == "online_document"
-            assert entity.response_mode == "streaming"
-            assert entity.is_published is True
-
-        def test_entity_blocking_response_mode(self):
-            """Test entity with blocking response mode."""
-            entity = PipelineRunApiEntity(
-                inputs={},
-                datasource_type="local_file",
-                datasource_info_list=[],
-                start_node_id="node_start",
-                is_published=False,
-                response_mode="blocking",
-            )
-            assert entity.response_mode == "blocking"
-            assert entity.is_published is False
-
-        def test_entity_missing_required_field(self):
-            """Test entity raises on missing required field."""
-            with pytest.raises(
-                ValueError, match="4 validation errors for PipelineRunApiEntity\\\ndatasource_info_list"
-            ):
-                PipelineRunApiEntity.model_validate(
+@pytest.fixture
+def client(
+    sqlite_session_factory: sessionmaker[Session],
+    redis_transport: tuple[RedisClientWrapper, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> FlaskClient:
+    def workflow(version: str) -> Workflow:
+        return make_workflow(
+            tenant_id=WORKSPACE,
+            app_id=PIPELINE,
+            created_by=OWNER,
+            version=version,
+            graph={
+                "nodes": [
                     {
-                        "inputs": {},
-                        "datasource_type": "online_document",
-                        # missing datasource_info_list, start_node_id, etc.
-                    }
-                )
+                        "id": "source",
+                        "data": {
+                            "type": "datasource",
+                            "title": version,
+                            "provider_name": "docs",
+                            "provider_type": "online_drive",
+                            "datasource_name": "drive",
+                            "plugin_id": "tools/docs",
+                            "credential_id": CREDENTIAL,
+                            "datasource_parameters": {"query": {"type": "variable", "value": ["source", "query"]}},
+                        },
+                    },
+                    {"id": "end", "data": {"type": "end"}},
+                ]
+            },
+            rag_pipeline_variables=[
+                {"variable": key, "label": key, "type": "text-input", "belong_to_node_id": "source"}
+                for key in ("unused", "query")
+            ],
+        )
 
-    class TestDatasourceNodeRunApiEntity:
-        """Test DatasourceNodeRunApiEntity Pydantic model."""
-
-        def test_entity_with_all_fields(self):
-            """Test entity with all fields."""
-            entity = DatasourceNodeRunApiEntity(
-                pipeline_id=str(uuid.uuid4()),
-                node_id="node_abc",
-                inputs={"url": "https://example.com"},
-                datasource_type="website",
-                is_published=True,
-            )
-            assert entity.node_id == "node_abc"
-            assert entity.credential_id is None
-
-        def test_entity_with_credential(self):
-            """Test entity with credential_id."""
-            entity = DatasourceNodeRunApiEntity(
-                pipeline_id=str(uuid.uuid4()),
-                node_id="node_xyz",
-                inputs={},
-                datasource_type="api",
-                credential_id="cred_123",
-                is_published=False,
-            )
-            assert entity.credential_id == "cred_123"
-
-    # ---------------------------------------------------------------------------
-    # Endpoint Tests
-    # ---------------------------------------------------------------------------
-
-    class TestDatasourcePluginsApiGet:
-        """Tests for DatasourcePluginsApi.get().
-
-        The original source delegates directly to ``RagPipelineService`` without
-        an inline dataset query, so no ``db`` patching is needed.
-        """
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.RagPipelineService")
-        def test_get_plugins_success(self, mock_svc_cls, app: Flask, sqlite_session: Session):
-            """Test successful retrieval of datasource plugins."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-
-            datasource_plugins = [
-                {
-                    "node_id": "node-datasource-1",
-                    "plugin_id": "plugin-a",
-                    "provider_name": "provider-a",
-                    "datasource_type": "online_document",
-                    "title": "Online Docs",
-                    "user_input_variables": [
-                        {"variable": "url", "label": "URL", "type": "text-input", "required": True}
-                    ],
-                    "credentials": [
-                        {"id": "cred-1", "name": "Default credential", "type": "oauth2", "is_default": True}
-                    ],
-                }
+    published = workflow("published")
+    pipeline = Pipeline(tenant_id=WORKSPACE, name="Pipeline", is_published=True, workflow_id=published.id)
+    pipeline.id = PIPELINE
+    token = ApiToken(tenant_id=WORKSPACE, type=ApiTokenType.DATASET, token="dataset-token")
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                make_tenant(tenant_id=WORKSPACE),
+                make_account(account_id=OWNER),
+                TenantAccountJoin(tenant_id=WORKSPACE, account_id=OWNER, role=TenantAccountRole.OWNER, current=True),
+                make_dataset(
+                    dataset_id=DATASET, tenant_id=WORKSPACE, pipeline_id=PIPELINE, created_by=OWNER, enable_api=True
+                ),
+                token,
+                pipeline,
+                published,
+                workflow(Workflow.VERSION_DRAFT),
             ]
-            mock_svc_instance = Mock()
-            mock_svc_instance.get_datasource_plugins.return_value = datasource_plugins
-            mock_svc_cls.return_value = mock_svc_instance
-
-            with app.test_request_context("/datasets/test/pipeline/datasource-plugins?is_published=true"):
-                api = DatasourcePluginsApi()
-                response, status = api.get(tenant_id=tenant_id, dataset_id=dataset_id)
-
-            assert status == 200
-            assert response == datasource_plugins
-            mock_svc_instance.get_datasource_plugins.assert_called_once_with(
-                tenant_id=tenant_id,
-                dataset_id=dataset_id,
-                is_published=True,
-                credential_query=workflow_module.application_services().credential_queries,
-                datasource_providers=workflow_module.application_services().data_sources.providers,
-            )
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.RagPipelineService")
-        def test_get_plugins_parses_false_is_published_query(self, mock_svc_cls, app: Flask, sqlite_session: Session):
-            """Test false query string is parsed as boolean False."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-            mock_svc_instance = Mock()
-            mock_svc_instance.get_datasource_plugins.return_value = []
-            mock_svc_cls.return_value = mock_svc_instance
-
-            with app.test_request_context("/datasets/test/pipeline/datasource-plugins?is_published=false"):
-                api = DatasourcePluginsApi()
-                response, status = api.get(tenant_id=tenant_id, dataset_id=dataset_id)
-
-            assert status == 200
-            assert response == []
-            mock_svc_instance.get_datasource_plugins.assert_called_once_with(
-                tenant_id=tenant_id,
-                dataset_id=dataset_id,
-                is_published=False,
-                credential_query=workflow_module.application_services().credential_queries,
-                datasource_providers=workflow_module.application_services().data_sources.providers,
-            )
-
-        def test_get_plugins_not_found(self, app: Flask, sqlite_session: Session):
-            """Test NotFound when dataset check fails."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-            _persist_dataset(sqlite_session, tenant_id="other-tenant", dataset_id=dataset_id)
-
-            with app.test_request_context("/datasets/test/pipeline/datasource-plugins"):
-                api = DatasourcePluginsApi()
-                with pytest.raises(NotFound):
-                    api.get(tenant_id=tenant_id, dataset_id=dataset_id)
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.RagPipelineService")
-        def test_get_plugins_empty_list(self, mock_svc_cls, app: Flask, sqlite_session: Session):
-            """Test empty plugin list."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-            mock_svc_instance = Mock()
-            mock_svc_instance.get_datasource_plugins.return_value = []
-            mock_svc_cls.return_value = mock_svc_instance
-
-            with app.test_request_context("/datasets/test/pipeline/datasource-plugins"):
-                api = DatasourcePluginsApi()
-                response, status = api.get(tenant_id=tenant_id, dataset_id=dataset_id)
-
-            assert status == 200
-            assert response == []
-
-    class TestDatasourceNodeRunApiPost:
-        """Tests for DatasourceNodeRunApi.post().
-
-        The source asserts ``isinstance(current_user, Account)`` and delegates to
-        ``RagPipelineService`` and ``PipelineGenerator``, so we patch those plus
-        ``current_user``.  ``post`` is wrapped in ``@model_validate``, which parses
-        the JSON request body live, so payloads are supplied via
-        ``test_request_context(json=...)`` and validation runs before the dataset
-        ownership guard.
-        """
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.helper")
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.PipelineGenerator")
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user",
-            new_callable=lambda: Account(name="Test Account", email="test@example.com"),
         )
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.RagPipelineService")
-        def test_post_success(
-            self,
-            mock_svc_cls,
-            current_account,
-            mock_gen,
-            mock_helper,
-            app: Flask,
-            sqlite_session: Session,
-        ):
-            """Test successful datasource node run."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-            node_id = "node_abc"
 
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
+    def authenticate(scope: str) -> ApiToken:
+        assert scope == "dataset"
+        assert flask_admission.peek_service_api_bearer_token() == "dataset-token"
+        return token
 
-            pipeline = _persist_pipeline(sqlite_session, tenant_id=tenant_id)
-            mock_svc_instance = Mock()
-            mock_svc_instance.get_pipeline.return_value = pipeline
-            mock_svc_instance.run_datasource_workflow_node.return_value = iter(["event1"])
-            mock_svc_cls.return_value = mock_svc_instance
-
-            mock_gen.convert_to_event_stream.return_value = iter(["stream_event"])
-            mock_helper.compact_generate_response.return_value = {"result": "ok"}
-
-            with app.test_request_context(
-                "/datasets/test/pipeline/datasource/nodes/node_abc/run",
-                method="POST",
-                json={
-                    "inputs": {"url": "https://example.com"},
-                    "datasource_type": "online_document",
-                    "is_published": True,
-                },
-            ):
-                api = DatasourceNodeRunApi()
-                response = api.post(tenant_id=tenant_id, dataset_id=dataset_id, node_id=node_id)
-
-            assert response == {"result": "ok"}
-            mock_svc_instance.get_pipeline.assert_called_once_with(tenant_id=tenant_id, dataset_id=dataset_id)
-            mock_svc_instance.get_pipeline.assert_called_once_with(tenant_id=tenant_id, dataset_id=dataset_id)
-            mock_svc_instance.run_datasource_workflow_node.assert_called_once()
-
-        def test_post_not_found(self, app: Flask, sqlite_session: Session):
-            """Test NotFound when dataset check fails."""
-
-            # `@model_validate` parses the body before the ownership guard, so a
-            # valid payload is required to reach the NotFound branch.
-            with app.test_request_context(
-                "/datasets/test/pipeline/datasource/nodes/n1/run",
-                method="POST",
-                json={"inputs": {}, "datasource_type": "online_document", "is_published": True},
-            ):
-                api = DatasourceNodeRunApi()
-                with pytest.raises(NotFound):
-                    api.post(tenant_id=str(uuid.uuid4()), dataset_id=str(uuid.uuid4()), node_id="n1")
-
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user",
-            new="not_account",
-        )
-        def test_post_fails_when_current_user_not_account(self, app: Flask, sqlite_session: Session):
-            """Test AssertionError when current_user is not an Account instance."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-
-            with app.test_request_context(
-                "/datasets/test/pipeline/datasource/nodes/n1/run",
-                method="POST",
-                json={"inputs": {}, "datasource_type": "local_file", "is_published": True},
-            ):
-                api = DatasourceNodeRunApi()
-                with pytest.raises(AssertionError):
-                    api.post(tenant_id=tenant_id, dataset_id=dataset_id, node_id="n1")
-
-    class TestPipelineRunApiPost:
-        """Tests for PipelineRunApi.post()."""
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.helper")
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.PipelineGenerateService")
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user",
-            new_callable=lambda: Account(name="Test Account", email="test@example.com"),
-        )
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.RagPipelineService")
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.service_api_ns")
-        def test_post_success_streaming(
-            self,
-            mock_ns,
-            mock_svc_cls,
-            mock_current_user,
-            mock_gen_svc,
-            mock_helper,
-            app: Flask,
-            sqlite_session: Session,
-            pipeline_application: PipelineGenerator,
-        ):
-            """Test successful pipeline run with streaming response."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-
-            mock_ns.payload = {
-                "inputs": {"key": "val"},
-                "datasource_type": "online_document",
-                "datasource_info_list": [],
-                "start_node_id": "node_1",
-                "is_published": True,
-                "response_mode": "streaming",
-            }
-
-            pipeline = _persist_pipeline(sqlite_session, tenant_id=tenant_id)
-            mock_svc_instance = Mock()
-            mock_svc_instance.get_pipeline.return_value = pipeline
-            mock_svc_cls.return_value = mock_svc_instance
-
-            mock_gen_svc.generate.return_value = {"result": "ok"}
-            mock_helper.compact_generate_response.return_value = {"result": "ok"}
-
-            with app.test_request_context("/datasets/test/pipeline/run", method="POST"):
-                api = PipelineRunApi()
-                response = api.post.__wrapped__(api, sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-
-            assert response == {"result": "ok"}
-            mock_svc_cls.assert_called_once_with(sqlite_session)
-            mock_gen_svc.generate.assert_called_once()
-            assert mock_gen_svc.generate.call_args.kwargs["generator"] is pipeline_application
-            assert mock_gen_svc.generate.call_args.kwargs["session"] is sqlite_session
-
-        def test_post_not_found(self, app: Flask, sqlite_session: Session):
-            """Test NotFound when dataset check fails."""
-            with app.test_request_context("/datasets/test/pipeline/run", method="POST"):
-                api = PipelineRunApi()
-                with pytest.raises(NotFound):
-                    api.post.__wrapped__(
-                        api,
-                        sqlite_session,
-                        tenant_id=str(uuid.uuid4()),
-                        dataset_id=str(uuid.uuid4()),
-                    )
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user", new="not_account")
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.service_api_ns")
-        def test_post_forbidden_non_account_user(self, mock_ns, app: Flask, sqlite_session: Session):
-            """Test Forbidden when current_user is not an Account."""
-            tenant_id = str(uuid.uuid4())
-            dataset_id = str(uuid.uuid4())
-            _persist_dataset(sqlite_session, tenant_id=tenant_id, dataset_id=dataset_id)
-            mock_ns.payload = {
-                "inputs": {},
-                "datasource_type": "online_document",
-                "datasource_info_list": [],
-                "start_node_id": "node_1",
-                "is_published": True,
-                "response_mode": "blocking",
-            }
-
-            with app.test_request_context("/datasets/test/pipeline/run", method="POST"):
-                api = PipelineRunApi()
-                with pytest.raises(Forbidden):
-                    api.post.__wrapped__(
-                        api,
-                        sqlite_session,
-                        tenant_id=tenant_id,
-                        dataset_id=dataset_id,
-                    )
-
-    class TestFileUploadApiPost:
-        """Tests for KnowledgebasePipelineFileUploadApi.post()."""
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.FileService")
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user",
-            new_callable=lambda: Account(name="Upload User", email="upload@example.com"),
-        )
-        def test_upload_success(self, current_account, mock_file_svc_cls, app: Flask, sqlite_engine):
-            """Test successful file upload."""
-            current_account.id = str(uuid.uuid4())
-            upload = UploadFile(
-                tenant_id=str(uuid.uuid4()),
-                storage_type=StorageType.LOCAL,
-                key="pipeline/doc.pdf",
-                name="doc.pdf",
-                size=1024,
-                extension="pdf",
-                mime_type="application/pdf",
-                created_by_role=CreatorUserRole.ACCOUNT,
-                created_by=current_account.id,
-                created_at=datetime(2024, 1, 1, tzinfo=UTC),
-                used=False,
-            )
-
-            mock_file_svc_instance = Mock()
-            mock_file_svc_instance.upload_file.return_value = upload
-            mock_file_svc_cls.return_value = mock_file_svc_instance
-
-            file_data = FileStorage(
-                stream=io.BytesIO(b"fake pdf content"),
-                filename="doc.pdf",
-                content_type="application/pdf",
-            )
-
-            with (
-                patch.object(workflow_module, "db", SimpleNamespace(engine=sqlite_engine)),
-                app.test_request_context(
-                    "/datasets/pipeline/file-upload",
-                    method="POST",
-                    content_type="multipart/form-data",
-                    data={"file": file_data},
-                ),
-            ):
-                response, status = KnowledgebasePipelineFileUploadApi().post(tenant_id=str(uuid.uuid4()))
-
-            assert status == 201
-            assert response["name"] == "doc.pdf"
-            assert response["extension"] == "pdf"
-
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.FeatureService"
-            ".get_knowledge_file_size_limit",
-            return_value=15,
-        )
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.FileService")
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user",
-            new_callable=lambda: Account(name="Upload User", email="upload@example.com"),
-        )
-        def test_upload_file_too_large_returns_http_413(
-            self, current_account, mock_file_svc_cls, mock_get_limit, app: Flask, sqlite_engine
-        ):
-            mock_file_svc_cls.return_value.upload_file.side_effect = FileTooLargeServiceError()
-            file_data = FileStorage(
-                stream=io.BytesIO(b"oversized content"),
-                filename="doc.pdf",
-                content_type="application/pdf",
-            )
-
-            with (
-                patch.object(workflow_module, "db", SimpleNamespace(engine=sqlite_engine)),
-                app.test_request_context(
-                    "/datasets/pipeline/file-upload",
-                    method="POST",
-                    content_type="multipart/form-data",
-                    data={"file": file_data},
-                ),
-            ):
-                with pytest.raises(FileTooLargeHTTPError) as exc_info:
-                    KnowledgebasePipelineFileUploadApi().post(tenant_id="tenant-1")
-
-            assert exc_info.value.code == 413
-            assert exc_info.value.error_code == "file_too_large"
-            mock_get_limit.assert_called_once_with("tenant-1")
-
-        @patch("controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.FileService")
-        @patch(
-            "controllers.service_api.dataset.rag_pipeline.rag_pipeline_workflow.current_user",
-            new_callable=lambda: Account(name="Upload User", email="upload@example.com"),
-        )
-        def test_upload_unsupported_file_type_returns_http_415(
-            self, current_account, mock_file_svc_cls, app: Flask, sqlite_engine
-        ):
-            # Regression: the service error once shadowed the HTTP error of the same name,
-            # so this surfaced as a 400 `invalid_param` instead of the documented 415.
-            mock_file_svc_cls.return_value.upload_file.side_effect = UnsupportedFileTypeError()
-            file_data = FileStorage(
-                stream=io.BytesIO(b"binary"),
-                filename="doc.exe",
-                content_type="application/octet-stream",
-            )
-
-            with (
-                patch.object(workflow_module, "db", SimpleNamespace(engine=sqlite_engine)),
-                patch.object(workflow_module.FeatureService, "get_knowledge_file_size_limit", return_value=15),
-                app.test_request_context(
-                    "/datasets/pipeline/file-upload",
-                    method="POST",
-                    content_type="multipart/form-data",
-                    data={"file": file_data},
-                ),
-            ):
-                with pytest.raises(UnsupportedFileTypeHTTPError) as exc_info:
-                    KnowledgebasePipelineFileUploadApi().post(tenant_id="tenant-1")
-
-            assert exc_info.value.code == 415
-            assert exc_info.value.error_code == "unsupported_file_type"
-
-        def test_upload_no_file(self, app: Flask):
-            """Test error when no file is uploaded."""
-            with app.test_request_context(
-                "/datasets/pipeline/file-upload",
-                method="POST",
-                content_type="multipart/form-data",
-            ):
-                api = KnowledgebasePipelineFileUploadApi()
-                with pytest.raises(NoFileUploadedError):
-                    api.post(tenant_id=str(uuid.uuid4()))
-
-
-"""
-Unit tests for Service API knowledge pipeline file-upload serialization.
-"""
-
-
-def _upload_file(*, created_at: datetime) -> UploadFile:
-    return make_upload_file(
-        file_id="file-1",
-        name="test.pdf",
-        size=123,
-        extension="pdf",
-        mime_type="application/pdf",
-        created_at=created_at,
+    monkeypatch.setattr(flask_admission, "validate_and_get_api_token", authenticate)
+    app = DifyApp(__name__)
+    app.extensions["application_services"] = build_application_services(
+        database_client=sqlite_session_factory,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_transport[0],
     )
+    LoginManager(app)
+    app.register_blueprint(bp)
+    result = app.test_client()
+    result.environ_base["HTTP_AUTHORIZATION"] = "Bearer dataset-token"
+    return result
 
 
-class TestRagPipelineFileUploadSerializationCases:
-    @staticmethod
-    def test_file_upload_created_at_is_isoformat_string():
-        created_at = datetime(2026, 2, 8, 12, 0, 0, tzinfo=UTC)
-        upload_file = _upload_file(created_at=created_at)
+@pytest.mark.parametrize(("query", "version"), [("", "published"), ("?is_published=false", Workflow.VERSION_DRAFT)])
+def test_datasource_list_projects_only_token_visible_metadata(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    query: str,
+    version: str,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        for name, visibility in (("team", PermissionEnum.ALL_TEAM), ("owner", PermissionEnum.ONLY_ME)):
+            credential = DatasourceProvider(
+                tenant_id=WORKSPACE,
+                provider="docs",
+                plugin_id="tools/docs",
+                name=name,
+                auth_type="api-key",
+                visibility=visibility,
+                user_id=OWNER,
+                encrypted_credentials={"secret": "unused"},
+                is_default=name == "team",
+            )
+            if name == "team":
+                credential.id = CREDENTIAL
+            session.add(credential)
+    response = client.get(f"{BASE}/datasource-plugins{query}")
+    assert response.status_code == 200, response.get_json()
+    [plugin] = response.get_json()
+    [variable] = plugin.pop("user_input_variables")
+    assert (variable["variable"], variable["label"], variable["belong_to_node_id"]) == ("query", "query", "source")
+    assert [plugin] == [
+        {
+            "node_id": "source",
+            "title": version,
+            "plugin_id": "tools/docs",
+            "provider_name": "docs",
+            "datasource_type": "online_drive",
+            "credentials": [{"id": CREDENTIAL, "name": "team", "type": "api-key", "is_default": True}],
+        }
+    ]
 
-        result = dump_response(PipelineUploadFileResponse, upload_file)
-        assert result["created_at"] == created_at.isoformat()
 
-    @staticmethod
-    def test_file_upload_created_at_none_serializes_to_null():
-        upload_file = _upload_file(created_at=datetime(2026, 2, 8, 12, 0, 0, tzinfo=UTC))
-        upload_file.created_at = None
-
-        result = dump_response(PipelineUploadFileResponse, upload_file)
-        assert result["created_at"] is None
-
-
-"""
-Unit tests for Service API knowledge pipeline route registration.
-"""
+def run_payload(published: bool = True, mode: str = "blocking") -> dict[str, object]:
+    return {
+        "inputs": {},
+        "datasource_type": "local_file",
+        "datasource_info_list": [],
+        "start_node_id": "source",
+        "is_published": published,
+        "response_mode": mode,
+    }
 
 
-class TestRagPipelineRouteRegistrationCases:
-    @staticmethod
-    def test_rag_pipeline_routes_registered():
-        api_dir = Path(__file__).resolve().parents[6]
+def test_dataset_and_binding_must_belong_to_admitted_workspace(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    assert client.post(f"/v1/datasets/{uuid4()}/pipeline/run", json=run_payload()).status_code == 404
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.pipeline_id = None
+    assert client.get(f"{BASE}/datasource-plugins").status_code == 400
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.pipeline_id = PIPELINE
+        session.get_one(Pipeline, PIPELINE).tenant_id = str(uuid4())
+    assert client.post(f"{BASE}/run", json=run_payload()).status_code == 400
 
-        service_api_init = api_dir / "controllers" / "service_api" / "__init__.py"
-        rag_pipeline_workflow = (
-            api_dir / "controllers" / "service_api" / "dataset" / "rag_pipeline" / "rag_pipeline_workflow.py"
+
+def test_missing_published_workflow_keeps_the_draft_accessible(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        pipeline = session.get_one(Pipeline, PIPELINE)
+        pipeline.is_published = False
+    response = client.get(f"{BASE}/datasource-plugins")
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "Pipeline or workflow not found"
+    assert client.get(f"{BASE}/datasource-plugins?is_published=false").status_code == 200
+
+
+@pytest.mark.parametrize(("published", "mode"), [(False, "blocking"), (False, "streaming"), (True, "streaming")])
+def test_pipeline_run_selects_version_dataset_and_response(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    published: bool,
+    mode: str,
+) -> None:
+    admitted = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        token_id = session.scalars(select(ApiToken.id).where(ApiToken.tenant_id == WORKSPACE)).one()
+        session.add(make_dataset(dataset_id=admitted, tenant_id=WORKSPACE, pipeline_id=PIPELINE, enable_api=True))
+        session.add(DatasetApiTokenBinding(api_token_id=token_id, dataset_id=admitted))
+
+    def generate(
+        _self: PipelineGenerator,
+        *,
+        pipeline: Pipeline,
+        dataset: Dataset,
+        workflow: Workflow,
+        user: Account,
+        invoke_from: InvokeFrom,
+        streaming: bool,
+        credential_actor_id: str | None,
+        **_options: object,
+    ) -> dict[str, object] | Iterator[str]:
+        assert (dataset.id, pipeline.id, user.id, credential_actor_id) == (admitted, PIPELINE, OWNER, None)
+        assert workflow.version == ("published" if published else Workflow.VERSION_DRAFT)
+        assert invoke_from == (InvokeFrom.PUBLISHED_PIPELINE if published else InvokeFrom.DEBUGGER)
+        assert streaming == (mode == "streaming")
+        if published:
+            return {
+                "batch": "batch",
+                "dataset": {"id": dataset.id, "name": "Dataset", "description": "", "chunk_structure": "text_model"},
+                "documents": [],
+            }
+        return iter(["finished"]) if streaming else {"workflow_run_id": "run", "task_id": "task", "data": {}}
+
+    monkeypatch.setattr(PipelineGenerator, "generate", generate)
+    assert client.post(f"{BASE}/run", json=run_payload(published, mode)).status_code == 403
+    response = client.post(f"/v1/datasets/{admitted}/pipeline/run", json=run_payload(published, mode))
+    assert response.status_code == 200, response.data
+    if published:
+        assert response.get_json()["dataset"]["id"] == admitted
+    elif mode == "streaming":
+        assert response.mimetype == "text/event-stream"
+        assert b"event: finished" in response.data
+    else:
+        assert response.get_json()["workflow_run_id"] == "run"
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (DatasourceCredentialNotFoundError(), 404),
+        (ValueError("invalid inputs"), 400),
+        (RuntimeError("engine failed"), 500),
+    ],
+)
+def test_run_translates_engine_errors(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, error: Exception, status: int
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(PipelineGenerator, "generate", fail)
+    assert client.post(f"{BASE}/run", json=run_payload()).status_code == status
+
+
+@pytest.mark.parametrize("override", [None, "10000000-0000-0000-0000-000000000006"])
+def test_node_stream_uses_workspace_credentials_and_validates_id(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, override: str | None
+) -> None:
+    calls: list[tuple[str, str, str, str | None, str | None]] = []
+
+    def resolve(
+        _gateway: ActorAwareDatasourceCredentialGateway,
+        tenant_id: str,
+        provider: str,
+        plugin: str,
+        credential: str | None,
+        *,
+        actor_id: str | None,
+    ) -> dict[str, object]:
+        calls.append((tenant_id, provider, plugin, credential, actor_id))
+        raise DatasourceCredentialNotFoundError()
+
+    monkeypatch.setattr(ActorAwareDatasourceCredentialGateway, "resolve_pipeline_node", resolve)
+    payload: dict[str, object] = {"inputs": {}, "datasource_type": "online_drive", "is_published": True}
+    url = f"{BASE}/datasource/nodes/source/run"
+    assert client.post(url, json={**payload, "credential_id": "invalid"}).status_code == 422
+    response = client.post(url, json={**payload, "credential_id": override} if override else payload)
+    assert response.status_code == 200
+    assert response.mimetype == "text/event-stream"
+    assert b"datasource_error" in response.data
+    assert calls == [(WORKSPACE, "docs", "tools/docs", override or CREDENTIAL, None)]
+
+
+def test_file_upload_validates_and_preserves_actor_and_limit(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def size_limit(tenant_id: str) -> int:
+        assert tenant_id == WORKSPACE
+        return 15
+
+    def upload(
+        _files: FileService,
+        *,
+        actor: FileUploadActor,
+        tenant_id: str,
+        filename: str,
+        content: bytes,
+        mimetype: str,
+        default_file_size_limit: int,
+        allowed_extensions: frozenset[str] | None,
+    ) -> UploadFileRecord:
+        assert (actor, tenant_id, mimetype, default_file_size_limit, allowed_extensions) == (
+            FileUploadActor(id=OWNER, creator_role=CreatorUserRole.ACCOUNT),
+            WORKSPACE,
+            "application/pdf",
+            15,
+            None,
+        )
+        if content == b"oversize":
+            raise FileTooLargeError()
+        if content == b"unsupported":
+            raise UnsupportedFileTypeError()
+        return UploadFileRecord(
+            id=DATASET,
+            tenant_id=tenant_id,
+            storage_type="local",
+            key=filename,
+            name=filename,
+            size=len(content),
+            extension="pdf",
+            mime_type=mimetype,
+            created_by_role=actor.creator_role,
+            created_by=actor.id,
+            created_at=datetime(2024, 1, 1, tzinfo=UTC),
+            hash=None,
+            source_url="",
+            used=False,
         )
 
-        assert service_api_init.exists()
-        assert rag_pipeline_workflow.exists()
-
-        init_tree = ast.parse(service_api_init.read_text(encoding="utf-8"))
-        import_found = False
-        for node in ast.walk(init_tree):
-            if not isinstance(node, ast.ImportFrom):
-                continue
-            if node.module != "dataset.rag_pipeline" or node.level != 1:
-                continue
-            if any(alias.name == "rag_pipeline_workflow" for alias in node.names):
-                import_found = True
-                break
-        assert import_found, (
-            "from .dataset.rag_pipeline import rag_pipeline_workflow not found in service_api/__init__.py"
-        )
-
-        workflow_tree = ast.parse(rag_pipeline_workflow.read_text(encoding="utf-8"))
-        route_paths: set[str] = set()
-
-        for node in ast.walk(workflow_tree):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for decorator in node.decorator_list:
-                if not isinstance(decorator, ast.Call):
-                    continue
-                if not isinstance(decorator.func, ast.Attribute):
-                    continue
-                if decorator.func.attr != "route":
-                    continue
-                if not decorator.args:
-                    continue
-                first_arg = decorator.args[0]
-                if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
-                    route_paths.add(first_arg.value)
-
-        assert "/datasets/<uuid:dataset_id>/pipeline/datasource-plugins" in route_paths
-        assert "/datasets/<uuid:dataset_id>/pipeline/datasource/nodes/<string:node_id>/run" in route_paths
-        assert "/datasets/<uuid:dataset_id>/pipeline/run" in route_paths
-        assert "/datasets/pipeline/file-upload" in route_paths
+    monkeypatch.setattr(FeatureService, "get_knowledge_file_size_limit", size_limit)
+    monkeypatch.setattr(FileService, "upload_file", upload)
+    assert client.post(FILE_URL).get_json()["code"] == "no_file_uploaded"
+    assert (
+        client.post(FILE_URL, data={"file": (io.BytesIO(b"x"), "x"), "second": (io.BytesIO(b"y"), "y")}).get_json()[
+            "code"
+        ]
+        == "too_many_files"
+    )
+    for content, status in ((b"doc", 201), (b"oversize", 413), (b"unsupported", 415)):
+        response = client.post(FILE_URL, data={"file": (io.BytesIO(content), "doc.pdf", "application/pdf")})
+        assert response.status_code == status, response.get_json()
+        if status == 201:
+            assert (response.get_json()["created_by"], response.get_json()["created_at"]) == (
+                OWNER,
+                "2024-01-01T00:00:00+00:00",
+            )

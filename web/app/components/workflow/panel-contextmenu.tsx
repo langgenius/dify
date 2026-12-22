@@ -8,12 +8,8 @@ import {
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  editorResourceKindAtom,
-  isChatflowAtom,
-} from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from './hooks-store'
-import { useDSL } from './hooks/use-DSL'
+import { isChatflowAtom } from './editor-resource/state'
+import { useHooksStore } from './hooks-store/store'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { useWorkflowMoveMode } from './hooks/use-workflow-panel-interactions'
 import { useWorkflowStartRun } from './hooks/use-workflow-start-run'
@@ -22,14 +18,21 @@ import AddBlock from './operator/add-block'
 import { useOperator } from './operator/hooks'
 import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
-import { useStore } from './store'
+import { useStore } from './store/workflow'
 import { WorkflowRunningStatus } from './types'
 
-export function PanelContextmenu({ onClose }: { onClose: () => void }) {
+export function PanelContextmenu({
+  onClose,
+  onExportDSL,
+  onImportDSL,
+}: {
+  onClose: () => void
+  onExportDSL?: () => void
+  onImportDSL?: () => void
+}) {
   const { t } = useTranslation(['app', 'workflow', 'workflowComments'])
   const isPanelContextMenu = useStore((s) => s.contextMenuTarget?.type === 'panel')
   const clipboardElements = useStore((s) => s.clipboardElements)
-  const setShowImportDSLModal = useStore((s) => s.setShowImportDSLModal)
   const pendingComment = useStore((s) => s.pendingComment)
   const setCommentPlacing = useStore((s) => s.setCommentPlacing)
   const setCommentQuickAdd = useStore((s) => s.setCommentQuickAdd)
@@ -40,9 +43,7 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
   const { handleStartWorkflowRun, handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
   const { handleAddNote } = useOperator()
   const { isCommentModeAvailable } = useWorkflowMoveMode()
-  const { exportCheck } = useDSL()
   const accessControl = useHooksStore((s) => s.accessControl)
-  const resourceKind = useAtomValue(editorResourceKindAtom)
   const isChatflow = useAtomValue(isChatflowAtom)
   const workflowOperationReadOnly = !!(
     workflowRunningData?.result.status === WorkflowRunningStatus.Running ||
@@ -51,7 +52,6 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
     isRestoring
   )
   const canEditWorkflow = accessControl.canEdit && !workflowOperationReadOnly
-  const shouldHideImportApp = resourceKind === 'snippet'
 
   const addBlockTrigger = (
     <ContextMenuItem
@@ -60,7 +60,7 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
       render={<button type="button" />}
       className={cn(
         'w-[calc(100%-8px)]',
-        'justify-between gap-4 border-0 bg-transparent px-3 text-left text-text-secondary',
+        'justify-between gap-4 border-0 bg-transparent px-3 text-start text-text-secondary',
       )}
     >
       {t(($) => $['common.addBlock'], { ns: 'workflow' })}
@@ -95,10 +95,13 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
         {canEditWorkflow && (
           <AddBlock
             renderTrigger={addBlockTrigger}
-            // The menu row owns the focus treatment, so the trigger adds no ring.
-            triggerClassName="focus-visible:ring-0"
-            onClose={onClose}
+            // oxlint-disable-next-line shadcn/no-restyle -- The menu row owns the focus treatment, so the trigger adds no outline.
+            triggerClassName="focus-visible:outline-none"
+            onClose={(details) => {
+              if (details?.reason !== 'outside-press') onClose()
+            }}
             isolateKeyboardEvents
+            modal={false}
             sideOffset={-36}
             alignOffset={-4}
           />
@@ -163,20 +166,22 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
           </ContextMenuGroup>
         </>
       )}
-      {accessControl.canImportExportDSL && (
+      {accessControl.canImportExportDSL && (Boolean(onExportDSL) || Boolean(onImportDSL)) && (
         <>
           <ContextMenuSeparator />
           <ContextMenuGroup>
-            <ContextMenuItem
-              className="justify-between gap-4 px-3 text-text-secondary"
-              onClick={() => exportCheck?.()}
-            >
-              {t(($) => $.exportApp, { ns: 'app' })}
-            </ContextMenuItem>
-            {!shouldHideImportApp && (
+            {onExportDSL && (
               <ContextMenuItem
                 className="justify-between gap-4 px-3 text-text-secondary"
-                onClick={() => setShowImportDSLModal(true)}
+                onClick={onExportDSL}
+              >
+                {t(($) => $.exportApp, { ns: 'app' })}
+              </ContextMenuItem>
+            )}
+            {onImportDSL && (
+              <ContextMenuItem
+                className="justify-between gap-4 px-3 text-text-secondary"
+                onClick={onImportDSL}
               >
                 {t(($) => $.importApp, { ns: 'app' })}
               </ContextMenuItem>

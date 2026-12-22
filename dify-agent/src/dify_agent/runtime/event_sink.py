@@ -16,6 +16,7 @@ from pydantic import JsonValue
 from pydantic_ai.messages import AgentStreamEvent
 
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from dify_agent.protocol.schemas import (
     AgentRunUsage,
     EmptyRunEventData,
@@ -45,11 +46,30 @@ class RunFinalizationResult:
     event_id: str | None = None
 
 
+class RunStreamSealedError(RuntimeError):
+    """Raised when a non-terminal event arrives after the run stream was sealed.
+
+    The first terminal transition seals the stream: later non-terminal appends
+    must not persist, consume a cursor, or refresh retention. ``status``
+    carries the winning terminal status so callers can coordinate without
+    re-reading the run record.
+    """
+
+    def __init__(self, run_id: str, status: RunStatus) -> None:
+        super().__init__(f"run {run_id} is already {status}; the stream no longer accepts non-terminal events")
+        self.run_id = run_id
+        self.status = status
+
+
 class RunEventSink(Protocol):
     """Boundary used by runtime code to publish observable run progress."""
 
     async def append_event(self, event: NonTerminalRunEvent) -> str:
-        """Persist a non-terminal event and return its cursor id."""
+        """Persist a non-terminal event and return its cursor id.
+
+        Raises ``RunStreamSealedError`` when the run already has a terminal
+        status; the sealed stream must not accept further non-terminal events.
+        """
         ...
 
     async def finalize_run(self, event: TerminalRunEvent) -> RunFinalizationResult:
@@ -73,6 +93,9 @@ class InMemoryRunEventSink:
 
     async def append_event(self, event: NonTerminalRunEvent) -> str:
         """Store a non-terminal event and assign a monotonic per-run cursor."""
+        current_status = self.statuses.get(event.run_id, "running")
+        if current_status != "running":
+            raise RunStreamSealedError(event.run_id, current_status)
         event_id = str(len(self.events[event.run_id]) + 1)
         stored = event.model_copy(update={"id": event_id})
         self.events[event.run_id].append(stored)
@@ -147,6 +170,7 @@ async def emit_run_succeeded(
     output: JsonValue,
     session_snapshot: SessionSnapshot,
     usage: AgentRunUsage | None = None,
+    tool_call_limits: dict[str, ToolCallLimitSnapshot] | None = None,
 ) -> RunFinalizationResult:
     """Finalize a successful run, including explicitly null output."""
     data: dict[str, JsonValue | SessionSnapshot | AgentRunUsage | None] = {
@@ -161,6 +185,7 @@ async def emit_run_succeeded(
             run_id=run_id,
             data=RunSucceededEventData.model_validate(data),
             created_at=utc_now(),
+            tool_call_limits=tool_call_limits or {},
         ),
     )
 
@@ -174,6 +199,7 @@ async def emit_run_failed(
     reason: str | None = None,
     session_snapshot: SessionSnapshot | None = None,
     usage: AgentRunUsage | None = None,
+    tool_call_limits: dict[str, ToolCallLimitSnapshot] | None = None,
 ) -> RunFinalizationResult:
     """Finalize a run with a failed terminal event."""
     return await sink.finalize_run(
@@ -187,6 +213,7 @@ async def emit_run_failed(
                 usage=usage,
             ),
             created_at=utc_now(),
+            tool_call_limits=tool_call_limits or {},
         ),
     )
 
@@ -196,6 +223,7 @@ __all__ = [
     "NonTerminalRunEvent",
     "RunEventSink",
     "RunFinalizationResult",
+    "RunStreamSealedError",
     "TerminalRunEvent",
     "emit_pydantic_ai_event",
     "emit_run_event",

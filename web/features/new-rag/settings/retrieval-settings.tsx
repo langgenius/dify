@@ -2,6 +2,7 @@
 
 import type { RetrievalSettingsDraft } from './model'
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -11,6 +12,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import {
   NumberField,
@@ -29,7 +31,6 @@ import { useTranslation } from 'react-i18next'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { ModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
 import { consoleQuery } from '@/service/console'
-import { KnowledgeModelReadinessNotice } from '../components/knowledge-model-readiness-notice'
 import { RetrievalModeSegmentedControl } from '../components/retrieval-mode-segmented-control'
 import {
   modelFingerprint,
@@ -81,8 +82,7 @@ export function RetrievalSettingsSection() {
       select: (response) => response.data,
     }),
   )
-  const [pendingEmbeddingModel, setPendingEmbeddingModel] = useState<DefaultModel>()
-  const [embeddingDialogOpen, setEmbeddingDialogOpen] = useState(false)
+  const [embeddingDialog] = useState(() => createAlertDialogHandle<DefaultModel>())
 
   if (!space || !settings || !current) return null
   const canEdit = space.permission_keys.includes('knowledge_space_edit') && !interactionLocked
@@ -106,22 +106,23 @@ export function RetrievalSettingsSection() {
     <>
       {settings.configuration_state !== 'pending-validation' &&
         settings.configuration_state !== 'active' && (
-          <KnowledgeModelReadinessNotice
+          <Alert
+            type={settings.configuration_state === 'validation-failed' ? 'error' : 'warning'}
             className="mb-3"
-            description={
-              settings.issues.length > 0
-                ? settings.issues.map(({ field }) => readinessFieldLabel(field)).join(' · ')
-                : settings.active_profile_available
-                  ? t(($) => $['overview.attention.modelReadiness.description'])
-                  : undefined
-            }
-            title={
-              settings.configuration_state === 'validation-failed'
+          >
+            <AlertTitle>
+              {settings.configuration_state === 'validation-failed'
                 ? tCommon(($) => $['api.actionFailed'])
-                : tCommon(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })
-            }
-            tone={settings.configuration_state === 'validation-failed' ? 'destructive' : 'warning'}
-          />
+                : tCommon(($) => $['modelProvider.toBeConfigured'], { ns: 'modelProvider' })}
+            </AlertTitle>
+            {(settings.issues.length > 0 || settings.active_profile_available) && (
+              <AlertDescription>
+                {settings.issues.length > 0
+                  ? settings.issues.map(({ field }) => readinessFieldLabel(field)).join(' · ')
+                  : t(($) => $['overview.attention.modelReadiness.description'])}
+              </AlertDescription>
+            )}
+          </Alert>
         )}
 
       <div className="h-px bg-divider-subtle" />
@@ -141,7 +142,7 @@ export function RetrievalSettingsSection() {
               className="flex h-7 items-center system-sm-medium text-text-secondary"
             >
               {t(($) => $['settings.systemReasoningModelLabel'], { ns: 'knowledgeSettings' })}
-              <span aria-hidden className="ml-0.5 text-text-destructive">
+              <span aria-hidden className="ms-0.5 text-text-destructive">
                 *
               </span>
             </div>
@@ -172,7 +173,7 @@ export function RetrievalSettingsSection() {
               className="flex h-7 items-center system-sm-medium text-text-secondary"
             >
               {t(($) => $['settings.embeddingModelLabel'], { ns: 'knowledgeSettings' })}
-              <span aria-hidden className="ml-0.5 text-text-destructive">
+              <span aria-hidden className="ms-0.5 text-text-destructive">
                 *
               </span>
             </div>
@@ -189,8 +190,7 @@ export function RetrievalSettingsSection() {
                 if (!canEdit) return
                 if (modelFingerprint(model) === modelFingerprint(current.embeddingModel)) return
                 if ((space.technical_summary?.document_count ?? 0) > 0) {
-                  setPendingEmbeddingModel(model)
-                  setEmbeddingDialogOpen(true)
+                  embeddingDialog.openWithPayload(model)
                   return
                 }
                 updateRetrievalDraft({ embeddingModel: model })
@@ -218,7 +218,7 @@ export function RetrievalSettingsSection() {
               className="flex h-7 items-center system-sm-medium text-text-secondary"
             >
               {tCommon(($) => $['modelProvider.rerankModel.key'], { ns: 'modelProvider' })}
-              <span aria-hidden className="ml-0.5 text-text-destructive">
+              <span aria-hidden className="ms-0.5 text-text-destructive">
                 *
               </span>
             </div>
@@ -363,42 +363,38 @@ export function RetrievalSettingsSection() {
       </section>
 
       <AlertDialog
-        open={embeddingDialogOpen && canEdit}
-        onOpenChange={(open) => {
-          setEmbeddingDialogOpen(open)
-          if (!open) setPendingEmbeddingModel(undefined)
+        handle={embeddingDialog}
+        onOpenChange={(open, details) => {
+          if (open && !canEdit) details.cancel()
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tSettings(($) => $['form.embeddingModel'])}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton
-              type="button"
-              onClick={() => setPendingEmbeddingModel(undefined)}
-            >
-              {tCommon(($) => $['operation.cancel'])}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              type="button"
-              tone="default"
-              disabled={!canEdit}
-              onClick={() => {
-                const model = pendingEmbeddingModel
-                setEmbeddingDialogOpen(false)
-                setPendingEmbeddingModel(undefined)
-                if (!model) return
-                updateRetrievalDraft({ embeddingModel: model })
-              }}
-            >
-              {tCommon(($) => $['operation.confirm'])}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {({ payload }) => (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{tSettings(($) => $['form.embeddingModel'])}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $['settings.embeddingChangeWarning'], { ns: 'knowledgeSettings' })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancelButton type="button">
+                {tCommon(($) => $['operation.cancel'])}
+              </AlertDialogCancelButton>
+              <AlertDialogConfirmButton
+                type="button"
+                tone="default"
+                disabled={!canEdit}
+                onClick={() => {
+                  embeddingDialog.close()
+                  if (!payload) return
+                  updateRetrievalDraft({ embeddingModel: payload })
+                }}
+              >
+                {tCommon(($) => $['operation.confirm'])}
+              </AlertDialogConfirmButton>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        )}
       </AlertDialog>
     </>
   )

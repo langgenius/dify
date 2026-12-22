@@ -10,15 +10,15 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
 import { toast } from '@/app/notifications'
 import { currentWorkspaceAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { consoleClient } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
-import MemberSelector from './member-selector'
+import { MemberSelector } from './member-selector'
 
 const STEP = {
   start: 'start',
@@ -27,9 +27,10 @@ const STEP = {
 }
 type Step = (typeof STEP)[keyof typeof STEP]
 
-const TransferOwnershipContent = () => {
+export const TransferOwnershipContent = () => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
-  const verificationCodeInputId = React.useId()
+  const locale = useLocale()
+  const verificationCodeInputId = useId()
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const { data: userProfile } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -40,13 +41,13 @@ const TransferOwnershipContent = () => {
   const [time, setTime] = useState<number>(0)
   const [stepToken, setStepToken] = useState<string>('')
   const [newOwner, setNewOwner] = useState<string>('')
-  const [isTransfer, setIsTransfer] = useState<boolean>(false)
-  const timerIdRef = React.useRef<number | undefined>(undefined)
+  const excludedMemberIds = useMemo(() => [userProfile.id], [userProfile.id])
+  const timerIdRef = useRef<number | undefined>(undefined)
   const retimeCountdown = useCallback((timerId?: number) => {
     if (timerIdRef.current !== undefined) window.clearInterval(timerIdRef.current)
     timerIdRef.current = timerId
   }, [])
-  React.useEffect(() => {
+  useEffect(() => {
     return retimeCountdown
   }, [retimeCountdown])
   const startCount = () => {
@@ -63,15 +64,29 @@ const TransferOwnershipContent = () => {
       }, 1000),
     )
   }
-  const { mutate: sendEmail, isPending: isSendingCode } = useMutation({
-    mutationFn: () =>
-      consoleClient.workspaces.current.members.sendOwnerTransferConfirmEmail.post({ body: {} }),
-  })
+  const { mutate: sendEmail, isPending: isSendingCode } = useMutation(
+    consoleQuery.workspaces.current.members.sendOwnerTransferConfirmEmail.post.mutationOptions(),
+  )
+  const { mutateAsync: checkOwnerTransfer } = useMutation(
+    consoleQuery.workspaces.current.members.ownerTransferCheck.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  // Outcome handlers live on the hook so they still run if the dialog unmounts mid-request.
+  const { isPending: isTransfer, mutate: transferOwnership } = useMutation(
+    consoleQuery.workspaces.current.members.byMemberId.ownerTransfer.post.mutationOptions({
+      meta: { errorToast: false },
+      onSuccess: () => {
+        globalThis.location.reload()
+      },
+      onError: (error) => {
+        toast.error(`Error ownership transfer: ${getErrorMessage(error) ?? ''}`)
+      },
+    }),
+  )
   const verifyEmailAddress = async (code: string, token: string, callback?: () => void) => {
     try {
-      const res = await consoleClient.workspaces.current.members.ownerTransferCheck.post({
-        body: { code, token },
-      })
+      const res = await checkOwnerTransfer({ body: { code, token } })
       if (res.is_valid) {
         setStepToken(res.token)
         callback?.()
@@ -83,31 +98,26 @@ const TransferOwnershipContent = () => {
     }
   }
   const sendCodeToOriginEmail = () => {
-    sendEmail(undefined, {
-      onSuccess: (res) => {
-        startCount()
-        if (res.data) setStepToken(res.data)
-        setStep(STEP.verify)
+    sendEmail(
+      { body: { language: locale } },
+      {
+        onSuccess: (res) => {
+          startCount()
+          if (res.data) setStepToken(res.data)
+          setStep(STEP.verify)
+        },
       },
-    })
+    )
   }
   const handleVerifyOriginEmail = async () => {
     await verifyEmailAddress(code, stepToken, () => setStep(STEP.transfer))
     setCode('')
   }
-  const handleTransfer = async () => {
-    setIsTransfer(true)
-    try {
-      await consoleClient.workspaces.current.members.byMemberId.ownerTransfer.post({
-        params: { member_id: newOwner },
-        body: { token: stepToken },
-      })
-      globalThis.location.reload()
-    } catch (error) {
-      toast.error(`Error ownership transfer: ${getErrorMessage(error) ?? ''}`)
-    } finally {
-      setIsTransfer(false)
-    }
+  const handleTransfer = () => {
+    transferOwnership({
+      params: { member_id: newOwner },
+      body: { token: stepToken },
+    })
   }
   return (
     <>
@@ -230,7 +240,7 @@ const TransferOwnershipContent = () => {
                   type="button"
                   onClick={sendCodeToOriginEmail}
                   disabled={isSendingCode}
-                  className="cursor-pointer border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary"
+                  className="border-none bg-transparent p-0 text-start system-xs-medium text-text-accent-secondary"
                 >
                   {t(($) => $['members.transferModal.resend'], { ns: 'workspaceMembers' })}
                 </button>
@@ -262,10 +272,7 @@ const TransferOwnershipContent = () => {
               </div>
             </div>
             <div className="pt-3">
-              <div className="mb-1 flex h-6 items-center system-sm-medium text-text-secondary">
-                {t(($) => $['members.transferModal.transferLabel'], { ns: 'workspaceMembers' })}
-              </div>
-              <MemberSelector exclude={[userProfile.id]} value={newOwner} onSelect={setNewOwner} />
+              <MemberSelector exclude={excludedMemberIds} value={newOwner} onSelect={setNewOwner} />
             </div>
           </DialogBody>
           <DialogFooter className="flex-col items-stretch">
@@ -286,4 +293,3 @@ const TransferOwnershipContent = () => {
     </>
   )
 }
-export default TransferOwnershipContent

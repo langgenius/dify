@@ -1,7 +1,7 @@
 """Conversation lists through real Web admission, queries, and SQLite reads."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from http import HTTPStatus
 from uuid import uuid4
@@ -22,16 +22,12 @@ from models.web import PinnedConversation
 from repositories.conversation_repository import ConversationRepository
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import ConversationSort
+from services.message_query_adapters import MessageFileResolver
 from tests.e2e_tests.contracts.controllers.web import test_conversation_rename as rename_tests
 from tests.e2e_tests.contracts.controllers.web.test_conversation_rename import _Harness as RenameHarness
 from tests.helpers.unit.model_factories import make_conversation
 
 rename_harness = rename_tests.harness
-
-
-@dataclass(frozen=True)
-class _Services:
-    conversation_queries: ConversationQueryService
 
 
 @dataclass(frozen=True)
@@ -62,11 +58,13 @@ def harness(rename_harness: RenameHarness) -> _Harness:
         restored_inputs.append(restored)
         return restored
 
-    rename_harness.app.extensions["application_services"] = _Services(
+    rename_harness.app.extensions["application_services"] = replace(
+        rename_harness.services,
         conversation_queries=ConversationQueryService(
+            files=MessageFileResolver(),
             conversations=ConversationRepository(session_factory=rename_harness.repository_factory),
             restore_inputs=restore,
-        )
+        ),
     )
     rename_harness.api.add_resource(ConversationListApi, "/conversations")
     return _Harness(rename_harness, restored_inputs)

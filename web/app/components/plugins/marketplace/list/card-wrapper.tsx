@@ -1,9 +1,7 @@
 'use client'
 import type { Plugin } from '@/app/components/plugins/types'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
@@ -11,12 +9,12 @@ import { useTags } from '@/app/components/plugins/hooks'
 import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { useGetLanguage } from '@/context/i18n'
+import { getPluginDetailPath } from '@/features/marketplace/links'
 import { renderI18nObject } from '@/i18n/metadata'
 import Link from '@/next/link'
 import { trackMarketplaceSiteCardClick } from '@/utils/marketplace-site-track'
 import MarketplaceDetailDialog from '../detail-dialog'
 import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
-import { getPluginDetailLinkInMarketplace } from '../utils'
 
 type CardWrapperProps = {
   plugin: Plugin
@@ -35,14 +33,9 @@ const CardWrapperContent = ({
 }: CardWrapperProps & { externalDetailHref?: string }) => {
   const { t } = useTranslation(['plugin'])
   const locale = useGetLanguage()
-  const [
-    isShowInstallFromMarketplace,
-    { setTrue: showInstallFromMarketplace, setFalse: hideInstallFromMarketplace },
-  ] = useBoolean(false)
-  const [
-    isShowMarketplaceDetail,
-    { setTrue: showMarketplaceDetail, setFalse: hideMarketplaceDetail },
-  ] = useBoolean(false)
+  const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
+  const hideInstallFromMarketplace = useCallback(() => setIsShowInstallFromMarketplace(false), [])
+  const [isShowMarketplaceDetail, setIsShowMarketplaceDetail] = useState(false)
   const { canInstallPlugin } = useOptionalPluginInstallPermission()
   const { getTagLabel } = useTags()
   const pluginLabel = renderI18nObject(plugin.label, locale) || plugin.name
@@ -52,10 +45,6 @@ const CardWrapperContent = ({
     () => plugin.tags.map((tag) => getTagLabel(tag.name)),
     [plugin.tags, getTagLabel],
   )
-  const handleMarketplaceDetailOpenChange = (open: boolean) => {
-    if (open) showMarketplaceDetail()
-    else hideMarketplaceDetail()
-  }
   const showInstallAction = !!showInstallButton && canInstallPlugin
   const cardBody = (
     <Card
@@ -73,8 +62,8 @@ const CardWrapperContent = ({
 
     return (
       <Link
-        href={getPluginDetailLinkInMarketplace(plugin)}
-        className="block rounded-xl focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        href={getPluginDetailPath(plugin)}
+        className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onClick={() => {
           trackMarketplaceSiteCardClick({
             itemId,
@@ -102,26 +91,26 @@ const CardWrapperContent = ({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
       ) : (
         <button
           type="button"
           aria-label={pluginLabel}
-          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
-          onClick={showMarketplaceDetail}
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          onClick={() => setIsShowMarketplaceDetail(true)}
         />
       )}
       {cardBody}
       {showInstallAction && (
-        <div className="pointer-events-none absolute right-[-0.5px] bottom-[-0.5px] left-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+        <div className="pointer-events-none absolute inset-s-[-0.5px] inset-e-[-0.5px] bottom-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
           <Button
             variant={isInstalled ? 'secondary' : 'primary'}
             className="min-w-0 flex-1 shadow-md"
             disabled={isInstalled}
             onClick={(event) => {
               event.stopPropagation()
-              if (!isInstalled) showInstallFromMarketplace()
+              if (!isInstalled) setIsShowInstallFromMarketplace(true)
             }}
           >
             {isInstalled
@@ -144,7 +133,7 @@ const CardWrapperContent = ({
               className="min-w-0 flex-1 shadow-xs backdrop-blur-[5px]"
               onClick={(event) => {
                 event.stopPropagation()
-                showMarketplaceDetail()
+                setIsShowMarketplaceDetail(true)
               }}
             >
               {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
@@ -157,17 +146,16 @@ const CardWrapperContent = ({
           isInstalled={isInstalled}
           open={isShowMarketplaceDetail}
           plugin={plugin}
-          onOpenChange={handleMarketplaceDetailOpenChange}
+          onOpenChange={setIsShowMarketplaceDetail}
         />
       )}
-      {isShowInstallFromMarketplace && (
-        <InstallFromMarketplace
-          manifest={plugin}
-          uniqueIdentifier={plugin.latest_package_identifier}
-          onClose={hideInstallFromMarketplace}
-          onSuccess={hideInstallFromMarketplace}
-        />
-      )}
+      <InstallFromMarketplace
+        open={isShowInstallFromMarketplace}
+        manifest={plugin}
+        uniqueIdentifier={plugin.latest_package_identifier}
+        onClose={hideInstallFromMarketplace}
+        onSuccess={hideInstallFromMarketplace}
+      />
     </div>
   )
 }
@@ -186,6 +174,6 @@ function CardWrapperComponent(props: CardWrapperProps) {
 }
 
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const CardWrapper = React.memo(CardWrapperComponent)
+const CardWrapper = memo(CardWrapperComponent)
 
 export default CardWrapper

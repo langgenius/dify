@@ -46,7 +46,7 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
           <div className="system-xs-regular leading-6 text-text-tertiary">
             {t(($) => $['serviceApi.card.endpoint'], { ns: 'dataset' })}
           </div>
-          <div className="flex h-8 items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 pl-2">
+          <div className="flex h-8 items-center gap-0.5 rounded-lg bg-components-input-bg-normal p-1 ps-2">
             <div className="flex h-4 min-w-0 flex-1 items-start justify-start gap-2 px-1">
               <div className="truncate system-xs-medium text-text-secondary">{apiBaseUrl}</div>
             </div>
@@ -61,7 +61,7 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
               render={
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="text-text-tertiary"
                   disabled={!canManageApiKey}
                 />
@@ -78,7 +78,7 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
           href={referenceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), 'text-text-tertiary')}
+          className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-text-tertiary')}
         >
           <span aria-hidden className="i-ri-book-open-line size-3.5 shrink-0" />
           <span className="system-xs-medium">

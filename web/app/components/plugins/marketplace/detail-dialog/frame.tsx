@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,12 +10,10 @@ import { isMarketplaceImagePreviewMessage } from './image-preview-message'
 
 type ReplyToMarketplaceFrame = (data: unknown) => void
 
-type MarketplaceDetailDialogFrameProps = {
-  open: boolean
+type MarketplaceDetailDialogFrameProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   src: string
   title: string
   onMessage?: (data: unknown, reply: ReplyToMarketplaceFrame) => void
-  onOpenChange: (open: boolean) => void
 }
 
 // The iframe load event can be delayed indefinitely on a stalled connection
@@ -69,12 +68,12 @@ export default function MarketplaceDetailDialogFrame({
     return () => window.removeEventListener('message', handleMessage)
   }, [onMessage, open, src])
 
-  const handleOpenChange = (nextOpen: boolean) => {
+  const handleOpenChange: NonNullable<DialogProps['onOpenChange']> = (nextOpen, details) => {
     if (!nextOpen) {
       setIsLoading(true)
       setImagePreview({ src, dialogOpen: open, open: false })
     }
-    onOpenChange(nextOpen)
+    onOpenChange(nextOpen, details)
   }
 
   return (
@@ -84,7 +83,7 @@ export default function MarketplaceDetailDialogFrame({
             an invisible cross-origin frame. */}
       <DialogContent
         initialFocus={closeButtonRef}
-        className="h-[min(800px,calc(100dvh-48px))] w-[min(1200px,calc(100vw-48px))] overflow-hidden"
+        className="h-200 max-h-[calc(100dvh-3rem)] w-300 max-w-[calc(100vw-3rem)] overflow-hidden"
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <div
@@ -134,7 +133,7 @@ export default function MarketplaceDetailDialogFrame({
                 ref={closeButtonRef}
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 size="lg"
-                className="absolute top-5 right-5 z-10"
+                className="absolute inset-e-5 top-5 z-10"
               >
                 <span aria-hidden className="i-ri-close-line size-4" />
               </IconButton>

@@ -4,10 +4,9 @@ import type { DeploymentDialogRequest } from '../../types'
 import type { DeploymentVersion } from '../../utils/version'
 import type { DeploymentConfigurationQueryState } from './use-deployment-configuration-queries'
 import type { DeploymentConfigurationValuesController } from './use-deployment-configuration-values'
-import type { DeploymentFieldError } from './utils/field-id'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getErrorMessage } from '@/utils/error-message'
 import { CredentialsSection } from './credentials-section'
 import { DeploymentPrecheckAlert } from './deployment-precheck-alert'
@@ -21,7 +20,7 @@ function ConfigurationError({ messages }: { messages: string[] }) {
       <span aria-hidden className="mt-0.5 i-ri-error-warning-fill size-4 shrink-0" />
       <div className="min-w-0">
         <p className="system-sm-semibold">{t(($) => $.error)}</p>
-        <ul className="mt-1 list-disc space-y-1 pl-4 system-xs-regular">
+        <ul className="mt-1 list-disc space-y-1 ps-4 system-xs-regular">
           {messages.map((message) => (
             <li key={message} className="wrap-break-word">
               {message}
@@ -36,7 +35,6 @@ function ConfigurationError({ messages }: { messages: string[] }) {
 export function DeploymentConfigurationContent({
   compact = false,
   configurationValues,
-  fieldError,
   onConfigurationChange,
   queryState,
   request,
@@ -44,7 +42,6 @@ export function DeploymentConfigurationContent({
 }: {
   compact?: boolean
   configurationValues: DeploymentConfigurationValuesController
-  fieldError?: DeploymentFieldError
   onConfigurationChange: () => void
   queryState: DeploymentConfigurationQueryState
   request: DeploymentDialogRequest
@@ -63,7 +60,7 @@ export function DeploymentConfigurationContent({
     precheckError,
   } = queryState
   const {
-    credentials,
+    getCredential,
     getEnvironmentVariableSelection,
     setCredential,
     setEnvironmentVariableSelection,
@@ -104,7 +101,11 @@ export function DeploymentConfigurationContent({
         aria-busy={isPrechecking || isLoadingDeploymentOptions}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        {isPrechecking && <LoadingPlaceholder className="py-8" />}
+        {isPrechecking && (
+          <div className="flex w-full items-center justify-center py-8">
+            <Spinner aria-label={tCommon(($) => $.loading)} />
+          </div>
+        )}
         {!isPrechecking && precheckError && (
           <div className={cn('py-4', horizontalPaddingClassName)}>
             <ConfigurationError
@@ -119,7 +120,11 @@ export function DeploymentConfigurationContent({
             <DeploymentPrecheckAlert nodes={unsupportedNodes} />
           </div>
         )}
-        {isLoadingDeploymentOptions && <LoadingPlaceholder className="py-8" />}
+        {isLoadingDeploymentOptions && (
+          <div className="flex w-full items-center justify-center py-8">
+            <Spinner aria-label={tCommon(($) => $.loading)} />
+          </div>
+        )}
         {!isLoadingDeploymentOptions && deploymentOptionsError && (
           <div className={cn('py-4', horizontalPaddingClassName)}>
             <ConfigurationError
@@ -134,8 +139,7 @@ export function DeploymentConfigurationContent({
           <>
             <CredentialsSection
               credentialSlots={deploymentOptions?.credential_slots ?? []}
-              credentials={credentials}
-              fieldError={fieldError}
+              getCredential={getCredential}
               horizontalPaddingClassName={horizontalPaddingClassName}
               onChange={(key, value) => {
                 setCredential(key, value)
@@ -144,7 +148,6 @@ export function DeploymentConfigurationContent({
             />
             <EnvironmentVariablesSection
               environmentVariableGroups={deploymentOptions?.environment_variable_groups ?? []}
-              fieldError={fieldError}
               getEnvironmentVariableSelection={getEnvironmentVariableSelection}
               hasCredentialSlots={hasCredentialSlots}
               horizontalPaddingClassName={horizontalPaddingClassName}

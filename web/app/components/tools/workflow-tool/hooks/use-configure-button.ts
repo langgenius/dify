@@ -8,13 +8,17 @@ import type {
 } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
 import type { PublishWorkflowParams } from '@/types/workflow'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { selectWorkflowToolDetail } from '@/app/components/tools/utils/query-select'
+import {
+  toWorkflowToolCreateBody,
+  toWorkflowToolUpdateBody,
+} from '@/app/components/tools/utils/request-body'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { createWorkflowToolProvider, saveWorkflowToolProvider } from '@/service/tools'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 // region Pure helpers
 
@@ -128,32 +132,39 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
 
   // Data fetching via React Query
   const queryClient = useQueryClient()
-  const detailQueryKey = consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
-    input: { query: { workflow_app_id: workflowAppId } },
-  })
+  const detailQueryKey = useMemo(
+    () =>
+      consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
+        input: { query: { workflow_app_id: workflowAppId } },
+      }),
+    [workflowAppId],
+  )
   const { data: detail, isLoading } = useQuery(
     consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryOptions({
-      input: { query: { workflow_app_id: workflowAppId } },
-      enabled: enabled && published && !!workflowAppId,
+      input:
+        enabled && published && workflowAppId
+          ? { query: { workflow_app_id: workflowAppId } }
+          : skipToken,
       select: selectWorkflowToolDetail,
     }),
   )
 
-  const invalidateDetail = () => queryClient.invalidateQueries({ queryKey: detailQueryKey })
-  const invalidateAllWorkflowTools = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
-    })
+  // The handlers toast a failed save together with a failed publish.
+  const { mutateAsync: createWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.create.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const { mutateAsync: saveWorkflowToolProvider } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.workflow.update.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
 
   // Refetch when detailNeedUpdate becomes true
   useEffect(() => {
-    if (enabled && detailNeedUpdate)
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.toolProvider.workflow.get.get.queryKey({
-          input: { query: { workflow_app_id: workflowAppId } },
-        }),
-      })
-  }, [detailNeedUpdate, enabled, queryClient, workflowAppId])
+    if (enabled && detailNeedUpdate) void invalidateQueryKeys(queryClient, [detailQueryKey])
+  }, [detailNeedUpdate, detailQueryKey, enabled, queryClient])
 
   // Computed values
   const outdated = useMemo(() => isParametersOutdated(detail, inputs), [detail, inputs])
@@ -192,10 +203,8 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   const handleCreate = async (data: WorkflowToolProviderRequest & { workflow_app_id: string }) => {
     try {
       await handlePublish()
-      await createWorkflowToolProvider(data)
-      invalidateAllWorkflowTools()
+      await createWorkflowToolProvider({ body: toWorkflowToolCreateBody(data) })
       onRefreshData?.()
-      invalidateDetail()
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       onConfigured?.()
     } catch (e) {
@@ -212,10 +221,8 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   ) => {
     try {
       await handlePublish()
-      await saveWorkflowToolProvider(data)
+      await saveWorkflowToolProvider({ body: toWorkflowToolUpdateBody(data) })
       onRefreshData?.()
-      invalidateAllWorkflowTools()
-      invalidateDetail()
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       onConfigured?.()
     } catch (e) {

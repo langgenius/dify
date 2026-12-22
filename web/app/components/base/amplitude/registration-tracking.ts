@@ -1,11 +1,14 @@
 import type {
   RegistrationAttribution,
+  RegistrationEntryMode,
   RegistrationIntent,
   RegistrationMethod,
 } from './registration-session-state'
 import type { AnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
+import { v4 as uuid4 } from 'uuid'
 import { getAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { getIsAmplitudeInitialized } from './init'
+import { AMPLITUDE_API_KEY } from '@/config'
+import { getIsAmplitudeInitialized, subscribeAmplitudeInitialization } from './init'
 import {
   ATTRIBUTION_KEYS,
   clearRegistrationFlushRetry,
@@ -17,10 +20,11 @@ import {
   removeStoredRegistrationMarker,
   scheduleRegistrationFlushRetry,
 } from './registration-session-state'
-import { trackEvent } from './utils'
+import { flushEvents, trackEvent } from './utils'
 
 const REGISTRATION_MARKER_VERSION = 2
 const REGISTRATION_MARKER_TTL_MS = 24 * 60 * 60 * 1000
+const END_USER_HANDOFF_TIMEOUT_MS = 500
 // Browser clocks may be corrected between registration and delivery. Permit a small
 // correction, but reject timestamps far enough ahead to corrupt Amplitude ordering.
 const REGISTRATION_FUTURE_CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000
@@ -58,13 +62,7 @@ const notifyRegistrationMarkerStored = () => {
   registrationListeners.forEach((listener) => listener())
 }
 
-const createRegistrationId = () => {
-  try {
-    return globalThis.crypto.randomUUID()
-  } catch {
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  }
-}
+const createRegistrationId = () => uuid4()
 
 export const normalizeRegistrationAttribution = (
   value?: Record<string, unknown> | null,
@@ -85,11 +83,13 @@ export const normalizeRegistrationAttribution = (
 
 const createRegistrationIntent = (
   method: RegistrationMethod,
+  entryMode: RegistrationEntryMode,
   utmInfo?: Record<string, unknown> | null,
 ): RegistrationIntent => ({
   registrationId: createRegistrationId(),
   occurredAt: Date.now(),
   method,
+  ...(entryMode === 'end_user' && { entryMode }),
   attribution: normalizeRegistrationAttribution(utmInfo) ?? {},
 })
 
@@ -118,9 +118,11 @@ const storeRegistrationIntent = (intent: RegistrationIntent) => {
 
 export const rememberRegistrationSuccess = ({
   method,
+  entryMode = 'console',
   utmInfo,
 }: {
   method: RegistrationMethod
+  entryMode?: RegistrationEntryMode
   utmInfo?: Record<string, unknown> | null
 }) => {
   const consent = getAnalyticsConsent()
@@ -131,7 +133,7 @@ export const rememberRegistrationSuccess = ({
 
   // Persist even while consent is unknown. Flush waits for grant + Amplitude init
   // + user identity, so a later full-page redirect still has the marker.
-  return storeRegistrationIntent(createRegistrationIntent(method, utmInfo))
+  return storeRegistrationIntent(createRegistrationIntent(method, entryMode, utmInfo))
 }
 
 export const coordinateRegistrationConsent = (consent: AnalyticsConsent) => {
@@ -167,6 +169,7 @@ const parsePendingRegistration = (raw: string): PendingRegistrationSuccessEvent 
     if (value.expiresAt !== value.occurredAt + REGISTRATION_MARKER_TTL_MS) return null
     if (!isRegistrationEventName(value.eventName)) return null
     if (!isRegistrationMethod(value.method)) return null
+    if (value.entryMode !== undefined && value.entryMode !== 'end_user') return null
     if (!isRegistrationAttribution(value.attribution)) return null
 
     const hasAttribution = Object.keys(value.attribution).length > 0
@@ -222,6 +225,7 @@ const runRegistrationFlush = async (generation: number) => {
         pending.eventName,
         {
           method: pending.method,
+          entry_mode: pending.entryMode ?? 'console',
           ...pending.attribution,
           registration_id: pending.registrationId,
           event_version: REGISTRATION_MARKER_VERSION,
@@ -230,6 +234,13 @@ const runRegistrationFlush = async (generation: number) => {
         {
           insert_id: pending.registrationId,
           time: pending.occurredAt,
+          // A Console identity cookie may belong to someone other than the Web App account.
+          ...(pending.entryMode === 'end_user' && {
+            user_id: undefined,
+            device_id: pending.registrationId,
+            // Mark this event out of session so Console Session Replay cannot enrich it.
+            session_id: -1,
+          }),
         },
       )
     } catch {
@@ -239,6 +250,7 @@ const runRegistrationFlush = async (generation: number) => {
 
     let acknowledged = false
     try {
+      if (pending.entryMode === 'end_user') void flushEvents()?.promise.catch(() => undefined)
       const result: { code?: unknown } = await trackResult.promise
       acknowledged =
         typeof result.code === 'number' &&
@@ -276,4 +288,26 @@ export function flushRegistrationSuccess() {
   })
   activeFlush = { generation, promise }
   return promise
+}
+
+export function flushEndUserRegistrationBeforeHandoff(): Promise<void> {
+  if (!AMPLITUDE_API_KEY || getAnalyticsConsent() !== 'granted') return Promise.resolve()
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(finish, END_USER_HANDOFF_TIMEOUT_MS)
+    const unsubscribe = subscribeAmplitudeInitialization(sendRegistration)
+
+    function finish() {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+
+    function sendRegistration() {
+      unsubscribe()
+      void flushRegistrationSuccess().then(finish, finish)
+    }
+
+    if (getIsAmplitudeInitialized()) sendRegistration()
+  })
 }

@@ -1,112 +1,130 @@
 'use client'
 
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
+import type { ReactNode } from 'react'
+import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiAlertFill, RiFileDownloadLine } from '@remixicon/react'
-import { memo } from 'react'
+import { memo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Uploader } from '@/app/components/app/create-from-dsl-modal/uploader'
+import { Uploader } from '@/features/dsl-import/uploader'
 import { useUpdateDSLModal } from '../hooks/use-update-dsl-modal'
 import VersionMismatchModal from './version-mismatch-modal'
 
-type UpdateDSLModalProps = {
-  onCancel: () => void
+type UpdateDSLModalProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
+  children?: ReactNode
   onBackup: () => void
   onImport?: () => void
 }
 
-const UpdateDSLModal = ({ onCancel, onBackup, onImport }: UpdateDSLModalProps) => {
+const UpdateDSLModal = ({
+  handle,
+  open,
+  onOpenChange,
+  children,
+  onBackup,
+  onImport,
+}: UpdateDSLModalProps) => {
+  const actionsRef = useRef<DialogActions>(null)
   const { t } = useTranslation(['app', 'common', 'workflow'])
+  const closeDialog = useCallback(() => {
+    actionsRef.current?.close()
+  }, [])
   const {
     currentFile,
     handleFile,
-    show,
     showErrorModal,
     setShowErrorModal,
     loading,
     versions,
     handleImport,
     onUpdateDSLConfirm,
-  } = useUpdateDSLModal({ onCancel, onImport })
+    reset,
+  } = useUpdateDSLModal({ onCancel: closeDialog, onImport })
 
   return (
-    <>
-      <Dialog
-        open={show}
-        onOpenChange={(open) => {
-          if (!open) onCancel()
-        }}
-      >
-        <DialogContent className="w-120">
-          <DialogHeader>
-            <DialogTitle>{t(($) => $['common.importDSL'], { ns: 'workflow' })}</DialogTitle>
-            <DialogHeaderCloseButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            />
-          </DialogHeader>
-          <DialogBody>
-            <div className="relative mb-2 flex grow gap-0.5 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs">
-              <div className="pointer-events-none absolute top-0 left-0 size-full bg-toast-warning-bg opacity-40" />
-              <div className="flex items-start justify-center p-1">
-                <RiAlertFill className="size-4 shrink-0 text-text-warning-secondary" />
-              </div>
-              <div className="flex grow flex-col items-start gap-0.5 py-1">
-                <div className="system-xs-medium whitespace-pre-line text-text-primary">
-                  {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
-                </div>
-                <div className="flex items-start gap-1 self-stretch pt-1 pb-0.5">
-                  <Button size="small" variant="secondary" className="relative" onClick={onBackup}>
-                    <RiFileDownloadLine className="size-3.5 text-components-button-secondary-text" />
-                    <div className="flex items-center justify-center gap-1">
-                      {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
-                    </div>
-                  </Button>
-                </div>
-              </div>
+    <Dialog
+      actionsRef={actionsRef}
+      handle={handle}
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && loading && details.reason !== 'imperative-action') details.cancel()
+        else onOpenChange?.(nextOpen, details)
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) reset()
+      }}
+    >
+      <DialogContent className="w-120">
+        <DialogHeader>
+          <DialogTitle>{t(($) => $['common.importDSL'], { ns: 'workflow' })}</DialogTitle>
+          <DialogHeaderCloseButton
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            disabled={loading}
+          />
+        </DialogHeader>
+        <DialogBody>
+          <Alert type="warning" className="mb-2">
+            <AlertTitle className="whitespace-pre-line">
+              {t(($) => $['common.importDSLTip'], { ns: 'workflow' })}
+            </AlertTitle>
+            <AlertActions>
+              <Button type="button" size="sm" disabled={loading} onClick={onBackup}>
+                <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
+                {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
+              </Button>
+            </AlertActions>
+          </Alert>
+          <div>
+            <div className="pt-2 system-md-semibold text-text-primary">
+              {t(($) => $['common.chooseDSL'], { ns: 'workflow' })}
             </div>
-            <div>
-              <div className="pt-2 system-md-semibold text-text-primary">
-                {t(($) => $['common.chooseDSL'], { ns: 'workflow' })}
-              </div>
-              <div className="flex w-full flex-col items-start justify-center gap-4 self-stretch py-4">
-                <Uploader
-                  file={currentFile}
-                  updateFile={handleFile}
-                  className="mt-0! w-full"
-                  importType="pipeline"
-                />
-              </div>
+            <div className="flex w-full flex-col items-start justify-center gap-4 self-stretch py-4">
+              <Uploader
+                file={currentFile}
+                updateFile={handleFile}
+                disabled={loading}
+                className="mt-0! w-full"
+                importType="pipeline"
+              />
             </div>
-          </DialogBody>
-          <DialogFooter>
-            <Button onClick={onCancel}>{t(($) => $['newApp.Cancel'], { ns: 'app' })}</Button>
-            <Button
-              disabled={!currentFile}
-              variant="primary"
-              tone="destructive"
-              onClick={handleImport}
-              loading={loading}
-            >
-              {t(($) => $['common.overwriteAndImport'], { ns: 'workflow' })}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <VersionMismatchModal
-        isShow={showErrorModal}
-        versions={versions}
-        onClose={() => setShowErrorModal(false)}
-        onConfirm={onUpdateDSLConfirm}
-      />
-    </>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose disabled={loading} render={<Button type="button" />}>
+            {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+          </DialogClose>
+          <Button
+            disabled={!currentFile || loading}
+            variant="primary"
+            tone="destructive"
+            onClick={handleImport}
+            loading={loading}
+          >
+            {t(($) => $['common.overwriteAndImport'], { ns: 'workflow' })}
+          </Button>
+        </DialogFooter>
+        {children}
+        <VersionMismatchModal
+          isShow={showErrorModal}
+          versions={versions}
+          onClose={() => {
+            setShowErrorModal(false)
+            closeDialog()
+          }}
+          onConfirm={onUpdateDSLConfirm}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 
