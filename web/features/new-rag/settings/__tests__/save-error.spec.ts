@@ -1,7 +1,9 @@
-import { settings } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
+import { knowledgeFs } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
 import { validateDefinedErrors } from '@/service/console/defined-errors'
 import { createHttpError } from '@/service/http-error'
 import { settingsSaveErrorMessageKey } from '../save-error'
+
+const { settings } = knowledgeFs.spaces.byControlSpaceId
 
 describe('settings save error messages', () => {
   it.each([

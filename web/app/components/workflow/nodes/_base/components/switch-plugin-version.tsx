@@ -116,12 +116,13 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
     },
     onSuccess: (_data, { plugin }) => {
       const category = plugin.declaration.category
-      const workspace = consoleQuery.workspaces.current
-      const queryKeys: QueryKey[] = [workspace.plugin.list.installations.ids.post.key()]
+      const queryKeys: QueryKey[] = [
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+      ]
       if (category === PluginCategoryEnum.agent) {
         queryKeys.push(
-          workspace.agentProviders.get.key(),
-          workspace.agentProvider.byProviderName.get.key(),
+          consoleQuery.workspaces.current.agentProviders.get.key(),
+          consoleQuery.workspaces.current.agentProvider.byProviderName.get.key(),
         )
       }
       void invalidateQueryKeys(queryClient, queryKeys)

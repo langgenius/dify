@@ -1,11 +1,12 @@
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleClient } from '@/service/console'
 import { invalidateSkillVersionQueries } from '@/service/console/policies/skills'
+import { consoleQueryKeys } from '@/service/console/query-keys'
 import { setSkillDetailCache as writeSkillDetailCache } from '@/service/console/skill-cache'
 
 export function invalidateSkillDetail(queryClient: QueryClient, skillId: string) {
-  void invalidateSkillVersionQueries(consoleQuery, queryClient, skillId)
+  void invalidateSkillVersionQueries(consoleQueryKeys, queryClient, skillId)
 }
 
 export function setSkillDetailCache(
@@ -13,7 +14,7 @@ export function setSkillDetailCache(
   skillId: string,
   detail: SkillDetailResponse,
 ) {
-  writeSkillDetailCache(consoleQuery, queryClient, skillId, detail)
+  writeSkillDetailCache(consoleQueryKeys, queryClient, skillId, detail)
 }
 
 function refetchSkillDetail(skillId: string) {

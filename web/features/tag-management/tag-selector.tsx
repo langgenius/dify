@@ -22,6 +22,7 @@ import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { refreshAgentTagCatalogs } from '@/service/console/policies/shared'
+import { consoleQueryKeys } from '@/service/console/query-keys'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { getTagManagePermissionKey } from './permissions'
@@ -216,7 +217,7 @@ export const TagSelector = ({
 
     if (!tagSelectionChanged) {
       if (!onApplyTags && createdAgentTags.length)
-        await refreshAgentTagCatalogs(consoleQuery, queryClient)
+        await refreshAgentTagCatalogs(consoleQueryKeys, queryClient)
       return
     }
 

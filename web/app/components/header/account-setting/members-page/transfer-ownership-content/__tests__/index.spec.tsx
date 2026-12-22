@@ -28,7 +28,7 @@ vi.mock('@/context/workspace-state', async () => {
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses } = await import('@/test/console/service-responses')
-  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const { createConsoleQuery } = await import('@/test/console/create-console-query')
   const responses = {
     'workspaces.current.members.byMemberId.ownerTransfer.post': vi.fn(),
     'workspaces.current.members.ownerTransferCheck.post': vi.fn(),

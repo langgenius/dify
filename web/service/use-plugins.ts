@@ -43,6 +43,7 @@ import {
   rememberStartedTaskIcon,
   upsertStartedPluginTask,
 } from './console/plugin-task-cache'
+import { consoleQueryKeys } from './console/query-keys'
 import { pluginTaskListQueryOptions } from './plugin-install-queries'
 import {
   getBoolean,
@@ -735,7 +736,7 @@ export const usePluginTaskList = (category?: string) => {
           presentation.declaration,
         )
 
-      upsertStartedPluginTask(consoleQuery, queryClient, response)
+      upsertStartedPluginTask(consoleQueryKeys, queryClient, response)
       void invalidatePluginTasks()
     },
     [invalidatePluginTasks, queryClient],

@@ -53,7 +53,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
     await import('@/test/console/service-responses')
-  const { createConsoleQuery } = await import('@/service/console/query-policies')
+  const { createConsoleQuery } = await import('@/test/console/create-console-query')
   const consoleClient = withConsoleClientResponses(actual.consoleClient, {
     'apps.byAppId.publishToCreatorsPlatform.post': api.marketplace,
   })

@@ -7,7 +7,7 @@ import type {
   CredentialFormSchemaTextInput,
   FormValue,
 } from '../../declarations'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
@@ -638,7 +638,10 @@ describe('Form', () => {
       )
       await user.click(screen.getByRole('button', { name: button }))
       await select(user)
-      expect(onChange).toHaveBeenLastCalledWith({ selected: expected, dependent: 'reset' })
+      // Selecting a model first loads its parameter rules.
+      await waitFor(() =>
+        expect(onChange).toHaveBeenLastCalledWith({ selected: expected, dependent: 'reset' }),
+      )
     },
   )
 

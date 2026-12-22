@@ -12,7 +12,7 @@ import type {
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient } from '@tanstack/react-query'
-import { settings as settingsContract } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
+import { knowledgeFs } from '@dify/contracts/api/console/knowledge-fs/orpc.gen'
 import {
   zKnowledgeFsSettingsResponse,
   zKnowledgeFsSpaceDetailResponse,
@@ -1325,7 +1325,7 @@ describe('KnowledgeSettingsPage workflows', () => {
       message: 'Private document processing detail must not become UI copy',
     }
     serviceMock.patchSettings.mockImplementationOnce(() =>
-      validateDefinedErrors({ settings: settingsContract })({
+      validateDefinedErrors({ settings: knowledgeFs.spaces.byControlSpaceId.settings })({
         context: {},
         input: undefined,
         path: ['settings', 'patch'],
