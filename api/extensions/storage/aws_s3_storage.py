@@ -7,7 +7,7 @@ from urllib.parse import quote
 import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from configs import dify_config
 from extensions.storage.base_storage import BaseStorage
@@ -63,6 +63,19 @@ class AwsS3Storage(BaseStorage):
         self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data)
 
     @override
+    def save_if_absent(self, filename: str, data: bytes) -> bool:
+        """Atomically create an object with the S3 conditional-write precondition."""
+        try:
+            self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data, IfNoneMatch="*")
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") == "PreconditionFailed":
+                return False
+            raise OSError("S3 atomic creation failed") from None
+        except BotoCoreError:
+            raise OSError("S3 atomic creation failed") from None
+        return True
+
+    @override
     def save_from_path(self, key: str, source: Path) -> None:
         """Upload a completed local file with one multipart transfer at a time."""
         self.client.upload_file(
@@ -79,8 +92,9 @@ class AwsS3Storage(BaseStorage):
         except ClientError as ex:
             if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
                 raise FileNotFoundError("File not found") from ex
-            else:
-                raise
+            raise OSError("S3 read failed") from None
+        except BotoCoreError:
+            raise OSError("S3 read failed") from None
         return data
 
     @override

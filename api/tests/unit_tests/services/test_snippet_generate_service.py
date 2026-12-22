@@ -399,6 +399,7 @@ def test_generate_delegates_to_workflow_generator_and_filters_stream(
     assert kwargs["user"] is user
     assert kwargs["streaming"] is True
     assert kwargs["call_depth"] == 0
+    assert kwargs["allow_human_input"] is False
     assert len(converted) == 1
 
 
@@ -438,6 +439,7 @@ def test_run_published_delegates_to_workflow_generator_non_streaming(
     assert kwargs["streaming"] is False
     assert kwargs["call_depth"] == 0
     assert kwargs["capture_agent_evaluation_trace"] is False
+    assert kwargs["allow_human_input"] is False
 
 
 def test_run_published_loads_requested_workflow_snapshot(
