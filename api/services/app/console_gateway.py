@@ -180,6 +180,19 @@ class ConsoleAppPermissions(AppPermissions):
         return self.snapshot.app.permission_keys_by_resource_ids(app_ids)
 
 
+def _can_export_disabled_agent(members: MemberService, context: RequestContext, agent_id: str) -> bool:
+    if not dify_config.RBAC_ENABLED:
+        role = members.member_role(context.active_workspace_id, context.account_id)
+        return TenantAccountRole.is_editing_role(role)
+    return rbac_service.RBACService.CheckAccess.check(
+        context.active_workspace_id,
+        context.account_id,
+        scene=RBACPermission.AGENT_IMPORT_EXPORT_DSL,
+        resource_type=RBACResourceScope.AGENT,
+        resource_id=agent_id,
+    )
+
+
 class EnterpriseConsoleAppAccess(ConsoleAppAccess):
     @override
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -272,13 +285,7 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
             role = self._members.member_role(context.active_workspace_id, context.account_id)
             return TenantAccountRole.is_editing_role(role)
         if bound_agent_id is not None:
-            return rbac_service.RBACService.CheckAccess.check(
-                context.active_workspace_id,
-                context.account_id,
-                scene=RBACPermission.AGENT_IMPORT_EXPORT_DSL,
-                resource_type=RBACResourceScope.AGENT,
-                resource_id=bound_agent_id,
-            )
+            return _can_export_disabled_agent(self._members, context, bound_agent_id)
         if maintainer is not None and maintainer == context.account_id:
             return True
         return rbac_service.RBACService.CheckAccess.check(
@@ -816,6 +823,10 @@ class AgentAppDetailPresentationGateway:
 
     def __init__(self, *, members: MemberService) -> None:
         self._members = members
+
+    def can_export_disabled_agent(self, context: RequestContext, agent_id: str) -> bool:
+        """Check whether the admitted caller may export a quota-disabled Roster Agent."""
+        return _can_export_disabled_agent(self._members, context, agent_id)
 
     def present(self, context: RequestContext, detail: AgentAppDetail) -> AgentAppDetail:
         """Enrich a detached App record with access mode, permissions and tool availability."""

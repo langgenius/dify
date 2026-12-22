@@ -800,10 +800,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """Build Studio app list ordering with available apps placed before disabled ones.
 
         Preconditions: ``sort_by`` is a validated Studio list sort key.
-        Postconditions: returns ``(availability_order, sort_order)`` where ``AppStatus.NORMAL``
-        ranks before non-normal statuses and ties within each status group follow ``sort_by``.
+        Postconditions: returns ``(availability_order, sort_order)`` where available apps
+        (including active Roster Agents) rank before quota-disabled ones and ties within
+        each availability group follow ``sort_by``.
         """
-        availability_order = sa.case((App.status == AppStatus.NORMAL, 0), else_=1)
+        availability_order = sa.case((available_app(), 0), else_=1)
         sort_order = {
             "last_modified": App.updated_at.desc(),
             "recently_created": App.created_at.desc(),

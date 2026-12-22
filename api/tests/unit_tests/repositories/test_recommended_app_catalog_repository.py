@@ -16,6 +16,7 @@ from models.agent import (
     AgentConfigSnapshot,
     AgentScope,
     AgentSource,
+    AgentStatus,
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, CustomizeTokenStrategy
@@ -205,19 +206,37 @@ def test_list_recommended_skips_private_apps_and_apps_without_sites(
     assert repository.list_recommended("en-US").recommended_apps == ()
 
 
-def test_disabled_source_stays_listed_but_cannot_supply_template_details(
+def test_disabled_sources_are_filtered_from_catalog_lists_contains_and_details(
     redis_transport: tuple[RedisClientWrapper, MagicMock], sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     with sqlite_session_factory() as session:
-        disabled = _add_catalog_app(session, is_learn_dify=True)
+        disabled = _add_catalog_app(session, categories=["DisabledOnly"], is_learn_dify=True)
         disabled.status = AppStatus.DISABLED
-        visible = _add_catalog_app(session, is_learn_dify=True)
+        disabled_agent_app = _add_catalog_app(session, categories=["DisabledAgentOnly"], is_learn_dify=True)
+        disabled_agent_app.mode = AppMode.AGENT
+        session.add(
+            Agent(
+                id=str(uuid4()),
+                tenant_id=disabled_agent_app.tenant_id,
+                app_id=disabled_agent_app.id,
+                name="Disabled Template Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                status=AgentStatus.DISABLED,
+            )
+        )
+        visible = _add_catalog_app(session, categories=["Workflow"], is_learn_dify=True)
+        session.commit()
 
     repository = _repository(sqlite_session_factory, redis=redis_transport[0])
     for page in (repository.list_recommended("en-US"), repository.list_learn_dify("en-US")):
-        assert {app.app_id for app in page.recommended_apps} == {disabled.id, visible.id}
-    assert repository.contains(disabled.id)
+        assert {app.app_id for app in page.recommended_apps} == {visible.id}
+    assert repository.list_recommended("en-US").categories == ("Workflow",)
+    assert not repository.contains(disabled.id)
+    assert not repository.contains(disabled_agent_app.id)
+    assert repository.contains(visible.id)
     assert repository.get_detail(disabled.id) is None
+    assert repository.get_detail(disabled_agent_app.id) is None
 
 
 def test_list_recommended_does_not_restore_legacy_category_when_categories_are_empty(
