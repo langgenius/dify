@@ -211,8 +211,11 @@ def portable_ref(prefix: str, value: str) -> str:
     return f"{prefix}-{digest}"
 
 
-# A saved Agent may not hold a plain value under these names, spelled with "-" or "_".
-PLAINTEXT_SECRET_KEYS: Final = frozenset({"api_key", "apikey", "authorization", "password", "secret", "secret_key"})
+# What a secret's name contains once written without "-" and "_".
+_SECRET_NAMES: Final = (
+    "credential", "secret", "password", "apikey", "authorization",
+    "accesstoken", "refreshtoken", "authtoken", "bearertoken",
+)  # fmt: skip
 
 
 def strip_sensitive_values(value: Any) -> Any:
@@ -225,16 +228,8 @@ def strip_sensitive_values(value: Any) -> Any:
 
     result: dict[str, Any] = {}
     for key, item in value.items():
-        normalized_key = key.lower().replace("-", "_")
-        is_sensitive = (
-            "credential" in normalized_key
-            or "secret" in normalized_key
-            or "password" in normalized_key
-            or normalized_key in PLAINTEXT_SECRET_KEYS
-            or normalized_key in {"token", "access_token", "refresh_token"}
-            or normalized_key.endswith("file_id")
-            or normalized_key == "upload_file_id"
-        )
+        name = key.lower().replace("-", "").replace("_", "")
+        is_sensitive = name == "token" or any(part in name for part in _SECRET_NAMES) or key.lower().endswith("file_id")
         result[key] = None if is_sensitive else strip_sensitive_values(item)
     return result
 

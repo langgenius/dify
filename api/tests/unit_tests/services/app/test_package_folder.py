@@ -378,6 +378,20 @@ def test_icons_travel_by_their_package_name() -> None:
     assert folder_of_package(packed.package) == folder
 
 
+def test_the_order_agents_are_listed_in_does_not_renumber_their_icons() -> None:
+    first, second = (
+        {**_agent(), "metadata": {"name": name, "icon_type": "image", "icon": icon}}
+        for name, icon in (("First", "i_000001"), ("Second", "i_000002"))
+    )
+    icons = {"icons/i_000001.png": b"\x89PNG 1", "icons/i_000002.png": b"\x89PNG 2"}
+    listed, reordered = (
+        {APP_FILE: _app(agents=agents, bound=["first", "second"]), **icons}
+        for agents in ({"first": first, "second": second}, {"second": second, "first": first})
+    )
+
+    assert folder_changes(*(folder_of_package(package_of_folder(it).package) for it in (listed, reordered))) == []
+
+
 def test_an_icon_with_another_name_is_refused() -> None:
     folder = _helper_folder()
     folder["icons/logo.png"] = b"\x89PNG"

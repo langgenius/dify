@@ -76,11 +76,12 @@ def _unstored_ids(ids: JobIds, stored: JobIds) -> dict[str, str]:
 @dataclass(slots=True)
 class _Reading:
     """What one read has stored so far, the misfit events it has reported, a frame that may end the job and was not
-    handled to its end, and whether the job has its ending."""
+    handled to its end, the ending found in it, and whether the job has its ending."""
 
     stored: JobIds = field(default_factory=JobIds)
     reported: set[str | None] = field(default_factory=set)
     unhandled: str | None = None
+    unsaved: JobEnding | None = None
     settled: bool = False
 
 
@@ -127,11 +128,12 @@ def _consume(
     if not task_id_known and record.task_id is not None:
         if record.stop_requested:
             stopper(record)
-    ending = endings.at_frame(record, read)
-    if ending is not None:
-        store.settle(key, ending)
+    # An ending found before a failed save stands, as a stop asked for since then came too late.
+    reading.unsaved = reading.unsaved or endings.at_frame(record, read)
+    if reading.unsaved is not None:
+        store.settle(key, reading.unsaved)
         reading.settled = True
-    reading.unhandled = None
+    reading.unsaved = reading.unhandled = None
 
 
 # Called after each frame with how many frames were read; true stops the read.

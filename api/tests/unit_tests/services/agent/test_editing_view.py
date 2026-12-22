@@ -235,11 +235,39 @@ def test_a_parameter_left_out_is_kept_with_its_secret() -> None:
     assert tool["runtime_parameters"] == {"api_key": "s3cr3t", "depth": 2, "size": 3}
 
 
-@pytest.mark.parametrize("name", ["authorization", "Authorization", "api-key", "apikey", "API_KEY", "secret-key"])
+@pytest.mark.parametrize(
+    "name",
+    ["authorization", "Proxy-Authorization", "x-api-key", "apiKey", "API_KEY", "secret-key", "accessToken", "token"],
+)
 def test_a_secret_parameter_is_hidden_however_it_is_spelled(name: str) -> None:
     saved = {"model": {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {name: "s3cr3t"}}}
 
     assert shown_settings(saved)["model"]["model_settings"] == {name: None}
+
+
+def test_a_count_of_tokens_is_no_secret() -> None:
+    saved = {"model": {"plugin_id": "p", "model_provider": "m", "model": "x", "model_settings": {"max_tokens": 9}}}
+
+    assert shown_settings(saved) == saved
+
+
+def test_a_secret_inside_an_edited_parameter_is_kept_and_other_things_left_out_go() -> None:
+    headers = {"authorization": "s3cr3t", "timeout": 1, "trace": "on"}
+    saved = _tools("dify_tools", _dify_tool("acct-1", runtime_parameters={"headers": headers}))
+    sent = _tools("dify_tools", _dify_tool("acct-1", runtime_parameters={"headers": {"timeout": 2}}))
+
+    [tool] = with_hidden_settings(saved, sent)["tools"]["dify_tools"]
+
+    assert tool["runtime_parameters"] == {"headers": {"authorization": "s3cr3t", "timeout": 2}}
+
+
+def test_another_model_keeps_the_account_but_not_the_parameters_of_the_old_one() -> None:
+    provider = {"plugin_id": "p", "model_provider": "m"}
+    settings = {"token": "s3cr3t", "thinking": True}
+    saved = {"model": {**provider, "model": "a", "model_settings": settings, "credential_ref": {"id": "acct-1"}}}
+    sent = {"model": {**provider, "model": "b", "model_settings": {"temperature": 0.2}}}
+
+    assert with_hidden_settings(saved, sent)["model"] == {**sent["model"], "credential_ref": {"id": "acct-1"}}
 
 
 def test_the_model_that_filters_knowledge_is_shown_as_agents_are_exported() -> None:

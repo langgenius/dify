@@ -240,11 +240,15 @@ def _package_ref(data: Mapping[str, Any]) -> str | None:
     return reference if isinstance(reference, str) else None
 
 
-def _agent_users(app: Mapping[str, Any]) -> dict[str, str]:
-    """What uses each packaged Agent, with the Agent's name: every step by its id, and a standalone Agent's app."""
+def _agent_users(app: Mapping[str, Any]) -> dict[str | None, str]:
+    """What uses each packaged Agent, with the Agent's name: every step by its id, a standalone Agent's app as None."""
     of_app = _mapping(app.get(_AGENT_KEY)).get(_PACKAGE_REF_KEY)
-    of_steps = {node_id: ref for node_id, data in _agent_steps(app) if (ref := _package_ref(data)) is not None}
-    return {**of_steps, _AGENT_KEY: of_app} if isinstance(of_app, str) else of_steps
+    users: dict[str | None, str] = {
+        node_id: ref for node_id, data in _agent_steps(app) if (ref := _package_ref(data)) is not None
+    }
+    if isinstance(of_app, str):
+        users[None] = of_app
+    return users
 
 
 def _roster_links(app: Mapping[str, Any]) -> dict[str, object]:
@@ -345,7 +349,7 @@ def _icon_owners(app: Mapping[str, Any], packages: Mapping[str, Any]) -> list[di
 
 
 def _number_icons(app: Mapping[str, Any], packages: Mapping[str, Any]) -> dict[str, str]:
-    """Rename the image icons in the order they are used, so one picture has one name however it was sent.
+    """Rename the image icons in the order of ``packages``, so one picture has one name however it was sent.
 
     Postcondition: ``app`` and ``packages`` use the new ids, which are returned by the old ones.
     """
@@ -587,10 +591,10 @@ def _ids_by_name(tools: list[Any], saved: list[Any]) -> dict[int, str]:
 
     A name two saved or two such sent tools have says nothing.
     """
-    taken = {tool.get(_ID_KEY) for tool in tools if isinstance(tool, dict)}
+    taken = {canonical(tool.get(_ID_KEY)) for tool in tools if isinstance(tool, dict)}
     free: dict[object, list[str]] = {}
     for tool in saved:
-        if tool.get(_ID_KEY) and tool[_ID_KEY] not in taken:
+        if tool.get(_ID_KEY) and canonical(tool[_ID_KEY]) not in taken:
             free.setdefault(tool.get(_NAME_KEY), []).append(tool[_ID_KEY])
     unnamed: dict[object, list[int]] = {}
     for position, tool in enumerate(tools):
@@ -646,7 +650,8 @@ def unpacked_folder(package: bytes, *, like: Mapping[str, Any] | None = None) ->
             soul[_CONFIG_FILES_KEY] = [
                 _folder_entry(item, _implied_file_fields(item[_NAME_KEY])) for item in soul.get(_CONFIG_FILES_KEY) or []
             ]
-        icon_ids = _number_icons(app, packages)
+        by_name = {names[ref]: packages[ref] for ref in sorted(packages, key=lambda ref: names[ref])}
+        icon_ids = _number_icons(app, by_name)
         folder |= {
             f"{ICONS_DIR}/{icon_ids[icon.id]}{icon.path.removeprefix(icon.id)}": archive.read(icon.path)
             for icon in contents.icons

@@ -280,6 +280,28 @@ def test_an_ending_whose_save_failed_is_saved_when_the_stream_ends(
     assert (record.status, record.failure) == (JobStatus.SUCCEEDED, None)
 
 
+class StoppedMeanwhileStore(SettleFailsOnceStore):
+    """Someone asks for a stop right after the first save of the ending failed."""
+
+    @override
+    def settle(self, key: JobKey, ending: JobEnding) -> bool:
+        try:
+            return super().settle(key, ending)
+        except ConnectionError:
+            self.request_stop(key)
+            raise
+
+
+def test_a_stop_after_the_ending_was_found_does_not_change_it(
+    redis: InMemoryRedis, stopper: RecordingJobStopper
+) -> None:
+    store = StoppedMeanwhileStore(redis)
+    _open(store, AppMode.AGENT)
+    end = _frame(StreamEvent.MESSAGE_END, task_id="task-1", id="msg-1", message_id="msg-1", metadata={})
+
+    assert _read(store, stopper, [end]).status is JobStatus.SUCCEEDED
+
+
 class GetFailsStore(RedisRunJobStore):
     def __init__(self, redis: InMemoryRedis) -> None:
         super().__init__(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS)

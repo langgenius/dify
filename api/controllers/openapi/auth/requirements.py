@@ -141,8 +141,11 @@ class CheckAppApiEnabled(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         app = load_app(ctx)
         if not app.enable_api:
-            op = SET_AGENT_SERVICE_API_OP if app.mode == AppMode.AGENT else SET_SERVICE_API_OP
-            hint = Hint(summary="Turn the Service API on", op=op, input={"app_id": app.id, "enabled": True})
+            op, summary = SET_SERVICE_API_OP, "Turn the Service API on"
+            if app.mode == AppMode.AGENT:
+                op = SET_AGENT_SERVICE_API_OP
+                summary = "Turn the Service API on; an Agent never published gets it by publishing it"
+            hint = Hint(summary=summary, op=op, input={"app_id": app.id, "enabled": True})
             raise ServiceApiDisabled(hints=[hint])
 
 

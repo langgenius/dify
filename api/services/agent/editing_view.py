@@ -17,7 +17,7 @@ changed: it keeps what is shown and left out, and loses what is hidden.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Protocol, override
 
 from services.agent.dsl_entities import strip_sensitive_values
@@ -77,18 +77,28 @@ class _Parameters(_Rule):
     def restore(self, saved: Any, sent: Any) -> Any:
         shown = self.show(saved)
         if isinstance(shown, Mapping) and isinstance(sent, Mapping):
-            sent = {**shown, **sent}
+            sent = {**shown, **_with_blanks(saved, shown, sent)}
         return keep_hidden(saved, shown, sent)
+
+
+def _with_blanks(saved: Any, shown: Any, sent: Any) -> Any:
+    """``sent`` with the blank of each hidden value it left out, at any depth. Other values left out stay out."""
+    if not (isinstance(saved, Mapping) and isinstance(shown, Mapping) and isinstance(sent, Mapping)):
+        return sent
+    blanks = {name: None for name in shown if name not in sent and shown[name] is None and saved[name] is not None}
+    return {**{name: _with_blanks(saved.get(name), shown.get(name), item) for name, item in sent.items()}, **blanks}
 
 
 @dataclass(frozen=True)
 class _Fields(_Rule):
     """A group of settings: only ``shown`` ones are shown. ``same`` names those that make it the same after an edit,
-    and ``known_by`` those that name it whatever else changed."""
+    and ``known_by`` those that name it whatever else changed. A setting in ``made_for`` is kept only while the one it
+    names there stays."""
 
     shown: Mapping[str, _Rule]
     same: tuple[str, ...] = ()
     known_by: tuple[str, ...] = ()
+    made_for: Mapping[str, str] = field(default_factory=dict[str, str])
 
     def is_same(self, saved: object, sent: object) -> bool:
         """Whether every ``same`` field ``sent`` has is as saved. One left out says nothing; an empty one is null."""
@@ -130,6 +140,8 @@ class _Fields(_Rule):
             if not self.is_known(saved, sent):
                 return sent
             saved = self.show(saved)
+        changed = {name for name, owner in self.made_for.items() if owner in sent and sent[owner] != saved.get(owner)}
+        saved = {name: item for name, item in saved.items() if name not in changed}
         edited = {
             name: self.shown[name].restore(saved[name], item) if name in saved and name in self.shown else item
             for name, item in sent.items()
@@ -202,8 +214,10 @@ def _fields(*names: str, same: tuple[str, ...] = (), known_by: tuple[str, ...] =
     return _Fields({**dict.fromkeys(names, _SHOWN), **groups}, same, known_by)
 
 
-_MODEL: Final = _fields(
-    "plugin_id", "model_provider", "model", model_settings=_PARAMETERS, same=("plugin_id", "model_provider")
+# The account is the provider's, so it stays when the model changes. The parameters are one model's own.
+_MODEL: Final = replace(
+    _fields("plugin_id", "model_provider", "model", model_settings=_PARAMETERS, same=("plugin_id", "model_provider")),
+    made_for={"model_settings": "model"},
 )
 _HELPER_MODEL: Final = _fields("provider", "name", "mode", completion_params=_PARAMETERS, same=("provider", "name"))
 

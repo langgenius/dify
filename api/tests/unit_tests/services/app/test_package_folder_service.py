@@ -1146,3 +1146,25 @@ def test_a_tool_name_two_saved_tools_have_brings_no_approval() -> None:
     [tool] = document["agent_packages"]["helper"]["soul"]["tools"]["cli_tools"]
     assert "approved" not in tool
     assert tool["id"] not in {"cli-1", "cli-2"}
+
+
+def test_a_step_named_like_the_app_of_an_agent_does_not_hide_a_second_user() -> None:
+    saved = _folder(soul=_soul_with(_APPROVED))
+    document = yaml.safe_load(saved[APP_FILE])
+    nodes = document["workflow"]["graph"]["nodes"]
+    [step] = [node for node in nodes if "agent_binding" in node["data"]]
+    nodes.append({**step, "id": "agent"})
+    document["agent"] = {"package_ref": "helper"}
+    document["agent_packages"]["helper"]["soul"] = _soul_with(_SHOWN)
+
+    sent = with_hidden_agent_settings({**saved, APP_FILE: dump_yaml(document)}, saved)
+
+    assert _helper_soul(sent)["tools"] == {"cli_tools": [_SHOWN]}
+
+
+def test_a_tool_id_of_another_type_is_left_for_the_reader_to_refuse() -> None:
+    saved = _folder(soul=_soul_with(_APPROVED))
+
+    sent = with_hidden_agent_settings(_folder(soul=_soul_with({"id": ["cli-1"], "name": "search"})), saved)
+
+    assert _helper_soul(sent)["tools"] == {"cli_tools": [{"id": ["cli-1"], "name": "search"}]}

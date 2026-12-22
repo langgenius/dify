@@ -20,9 +20,14 @@ from models.agent import (
     AgentConfigRevisionOperation,
     AgentIconType,
 )
-from models.agent_config_entities import AgentHumanContactConfig, AgentKnowledgeSpaceConfig, AgentSoulConfig
+from models.agent_config_entities import (
+    AgentCliToolConfig,
+    AgentHumanContactConfig,
+    AgentKnowledgeSpaceConfig,
+    AgentSoulConfig,
+)
 from models.model import App, UploadFile
-from models.skill import AgentSkillBinding
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
 from models.tools import ToolFile
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
@@ -250,8 +255,8 @@ class _Desk:
                 )
             )
 
-    def share_skill(self, app_id: str) -> None:
-        """Give the draft a shared skill the published version does not use."""
+    def share_skill(self, app_id: str, *, published_priority: int | None = None) -> None:
+        """Give the draft a shared skill, which the published version uses at ``published_priority`` or not at all."""
         with self.sessions.begin() as session:
             agent = session.scalars(select(Agent).where(Agent.app_id == app_id)).one()
             session.add(
@@ -259,6 +264,18 @@ class _Desk:
                     tenant_id=_TENANT, agent_id=agent.id, skill_id="skill-1", priority=0, created_by=_ACCOUNT
                 )
             )
+            if published_priority is not None:
+                assert agent.active_config_snapshot_id is not None
+                session.add(
+                    AgentSkillBindingSnapshot(
+                        tenant_id=_TENANT,
+                        agent_id=agent.id,
+                        config_snapshot_id=agent.active_config_snapshot_id,
+                        skill_id="skill-1",
+                        priority=published_priority,
+                        created_by=_ACCOUNT,
+                    )
+                )
 
     def stored_files(self) -> tuple[int, int, int]:
         """Tool file rows, upload rows and stored blobs."""
@@ -567,6 +584,36 @@ def test_an_edit_undone_is_published_again_unless_the_shared_skills_differ(desk:
     desk.share_skill(app_id)
     assert desk.save(app_id, _with_app(published, description="Other")).saved
     assert not desk.agent(app_id).active_config_is_published
+
+
+@pytest.mark.parametrize(("published_priority", "published"), [(0, True), (1, False)])
+def test_the_order_of_shared_skills_counts_as_a_change(desk: _Desk, published_priority: int, published: bool) -> None:
+    app_id = desk.add_agent()
+    desk.publish(app_id)
+    desk.share_skill(app_id, published_priority=published_priority)
+
+    assert desk.save(app_id, _with_app(desk.export(app_id), description="Other")).saved
+
+    assert desk.agent(app_id).active_config_is_published is published
+
+
+def test_a_tool_whose_secret_was_denied_is_reported_when_it_is_enabled(desk: _Desk) -> None:
+    app_id = desk.add_agent()
+    tool = AgentCliToolConfig.model_validate(
+        {
+            "id": "cli-1",
+            "name": "search",
+            "command": "rg",
+            "enabled": False,
+            "env": {"secret_refs": [{"name": "TOKEN", "permission_status": "denied"}]},
+        }
+    )
+    desk.change_soul(app_id, lambda soul: soul.tools.cli_tools.append(tool))
+    folder = _with_soul(desk.export(app_id), tools={"cli_tools": [{"id": "cli-1", "enabled": True}]})
+
+    messages = [issue.message for issue in desk.check(app_id, folder).issues]
+
+    assert [message for message in messages if "secret reference 'TOKEN' is not authorized" in message]
 
 
 def test_a_folder_without_its_agent_is_refused(desk: _Desk) -> None:
