@@ -5,6 +5,7 @@ import { canonicalizeRedirectPathname, stripBasePath } from '@/utils/url-path'
 import { injectSpaHtmlRuntime, resolveRequestLocale } from './html'
 import { injectRoutePreloads } from './route-preloads'
 import { createServerRoutesApp } from './routes'
+import { resolveStartupShell } from './startup-shell'
 
 const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
@@ -93,7 +94,7 @@ export function createWebServerApp({
         ...(basePathOption !== undefined ? { 'data-base-path': basePath } : undefined),
         ...(status === 404
           ? { 'data-app-unavailable': '1', 'data-app-unavailable-ip': clientIp }
-          : undefined),
+          : { 'data-startup-shell': resolveStartupShell(pathname, c.req.raw.headers) }),
       },
     })
 

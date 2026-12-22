@@ -1,10 +1,13 @@
+import type { RouteObject } from 'react-router'
 import type { RouteHandle } from '@/next/navigation'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { createMemoryRouter, matchRoutes, Navigate, RouterProvider } from 'react-router'
+import { shouldHideMainNavigation } from '@/app/components/main-nav/routes'
 import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-sidebar'
 import Link from '@/next/link'
 import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
+import { resolveStartupShell } from '@/server/startup-shell'
 import ConsoleNotFound from '../(console)/not-found'
 import { I18nServerProvider } from '../components/provider/i18n-server'
 import { ConsoleErrorBoundary } from '../console-route'
@@ -402,5 +405,37 @@ describe('RoutePage & Console detailSidebar routing', () => {
     expect(screen.getByTestId('ends-workflow')).toHaveTextContent('true')
     expect(screen.getByTestId('debug-param')).toHaveTextContent('router')
     expect(router.state.location.hash).toBe('#canvas')
+  })
+})
+
+describe('startup outline', () => {
+  const headers = new Headers({ cookie: 'refresh_token=token' })
+
+  const consoleRoute = appRoutes[0]!.children![0]!.children!.find(
+    (route) => (route.handle as RouteHandle | undefined)?.routeGroup === '(console)',
+  )!
+  const listPaths = (routes: RouteObject[], parent = ''): string[] =>
+    routes.flatMap((route) => {
+      const path = route.path ? `${parent}/${route.path}` : parent
+      return route.children ? listPaths(route.children, path) : [path || '/']
+    })
+  const toUrl = (path: string) => path.replace(/:\w+/g, 'id')
+  const consolePaths = listPaths(consoleRoute.children!).filter((path) => path !== '/*')
+
+  it.each(consolePaths)('is shown for %s if its layout has a navigation', (path) => {
+    const url = toUrl(path)
+
+    expect(resolveStartupShell(url, headers) !== undefined).toBe(!shouldHideMainNavigation(url))
+  })
+
+  it('is left out of every page outside the console', () => {
+    const otherRoutes = appRoutes[0]!.children![0]!.children!.filter(
+      (route) => route !== consoleRoute,
+    )
+    const outlined = listPaths(otherRoutes).filter(
+      (path) => resolveStartupShell(toUrl(path), headers) !== undefined,
+    )
+
+    expect(outlined).toEqual([])
   })
 })

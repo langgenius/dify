@@ -135,6 +135,11 @@ function DocumentMetadataSync() {
   const iconHref = rootMeta.icons?.icon ?? `${basePath}/favicon.ico`
   const includeAppleIcon = Boolean(rootMeta.icons?.apple)
 
+  // The outline in `index.html` is for the page that was opened, not for later loading states.
+  useEffect(() => {
+    delete document.documentElement.dataset.startupShell
+  }, [])
+
   useEffect(() => {
     syncFaviconLinks(iconHref, includeAppleIcon)
   }, [iconHref, includeAppleIcon])
