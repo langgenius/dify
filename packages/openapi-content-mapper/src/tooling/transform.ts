@@ -37,7 +37,7 @@ function parseSpec(content: string, fileName: string) {
     assertDocument(value)
     function validate(node: unknown): void {
       if (typeof node === 'number' && !Number.isFinite(node))
-        throw new Error('OpenAPI does not support non-finite numbers')
+        throw new TypeError('OpenAPI does not support non-finite numbers')
       if (node && typeof node === 'object') {
         for (const [key, child] of Object.entries(node)) {
           if (key === '$ref' && typeof child === 'string') pointer(value, child)
@@ -51,7 +51,8 @@ function parseSpec(content: string, fileName: string) {
   // JSON files must be valid JSON, even though YAML is a superset.
   if (fileName.endsWith('.json')) JSON.parse(content)
   const document = parseDocument(content, { uniqueKeys: true, version: '1.2' })
-  if (document.errors.length) throw document.errors[0]
+  const [firstError] = document.errors
+  if (firstError) throw firstError
   const value: unknown = document.toJS({ maxAliasCount: 0 })
   assertDocument(value)
   visit(document, {
@@ -66,7 +67,7 @@ function parseSpec(content: string, fileName: string) {
     },
     Scalar(_key, node) {
       if (typeof node.value === 'number' && !Number.isFinite(node.value))
-        throw new Error('OpenAPI does not support non-finite numbers')
+        throw new TypeError('OpenAPI does not support non-finite numbers')
     },
   })
   const operations = describeOperations(value)
@@ -186,8 +187,9 @@ export function transformSpec(content: string, fileName: string): Transform {
         if (
           typeof source.file === 'string' &&
           source.file &&
+          typeof source.line === 'number' &&
           Number.isSafeInteger(source.line) &&
-          Number(source.line) > 0
+          source.line > 0
         ) {
           const input = fileName.startsWith('file:') ? fileURLToPath(fileName) : fileName
           const url = pathToFileURL(resolve(dirname(input), source.file))

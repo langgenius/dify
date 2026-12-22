@@ -5,8 +5,10 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Literal, overload
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
+from dify_trace_sdk.emitter import TraceScope
 from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -14,13 +16,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import contexts
 from configs import dify_config
+from constants.trigger import is_trigger_node_type
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_generator import BaseAppGenerator, noop_restore_file_access
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
-from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
+from core.app.apps.workflow.app_config_manager import WorkflowAppConfig, WorkflowAppConfigManager
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
@@ -38,9 +42,6 @@ from core.helper.trace_id_helper import (
     extract_parent_trace_context_from_args,
     extract_trace_session_id_from_args,
 )
-from core.repositories import DifyCoreRepositoryFactory
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
-from core.trigger.constants import is_trigger_node_type
 from core.workflow.node_factory import get_default_root_node_id
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
@@ -56,12 +57,16 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, EndUser
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.app.file_input_defaults import grant_file_default_access
+from services.file_adapters import build_file_service
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
 
 if TYPE_CHECKING:
     from controllers.console.app.workflow import LoopNodeRunPayload
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -72,9 +77,62 @@ def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> 
     return extract_trace_session_id_from_args({"trace_session_id": getattr(args, "trace_session_id", None)})
 
 
+class _WorkflowTraceScopeFactory(Protocol):
+    """Create a trace scope from workflow execution metadata."""
+
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        extras: Mapping[str, Any],
+    ) -> TraceScope | None: ...
+
+
+class _WorkflowAppConfigFactory(Protocol):
+    """Create configuration from validated application and workflow rows."""
+
+    def __call__(self, app_model: App, workflow: Workflow) -> WorkflowAppConfig: ...
+
+
+class _WorkflowFileAccessScopeFactory(Protocol):
+    """Bind file access for one workflow request."""
+
+    def __call__(
+        self,
+        *,
+        tenant_id: str,
+        user: Account | EndUser,
+        invoke_from: InvokeFrom,
+    ) -> AbstractContextManager[None]: ...
+
+
 class WorkflowAppGenerator(BaseAppGenerator):
-    def __init__(self, *, execution_driver: WorkflowRunDriver) -> None:
+    def __init__(
+        self,
+        *,
+        execution_driver: WorkflowRunDriver,
+        knowledge_retrieval: KnowledgeRetriever,
+        repository_session_factory: sessionmaker[Session] | None = None,
+        app_config_factory: _WorkflowAppConfigFactory = WorkflowAppConfigManager.get_app_config,
+        file_access_scope_factory: _WorkflowFileAccessScopeFactory = BaseAppGenerator._bind_file_access_scope,
+        trace_scope_factory: _WorkflowTraceScopeFactory = create_trace_scope,
+    ) -> None:
+        """Store workflow repositories and execution-boundary dependencies.
+
+        Preconditions: repository sessions are bound to the database containing the
+        App and Workflow rows; custom factories satisfy their declared contracts.
+        Postconditions: all factories are retained without opening sessions or
+        creating scopes; omitted factories preserve production defaults.
+        """
         self._execution_driver = execution_driver
+        self._knowledge_retrieval = knowledge_retrieval
+        self._repository_session_factory = repository_session_factory
+        self._app_config_factory = app_config_factory
+        self._file_access_scope_factory = file_access_scope_factory
+        self._trace_scope_factory = trace_scope_factory
 
     @staticmethod
     def _ensure_snippet_start_node_in_worker(*, session: Session, workflow: Workflow) -> Workflow:
@@ -107,12 +165,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: Literal[True],
         call_depth: int,
+        task_id: str | None = None,
         workflow_run_id: str | uuid.UUID | None = None,
         triggered_from: WorkflowRunTriggeredFrom | None = None,
         root_node_id: str | None = None,
         graph_engine_layers: Sequence[Layer] = (),
         allow_human_input: bool = True,
         pause_state_config: PauseStateLayerConfig | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
+        capture_agent_evaluation_trace: bool = False,
     ) -> Generator[Mapping[str, Any] | str]: ...
 
     @overload
@@ -127,12 +188,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: Literal[False],
         call_depth: int,
+        task_id: str | None = None,
         workflow_run_id: str | uuid.UUID | None = None,
         triggered_from: WorkflowRunTriggeredFrom | None = None,
         root_node_id: str | None = None,
         graph_engine_layers: Sequence[Layer] = (),
         allow_human_input: bool = True,
         pause_state_config: PauseStateLayerConfig | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
+        capture_agent_evaluation_trace: bool = False,
     ) -> Mapping[str, Any]: ...
 
     @overload
@@ -147,12 +211,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: bool,
         call_depth: int,
+        task_id: str | None = None,
         workflow_run_id: str | uuid.UUID | None = None,
         triggered_from: WorkflowRunTriggeredFrom | None = None,
         root_node_id: str | None = None,
         graph_engine_layers: Sequence[Layer] = (),
         allow_human_input: bool = True,
         pause_state_config: PauseStateLayerConfig | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
+        capture_agent_evaluation_trace: bool = False,
     ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]: ...
 
     def generate(
@@ -166,14 +233,17 @@ class WorkflowAppGenerator(BaseAppGenerator):
         invoke_from: InvokeFrom,
         streaming: bool = True,
         call_depth: int = 0,
+        task_id: str | None = None,
         workflow_run_id: str | uuid.UUID | None = None,
         triggered_from: WorkflowRunTriggeredFrom | None = None,
         root_node_id: str | None = None,
         graph_engine_layers: Sequence[Layer] = (),
         allow_human_input: bool = True,
         pause_state_config: PauseStateLayerConfig | None = None,
+        connection_context: ConnectionExecutionContext | None = None,
+        capture_agent_evaluation_trace: bool = False,
     ) -> Mapping[str, Any] | Generator[Mapping[str, Any] | str]:
-        with self._bind_file_access_scope(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
+        with self._file_access_scope_factory(tenant_id=app_model.tenant_id, user=user, invoke_from=invoke_from):
             files: Sequence[Mapping[str, Any]] = args.get("files") or []
 
             # parse files
@@ -192,7 +262,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             )
 
             # convert to app config
-            app_config = WorkflowAppConfigManager.get_app_config(
+            app_config = self._app_config_factory(
                 app_model=app_model,
                 workflow=workflow,
             )
@@ -203,8 +273,9 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 **extract_external_trace_id_from_args(args),
                 **extract_parent_trace_context_from_args(args),
                 **extract_trace_session_id_from_args(args),
+                "capture_agent_evaluation_trace": capture_agent_evaluation_trace,
             }
-            trace_scope = create_trace_scope(
+            trace_scope = self._trace_scope_factory(
                 tenant_id=app_model.tenant_id,
                 app_id=app_model.id,
                 app_tracing=app_model.tracing,
@@ -225,7 +296,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 )
             # init application generate entity
             application_generate_entity = WorkflowAppGenerateEntity(
-                task_id=str(uuid.uuid4()),
+                connection_context=connection_context,
+                task_id=task_id or str(uuid.uuid4()),
                 app_config=app_config,
                 file_upload_config=file_extra_config,
                 inputs=inputs,
@@ -246,8 +318,10 @@ class WorkflowAppGenerator(BaseAppGenerator):
 
             # Create repositories
             #
-            # Create session factory
-            session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+            # Create the repository session factory bound to the request's database.
+            repository_session_factory = self._repository_session_factory
+            if repository_session_factory is None:
+                repository_session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
             # Create workflow execution(aka workflow run) repository
             if triggered_from is not None:
                 # Use explicitly provided triggered_from (for async triggers)
@@ -256,20 +330,21 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 workflow_triggered_from = WorkflowRunTriggeredFrom.DEBUGGING
             else:
                 workflow_triggered_from = WorkflowRunTriggeredFrom.APP_RUN
-            workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
-                session_factory=session_factory,
+            workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
+                session_factory=repository_session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
                 triggered_from=workflow_triggered_from,
             )
             # Create workflow node execution repository
-            workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
-                session_factory=session_factory,
+            workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
+                session_factory=repository_session_factory,
                 tenant_id=app_model.tenant_id,
                 user=user,
                 app_id=application_generate_entity.app_config.app_id,
                 triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+                files=build_file_service(session_factory=repository_session_factory),
             )
 
             return self._generate(
@@ -315,7 +390,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         if application_generate_entity.trace_scope is None:
             application_generate_entity = application_generate_entity.model_copy(
                 update={
-                    "trace_scope": create_trace_scope(
+                    "trace_scope": self._trace_scope_factory(
                         tenant_id=app_model.tenant_id,
                         app_id=app_model.id,
                         app_tracing=app_model.tracing,
@@ -376,7 +451,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         :param workflow_node_execution_repository: repository for workflow node execution
         :param streaming: is stream
         """
-        with self._bind_file_access_scope(
+        with self._file_access_scope_factory(
             tenant_id=application_generate_entity.app_config.tenant_id,
             user=user,
             invoke_from=invoke_from,
@@ -416,7 +491,14 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 },
             )
 
-            worker_thread.start()
+            with self._web_workflow_launch(
+                application_generate_entity,
+                workflow=workflow,
+                user=user,
+                conversation_id=None,
+                resume=graph_runtime_state is not None,
+            ):
+                worker_thread.start()
 
             draft_var_saver_factory = self._get_draft_var_saver_factory(
                 invoke_from,
@@ -477,7 +559,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             raise ValueError("inputs is required")
 
         # convert to app config
-        app_config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
+        app_config = self._app_config_factory(app_model=app_model, workflow=workflow)
 
         # init application generate entity
         application_generate_entity = WorkflowAppGenerateEntity(
@@ -497,6 +579,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 node_id=node_id, inputs=args["inputs"]
             ),
             workflow_execution_id=str(uuid.uuid4()),
+            allow_human_input=False,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
@@ -506,7 +589,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         # Create session factory
         session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
         # Create workflow execution(aka workflow run) repository
-        workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+        workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
@@ -514,12 +597,13 @@ class WorkflowAppGenerator(BaseAppGenerator):
             triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
         )
         # Create workflow node execution repository
-        workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+        workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
             app_id=application_generate_entity.app_config.app_id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=build_file_service(session_factory=session_factory),
         )
         draft_var_srv = WorkflowDraftVariableService(session)
         draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user.id)
@@ -554,6 +638,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         *,
         execution_identity: WorkflowExecutionIdentity,
         session: Session,
+        trace_session_id: str | None = None,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
         """
         Generate App response.
@@ -565,6 +650,11 @@ class WorkflowAppGenerator(BaseAppGenerator):
         :param args: request args
         :param streaming: is streamed
         :param session: database session supplied by the caller
+        :param trace_session_id: explicit trace id, or None to derive it from args
+
+        Preconditions: args is a validated LoopNodeRunPayload and session is bound
+        to the workflow database. Postconditions: successful calls return the loop
+        result or stream; missing node_id and inputs retain their ValueErrors.
         """
         if not node_id:
             raise ValueError("node_id is required")
@@ -573,7 +663,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
             raise ValueError("inputs is required")
 
         # convert to app config
-        app_config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
+        app_config = self._app_config_factory(app_model=app_model, workflow=workflow)
 
         # init application generate entity
         application_generate_entity = WorkflowAppGenerateEntity(
@@ -587,10 +677,15 @@ class WorkflowAppGenerator(BaseAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
                 "auto_generate_conversation_name": False,
-                **_extract_trace_session_id_from_debug_args(args),
+                **(
+                    _extract_trace_session_id_from_debug_args(args)
+                    if trace_session_id is None
+                    else extract_trace_session_id_from_args({"trace_session_id": trace_session_id})
+                ),
             },
             single_loop_run=WorkflowAppGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args.inputs or {}),
             workflow_execution_id=str(uuid.uuid4()),
+            allow_human_input=False,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
@@ -600,7 +695,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         # Create session factory
         session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
         # Create workflow execution(aka workflow run) repository
-        workflow_execution_repository = DifyCoreRepositoryFactory.create_workflow_execution_repository(
+        workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
@@ -608,12 +703,13 @@ class WorkflowAppGenerator(BaseAppGenerator):
             triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
         )
         # Create workflow node execution repository
-        workflow_node_execution_repository = DifyCoreRepositoryFactory.create_workflow_node_execution_repository(
+        workflow_node_execution_repository = WorkflowRepositoryFactory.create_workflow_node_execution_repository(
             session_factory=session_factory,
             tenant_id=app_model.tenant_id,
             user=user,
             app_id=application_generate_entity.app_config.app_id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            files=build_file_service(session_factory=session_factory),
         )
         draft_var_srv = WorkflowDraftVariableService(session)
         draft_var_srv.prefill_conversation_variable_default_values(workflow, user_id=user.id)
@@ -656,53 +752,63 @@ class WorkflowAppGenerator(BaseAppGenerator):
         :param flask_app: Flask app
         :param application_generate_entity: application generate entity
         :param queue_manager: queue manager
-        :param workflow_thread_pool_id: workflow thread pool id
         :return:
         """
-        with preserve_flask_contexts(flask_app, context_vars=context):
-            with session_factory.create_session() as session:
-                workflow = session.scalar(
-                    select(Workflow).where(
-                        Workflow.tenant_id == application_generate_entity.app_config.tenant_id,
-                        Workflow.app_id == application_generate_entity.app_config.app_id,
-                        Workflow.id == application_generate_entity.app_config.workflow_id,
-                    )
-                )
-                if workflow is None:
-                    raise ValueError("Workflow not found")
-
-                workflow = self._ensure_snippet_start_node_in_worker(session=session, workflow=workflow)
-                if graph_runtime_state is not None:
-                    self._restore_workflow_run_graph(
-                        session=session,
-                        workflow=workflow,
-                        workflow_run_id=application_generate_entity.workflow_execution_id,
-                    )
-
-                user_from = application_generate_entity.user_from
-                if user_from == UserFrom.END_USER:
-                    end_user = session.scalar(
-                        select(EndUser).where(
-                            EndUser.tenant_id == application_generate_entity.app_config.tenant_id,
-                            EndUser.id == application_generate_entity.user_id,
+        with (
+            preserve_flask_contexts(flask_app, context_vars=context),
+            self._web_workflow_worker(application_generate_entity),
+        ):
+            # The caller blocks on the queue until this worker publishes an event, so a
+            # failure while preparing the run must be published like a failure during it.
+            try:
+                with session_factory.create_session() as session:
+                    workflow = session.scalar(
+                        select(Workflow).where(
+                            Workflow.tenant_id == application_generate_entity.app_config.tenant_id,
+                            Workflow.app_id == application_generate_entity.app_config.app_id,
+                            Workflow.id == application_generate_entity.app_config.workflow_id,
                         )
                     )
-                    system_user_id = end_user.session_id if end_user else ""
-                else:
-                    system_user_id = application_generate_entity.user_id
+                    if workflow is None:
+                        raise ValueError("Workflow not found")
 
-            runner = WorkflowAppRunner(
-                application_generate_entity=application_generate_entity,
-                execution_driver=self._execution_driver,
-                queue_manager=queue_manager,
-                variable_loader=variable_loader,
-                workflow=workflow,
-                system_user_id=system_user_id,
-                root_node_id=root_node_id,
-                graph_engine_layers=graph_engine_layers,
-                graph_runtime_state=graph_runtime_state,
-                response_stream_filter=response_stream_filter,
-            )
+                    workflow = self._ensure_snippet_start_node_in_worker(session=session, workflow=workflow)
+                    if graph_runtime_state is not None:
+                        self._restore_workflow_run_graph(
+                            session=session,
+                            workflow=workflow,
+                            workflow_run_id=application_generate_entity.workflow_execution_id,
+                        )
+
+                    user_from = application_generate_entity.user_from
+                    if user_from == UserFrom.END_USER:
+                        end_user = session.scalar(
+                            select(EndUser).where(
+                                EndUser.tenant_id == application_generate_entity.app_config.tenant_id,
+                                EndUser.id == application_generate_entity.user_id,
+                            )
+                        )
+                        system_user_id = end_user.session_id if end_user else ""
+                    else:
+                        system_user_id = application_generate_entity.user_id
+
+                runner = WorkflowAppRunner(
+                    application_generate_entity=application_generate_entity,
+                    execution_driver=self._execution_driver,
+                    knowledge_retrieval=self._knowledge_retrieval,
+                    queue_manager=queue_manager,
+                    variable_loader=variable_loader,
+                    workflow=workflow,
+                    system_user_id=system_user_id,
+                    root_node_id=root_node_id,
+                    graph_engine_layers=graph_engine_layers,
+                    graph_runtime_state=graph_runtime_state,
+                    response_stream_filter=response_stream_filter,
+                )
+            except Exception as e:
+                logger.exception("Failed to prepare the workflow run")
+                queue_manager.publish_error(e, PublishFrom.APPLICATION_MANAGER)
+                return
 
             try:
                 with active_workflow_task(application_generate_entity.task_id):

@@ -12,7 +12,7 @@ import { consoleQuery } from '@/service/console'
 import { formatFileSize } from '@/utils/format'
 import { TEXT_MAX_LENGTH } from './schema'
 
-export const useHiddenFieldNames = (type: PipelineInputVarType) => {
+export const useHiddenFieldNames = (type?: PipelineInputVarType) => {
   const { t } = useTranslation(['appDebug'])
   const hiddenFieldNames = useMemo(() => {
     let fieldNames = []
@@ -77,6 +77,9 @@ export const useConfigurations = (props: {
 
   const handleTypeChange = useCallback(
     (type: PipelineInputVarType) => {
+      if (type !== PipelineInputVarType.checkbox && typeof getFieldValue('default') === 'boolean')
+        setFieldValue('default', undefined)
+
       const fileInputTypes: readonly PipelineInputVarType[] = [
         PipelineInputVarType.singleFile,
         PipelineInputVarType.multiFiles,
@@ -95,7 +98,7 @@ export const useConfigurations = (props: {
           setFieldValue('maxLength', DEFAULT_FILE_UPLOAD_SETTING.max_length)
       }
     },
-    [setFieldValue],
+    [getFieldValue, setFieldValue],
   )
 
   const handleVariableNameBlur = useCallback(

@@ -23,20 +23,15 @@ const createSchema = (
       options?: FormOption[]
     }
   > = {},
-) =>
-  ({
-    label: { en_US: 'Field', zh_Hans: '字段' },
-    name: 'field',
-    required: false,
-    show_on: [],
-    type: FormTypeEnum.textInput,
-    variable: 'field',
-    ...overrides,
-  }) as CredentialFormSchema & {
-    _type?: FormTypeEnum
-    multiple?: boolean
-    options?: FormOption[]
-  }
+) => ({
+  label: { en_US: 'Field', zh_Hans: '字段' },
+  name: 'field',
+  required: false,
+  show_on: [],
+  type: FormTypeEnum.textInput,
+  variable: 'field',
+  ...overrides,
+})
 
 const createOption = (value: string, overrides: Partial<FormOption> = {}): FormOption => ({
   label: { en_US: value, zh_Hans: value },

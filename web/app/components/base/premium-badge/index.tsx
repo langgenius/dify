@@ -1,9 +1,9 @@
 import type { VariantProps } from 'class-variance-authority'
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
 
-const PremiumBadgeVariants = cva('premium-badge', {
+const premiumBadgeVariants = cva('premium-badge', {
   variants: {
     size: {
       s: 'premium-badge-s',
@@ -35,9 +35,9 @@ type PremiumBadgeProps = {
   styleCss?: CSSProperties
   className?: string
   children?: ReactNode
-} & VariantProps<typeof PremiumBadgeVariants>
+} & VariantProps<typeof premiumBadgeVariants>
 
-type PremiumBadgeButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'color'> &
+type PremiumBadgeButtonProps = Omit<ComponentProps<'button'>, 'color'> &
   Omit<PremiumBadgeProps, 'styleCss'> & {
     style?: CSSProperties
   }
@@ -68,7 +68,7 @@ function PremiumBadge({
   return (
     <span
       className={cn(
-        PremiumBadgeVariants({ size, color, allowHover, className }),
+        premiumBadgeVariants({ size, color, allowHover, className }),
         'relative text-nowrap',
       )}
       style={styleCss}
@@ -93,8 +93,8 @@ export function PremiumBadgeButton({
     <button
       type={type}
       className={cn(
-        PremiumBadgeVariants({ size, color, allowHover, className }),
-        'relative touch-manipulation text-nowrap focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+        premiumBadgeVariants({ size, color, allowHover, className }),
+        'relative touch-manipulation text-nowrap focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
       )}
       style={style}
       {...props}

@@ -1,7 +1,7 @@
 'use client'
 
 import type { Resource } from 'i18next'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
 import { useState } from 'react'
@@ -49,7 +49,12 @@ export function I18nClientProvider({
   })
   return (
     <I18nextProvider i18n={initial.i18n}>
-      <I18nResourceStream id={streamId} initial={initial.resources} nonce={nonce} />
+      <I18nResourceStream
+        i18n={initial.i18n}
+        id={streamId}
+        initial={initial.resources}
+        nonce={nonce}
+      />
       <I18nDirectionProvider syncDocument>{children}</I18nDirectionProvider>
     </I18nextProvider>
   )

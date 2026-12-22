@@ -6,14 +6,15 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
+from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, PauseReason
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
-from graphon.entities.pause_reason import HitlRequired
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState
 from repositories.entities.workflow_pause import WorkflowPauseEntity
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.human_input_v2.form_service import load_prepared_forms
 
 
@@ -34,6 +35,8 @@ def load_workflow_pause_snapshot(
 
     Only a v1 reference may consult the legacy reason table. A missing or invalid
     v2 checkpoint must not fall back to that table or to all forms in the run.
+    Workflow Tool form presentation uses the caller's visible node; checkpoint
+    node identities remain unchanged for execution resumption.
     """
     if context is None:
         context = WorkflowResumptionContext.loads(pause.get_state().decode())
@@ -42,6 +45,7 @@ def load_workflow_pause_snapshot(
     v2_ids: list[str] = []
     has_v1 = False
     for reason in graph_reasons:
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if not isinstance(reason, HitlRequired):
             continue
         version, form_id = default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)
@@ -51,7 +55,7 @@ def load_workflow_pause_snapshot(
             has_v1 = True
     legacy: dict[str, HumanInputRequired] = {}
     if has_v1:
-        repository = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_factory)
+        repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
         with session_factory() as session:
             legacy = {
                 reason.form_id: reason
@@ -65,6 +69,7 @@ def load_workflow_pause_snapshot(
         )
     reasons: list[PauseReason] = []
     for reason in graph_reasons:
+        # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         if not isinstance(reason, HitlRequired):
             reasons.append(reason)
             continue
@@ -77,6 +82,12 @@ def load_workflow_pause_snapshot(
         if prepared is None:
             raise ValueError(f"Human Input v2 form is missing from its paused run: {form_id}")
         reasons.append(
-            build_human_input_v2_pause_reason(prepared.form.resolved_form, form_id=form_id, node_id=reason.node_id)
+            build_human_input_v2_pause_reason(
+                prepared.form.resolved_form,
+                form_id=form_id,
+                node_id=resolve_human_input_node_id(
+                    node_id=reason.node_id, form_id=form_id, variable_pool=state.variable_pool
+                ),
+            )
         )
     return WorkflowPauseSnapshot(state, tuple(reasons), forms)

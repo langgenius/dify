@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import DebugConfigurationContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithDebugConfiguration } from '@/test/debug-configuration'
 import {
   createDebugConfigurationFixture,
@@ -39,9 +40,9 @@ function renderInputs(
       },
     })
     return (
-      <DebugConfigurationContext.Provider value={value}>
+      <ContextSelectorProvider context={DebugConfigurationContext} value={value}>
         <ChatUserInput inputs={inputs} />
-      </DebugConfigurationContext.Provider>
+      </ContextSelectorProvider>
     )
   }
   return { ...render(<Form />), onChange }
@@ -122,15 +123,15 @@ describe('ChatUserInput', () => {
     expect(onChange).toHaveBeenLastCalledWith({ name: false })
   })
 
-  it.each([true, false])(
-    'shows the optional hint only for optional fields (required=%s)',
-    (required) => {
-      renderInputs([variable({ required })])
-      const hint = screen.queryByText(/(?:^|\.)panel\.optional(?=$|:)/)
-      if (required) expect(hint).not.toBeInTheDocument()
-      else expect(hint).toBeVisible()
-    },
-  )
+  it('hides the optional hint for required fields', () => {
+    renderInputs([variable({ required: true })])
+    expect(screen.queryByText(/(?:^|\.)panel\.optional(?=$|:)/)).not.toBeInTheDocument()
+  })
+
+  it('shows the optional hint for optional fields', () => {
+    renderInputs([variable({ required: false })])
+    expect(screen.getByText(/(?:^|\.)panel\.optional(?=$|:)/)).toBeVisible()
+  })
 
   it('allows test input despite readonly configuration when test/run is permitted', async () => {
     const user = userEvent.setup()

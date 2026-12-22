@@ -1,4 +1,4 @@
-import type { LexicalNode, SerializedLexicalNode } from 'lexical'
+import type { SerializedLexicalNode } from 'lexical'
 import { DecoratorNode } from 'lexical'
 import QueryBlockComponent from './component'
 
@@ -37,8 +37,8 @@ export class QueryBlockNode extends DecoratorNode<React.JSX.Element> {
 
   override exportJSON(): SerializedLexicalNode {
     return {
+      ...super.exportJSON(),
       type: 'query-block',
-      version: 1,
     }
   }
 
@@ -48,10 +48,4 @@ export class QueryBlockNode extends DecoratorNode<React.JSX.Element> {
 }
 export function $createQueryBlockNode(): QueryBlockNode {
   return new QueryBlockNode()
-}
-
-export function $isQueryBlockNode(
-  node: QueryBlockNode | LexicalNode | null | undefined,
-): node is QueryBlockNode {
-  return node instanceof QueryBlockNode
 }

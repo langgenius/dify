@@ -2,7 +2,7 @@ import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import { ChunkingMode } from '@/models/datasets'
 import { useDocumentContext } from '../../context'
@@ -31,6 +31,7 @@ export function ActionButtons({
   isChildChunk = false,
   showRegenerationButton = true,
 }: ActionButtonsProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['common'])
   const docForm = useDocumentContext((s) => s.docForm)
   const parentMode = useDocumentContext((s) => s.parentMode)

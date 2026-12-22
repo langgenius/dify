@@ -12,27 +12,31 @@ import { AgentStrategySelector } from '../agent-strategy-selector'
 
 const MARKETPLACE_SEARCH_DEBOUNCE_MS = 500
 
-const { request, marketplace, install, manifest } = vi.hoisted(() => ({
+const { request, marketplace, marketplaceLookup, install, manifest } = vi.hoisted(() => ({
   request: vi.fn(),
   marketplace: vi.fn(),
+  marketplaceLookup: vi.fn(),
   install: vi.fn(),
   manifest: vi.fn(),
 }))
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request,
-  postMarketplace: marketplace,
 }))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), {
+    pluginsByIdentifiers: marketplaceLookup,
+    searchAdvanced: marketplace,
+  })
+})
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': manifest,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.install.marketplace.post': install,
     }),
   }
@@ -41,6 +45,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 beforeEach(() => {
   request.mockReset()
   marketplace.mockReset().mockResolvedValue({ data: { plugins: [], total: 0 } })
+  marketplaceLookup.mockReset().mockResolvedValue({ data: { plugins: [], total: 0 } })
   manifest.mockReset().mockResolvedValue({ plugins: [] })
   install.mockReset()
 })
@@ -217,10 +222,11 @@ it('keeps marketplace search and its category link alongside the installed catal
   })
   expect(await screen.findByText('Marketplace strategy')).toBeInTheDocument()
   expect(marketplace).toHaveBeenCalledWith(
-    '/plugins/search/advanced',
     expect.objectContaining({
+      params: { kind: 'plugins' },
       body: expect.objectContaining({ query: 'react', category: PluginCategoryEnum.agent }),
     }),
+    expect.anything(),
   )
 })
 
@@ -291,6 +297,7 @@ it('installs a missing saved strategy and refreshes its availability', async () 
   const user = userEvent.setup()
   const installation = createDeferred<{ all_installed: boolean; task_id: string }>()
   marketplace.mockResolvedValue({ data: { plugins: [createPlugin()], total: 1 } })
+  marketplaceLookup.mockResolvedValue({ data: { plugins: [createPlugin()], total: 1 } })
   let installed = false
   const provider = createProvider()
   request.mockImplementation((url: string) => {
@@ -351,4 +358,88 @@ it('installs a missing saved strategy and refreshes its availability', async () 
   expect(
     screen.queryByPlaceholderText('workflowAgent.nodes.agent.strategy.searchPlaceholder'),
   ).not.toBeInTheDocument()
+})
+
+const SEARCH_PLACEHOLDER = 'workflowAgent.nodes.agent.strategy.searchPlaceholder'
+
+async function waitForPopupToClose() {
+  await waitFor(() =>
+    expect(screen.queryByPlaceholderText(SEARCH_PLACEHOLDER)).not.toBeInTheDocument(),
+  )
+}
+
+it('starts each opening with an empty search after closing from outside', async () => {
+  const user = userEvent.setup()
+  const providers = [
+    namedProvider('org/target/provider', 'Target', 'Author'),
+    namedProvider('org/other/provider', 'Other', 'Author'),
+  ]
+  request.mockImplementation(() => Promise.resolve(Response.json(providers)))
+  render(<AgentStrategySelector onChange={vi.fn()} />, {
+    systemFeatures: { enable_marketplace: false },
+  })
+  await user.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+  await screen.findByRole('button', { name: 'Other' })
+  await user.type(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), 'target')
+  expect(screen.queryByRole('button', { name: 'Other' })).not.toBeInTheDocument()
+
+  await user.click(document.body)
+  await waitForPopupToClose()
+  await user.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+
+  expect(await screen.findByPlaceholderText(SEARCH_PLACEHOLDER)).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Target' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Other' })).toBeInTheDocument()
+})
+
+it('starts the next opening with an empty search after selecting a strategy', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  request.mockImplementation(() => Promise.resolve(Response.json([createProvider()])))
+  render(<AgentStrategySelector onChange={onChange} />, {
+    systemFeatures: { enable_marketplace: false },
+  })
+  await user.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+  await user.type(await screen.findByPlaceholderText(SEARCH_PLACEHOLDER), 'agent')
+  await user.click(await screen.findByRole('button', { name: 'Agent provider' }))
+  await user.click(await screen.findByRole('button', { name: 'ReAct' }))
+  expect(onChange).toHaveBeenCalledOnce()
+  await waitForPopupToClose()
+
+  await user.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+
+  expect(await screen.findByPlaceholderText(SEARCH_PLACEHOLDER)).toHaveValue('')
+})
+
+it('does not search the marketplace when the picker closes before the search settles', async () => {
+  request.mockImplementation(() => Promise.resolve(Response.json([createProvider()])))
+  render(<AgentStrategySelector onChange={vi.fn()} />, {
+    systemFeatures: { enable_marketplace: true },
+  })
+  await userEvent.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+  await screen.findByRole('button', { name: 'Agent provider' })
+
+  await runDebouncedUserInteraction(MARKETPLACE_SEARCH_DEBOUNCE_MS, async (user) => {
+    await user.type(screen.getByPlaceholderText(SEARCH_PLACEHOLDER), 'react')
+    await user.click(document.body)
+  })
+
+  await waitForPopupToClose()
+  expect(marketplace).not.toHaveBeenCalled()
+})
+
+it('keeps the chosen view across openings', async () => {
+  const user = userEvent.setup()
+  request.mockImplementation(() => Promise.resolve(Response.json([createProvider()])))
+  render(<AgentStrategySelector onChange={vi.fn()} />, {
+    systemFeatures: { enable_marketplace: false },
+  })
+  await user.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+  await user.click(await screen.findByRole('radio', { name: 'workflow.tabs.treeView' }))
+
+  await user.click(document.body)
+  await waitForPopupToClose()
+  await user.click(screen.getByText('workflowAgent.nodes.agent.strategy.selectTip'))
+
+  expect(await screen.findByRole('radio', { name: 'workflow.tabs.treeView' })).toBeChecked()
 })

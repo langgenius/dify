@@ -12,16 +12,6 @@ function findLastIndex<T>(list: T[], predicate: (item: T) => boolean): number {
   return -1
 }
 
-function printNodeStructure(node: NodeTracing, depth: number) {
-  const indent = '  '.repeat(depth)
-  console.log(`${indent}${node.title}`)
-  if (node.parallelDetail?.children) {
-    node.parallelDetail.children.forEach((child) => {
-      printNodeStructure(child, depth + 1)
-    })
-  }
-}
-
 function addTitle(
   {
     list,
@@ -75,7 +65,7 @@ function addTitle(
         }
       }
 
-      node.parallelDetail!.branchTitle = `${t(($) => $['common.branch'], { ns: 'workflow' })}-${belongParallelIndexInfo}-${branchLetter}`
+      node.parallelDetail.branchTitle = `${t(($) => $['common.branch'], { ns: 'workflow' })}-${belongParallelIndexInfo}-${branchLetter}`
     }
 
     if (node.parallelDetail?.children && node.parallelDetail.children.length > 0) {
@@ -92,9 +82,7 @@ function addTitle(
 }
 
 // list => group by parallel_id(parallel tree).
-const format = (list: NodeTracing[], t: WorkflowTranslate, isPrint?: boolean): NodeTracing[] => {
-  if (isPrint) console.log(list)
-
+const format = (list: NodeTracing[], t: WorkflowTranslate): NodeTracing[] => {
   const result: NodeTracing[] = [...list]
   // list to tree by parent_parallel_start_node_id and branch by parallel_start_node_id. Each parallel may has more than one branch.
   result.forEach((node) => {
@@ -128,11 +116,11 @@ const format = (list: NodeTracing[], t: WorkflowTranslate, isPrint?: boolean): N
       // append to parent parallel start node and after the same branch
       if (parentParallelStartNode) {
         if (!parentParallelStartNode?.parallelDetail) {
-          parentParallelStartNode!.parallelDetail = {
+          parentParallelStartNode.parallelDetail = {
             children: [],
           }
         }
-        if (parentParallelStartNode!.parallelDetail.children) {
+        if (parentParallelStartNode.parallelDetail.children) {
           const sameBranchNodesLastIndex = findLastIndex(
             parentParallelStartNode.parallelDetail.children,
             (node) => {
@@ -144,12 +132,12 @@ const format = (list: NodeTracing[], t: WorkflowTranslate, isPrint?: boolean): N
             },
           )
           if (sameBranchNodesLastIndex !== -1)
-            parentParallelStartNode!.parallelDetail.children.splice(
+            parentParallelStartNode.parallelDetail.children.splice(
               sameBranchNodesLastIndex + 1,
               0,
               node,
             )
-          else parentParallelStartNode!.parallelDetail.children.push(node)
+          else parentParallelStartNode.parallelDetail.children.push(node)
         }
       }
       return
@@ -161,7 +149,7 @@ const format = (list: NodeTracing[], t: WorkflowTranslate, isPrint?: boolean): N
     if (
       parallelStartNode &&
       parallelStartNode.parallelDetail &&
-      parallelStartNode!.parallelDetail!.children
+      parallelStartNode.parallelDetail.children
     ) {
       const sameBranchNodesLastIndex = findLastIndex(
         parallelStartNode.parallelDetail.children,
@@ -197,16 +185,6 @@ const format = (list: NodeTracing[], t: WorkflowTranslate, isPrint?: boolean): N
 
     return true
   })
-
-  // print node structure for debug
-  if (isPrint) {
-    filteredInParallelSubNodes.forEach((node) => {
-      const now = Date.now()
-      console.log(`----- p: ${now} start -----`)
-      printNodeStructure(node, 0)
-      console.log(`----- p: ${now} end -----`)
-    })
-  }
 
   addTitle(
     {

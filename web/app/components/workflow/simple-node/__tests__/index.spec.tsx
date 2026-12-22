@@ -19,59 +19,48 @@ vi.mock('@/app/components/workflow/nodes/_base/components/node-handle', () => ({
   },
 }))
 
+function renderSimpleNode({
+  readOnly,
+  candidate,
+  status,
+}: {
+  readOnly: boolean
+  candidate: boolean
+  status?: NodeRunningStatus
+}) {
+  const data: CommonNodeType = {
+    title: 'Answer',
+    desc: '',
+    type: BlockEnum.Answer,
+    _isCandidate: candidate,
+    _runningStatus: status,
+  }
+  renderWorkflowComponent(<SimpleNode id="simple-node" data={data} />, {
+    initialStoreState: { canvasReadOnly: readOnly },
+  })
+}
+
+it('exposes controls and connection handle for an editable node', () => {
+  renderSimpleNode({ readOnly: false, candidate: false, status: undefined })
+  expect(control).toHaveBeenCalledWith(expect.objectContaining({ id: 'simple-node' }))
+  expect(handle).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'simple-node', handleId: 'target' }),
+  )
+})
+
 it.each([
-  {
-    name: 'editable',
-    readOnly: false,
-    candidate: false,
-    status: undefined,
-    controls: true,
-    connection: true,
-  },
-  {
-    name: 'running',
-    readOnly: false,
-    candidate: false,
-    status: NodeRunningStatus.Running,
-    controls: false,
-    connection: true,
-  },
-  {
-    name: 'candidate',
-    readOnly: false,
-    candidate: true,
-    status: undefined,
-    controls: false,
-    connection: false,
-  },
-  {
-    name: 'readonly',
-    readOnly: true,
-    candidate: false,
-    status: undefined,
-    controls: false,
-    connection: true,
-  },
-])(
-  'exposes the appropriate controls for an $name node',
-  ({ readOnly, candidate, status, controls, connection }) => {
-    const data: CommonNodeType = {
-      title: 'Answer',
-      desc: '',
-      type: BlockEnum.Answer,
-      _isCandidate: candidate,
-      _runningStatus: status,
-    }
-    renderWorkflowComponent(<SimpleNode id="simple-node" data={data} />, {
-      initialStoreState: { canvasReadOnly: readOnly },
-    })
-    if (controls)
-      expect(control).toHaveBeenCalledWith(expect.objectContaining({ id: 'simple-node' }))
-    else expect(control).not.toHaveBeenCalled()
-    if (connection)
-      expect(handle).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'simple-node', handleId: 'target' }),
-      )
-    else expect(handle).not.toHaveBeenCalled()
-  },
-)
+  { name: 'running', readOnly: false, candidate: false, status: NodeRunningStatus.Running },
+  { name: 'readonly', readOnly: true, candidate: false, status: undefined },
+])('hides controls while keeping connection handle for a $name node', (scenario) => {
+  renderSimpleNode(scenario)
+  expect(control).not.toHaveBeenCalled()
+  expect(handle).toHaveBeenCalledWith(
+    expect.objectContaining({ id: 'simple-node', handleId: 'target' }),
+  )
+})
+
+it('hides controls and connection handle for a candidate node', () => {
+  renderSimpleNode({ readOnly: false, candidate: true, status: undefined })
+  expect(control).not.toHaveBeenCalled()
+  expect(handle).not.toHaveBeenCalled()
+})

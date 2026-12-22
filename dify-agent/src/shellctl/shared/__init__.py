@@ -2,7 +2,7 @@
 
 This package preserves the historical import surface while keeping the package
 root lazy. Lightweight callers can import concrete submodules such as
-`shared.runtime` without eagerly importing the pydantic schema layer, output
+`shared.runtime` without eagerly importing the pydantic schema layer, output,
 or helpers outside the shared compatibility surface.
 """
 
@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     )
     from shellctl.shared.schemas import (
         TERMINAL_JOB_STATUSES,
+        CreateTunnelResponse,
         DeleteJobResponse,
         ErrorDetail,
         ErrorResponse,
@@ -96,6 +97,7 @@ __all__ = [
     "SHELL_TOOL_TIMEOUT_WITH_HTTP_GRACE_SECONDS",
     "SESSION_NAME_PREFIX",
     "TERMINAL_JOB_STATUSES",
+    "CreateTunnelResponse",
     "DeleteJobResponse",
     "ErrorDetail",
     "ErrorResponse",
@@ -162,6 +164,7 @@ _EXPORTS = {
     "parse_timestamp": "shellctl.shared.runtime",
     "utc_now": "shellctl.shared.runtime",
     "TERMINAL_JOB_STATUSES": "shellctl.shared.schemas",
+    "CreateTunnelResponse": "shellctl.shared.schemas",
     "DeleteJobResponse": "shellctl.shared.schemas",
     "ErrorDetail": "shellctl.shared.schemas",
     "ErrorResponse": "shellctl.shared.schemas",

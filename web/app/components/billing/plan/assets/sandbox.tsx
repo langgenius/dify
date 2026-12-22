@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 
 const Sandbox = () => {
   return (
@@ -543,4 +543,4 @@ const Sandbox = () => {
   )
 }
 
-export default React.memo(Sandbox)
+export default memo(Sandbox)

@@ -1,9 +1,12 @@
-import type { TracingResource } from './resource'
+import type { NativeTracingResource } from './resource'
 import { skipToken } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
 
 /** Provider support is the same for every resource; only the authorizing endpoint differs. */
-export function traceCapabilitiesQueryOptions(resource: TracingResource, provider: string | null) {
+export function traceCapabilitiesQueryOptions(
+  resource: NativeTracingResource,
+  provider: string | null,
+) {
   if (resource.kind === 'agent')
     return consoleQuery.agent.byAgentId.traceCapabilities.get.queryOptions({
       input: provider

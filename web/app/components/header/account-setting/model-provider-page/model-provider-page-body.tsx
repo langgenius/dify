@@ -1,11 +1,11 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { ModelProviderPluginSummary } from './index'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { SkeletonContainer, SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
+import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import InstallFromMarketplace from './install-from-marketplace'
@@ -23,7 +23,6 @@ type ModelProviderPageBodyProps = {
   marketplace: MarketplaceLinks | null
   searchText: string
   pluginSummaryMap: Map<string, ModelProviderPluginSummary>
-  onOpenMarketplace?: () => void
 }
 
 function ModelProviderCardSkeleton() {
@@ -96,13 +95,13 @@ function EmptyProviderState({
             ns="modelProvider"
             components={{
               marketplace: (
-                <a
+                <TextLink
                   href="#model-provider-marketplace"
                   aria-label={t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                  className="system-xs-medium text-text-accent hover:underline"
+                  className="system-xs-medium"
                 >
                   {t(($) => $['mainNav.marketplace'], { ns: 'navigation' })}
-                </a>
+                </TextLink>
               ),
             }}
           />
@@ -165,7 +164,7 @@ function ProviderCardList({
   )
 }
 
-const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
+const ModelProviderPageBody = ({
   providers,
   filteredConfiguredProviders,
   filteredNotConfiguredProviders,
@@ -176,8 +175,7 @@ const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
   marketplace,
   searchText,
   pluginSummaryMap,
-  onOpenMarketplace,
-}) => {
+}: ModelProviderPageBodyProps) => {
   const { t } = useTranslation(['modelProvider'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -244,7 +242,6 @@ const ModelProviderPageBody: FC<ModelProviderPageBodyProps> = ({
             <InstallFromMarketplace
               marketplace={marketplace}
               searchText={searchText}
-              onOpenMarketplace={onOpenMarketplace}
               stepByStepTourTarget={STEP_BY_STEP_TOUR_TARGETS.integrationModelProviderInstall}
             />
           </div>

@@ -2,11 +2,11 @@
 
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoginCircleLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import CornerMark from '@/app/components/plugins/card/base/corner-mark'
+import { CollectionType } from '@/app/components/tools/types'
 import { useGetLanguage } from '@/context/i18n'
 import { renderI18nObject } from '@/i18n/metadata'
 
@@ -62,7 +62,12 @@ function IntegrationsToolProviderCard({
         )}
       >
         <div className="flex w-full shrink-0 items-center gap-3 px-4 pt-4 pb-2">
-          <Icon src={collection.icon} size="large" />
+          <Icon
+            src={collection.icon}
+            darkSrc={collection.icon_dark}
+            category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+            size="large"
+          />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
             <div className="min-w-0 truncate system-md-semibold text-text-secondary" title={title}>
               {title}
@@ -115,7 +120,12 @@ function IntegrationsToolProviderCard({
       )}
     >
       <div className="relative flex w-full items-center gap-3 overflow-hidden rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-3 group-hover/tool-provider:bg-components-panel-on-panel-item-bg-hover">
-        <Icon src={collection.icon} size="large" />
+        <Icon
+          src={collection.icon}
+          darkSrc={collection.icon_dark}
+          category={collection.type === CollectionType.mcp ? 'mcp' : 'tool'}
+          size="large"
+        />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
           <div className="flex min-w-0 items-center gap-1">
             <div className="min-w-0 truncate system-md-semibold text-text-secondary" title={title}>
@@ -145,7 +155,10 @@ function IntegrationsToolProviderCard({
           <>
             <div className="shrink-0 system-xs-regular text-text-quaternary">·</div>
             <div className="flex shrink-0 items-center gap-1">
-              <RiLoginCircleLine className="size-3 shrink-0 text-text-tertiary" />
+              <span
+                aria-hidden="true"
+                className="i-ri-login-circle-line size-3 shrink-0 text-text-tertiary"
+              />
               <div className="system-xs-regular text-text-tertiary">
                 {t(($) => $['mcp.toolsCount'], { ns: 'tools', count: toolsCount })}
               </div>
@@ -158,4 +171,4 @@ function IntegrationsToolProviderCard({
   )
 }
 
-export default React.memo(IntegrationsToolProviderCard)
+export default memo(IntegrationsToolProviderCard)

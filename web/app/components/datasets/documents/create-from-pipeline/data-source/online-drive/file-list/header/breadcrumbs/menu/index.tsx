@@ -1,7 +1,7 @@
 import { BreadcrumbItem, BreadcrumbSeparator } from '@langgenius/dify-ui/breadcrumb'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsMenuProps = {
@@ -45,4 +45,4 @@ const ActionsMenu = ({ startIndex, breadcrumbs, onBreadcrumbClick }: ActionsMenu
   )
 }
 
-export default React.memo(ActionsMenu)
+export default memo(ActionsMenu)

@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dify-ui-docs",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "ui.langgenius.app", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "404-page",
+  },
+}

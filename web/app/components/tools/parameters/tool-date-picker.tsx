@@ -9,6 +9,8 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
+  DatePickerIcon,
   DatePickerLabel,
   DatePickerTrigger,
   DatePickerValue,
@@ -44,18 +46,15 @@ export function ToolDatePicker({
       maxDate={parseDateValue(maxDate)}
     >
       {!ariaLabelledBy && <DatePickerLabel className="sr-only">{ariaLabel}</DatePickerLabel>}
-      <div className="flex w-full min-w-0 items-center rounded-lg bg-components-input-bg-normal">
-        <DatePickerTrigger aria-labelledby={ariaLabelledBy} className="min-w-0 flex-1 px-2">
-          <span
-            className="i-ri-calendar-line size-4 shrink-0 text-text-tertiary"
-            aria-hidden="true"
-          />
-          <DatePickerValue className="min-w-0 flex-1 truncate" />
+      <DatePickerGroup className="w-full min-w-0">
+        <DatePickerTrigger aria-labelledby={ariaLabelledBy}>
+          <DatePickerValue />
+          <DatePickerIcon />
         </DatePickerTrigger>
         <DatePickerClear
           aria-label={clearLabel ?? t(($) => $['operation.clear'], { ns: 'common' })}
         />
-      </div>
+      </DatePickerGroup>
       <DatePickerContent aria-labelledby={ariaLabelledBy} />
     </DatePicker>
   )

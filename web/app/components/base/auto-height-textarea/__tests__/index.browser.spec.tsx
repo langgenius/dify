@@ -15,6 +15,7 @@ function Editor() {
         controlFocus={controlFocus}
       />
       <button
+        type="button"
         onClick={() => {
           setValue('hello world')
           setControlFocus(2)

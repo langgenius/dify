@@ -1,31 +1,32 @@
 import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { Node, ValueSelector } from '@/app/components/workflow/types'
 import type { VarInInspect } from '@/types/workflow'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import { toNodeOutputVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import {
   isConversationVar,
   isENV,
   isSystemVar,
-  toNodeOutputVars,
-} from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+} from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
-import {
-  useDeleteAllInspectorVars,
-  useDeleteInspectVar,
-  useDeleteNodeInspectorVars,
-  useEditInspectorVar,
-  useInvalidateConversationVarValues,
-  useInvalidateSysVarValues,
-  useResetInspectorVar,
-} from '@/service/use-workflow'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { fetchNodeInspectVars } from '@/service/workflow'
+import {
+  conversationVarValuesQueryOptions,
+  deleteAllInspectorVarsMutationOptions,
+  deleteInspectVarMutationOptions,
+  deleteNodeInspectorVarsMutationOptions,
+  editInspectorVarMutationOptions,
+  resetInspectorVarMutationOptions,
+  sysVarValuesQueryOptions,
+} from '@/service/workflow-queries'
 import { VarInInspectType } from '@/types/workflow'
 import { useEdgesInteractionsWithoutSync } from './use-edges-interactions-without-sync'
 import { useNodesInteractionsWithoutSync } from './use-nodes-interactions-without-sync'
@@ -34,15 +35,28 @@ export const useInspectVarsCrudCommon = () => {
   const resource = useAtomValue(editorResourceAtom)
   const workflowStore = useWorkflowStore()
   const store = useStoreApi()
-  const invalidateConversationVarValues = useInvalidateConversationVarValues(resource)
-  const { mutateAsync: doResetInspectorVar } = useResetInspectorVar(resource)
-  const invalidateSysVarValues = useInvalidateSysVarValues(resource)
+  const queryClient = useQueryClient()
+  const invalidateConversationVarValues = useCallback(
+    () => invalidateQueryKeys(queryClient, [conversationVarValuesQueryOptions(resource).queryKey]),
+    [queryClient, resource],
+  )
+  const { mutateAsync: doResetInspectorVar } = useMutation(
+    resetInspectorVarMutationOptions(resource),
+  )
+  const invalidateSysVarValues = useCallback(
+    () => invalidateQueryKeys(queryClient, [sysVarValuesQueryOptions(resource).queryKey]),
+    [queryClient, resource],
+  )
 
-  const { mutateAsync: doDeleteAllInspectorVars } = useDeleteAllInspectorVars(resource)
-  const { mutateAsync: doDeleteNodeInspectorVars } = useDeleteNodeInspectorVars(resource)
-  const { mutateAsync: doDeleteInspectVar } = useDeleteInspectVar(resource)
+  const { mutateAsync: doDeleteAllInspectorVars } = useMutation(
+    deleteAllInspectorVarsMutationOptions(resource),
+  )
+  const { mutateAsync: doDeleteNodeInspectorVars } = useMutation(
+    deleteNodeInspectorVarsMutationOptions(resource),
+  )
+  const { mutateAsync: doDeleteInspectVar } = useMutation(deleteInspectVarMutationOptions(resource))
 
-  const { mutateAsync: doEditInspectorVar } = useEditInspectorVar(resource)
+  const { mutateAsync: doEditInspectorVar } = useMutation(editInspectorVarMutationOptions(resource))
   const { handleCancelNodeSuccessStatus } = useNodesInteractionsWithoutSync()
   const { handleEdgeCancelRunningStatus } = useEdgesInteractionsWithoutSync()
   const { data: buildInTools } = useQuery(
@@ -166,6 +180,7 @@ export const useInspectVarsCrudCommon = () => {
     },
     [
       workflowStore,
+      store,
       resource,
       invalidateSysVarValues,
       invalidateConversationVarValues,

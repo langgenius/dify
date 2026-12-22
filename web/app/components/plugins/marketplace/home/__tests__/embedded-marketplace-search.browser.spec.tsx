@@ -1,97 +1,23 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { Plugin } from '@/app/components/plugins/types'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import app from '@/i18n/locales/en-US/app.json'
+import common from '@/i18n/locales/en-US/common.json'
+import navigation from '@/i18n/locales/en-US/navigation.json'
+import pluginMessages from '@/i18n/locales/en-US/plugin.json'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import EmbeddedMarketplaceSearch from '../embedded-marketplace-search'
 
-const boundary = vi.hoisted(() => ({
-  push: vi.fn(),
-  searchPlugins: vi.fn(),
-  searchTemplates: vi.fn(),
-}))
+vi.unmock('react-i18next')
 
-vi.mock('#i18n', async () => {
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return {
-    ...createReactI18nextMock({
-      clearSearch: 'Clear search',
-      loading: 'Loading',
-      'marketplace.home.plugins': 'Plugins',
-      'marketplace.home.searchPlaceholder': 'Search plugins or templates',
-      'marketplace.home.templates': 'Templates',
-      'marketplace.loadError': 'Failed to load. Please try again.',
-      'marketplace.noPluginFound': 'No integration found',
-      'newApp.noTemplateFound': 'No templates found',
-    }),
-    useLocale: () => 'en-US',
-  }
-})
-
-vi.mock('react-i18next', async (importOriginal) => {
-  const original = await importOriginal<typeof import('react-i18next')>()
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return {
-    ...original,
-    ...createReactI18nextMock({
-      clearSearch: 'Clear search',
-      loading: 'Loading',
-      'marketplace.home.plugins': 'Plugins',
-      'marketplace.home.templates': 'Templates',
-      'marketplace.loadError': 'Failed to load. Please try again.',
-      'marketplace.noPluginFound': 'No integration found',
-      'newApp.noTemplateFound': 'No templates found',
-    }),
-  }
-})
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: boundary.push }),
-}))
-
-vi.mock('@/service/marketplace', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/marketplace')>()
-  return {
-    ...actual,
-    marketplaceQuery: {
-      ...actual.marketplaceQuery,
-      searchAdvanced: {
-        ...actual.marketplaceQuery.searchAdvanced,
-        queryOptions: (
-          options: Parameters<typeof actual.marketplaceQuery.searchAdvanced.queryOptions>[0],
-        ) => ({
-          ...actual.marketplaceQuery.searchAdvanced.queryOptions(options),
-          queryFn: () => boundary.searchPlugins(options.input),
-        }),
-      },
-      templateSearch: {
-        ...actual.marketplaceQuery.templateSearch,
-        queryOptions: (
-          options: Parameters<typeof actual.marketplaceQuery.templateSearch.queryOptions>[0],
-        ) => ({
-          ...actual.marketplaceQuery.templateSearch.queryOptions(options),
-          queryFn: () => boundary.searchTemplates(options.input),
-        }),
-      },
-    },
-  }
-})
-
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
-    }),
-  }
-})
-
-// Keep the real dialog lifecycle while preventing its iframe from loading the external Marketplace.
+// boundary: remote Marketplace documents stay local while preserving their real query parameters.
 vi.mock('@/features/marketplace/links', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/marketplace/links')>()
   const toBlank = (url: string) =>
@@ -132,28 +58,50 @@ const template = {
 } as MarketplaceTemplate
 
 async function renderSearch(edition: 'CLOUD' | 'COMMUNITY' | 'ENTERPRISE' = 'CLOUD') {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: 'en-US',
+    keySeparator: false,
+    resources: { 'en-US': { app, common, navigation, plugin: pluginMessages } },
+  })
   const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const { queryClient, wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: edition },
   })
   seedModelProviderQueries(queryClient)
+  const { NavigationProvider } = createTestNavigation({ url: '/marketplace' })
   const screen = await render(
-    <ConsoleProvider>
-      <UrlState>
-        <EmbeddedMarketplaceSearch />
-      </UrlState>
-    </ConsoleProvider>,
+    <NavigationProvider>
+      <ConsoleProvider>
+        <I18nextProvider i18n={i18n}>
+          <UrlState>
+            <EmbeddedMarketplaceSearch />
+          </UrlState>
+        </I18nextProvider>
+      </ConsoleProvider>
+    </NavigationProvider>,
   )
   return { onUrlUpdate, screen }
 }
 
+const fake = setupFakeApi(() => ({
+  console: {
+    workspaces: {
+      current: {
+        plugin: { list: { installations: { ids: { post: () => ({ plugins: [] }) } } } },
+      },
+    },
+  },
+  marketplace: {
+    searchAdvanced: () => ({ data: { plugins: [plugin], total: 1 } }),
+    templateSearch: () => ({ data: { templates: [template], total: 1 } }),
+  },
+}))
+
 describe('Embedded Marketplace search', () => {
   beforeEach(async () => {
     await page.viewport(1000, 800)
-    onTestFinished(guardUnexpectedFetch())
     vi.clearAllMocks()
-    boundary.searchPlugins.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
-    boundary.searchTemplates.mockResolvedValue({ data: { templates: [template], total: 1 } })
   })
 
   it('opens both Cloud result dialogs, closes them, and leaves catalog filters untouched', async () => {
@@ -167,14 +115,14 @@ describe('Embedded Marketplace search', () => {
     await expect
       .element(screen.getByTitle(/^Google Search/))
       .toHaveAttribute('src', expect.stringContaining('installed=false'))
-    await pluginDialog.getByRole('button', { name: 'common.operation.close' }).click()
+    await pluginDialog.getByRole('button', { name: 'Close' }).click()
     await expect.element(pluginDialog).not.toBeInTheDocument()
 
     await search.fill('legal')
     await screen.getByRole('option', { name: /Legal Research Agent/ }).click()
     const templateDialog = screen.getByRole('dialog', { name: /Legal Research Agent/ })
     await expect.element(templateDialog).toBeVisible()
-    await templateDialog.getByRole('button', { name: 'common.operation.close' }).click()
+    await templateDialog.getByRole('button', { name: 'Close' }).click()
     await expect.element(templateDialog).not.toBeInTheDocument()
     await expect.element(search).toHaveFocus()
     expect(onUrlUpdate).not.toHaveBeenCalled()
@@ -200,13 +148,17 @@ describe('Embedded Marketplace search', () => {
     'opens a %s %s on the official site without changing the catalog',
     async (edition, kind, label) => {
       const open = vi.spyOn(window, 'open').mockReturnValue(null)
-      boundary.searchPlugins.mockResolvedValue({
-        data: { plugins: kind === 'plugin' ? [plugin] : [], total: kind === 'plugin' ? 1 : 0 },
-      })
-      boundary.searchTemplates.mockResolvedValue({
-        data: {
-          templates: kind === 'template' ? [template] : [],
-          total: kind === 'template' ? 1 : 0,
+      fake.use({
+        marketplace: {
+          searchAdvanced: () => ({
+            data: { plugins: kind === 'plugin' ? [plugin] : [], total: kind === 'plugin' ? 1 : 0 },
+          }),
+          templateSearch: () => ({
+            data: {
+              templates: kind === 'template' ? [template] : [],
+              total: kind === 'template' ? 1 : 0,
+            },
+          }),
         },
       })
       const { onUrlUpdate, screen } = await renderSearch(edition)

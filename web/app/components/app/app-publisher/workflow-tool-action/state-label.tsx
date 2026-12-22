@@ -16,7 +16,7 @@ const WorkflowToolStateLabel = ({ label, outdated }: WorkflowToolStateLabelProps
         outdated ? 'text-util-colors-warning-warning-600' : 'text-util-colors-green-green-600',
       )}
     >
-      <StatusDot size="small" status={outdated ? 'warning' : 'success'} />
+      <StatusDot size="sm" status={outdated ? 'warning' : 'success'} />
       {label}
     </span>
   )

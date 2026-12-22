@@ -125,36 +125,39 @@ describe('EditMetadataBatchModal', () => {
     },
   )
 
-  it.each(['created_field', 'Invalid name'])(
-    'validates new metadata before creating %s',
-    async (name) => {
-      const user = userEvent.setup()
-      render(<EditMetadataBatchModal {...defaultProps} />)
-      await user.click(screen.getByRole('button', { name: 'dataset.metadata.addMetadata' }))
-      await user.click(
-        screen.getByRole('button', { name: 'dataset.metadata.selectMetadata.newAction' }),
-      )
-      const input = screen.getByRole('textbox', { name: 'dataset.metadata.createMetadata.name' })
-      await user.type(input, name)
-      // The metadata editor is a popover dialog inside the batch editor.
-      const editor = screen.getByRole('dialog', { name: 'dataset.metadata.addMetadata' })
-      await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
-      if (name === 'created_field') {
-        await waitFor(() =>
-          expect(mockDoAddMetaData).toHaveBeenCalledExactlyOnceWith({
-            params: { dataset_id: 'ds-1' },
-            body: { name, type: DataType.string },
-          }),
-        )
-      } else {
-        expect(mockDoAddMetaData).not.toHaveBeenCalled()
-        expect(mockToastNotify).toHaveBeenCalledWith({
-          type: 'error',
-          message: 'dataset.metadata.checkName.invalid',
-        })
-      }
-    },
-  )
+  async function submitNewMetadataName(user: ReturnType<typeof userEvent.setup>, name: string) {
+    render(<EditMetadataBatchModal {...defaultProps} />)
+    await user.click(screen.getByRole('button', { name: 'dataset.metadata.addMetadata' }))
+    await user.click(
+      screen.getByRole('button', { name: 'dataset.metadata.selectMetadata.newAction' }),
+    )
+    const input = screen.getByRole('textbox', { name: 'dataset.metadata.createMetadata.name' })
+    await user.type(input, name)
+    // The metadata editor is a popover dialog inside the batch editor.
+    const editor = screen.getByRole('dialog', { name: 'dataset.metadata.addMetadata' })
+    await user.click(within(editor).getByRole('button', { name: 'common.operation.save' }))
+  }
+
+  it('creates new metadata when the name is valid', async () => {
+    const user = userEvent.setup()
+    await submitNewMetadataName(user, 'created_field')
+    await waitFor(() =>
+      expect(mockDoAddMetaData).toHaveBeenCalledExactlyOnceWith({
+        params: { dataset_id: 'ds-1' },
+        body: { name: 'created_field', type: DataType.string },
+      }),
+    )
+  })
+
+  it('rejects invalid new metadata names before calling the API', async () => {
+    const user = userEvent.setup()
+    await submitNewMetadataName(user, 'Invalid name')
+    expect(mockDoAddMetaData).not.toHaveBeenCalled()
+    expect(mockToastNotify).toHaveBeenCalledWith({
+      type: 'error',
+      message: 'dataset.metadata.checkName.invalid',
+    })
+  })
 
   it('opens metadata management without saving the batch', async () => {
     const user = userEvent.setup()

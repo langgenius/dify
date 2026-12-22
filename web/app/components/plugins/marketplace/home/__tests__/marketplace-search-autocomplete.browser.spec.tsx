@@ -1,9 +1,18 @@
+import type { MarketplacePlugin, SearchAdvancedResponse } from '@dify/contracts/marketplace'
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createInstance } from 'i18next'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
+import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import appMessages from '@/i18n/locales/en-US/app.json'
+import commonMessages from '@/i18n/locales/en-US/common.json'
+import navigationMessages from '@/i18n/locales/en-US/navigation.json'
+import pluginMessages from '@/i18n/locales/en-US/plugin.json'
+import { createDeferred } from '@/test/deferred'
+import { setupFakeApi } from '@/test/fake-api'
 import { MARKETPLACE_CONTAINER_ID } from '../../constants'
 import HomeCatalogNavigation from '../home-catalog-navigation'
 import HomeSearch from '../home-search'
@@ -14,55 +23,7 @@ import {
   MarketplaceSearchForm,
 } from '../marketplace-search-autocomplete'
 
-const api = vi.hoisted(() => ({
-  searchPlugins: vi.fn(),
-  searchTemplates: vi.fn(),
-}))
-
-vi.mock('react-i18next', async (importOriginal) => {
-  const original = await importOriginal<typeof import('react-i18next')>()
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return {
-    ...original,
-    ...createReactI18nextMock({
-      clearSearch: 'Clear search',
-      loading: 'Loading',
-      'marketplace.loadError': 'Failed to load. Please try again.',
-      'marketplace.home.plugins': 'Plugins',
-      'marketplace.home.templates': 'Templates',
-      'marketplace.noPluginFound': 'No integration found',
-      'newApp.noTemplateFound': 'No templates found',
-    }),
-  }
-})
-
-vi.mock('@/service/marketplace', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/service/marketplace')>()
-  return {
-    ...original,
-    marketplaceQuery: {
-      ...original.marketplaceQuery,
-      searchAdvanced: {
-        ...original.marketplaceQuery.searchAdvanced,
-        queryOptions: (
-          options: Parameters<typeof original.marketplaceQuery.searchAdvanced.queryOptions>[0],
-        ) => ({
-          ...original.marketplaceQuery.searchAdvanced.queryOptions(options),
-          queryFn: () => api.searchPlugins(options.input),
-        }),
-      },
-      templateSearch: {
-        ...original.marketplaceQuery.templateSearch,
-        queryOptions: (
-          options: Parameters<typeof original.marketplaceQuery.templateSearch.queryOptions>[0],
-        ) => ({
-          ...original.marketplaceQuery.templateSearch.queryOptions(options),
-          queryFn: () => api.searchTemplates(options.input),
-        }),
-      },
-    },
-  }
-})
+vi.unmock('react-i18next')
 
 const plugin = {
   type: 'plugin',
@@ -71,7 +32,7 @@ const plugin = {
   label: { en_US: 'Google Search' },
   brief: { en_US: 'Search the web from your workflow.' },
   category: 'tool',
-}
+} as Partial<MarketplacePlugin> as MarketplacePlugin
 
 const template = {
   id: 'template-1',
@@ -86,9 +47,21 @@ const template = {
 }
 
 let queryClient: QueryClient
+let i18n: ReturnType<typeof createInstance>
+
+const fake = setupFakeApi(() => ({
+  marketplace: {
+    searchAdvanced: () => ({ data: { plugins: [], total: 0 } }),
+    templateSearch: () => ({ data: { templates: [], total: 0 } }),
+  },
+}))
 
 function Wrapper({ children }: { children: ReactNode }) {
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
+    </QueryClientProvider>
+  )
 }
 
 function StickyTemplateSearch() {
@@ -152,9 +125,20 @@ describe('Marketplace search autocomplete', () => {
   beforeEach(async () => {
     await page.viewport(1280, 720)
     queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } })
+    i18n = createInstance()
+    await i18n.init({
+      lng: 'en-US',
+      keySeparator: false,
+      resources: {
+        'en-US': {
+          app: appMessages,
+          common: commonMessages,
+          navigation: navigationMessages,
+          plugin: pluginMessages,
+        },
+      },
+    })
     vi.clearAllMocks()
-    api.searchPlugins.mockResolvedValue({ data: { plugins: [], total: 0 } })
-    api.searchTemplates.mockResolvedValue({ data: { templates: [], total: 0 } })
   })
 
   it('keeps the pinned catalog layout stable while the results popup opens', async () => {
@@ -189,9 +173,7 @@ describe('Marketplace search autocomplete', () => {
     await new Promise(requestAnimationFrame)
 
     const input = screen.getByRole('combobox', { name: 'Search templates' })
-    const navigation = screen
-      .getByRole('region', { name: 'navigation.mainNav.marketplace' })
-      .element()
+    const navigation = screen.getByRole('region', { name: 'Marketplace' }).element()
     const scrollTop = scrollContainer.scrollTop
     const inputTop = input.element().getBoundingClientRect().top
     const navigationTop = navigation.getBoundingClientRect().top
@@ -241,8 +223,12 @@ describe('Marketplace search autocomplete', () => {
   })
 
   it('groups mixed results and selects the highlighted option without submitting its owner', async () => {
-    api.searchPlugins.mockResolvedValue({ data: { plugins: [plugin], total: 1 } })
-    api.searchTemplates.mockResolvedValue({ data: { templates: [template], total: 1 } })
+    fake.use({
+      marketplace: {
+        searchAdvanced: () => ({ data: { plugins: [plugin], total: 1 } }),
+        templateSearch: () => ({ data: { templates: [template], total: 1 } }),
+      },
+    })
     const screen = await render(
       <Wrapper>
         <SelectionOwner />
@@ -271,13 +257,12 @@ describe('Marketplace search autocomplete', () => {
   })
 
   it('keeps prior results during refresh but does not reopen after the user dismisses them', async () => {
-    let resolveRefresh!: (value: unknown) => void
-    api.searchPlugins.mockImplementation((input: { body: { query: string } }) => {
-      if (input.body.query === 'google')
-        return Promise.resolve({ data: { plugins: [plugin], total: 1 } })
-      return new Promise((resolve) => {
-        resolveRefresh = resolve
-      })
+    const refresh = createDeferred<SearchAdvancedResponse>()
+    fake.use({
+      marketplace: {
+        searchAdvanced: ({ body }) =>
+          body.query === 'google' ? { data: { plugins: [plugin], total: 1 } } : refresh.promise,
+      },
     })
     const screen = await render(
       <Wrapper>
@@ -292,11 +277,15 @@ describe('Marketplace search autocomplete', () => {
     await input.fill('google drive')
     await expect.element(screen.getByText('Google Search')).toBeVisible()
     await expect.element(screen.getByText('Loading')).toBeVisible()
-    await expect.poll(() => typeof resolveRefresh).toBe('function')
+    await expect
+      .poll(() => fake.marketplace.searchAdvanced)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ query: 'google drive' }) }),
+      )
 
     await userEvent.keyboard('{Escape}')
     await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
-    resolveRefresh({ data: { plugins: [plugin], total: 1 } })
+    refresh.resolve({ data: { plugins: [plugin], total: 1 } })
     await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
   })
 
@@ -318,10 +307,10 @@ describe('Marketplace search autocomplete', () => {
     await expect.element(screen.getByText('No integration found')).toBeVisible()
     await expect.element(screen.getByText('Loading')).not.toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
-    await screen.getByRole('button', { name: 'Clear search' }).click()
+    await screen.getByRole('button', { name: 'Clear Search plugins' }).click()
 
     await expect.element(input).toHaveValue('')
     await expect.element(input).toHaveFocus()
-    expect(api.searchTemplates).not.toHaveBeenCalled()
+    expect(fake.marketplace.templateSearch).not.toHaveBeenCalled()
   })
 })

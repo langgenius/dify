@@ -18,6 +18,8 @@ from typing import Any, TypedDict, cast
 
 import click
 from pydantic import TypeAdapter
+from sqlalchemy import select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -39,7 +41,7 @@ from models.workflow import (
     WorkflowRun,
 )
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.factory import DifyAPIRepositoryFactory
+from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.retention.workflow_run.constants import ARCHIVE_BUNDLE_NAME
 
 
@@ -246,7 +248,7 @@ class WorkflowRunRestore:
         if self.workflow_run_repo is not None:
             return self.workflow_run_repo
 
-        self.workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(
+        self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(
             sessionmaker(bind=db.engine, expire_on_commit=False)
         )
         return self.workflow_run_repo
@@ -270,7 +272,11 @@ class WorkflowRunRestore:
         """
         Restore records to a table.
 
-        Uses INSERT ... ON CONFLICT DO NOTHING for idempotency.
+        Idempotency is by ``id`` only on both dialects: PostgreSQL uses
+        ON CONFLICT (id) DO NOTHING, and MySQL prefilters rows whose ``id``
+        already exists before a plain INSERT. Any other unique-key conflict
+        raises IntegrityError so the caller's restore transaction rolls back
+        and the archive log is kept for retry.
 
         Args:
             session: Database session
@@ -317,10 +323,21 @@ class WorkflowRunRestore:
                 ", ".join(sorted(unknown_fields)),
             )
 
-        # Use INSERT ... ON CONFLICT DO NOTHING for idempotency
-        stmt = pg_insert(model).values(converted_records)
-        stmt = stmt.on_conflict_do_nothing(index_elements=["id"])
+        if session.get_bind().dialect.name == "mysql":
+            # PyMySQL sets CLIENT_FOUND_ROWS, so rowcount counts skipped
+            # duplicates as affected. Count new rows explicitly instead.
+            ids = [record["id"] for record in converted_records if record.get("id") is not None]
+            existing: set[Any] = set(session.scalars(select(model.id).where(model.id.in_(ids)))) if ids else set()
+            new_records = [r for r in converted_records if r.get("id") is None or r["id"] not in existing]
+            if not new_records:
+                return 0
+            # A concurrent restore inserting the same ids between the prefilter
+            # and the insert raises a duplicate-key error and rolls back, which
+            # is safe to retry.
+            session.execute(mysql_insert(model).values(new_records))
+            return len(new_records)
 
+        stmt = pg_insert(model).values(converted_records).on_conflict_do_nothing(index_elements=["id"])
         result = session.execute(stmt)
         return cast(CursorResult, result).rowcount or 0
 

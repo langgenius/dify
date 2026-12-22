@@ -1,5 +1,5 @@
+import type { ReactNode } from 'react'
 import type { ChecklistItem } from '../../hooks/use-checklist'
-import type { CommonEdgeType } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
@@ -11,63 +11,142 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useMemo, useState } from 'react'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges } from 'reactflow'
+import { isTestCredentialMethodEnabled } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
+import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
-import { useChecklist } from '../../hooks/use-checklist'
+import { consoleQuery } from '@/service/console'
+import { pluginCredentialInfoQueryOptions } from '@/service/plugin-credential-queries'
+import { editorResourceKindAtom } from '../../editor-resource/state'
+import { hasWorkflowError, useChecklist, useWorkflowConnections } from '../../hooks/use-checklist'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
-import { useStore } from '../../store'
+import { useStore } from '../../store/workflow'
+import { getWorkflowPathDepthIssue } from '../../utils/workflow'
 import { ChecklistNodeGroup } from './node-group'
 import { ChecklistPluginGroup } from './plugin-group'
 
-type WorkflowChecklistProps = {
+export type WorkflowChecklistProps = {
   disabled: boolean
   showGoTo?: boolean
   onItemClick?: (item: ChecklistItem) => void
 }
 
-const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowChecklistProps) => {
+function useMissingTestConnections(
+  connections: ReturnType<typeof useChecklist>['testConnections'],
+  enabled: boolean,
+) {
+  const providers = useMemo(() => {
+    const names = new Set<string>()
+    if (enabled) {
+      for (const { provider, draft } of connections.values()) {
+        if (provider && draft.testCredentialId) names.add(provider)
+      }
+    }
+    return [...names]
+  }, [connections, enabled])
+
+  return useQueries({
+    // Match the test run picker: only connections available to the current member can be used.
+    queries: providers.map((provider) =>
+      pluginCredentialInfoQueryOptions(
+        { category: AuthCategory.tool, provider },
+        { enabled: true, includeCredentialIds: [] },
+      ),
+    ),
+    combine: (results) => {
+      if (!enabled) return []
+      const byProvider = new Map(providers.map((provider, index) => [provider, results[index]]))
+      const missing: string[] = []
+      for (const [id, { provider, draft }] of connections) {
+        if (!draft.testCredentialId) {
+          missing.push(id)
+          continue
+        }
+        const result = provider && byProvider.get(provider)
+        if (!result || !result.isSuccess) continue
+        const selected = result.data.credentials.find((item) => item.id === draft.testCredentialId)
+        if (!selected || !isTestCredentialMethodEnabled(selected, draft)) missing.push(id)
+      }
+      return missing
+    },
+  })
+}
+
+export const ChecklistView = ({
+  disabled,
+  showGoTo = true,
+  onItemClick,
+  displayItems,
+  testConnections,
+  maxDepth,
+  renderActions,
+}: WorkflowChecklistProps &
+  ReturnType<typeof useChecklist> & {
+    renderActions?: (close: () => void) => ReactNode
+  }) => {
   const { t } = useTranslation(['common', 'workflow'])
-  const [open, setOpen] = useState(false)
-  const edges = useEdges<CommonEdgeType>()
-  const nodes = useNodes()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const triggerId = useId()
+  const open = useStore((state) => state.checklistOpen)
+  const setOpen = useStore((state) => state.setChecklistOpen)
+  const isApp = useAtomValue(editorResourceKindAtom) === 'app'
+  const { data: features } = useQuery(consoleQuery.features.get.queryOptions({ enabled: isApp }))
+  const depthIssue = isApp
+    ? getWorkflowPathDepthIssue(maxDepth, features?.workflow_max_tree_depth)
+    : undefined
+  const missingIds = useMissingTestConnections(
+    testConnections,
+    isApp && !!features?.end_user_auth_enabled,
+  )
+  const showTestConnections = missingIds.length > 0
   const { handleNodeSelect } = useNodesInteractions()
+  const setPendingNodePanelFocusId = useStore((state) => state.setPendingNodePanelFocusId)
   const setOpenInlineAgentPanelNodeId = useStore((state) => state.setOpenInlineAgentPanelNodeId)
   const checklistLabel = t(($) => $['panel.checklist'], { ns: 'workflow' })
-
   const { pluginItems, nodeItems } = useMemo(() => {
     const plugins: ChecklistItem[] = []
     const regular: ChecklistItem[] = []
-    for (const item of needWarningNodes) {
+    const missing = new Set(missingIds)
+    const message = showTestConnections
+      ? t(($) => $['errorMsg.configureTestRunConnection'], { ns: 'workflow' })
+      : undefined
+    for (const item of displayItems) {
       if (item.isPluginMissing) plugins.push(item)
-      else regular.push(item)
+      else if (message && missing.has(item.id))
+        regular.push({
+          ...item,
+          missingTestConnection: true,
+          errorMessages: [...item.errorMessages, message],
+        })
+      else if (hasWorkflowError(item)) regular.push(item)
     }
     return { pluginItems: plugins, nodeItems: regular }
-  }, [needWarningNodes])
-
+  }, [displayItems, missingIds, showTestConnections, t])
+  const issueCount = pluginItems.length + nodeItems.length + (depthIssue ? 1 : 0)
   const handleItemClick = (item: ChecklistItem) => {
     if (onItemClick) onItemClick(item)
     else {
       handleNodeSelect(item.id)
+      if (item.missingTestConnection) setPendingNodePanelFocusId(item.id)
       if (item.openInlineAgentPanel) setOpenInlineAgentPanelNodeId(item.id)
     }
-    setOpen(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={(newOpen) => !disabled && setOpen(newOpen)}>
+    <Popover open={open} onOpenChange={setOpen} triggerId={triggerId}>
       <Tooltip>
         <TooltipTrigger
           render={
             <PopoverTrigger
+              id={triggerId}
               disabled={disabled}
               render={
                 <button
                   type="button"
                   className={cn(
-                    'group relative ml-0.5 flex size-7 items-center justify-center rounded-md border-none bg-transparent p-0',
+                    'group relative ms-0.5 flex size-7 items-center justify-center rounded-md border-none bg-transparent p-0',
                     'data-disabled:cursor-not-allowed data-disabled:opacity-50',
                   )}
                   disabled={disabled || undefined}
@@ -79,9 +158,9 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                       aria-hidden="true"
                     />
                   </span>
-                  {!!needWarningNodes.length && (
-                    <span className="absolute -top-1.5 -right-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-gray-100 bg-text-warning-secondary text-[11px] font-semibold text-white">
-                      {needWarningNodes.length}
+                  {issueCount > 0 && (
+                    <span className="absolute -inset-e-1.5 -top-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full border border-gray-100 bg-text-warning-secondary text-[11px] font-semibold text-white">
+                      {issueCount}
                     </span>
                   )}
                 </button>
@@ -95,15 +174,15 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
         align="start"
         sideOffset={12}
         alignOffset={-30}
-        className="w-105 rounded-2xl bg-background-default-subtle"
+        className="w-105 max-w-(--available-width) rounded-2xl bg-background-default-subtle"
       >
         <div className="overflow-y-auto" style={{ maxHeight: 'calc(2 / 3 * 100vh)' }}>
           <div className="flex flex-col gap-0.5 px-3 pt-3.5 pb-1">
             <div className="flex items-start px-1">
-              <div className="min-w-0 grow pr-8">
+              <div className="min-w-0 grow pe-8">
                 <PopoverTitle className="text-base/6 font-semibold text-text-primary">
                   {checklistLabel}
-                  {needWarningNodes.length > 0 && `(${needWarningNodes.length})`}
+                  {issueCount > 0 && `(${issueCount})`}
                 </PopoverTitle>
               </div>
               <PopoverClose
@@ -111,22 +190,39 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                   <IconButton
                     size="lg"
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                    className="-mt-1 -mr-1 shrink-0"
+                    className="-me-1 -mt-1 shrink-0"
                   >
                     <span className="i-ri-close-line size-4" aria-hidden="true" />
                   </IconButton>
                 }
               />
             </div>
-            {needWarningNodes.length > 0 && (
+            {issueCount > 0 && !showTestConnections && (
               <PopoverDescription className="px-1 text-xs/4 text-text-tertiary">
                 {t(($) => $['panel.checklistDescription'], { ns: 'workflow' })}
               </PopoverDescription>
             )}
           </div>
 
-          {needWarningNodes.length > 0 ? (
+          {issueCount > 0 ? (
             <div className="flex flex-col gap-1 px-4 pt-1 pb-4">
+              {depthIssue && (
+                <div className="rounded-[10px] bg-components-panel-on-panel-item-bg p-2">
+                  <p className="text-sm/5 font-medium text-text-primary">
+                    {t(($) => $['panel.longestPath'], {
+                      ns: 'workflow',
+                      depth: Number.isFinite(depthIssue.depth) ? depthIssue.depth : '∞',
+                      limit: depthIssue.limit,
+                    })}
+                  </p>
+                  <p className="mt-1 text-xs/4 text-text-warning">
+                    {t(($) => $['panel.longestPathOverLimit'], {
+                      ns: 'workflow',
+                      limit: depthIssue.limit,
+                    })}
+                  </p>
+                </div>
+              )}
               {pluginItems.length > 0 && <ChecklistPluginGroup items={pluginItems} />}
               {nodeItems.map((item) => (
                 <ChecklistNodeGroup
@@ -136,6 +232,7 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
                   onItemClick={handleItemClick}
                 />
               ))}
+              {renderActions?.(() => setOpen(false))}
             </div>
           ) : (
             <div className="mx-4 mb-3 rounded-lg py-4 text-center text-xs text-text-tertiary">
@@ -147,6 +244,13 @@ const WorkflowChecklist = ({ disabled, showGoTo = true, onItemClick }: WorkflowC
       </PopoverContent>
     </Popover>
   )
+}
+
+const WorkflowChecklist = (props: WorkflowChecklistProps) => {
+  const nodes = useNodes()
+  const connections = useWorkflowConnections()
+  const checklist = useChecklist(nodes, connections)
+  return <ChecklistView {...props} {...checklist} />
 }
 
 export default memo(WorkflowChecklist)

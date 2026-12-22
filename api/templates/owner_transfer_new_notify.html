@@ -1,0 +1,7 @@
+{% extends "_base_email.html" %}
+{% block content %}
+      <h1 class="title">{{ copy.subject }}</h1>
+      <p class="text">{{ copy.ownership }}</p>
+      <p class="text">{{ copy.permissions }}</p>
+      <p class="tips">{{ copy.branded_support if branding_enabled else copy.support }}</p>
+{% endblock %}
