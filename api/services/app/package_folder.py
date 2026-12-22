@@ -371,8 +371,13 @@ class _FolderForm:
         """The folder name of each Agent package; ``like`` keeps those of a folder already sent."""
         # A sent step may leave out what makes it an Agent step, so any step that names a package counts.
         steps = _items(_graph(like).get("nodes")) if like is not None else []
-        named = {_mapping(step).get("id"): _package_ref(_mapping(_mapping(step).get("data"))) for step in steps}
-        sent = {user: ref for user, ref in named.items() if ref is not None}
+        sent = {
+            step["id"]: ref
+            for step in steps
+            if isinstance(step, dict)
+            and isinstance(step.get("id"), str)
+            and (ref := _package_ref(_mapping(step.get("data")))) is not None
+        }
         keep = {ref: sent[user] for user, ref in _agent_users(app).items() if user in sent}
         return _agent_folder_names(_mapping(app.get(_AGENT_PACKAGES_KEY)), keep=keep)
 

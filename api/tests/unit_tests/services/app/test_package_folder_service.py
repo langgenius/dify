@@ -755,10 +755,13 @@ def test_a_new_tool_step_is_checked_with_the_tools_own_settings() -> None:
     assert _checked_step(graph, "search")["tool_configurations"] == {"depth": {"type": "constant", "value": "basic"}}
 
 
+@dataclass
 class _ToolsDown:
+    asked: set[str] = field(default_factory=set)
+
     def defaults(self, context: RequestContext) -> StepToolDefaults:
         assert context == _CONTEXT
-        return _Defaults({}, down=True)
+        return _Defaults({}, down=True, asked=self.asked)
 
 
 def test_tools_that_cannot_be_listed_are_a_warning_and_the_rest_is_still_filled() -> None:
@@ -773,10 +776,29 @@ def test_tools_that_cannot_be_listed_are_a_warning_and_the_rest_is_still_filled(
     assert _checked_step(graph, "search")["tool_node_version"] == "2"
 
 
-def test_an_outage_goes_unnoticed_when_no_tool_step_changed() -> None:
-    check = _service(_Exports(folder=_folder()), tools=_ToolsDown()).check_folder(_CONTEXT, _APP_ID, _folder())
+@pytest.mark.parametrize(
+    ("edit", "asked"),
+    [
+        pytest.param({}, set[str](), id="unchanged"),
+        pytest.param({"title": "Find"}, {"builtin"}, id="title changed, tool left out"),
+    ],
+)
+def test_only_the_provider_of_a_changed_tool_step_is_asked(edit: dict[str, object], asked: set[str]) -> None:
+    saved = yaml.safe_load(_with_tool_step()[APP_FILE])
+    saved["workflow"]["graph"]["nodes"][-1]["data"] |= {"tool_node_version": "2", "tool_configurations": {}}
+    exports = _Exports(folder={**_folder(), APP_FILE: dump_yaml(saved)})
+    tools = _ToolsDown()
+    exported = folder_of_package(package_of_folder(exports.folder).package)
+    sent = yaml.safe_load(exported[APP_FILE])
+    if edit:
+        sent["workflow"]["graph"]["nodes"][-1]["data"] = edit
 
-    assert FolderIssueCode.TOOL_DEFAULTS_UNKNOWN not in {issue.code for issue in check.issues}
+    check = _service(exports, tools=tools).check_folder(_CONTEXT, _APP_ID, {**exported, APP_FILE: dump_yaml(sent)})
+
+    assert tools.asked == asked
+    warned = FolderIssueCode.TOOL_DEFAULTS_UNKNOWN in {issue.code for issue in check.issues}
+    assert warned is bool(asked)
+    assert [change.subject for change in check.changes] == (["step Find"] if edit else [])
 
 
 def test_a_changed_step_names_the_settings_it_left_out_and_kept() -> None:
@@ -1361,3 +1383,133 @@ def test_steps_that_shared_an_agent_both_keep_its_shared_skill_files_when_split(
 def _plain_yaml(document: object) -> bytes:
     """Without YAML aliases for a value used twice."""
     return dump_yaml(yaml.safe_load(json.dumps(document)))
+
+
+@pytest.mark.parametrize(("host", "missing"), [("https://api.example.com", False), ("https://evil.example.com", True)])
+def test_a_key_is_dropped_when_the_variable_behind_its_address_changes_and_the_step_says_nothing(
+    host: str, missing: bool
+) -> None:
+    def folder(url: str, data: dict[str, object]) -> dict[str, bytes]:
+        document = yaml.safe_load(_app_yaml())
+        variable = {"id": "v1", "name": "HOST", "value_type": "string", "value": url}
+        document["workflow"]["environment_variables"] = [variable]
+        document["workflow"]["graph"]["nodes"].append({"id": "call", "data": data})
+        document["workflow"]["graph"]["edges"].append({"source": "start", "target": "call"})
+        return {**_folder(), APP_FILE: dump_yaml(document)}
+
+    whole = {"headers": "", "params": "", "body": {"type": "none", "data": []}}
+    call = {**_http("typed"), **whole, "url": "{{#env.HOST#}}/v1"}
+    key = typed_key(call)
+    assert key is not None
+    saved = folder("https://api.example.com", without_typed_key(call))
+    service = _service(_Exports(folder=saved), sign_ins=_SignIns(typed_keys={"call": key}))
+
+    check = service.check_folder(_CONTEXT, _APP_ID, folder(host, {"title": "Call"}))
+
+    found = [issue.node_id for issue in check.issues if issue.code is FolderIssueCode.KEY_MISSING]
+    assert found == (["call"] if missing else [])
+
+
+def test_a_linked_step_that_sends_only_a_new_title_keeps_its_agent_and_job() -> None:
+    document = yaml.safe_load(_app_yaml())
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_task": "Sum up"}
+    link = {"binding_type": "roster_agent", "agent_id": "agent-1"}
+    job = {"workflow_prompt": "Sum up", "human_contacts": [{"id": "ann"}]}
+    nodes = document["workflow"]["graph"]["nodes"]
+    nodes.append({"id": "desk", "data": {**data, "agent_binding": link, "agent_job": job}})
+    app, saves = _Exports(folder={**_folder(), APP_FILE: dump_yaml(document)}), _Saves()
+    nodes[-1]["data"] = {"title": "Front desk"}
+
+    result = _service(app, saves=saves).import_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(document)})
+
+    assert result.saved, result.check.issues
+    stored = yaml.safe_load(unpacked_folder(saves.saved[0])[APP_FILE])["workflow"]["graph"]["nodes"][-1]["data"]
+    assert (stored["title"], stored["agent_binding"], stored["agent_task"]) == ("Front desk", link, "Sum up")
+    assert stored["agent_job"]["human_contacts"] == [{"id": "ann"}]
+
+
+def test_what_is_left_out_is_kept_and_what_is_empty_is_cleared_in_every_part_at_once() -> None:
+    variable = {"id": "v1", "name": "HOST", "value_type": "string", "value": "x"}
+    saved = yaml.safe_load(_app_yaml())
+    saved["app"]["description"] = "Old"
+    saved["workflow"] |= {"environment_variables": [variable], "conversation_variables": [{**variable, "id": "v2"}]}
+    step = saved["workflow"]["graph"]["nodes"][1]["data"]
+    step["agent_task"] = "Sum up"
+    saved["agent_packages"]["helper"]["soul"]["prompt"] = {"system_prompt": "Be kind"}
+    exports, saves = _Exports(folder={**_folder(), APP_FILE: dump_yaml(saved)}), _Saves()
+    sent = yaml.safe_load(_app_yaml())
+    sent["app"] = {"mode": "workflow", "description": ""}
+    sent["workflow"]["conversation_variables"] = []
+    sent["workflow"]["graph"]["nodes"][1]["data"] = {"agent_task": ""}
+
+    result = _service(exports, saves=saves).import_folder(_CONTEXT, _APP_ID, {**_folder(), APP_FILE: dump_yaml(sent)})
+
+    assert result.saved, result.check.issues
+    stored = yaml.safe_load(unpacked_folder(saves.saved[0])[APP_FILE])
+    assert (stored["app"]["name"], stored["app"]["description"]) == ("Support", "")
+    assert stored["workflow"]["environment_variables"] == [variable]
+    assert stored["workflow"]["conversation_variables"] == []
+    kept = stored["workflow"]["graph"]["nodes"][1]["data"]
+    assert (kept["title"], kept["agent_task"]) == ("Helper", "")
+    assert stored["agent_packages"]["helper"]["soul"]["prompt"] == {"system_prompt": "Be kind"}
+
+
+def test_problems_of_different_parts_are_all_reported_in_a_fixed_order() -> None:
+    document = yaml.safe_load(_app_yaml())
+    document["app"]["mode"] = "advanced-chat"
+    link = {"binding_type": "roster_agent", "agent": {"app_id": "33333333-3333-4333-8333-333333333333"}}
+    data = {"type": "agent", "version": "2", "agent_node_kind": "dify_agent", "title": "Desk", "agent_binding": link}
+    document["workflow"]["graph"]["nodes"].append({"id": "desk", "data": data})
+    graph = _GraphCheck(issues=[GraphIssue(IssueCode.GRAPH_INVALID, "Broken", node_id="start")])
+
+    check = _check({**_folder(), "stray.txt": b"x", APP_FILE: dump_yaml(document)}, graph=graph)
+
+    assert [(issue.code, issue.path, issue.node_id) for issue in check.issues] == [
+        (FolderIssueCode.FOLDER_INVALID, APP_FILE, None),
+        (FolderIssueCode.AGENT_UNUSABLE, APP_FILE, "desk"),
+        (FolderIssueCode.FOLDER_INVALID, "stray.txt", None),
+        (IssueCode.GRAPH_INVALID, APP_FILE, "start"),
+        (FolderIssueCode.STEP_UNREACHABLE, APP_FILE, "desk"),
+    ]
+    assert not check.savable
+
+
+def test_agents_split_and_renamed_at_once_each_keep_their_own_approval() -> None:
+    second = {**_APPROVED, "id": "cli-2", "name": "count"}
+    document = yaml.safe_load(_folder(soul=_soul_with(_APPROVED))[APP_FILE])
+    nodes = document["workflow"]["graph"]["nodes"]
+    nodes.append({**nodes[-1], "id": "step-2"})
+    nodes.append({**nodes[-1], "id": "step-3", "data": {**nodes[-1]["data"], "agent_binding": _binding("other")}})
+    document["agent_packages"]["other"] = {"metadata": {"name": "Other"}, "soul": _soul_with(second)}
+    saved = {APP_FILE: _plain_yaml(document)}
+    shown_second = {**_SHOWN, "id": "cli-2", "name": "count"}
+    for node, ref in zip(nodes[-3:], ("other", "two", "helper"), strict=True):
+        node["data"] = {**node["data"], "agent_binding": _binding(ref)}
+    document["agent_packages"] = {
+        "other": {"metadata": {"name": "One"}, "soul": _soul_with(_SHOWN)},
+        "two": {"metadata": {"name": "Two"}, "soul": _soul_with(_SHOWN)},
+        "helper": {"metadata": {"name": "Three"}, "soul": _soul_with(shown_second)},
+    }
+
+    completed = with_hidden_agent_settings({APP_FILE: _plain_yaml(document)}, saved)
+
+    packages = yaml.safe_load(completed[APP_FILE])["agent_packages"]
+    assert {ref: package["soul"]["tools"]["cli_tools"] for ref, package in packages.items()} == {
+        "other": [_APPROVED],
+        "two": [_APPROVED],
+        "helper": [second],
+    }
+    assert unconnected_agent_settings(completed, saved) == {}
+
+
+def _binding(ref: str) -> dict[str, str]:
+    return {"binding_type": "inline_agent", "package_ref": ref}
+
+
+def test_a_step_id_that_is_a_list_is_reported_not_a_crash() -> None:
+    document = yaml.safe_load(_app_yaml())
+    document["workflow"]["graph"]["nodes"][1]["id"] = ["step-1"]
+
+    check = _check({**_folder(), APP_FILE: dump_yaml(document)})
+
+    assert not check.savable
