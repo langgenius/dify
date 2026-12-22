@@ -230,11 +230,22 @@ class AgentCallService:
         _validate_cursor(after_sequence, 1)
         return self._repository.seal_child_input(scope, call_id, dispatch_token, after_sequence, self._now())
 
-    def peek_delivery(self, scope: ParentScope, call_id: str, after_sequence: int = 0) -> CallDelivery:
+    def peek_delivery(
+        self,
+        scope: ParentScope,
+        call_id: str,
+        after_sequence: int = 0,
+        *,
+        seen_question_sequences: tuple[int, ...] = (),
+    ) -> CallDelivery:
         """Poll one exact Call, selecting an actionable request or reserving/replaying its saved terminal."""
         _validate_id(call_id)
         _validate_cursor(after_sequence, 100)
-        return self._repository.peek_delivery(scope, call_id, after_sequence, self._now())
+        for sequence in seen_question_sequences:
+            _validate_question(sequence)
+        return self._repository.peek_delivery(
+            scope, call_id, after_sequence, self._now(), seen_question_sequences=seen_question_sequences
+        )
 
     def parent_delivery(
         self,

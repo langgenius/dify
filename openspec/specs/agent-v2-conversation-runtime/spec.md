@@ -319,6 +319,27 @@ An authorized reader SHALL receive a safe explanation of a known failure on the 
 - **WHEN** the Parent stops waiting or the child is cancelled without a confirmed failure
 - **THEN** the Call does not show a failure explanation
 
+### Requirement: Use the workspace identity when choosing an External Agent
+
+A Parent SHALL receive each authorized External Agent under its configured Dify name. A differing provider name MAY appear in the description. If configured names also collide, the choices SHALL have distinguishable, stable labels and keep their respective target identities.
+
+#### Scenario: Distinguish External targets by their configured names
+
+- **GIVEN** two authorized External Agents with the same provider name but distinct Dify names
+- **WHEN** a Parent selects the second by its Dify name
+- **THEN** the second choice resolves to its own connection, independent of the first choice
+
+### Requirement: Respect questions already delivered to the Parent
+
+Waiting on a Call whose unanswered question has reached the Parent model SHALL promptly indicate that the question is already in context without replaying it. An answered, expired or closed question SHALL NOT cause that indication. A newer actionable question or result takes precedence.
+
+#### Scenario: Return an already delivered question without waiting
+
+- **GIVEN** a child asks a question while the Parent waits on another Call
+- **AND** the next model request already includes the first child's question
+- **WHEN** the Parent waits on that child before answering
+- **THEN** the wait reports that the question is already in context and the same question is delivered only once
+
 ## Verification References
 
 - [Agent app generator tests](../../../api/tests/unit_tests/core/app/apps/agent_app/test_app_generator.py) cover published snapshot selection and rejection of an unavailable or mismatched existing conversation binding.

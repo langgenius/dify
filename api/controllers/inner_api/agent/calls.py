@@ -220,7 +220,12 @@ def _operate_on_call(
                 result["status_details"] = details
             return result
         case _Operation.WAIT:
-            delivery = service.peek_delivery(scope, call_id, after_sequence=args.after_sequence)
+            delivery = service.peek_delivery(
+                scope,
+                call_id,
+                after_sequence=args.after_sequence,
+                seen_question_sequences=tuple(q.sequence for q in args.seen_questions if q.call_id == call_id),
+            )
             if delivery.offer is not None:
                 return _offer(delivery.offer, files=files, scope=scope)
             if delivery.consumed:

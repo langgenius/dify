@@ -115,7 +115,11 @@ three fields for an unnamed file. The returned receipt is unchanged.
 
 Questions and ready results enter the next model request, sharing one delivery
 ledger with explicit waits. A question is counted as seen only after its
-trusted update or wait result reached a successful model request. A proactive
+trusted update or wait result reached a successful model request. If that
+question is still open, `wait_agent_call` returns `already_in_context` on the
+first check without repeating its text. A new question or a terminal result
+takes precedence. After an answer, refusal or expiry the same wait can receive
+the next update. A proactive
 supplement can carry new information or files. To answer a particular question,
 pass its `question_sequence` to `supplement_agent_call`. Set `unavailable=true`
 when the Parent cannot answer a Dify or temporary child's question. External
