@@ -19,6 +19,7 @@ it('entries are one list of statics and ops, hidden commands left out', () => {
   expect(ids).toContain('use workspace')
   expect(ids).toContain('run console_app workflow')
   expect(ids).not.toContain('switch workspace') // internal
+  expect(ids).not.toContain('legacy_run console_app') // deprecated
   expect(entries.find((entry) => entry.id === 'run console_app chat')).toEqual({
     id: 'run console_app chat',
     summary: 'Run a chat or agent app; streams message events',
@@ -64,6 +65,7 @@ it('a listing works on a namespace of any depth and nowhere else', () => {
 it('every command the tree hides comes back with includeHidden', () => {
   const all = entriesOf(tree, { includeHidden: true }).map((entry) => entry.id)
   expect(all).toContain('switch workspace') // internal op
+  expect(all).toContain('legacy_run console_app') // deprecated op
   expect(all).toContain('use workspace') // and everything the default already listed
 })
 
