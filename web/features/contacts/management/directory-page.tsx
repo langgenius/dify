@@ -381,9 +381,9 @@ export function ContactsDirectoryPage() {
   const removableContactIds = contacts
     .filter((contact) => contact.type !== 'workspace')
     .map((contact) => contact.id)
-  const activeSelectedContactIds = selectedContactIds.filter((id) =>
-    removableContactIds.includes(id),
-  )
+  const activeSelectedContactIds = context.permissions.canManageContacts
+    ? selectedContactIds.filter((id) => removableContactIds.includes(id))
+    : []
 
   useEffect(() => {
     if (platformFilterUnavailable) {
@@ -446,7 +446,7 @@ export function ContactsDirectoryPage() {
       {t(($) => $['directory.title'])}
     </h1>
   )
-  if (!context.permissions.canViewContacts) {
+  if (!context.permissionsLoading && !context.permissions.canViewContacts) {
     return (
       <div className="flex h-full flex-col">
         {stateHeader}
@@ -459,8 +459,8 @@ export function ContactsDirectoryPage() {
     )
   }
 
-  if (context.imCentrallyManaged === undefined) {
-    if (context.imCapabilityError) {
+  if (context.permissionsLoading || context.imCentrallyManaged === undefined) {
+    if (!context.permissionsLoading && context.imCapabilityError) {
       return (
         <div className="flex h-full flex-col">
           {stateHeader}
@@ -767,7 +767,6 @@ export function ContactsDirectoryPage() {
             }
             id={detailsPanelId}
             headingRef={detailsHeadingRef}
-            canManage={context.permissions.canManageContacts}
             removing={isRemoving}
             onClose={closeDetails}
             onEdit={(contact) => externalDialog.openWithPayload(contact)}
@@ -832,71 +831,76 @@ export function ContactsDirectoryPage() {
           </div>
         </div>
       )}
-      <AlertDialog
-        handle={removalDialog}
-        onOpenChange={(open, details) => {
-          if (open) {
-            removedContactIdsRef.current = null
-            return
-          }
-          if (details.reason !== 'imperative-action' && isRemoving) {
-            details.cancel()
-          }
-        }}
-      >
-        {({ payload: target }) =>
-          target && (
-            <AlertDialogContent
-              finalFocus={() =>
-                removedContactIdsRef.current ? focusDirectory(removedContactIdsRef.current) : true
+      {context.permissions.canManageContacts && (
+        <>
+          <AlertDialog
+            handle={removalDialog}
+            onOpenChange={(open, details) => {
+              if (open) {
+                removedContactIdsRef.current = null
+                return
               }
-              backdropProps={{ forceRender: true }}
-            >
-              <RemoveContactsConfirm
-                target={target}
-                canManage={context.permissions.canManageContacts}
-                onRemoved={(removedIds) => {
-                  removedContactIdsRef.current = removedIds
-                  setSelectedContactIds((current) =>
-                    current.filter((id) => !removedIds.includes(id)),
-                  )
-                  if (contactId && removedIds.includes(contactId)) void setContactId(null)
-                  removalDialog.close()
-                }}
-              />
-            </AlertDialogContent>
-          )
-        }
-      </AlertDialog>
-      <Dialog
-        handle={externalDialog}
-        disablePointerDismissal={externalContactBusy}
-        onOpenChange={(open, details) => {
-          if (!open && details.reason !== 'imperative-action' && externalContactBusy) {
-            details.cancel()
-          }
-        }}
-      >
-        {({ payload: contact }) => (
-          <ExternalContactDialogContent
-            contact={contact}
-            onClose={() => externalDialog.close()}
-            onCreated={openDetails}
-          />
-        )}
-      </Dialog>
-      {context.imCentrallyManaged && (
-        <Dialog
-          handle={platformDialog}
-          disablePointerDismissal={platformPickerBusy}
-          onOpenChange={(open, details) => {
-            if (!open && details.reason !== 'imperative-action' && platformPickerBusy) {
-              details.cancel()
+              if (details.reason !== 'imperative-action' && isRemoving) {
+                details.cancel()
+              }
+            }}
+          >
+            {({ payload: target }) =>
+              target && (
+                <AlertDialogContent
+                  finalFocus={() =>
+                    removedContactIdsRef.current
+                      ? focusDirectory(removedContactIdsRef.current)
+                      : true
+                  }
+                >
+                  <RemoveContactsConfirm
+                    target={target}
+                    canManage={context.permissions.canManageContacts}
+                    onRemoved={(removedIds) => {
+                      removedContactIdsRef.current = removedIds
+                      setSelectedContactIds((current) =>
+                        current.filter((id) => !removedIds.includes(id)),
+                      )
+                      if (contactId && removedIds.includes(contactId)) void setContactId(null)
+                      removalDialog.close()
+                    }}
+                  />
+                </AlertDialogContent>
+              )
             }
-          }}
-        >
-          <PlatformContactPickerDialogContent onClose={() => platformDialog.close()} />
-        </Dialog>
+          </AlertDialog>
+          <Dialog
+            handle={externalDialog}
+            disablePointerDismissal={externalContactBusy}
+            onOpenChange={(open, details) => {
+              if (!open && details.reason !== 'imperative-action' && externalContactBusy) {
+                details.cancel()
+              }
+            }}
+          >
+            {({ payload: contact }) => (
+              <ExternalContactDialogContent
+                contact={contact}
+                onClose={() => externalDialog.close()}
+                onCreated={openDetails}
+              />
+            )}
+          </Dialog>
+          {context.imCentrallyManaged && (
+            <Dialog
+              handle={platformDialog}
+              disablePointerDismissal={platformPickerBusy}
+              onOpenChange={(open, details) => {
+                if (!open && details.reason !== 'imperative-action' && platformPickerBusy) {
+                  details.cancel()
+                }
+              }}
+            >
+              <PlatformContactPickerDialogContent onClose={() => platformDialog.close()} />
+            </Dialog>
+          )}
+        </>
       )}
     </div>
   )

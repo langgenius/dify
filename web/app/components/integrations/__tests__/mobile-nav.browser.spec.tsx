@@ -51,7 +51,6 @@ function MobileNavigationHarness({
   return (
     <IntegrationsNavigation
       onSectionChange={controlled ? setSection : undefined}
-      onSwitchToMarketplace={() => {}}
       section={section}
     />
   )
@@ -357,3 +356,31 @@ it('keeps an open GitHub install dialog, entered URL, and input focus intact whe
   await expect.element(repoInput).toHaveValue('https://github.com/langgenius/dify-official-plugins')
   await expect.element(repoInput).toHaveFocus()
 })
+
+it.each([
+  { locale: 'en-US', startEdge: 'left' },
+  { locale: 'ar-TN', startEdge: 'right' },
+] as const)(
+  'indents desktop Tools children from the $startEdge edge in $locale',
+  async ({ locale, startEdge }) => {
+    const { screen } = await setupMobileNav({
+      initialSection: 'mcp',
+      locale,
+      viewport: { width: 1024, height: 844 },
+    })
+
+    const distanceFromStart = (element: Element, container: Element) =>
+      Math.abs(
+        element.getBoundingClientRect()[startEdge] - container.getBoundingClientRect()[startEdge],
+      )
+    const toolsTrigger = screen.getByRole('button', { name: toolsGroupTitle, exact: true })
+    const toolsLabel = toolsTrigger.getByText(toolsGroupTitle, { exact: true })
+    const mcpLink = screen.getByRole('link', { name: 'MCP' })
+    const mcpLabel = mcpLink.getByText('MCP')
+    await expect.element(mcpLabel).toBeVisible()
+
+    const parentInset = distanceFromStart(toolsLabel.element(), toolsTrigger.element())
+    const childInset = distanceFromStart(mcpLabel.element(), mcpLink.element())
+    expect(childInset - parentInset).toBeCloseTo(24, 0)
+  },
+)

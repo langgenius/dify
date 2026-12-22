@@ -4,6 +4,7 @@ import { createStore, Provider } from 'jotai'
 import { queryClientAtom } from 'jotai-tanstack-query'
 import { ReactFlowProvider } from 'reactflow'
 import { render } from 'vitest-browser-react'
+import { seedSystemFeatures } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createTestQueryClient } from '@/test/query-client'
 import { EditorResourceScope } from '../../../../editor-resource/provider'
@@ -32,7 +33,7 @@ export async function renderRecipients(
               get: () => ({
                 id: 'workspace-1',
                 name: 'QA workspace',
-                role: 'owner',
+                role: 'editor',
                 plan: null,
                 credits: null,
                 max_active_requests: 0,
@@ -41,6 +42,7 @@ export async function renderRecipients(
             humanInput: {
               v2: {
                 contacts: { get: () => contactApi.contacts() },
+                memberContacts: { count: { get: () => contactApi.memberContactCount() } },
                 contactOptions: {
                   get: (input) => contactApi.options({ query: input?.query ?? {} }),
                   batch: { get: (input) => contactApi.batch(input) },
@@ -53,6 +55,7 @@ export async function renderRecipients(
     }),
   )
   const client = createTestQueryClient()
+  seedSystemFeatures(client)
   const store = createStore()
   store.set(queryClientAtom, client)
   const observe = vi.fn()

@@ -41,7 +41,7 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
     expect(portal?.inherited?.part).toBe('Dialog.Portal')
     expect(portal?.inherited?.props.map((prop) => prop.name)).toContain('keepMounted')
     const content = parts.find((part) => part.name === 'DialogContent')
-    expect(content?.props.map((prop) => prop.name)).toEqual(['children', 'backdropProps'])
+    expect(content?.props.map((prop) => prop.name)).toEqual(['children'])
     expect(content?.inherited?.part).toBe('Dialog.Popup')
     expect(content?.dataAttributes.map((attribute) => attribute.name)).toContain('data-nested')
     expect(content?.cssVariables.map((variable) => variable.name)).toEqual(['--nested-dialogs'])

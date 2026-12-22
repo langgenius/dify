@@ -72,7 +72,7 @@ Route reports are then merged by source page. A group can differ across environm
 This is not a client-only bundle analysis. Custom environment names or other
 framework-specific cross-environment reference mechanisms are not inferred.
 
-When build output writing is enabled, `<build.outDir>/i18n-routes.json` contains
+When build output writing is enabled, `dist/i18n-routes.json` contains
 `{ version: 3, routes, modules, paths, evidence, metrics }`, including when no routes were detected.
 Every route retains `route`, `page` and `namespaces`, with `groups` mapping each
 category to `{ namespace, sources, dependencyPaths }` entries. Each dependency
@@ -135,7 +135,7 @@ same module; other functions remain analyzed. Keep contract tests for registered
 wrappers and update the configuration if their behavior changes.
 
 Dify's registrations live in `web/vite.config.ts`, including the server hook's
-private `getI18nConfig` and the locale-first `getTranslation` helper. The plugin
+private `getI18nConfig` and the `getTranslation` helper. The plugin
 contains no Dify wrapper paths or names. Dynamic namespace arguments are diagnosed
 at call sites and fail opted-in strict validation. Runtime route Providers are not
 registered as adapters. This does not infer arbitrary wrapper implementations.

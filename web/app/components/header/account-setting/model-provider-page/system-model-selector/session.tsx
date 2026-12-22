@@ -398,7 +398,6 @@ export default function SystemModelSession() {
         }}
       >
         <AlertDialogContent
-          backdropProps={{ forceRender: true }}
           finalFocus={() =>
             clearConfirmation && !defaultModels?.[clearConfirmation.modelType]
               ? (modelTriggersRef.current[clearConfirmation.modelType] ?? true)

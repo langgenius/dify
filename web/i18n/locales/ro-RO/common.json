@@ -260,7 +260,7 @@
   "promptEditor.history.modal.edit": "Editați numele rolurilor de conversație",
   "promptEditor.history.modal.title": "EXEMPLU",
   "promptEditor.history.modal.user": "Salut",
-  "promptEditor.placeholder": "Scrieți aici prompt-ul, introduceți '{}' pentru a insera o variabilă, introduceți '/' pentru a insera un bloc de conținut prompt",
+  "promptEditor.placeholder": "Scrieți aici prompt-ul, introduceți '{' pentru a insera o variabilă, introduceți '/' pentru a insera un bloc de conținut prompt",
   "promptEditor.query.item.title": "Interogare",
   "promptEditor.requestURL.item.title": "URL cerere",
   "promptEditor.variable.modal.add": "Nouă variabilă",

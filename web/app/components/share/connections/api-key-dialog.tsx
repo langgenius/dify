@@ -130,7 +130,6 @@ export default function ApiKeyDialog({
         initialFocus={() => contentRef.current?.querySelector<HTMLInputElement>('input') ?? false}
         className="w-140"
         finalFocus={finalFocus}
-        backdropProps={{ forceRender: true }}
       >
         <ApiKeyContent
           serviceId={serviceId}

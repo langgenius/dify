@@ -34,6 +34,7 @@ import { AppInfoView } from './app-info'
 import { AppInfoHeader } from './app-info/app-info-header'
 import { getAppModeLabel } from './app-info/app-mode-labels'
 import NavLink from './nav-link'
+import { NavLinkSkeleton } from './nav-link/skeleton'
 
 type AppDetailTabId =
   | 'promptEng'
@@ -474,6 +475,7 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
         aria-label={appTitle}
         className={cn('flex flex-col gap-y-0.5 py-1', expand ? 'px-1' : 'px-3')}
       >
+        {!appACLCapabilities && !failedQuery && <NavLinkSkeleton expand={expand} />}
         {navigation.map((item) => {
           const shouldRenderDividerBefore =
             isLogsNavItem(item) || (!hasLogsNavigation && isAnnotationsNavItem(item))

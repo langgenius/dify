@@ -7,7 +7,7 @@ import { parse, parseDocument } from 'yaml'
 import { mediaSpec } from './media.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const compiler = join(root, 'node_modules/typescript/bin/tsc')
+const compiler = join(root, '../../node_modules/tsrs/bin/tsrs')
 const yaml = readFileSync(join(root, 'examples/petstore/pets.openapi.yaml'), 'utf8')
 
 test('document configuration types context for both the API and query namespaces', () => {

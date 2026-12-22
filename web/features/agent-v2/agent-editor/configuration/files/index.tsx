@@ -262,7 +262,7 @@ function AgentFilePreviewDialogContent({
   files: AgentFileNode[]
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {file && (
         <AgentFilePreviewSession
           apiContext={apiContext}

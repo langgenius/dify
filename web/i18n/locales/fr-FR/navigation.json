@@ -26,8 +26,6 @@
   "menus.appDetail": "Détails de l'application",
   "menus.apps": "Studio",
   "menus.datasets": "Connaissance",
-  "menus.exploreMarketplace": "Explorer Marketplace",
-  "menus.plugins": "Intégrations",
   "menus.status": "bêta",
   "menus.tools": "Outils",
   "settings.accessToken": "Jetons d’accès",

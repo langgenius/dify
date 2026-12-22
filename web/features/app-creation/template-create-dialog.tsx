@@ -134,7 +134,7 @@ export function TemplateCreateDialog({
         }}
       >
         {({ payload }) => (
-          <DialogContent initialFocus={nameInputRef} backdropProps={{ forceRender: true }}>
+          <DialogContent initialFocus={nameInputRef}>
             {payload && (
               <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
                 <AppMetadataForm
@@ -161,7 +161,7 @@ export function TemplateCreateDialog({
           </DialogContent>
         )}
       </Dialog>
-      <DSLConfirmModal {...appImport.versionConfirm} backdropProps={{ forceRender: true }} />
+      <DSLConfirmModal {...appImport.versionConfirm} />
     </>
   )
 }

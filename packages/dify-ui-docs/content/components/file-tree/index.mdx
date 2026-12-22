@@ -15,12 +15,12 @@ import { FileTreeHeroDemo } from './demos/hero'
 ## Usage guidelines
 
 - **Use it to browse and preview files**: Folders are disclosure buttons and files are buttons. The feature owns data loading, routing, renaming, drag and drop and per-item actions.
-- **It is not an ARIA tree**: `FileTree` renders a labelled `<section>` of nested lists, not `role="tree"`. Every row is a separate tab stop, and arrow keys, `Home`, `End` and typeahead do not move between rows. Keep trees short enough to tab through, or add a search or filter next to large ones.
+- **Plan for `Tab`, not arrow keys**: Every row is a separate tab stop, and arrow keys, `Home`, `End` and typeahead do not move between rows. Keep trees short enough to tab through, or add a search or filter next to large ones.
 - **Name the tree**: Give `FileTree` an `aria-label` or `aria-labelledby` that says what the files belong to, such as "World clock project files".
-- **Mark the open file with `selected`**: `selected` sets `aria-current="true"` and the highlighted row style. Keep one selected file, driven by the feature's state or route.
+- **Mark the open file with `selected`**: It highlights the row and tells assistive technology which file is current. Keep one selected file, driven by the feature's state or route.
 - **A file click previews, it does not navigate**: `FileTreeFile` renders a `<button>`. Handle `onClick` to open the preview; do not render a link through it.
 - **Use `disabled` for entries that cannot be opened**: A disabled folder keeps its open state but cannot be toggled, and a disabled file leaves the tab order.
-- **Let the context set the indent**: Nesting `FileTreeFolderPanel` raises the level and draws one guide per level. Pass `level` only when rendering a row outside its folder, such as a virtualized flat list.
+- **Let nesting set the indent**: Nested folders indent on their own. Pass `level` only when rendering a row outside its folder, such as a virtualized flat list.
 
 ## Anatomy
 
@@ -60,7 +60,7 @@ import {
 </FileTree>
 ```
 
-`FileTreeFolder` is a Base UI Collapsible root rendered as `<li>`; `FileTreeFile` wraps its button in an `<li>`. `FileTreeIcon` is decorative, so the row's name comes from `FileTreeLabel` and any meta or badge text. Rows render one `FileTreeGuide` per nesting level themselves; render it directly only in a custom row.
+A row takes its name from `FileTreeLabel` and any meta or badge text; `FileTreeIcon` is decorative. Rows draw their own guides, so render `FileTreeGuide` only in a custom row.
 
 ## Examples
 

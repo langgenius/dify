@@ -16,13 +16,11 @@ import { useMarketplaceAllPlugins } from './hooks/use-marketplace-all-plugins'
 
 type InstallFromMarketplaceProps = {
   marketplace: MarketplaceLinks
-  onOpenMarketplace?: () => void
   providers: DatasourceProviderAuthResponse[]
   searchText: string
 }
 const InstallFromMarketplace = ({
   marketplace,
-  onOpenMarketplace,
   providers,
   searchText,
 }: InstallFromMarketplaceProps) => {
@@ -71,27 +69,13 @@ const InstallFromMarketplace = ({
           <span className="pe-1 system-sm-regular text-text-tertiary">
             {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
           </span>
-          {onOpenMarketplace ? (
-            <button
-              type="button"
-              className="inline-flex items-center border-0 bg-transparent p-0 system-sm-medium text-text-accent"
-              onClick={onOpenMarketplace}
-            >
-              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-              <span
-                className="i-ri-arrow-right-up-line size-4 rtl:-scale-x-100"
-                aria-hidden="true"
-              />
-            </button>
-          ) : (
-            <TextLink
-              target="_blank"
-              href={marketplace.category(PluginCategoryEnum.datasource, { theme })}
-              className="system-sm-medium"
-            >
-              {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-            </TextLink>
-          )}
+          <TextLink
+            target="_blank"
+            href={marketplace.category(PluginCategoryEnum.datasource, { theme })}
+            className="system-sm-medium"
+          >
+            {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
+          </TextLink>
         </div>
       </div>
       {!!searchText.trim() && !isAllPluginsLoading && !collapse && (

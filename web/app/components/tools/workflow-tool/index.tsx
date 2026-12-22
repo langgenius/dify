@@ -36,6 +36,7 @@ import LabelSelector from '@/app/components/tools/labels/selector'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 import { toast } from '@/app/notifications'
 import ConfirmModal from './confirm-modal'
+import { DeleteWorkflowToolDialog } from './delete-workflow-tool-dialog'
 import {
   buildWorkflowToolRequestPayload,
   getReservedWorkflowOutputParameters,
@@ -71,7 +72,7 @@ export type WorkflowToolDrawerProps = {
   isAdd?: boolean
   payload: WorkflowToolDrawerPayload
   onHide: () => void
-  onRemove?: () => void
+  onRemoved?: () => void
   onCreate?: (payload: WorkflowToolProviderRequest & { workflow_app_id: string }) => void
   onSave?: (
     payload: WorkflowToolProviderRequest &
@@ -194,7 +195,7 @@ export function WorkflowToolDrawer({ open = true, onHide, ...rest }: WorkflowToo
 function WorkflowToolDrawerContent({
   isAdd,
   payload,
-  onRemove,
+  onRemoved,
   onSave,
   onCreate,
 }: Omit<WorkflowToolDrawerProps, 'open' | 'onHide'>) {
@@ -528,10 +529,11 @@ function WorkflowToolDrawerContent({
           </Field>
         </SheetBody>
         <SheetFooter>
-          {!isAdd && onRemove && (
-            <Button variant="primary" tone="destructive" className="me-auto" onClick={onRemove}>
-              {t(($) => $['operation.delete'], { ns: 'common' })}
-            </Button>
+          {!isAdd && onRemoved && payload.workflow_tool_id && (
+            <DeleteWorkflowToolDialog
+              workflowToolId={payload.workflow_tool_id}
+              onDeleted={onRemoved}
+            />
           )}
           <SheetClose render={<Button />}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
