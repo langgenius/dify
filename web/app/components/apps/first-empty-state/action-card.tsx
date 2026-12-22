@@ -45,8 +45,6 @@ type FirstEmptyActionCardProps =
   | DisabledActionCardProps
   | LinkActionCardProps
 
-const baseCardClassName =
-  'relative flex rounded-xl bg-components-button-secondary-bg text-start shadow-xs outline-offset-0 outline-state-accent-solid transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid'
 const compactBadgeClassName = {
   basic: {
     corner: 'text-util-colors-orange-orange-50',
@@ -174,7 +172,7 @@ function FirstEmptyActionCard(props: FirstEmptyActionCardProps) {
   const descriptionId = useId()
   const isDisabled = props.disabled === true
   const className = cn(
-    baseCardClassName,
+    'relative flex rounded-xl bg-components-button-secondary-bg text-start shadow-xs outline-offset-0 outline-state-accent-solid transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-solid',
     props.visualStyle === 'list'
       ? 'w-full items-center gap-3 overflow-hidden px-3 py-2.5 backdrop-blur-md'
       : 'flex-col border border-components-panel-border bg-components-panel-on-panel-item-bg hover:shadow-sm',
