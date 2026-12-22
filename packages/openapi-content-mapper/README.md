@@ -137,6 +137,7 @@ OpenAPI document to stdout. The descriptor contains the command, not the schema:
 }
 ```
 
+`envFiles` lists environment variables that name a file; its path and content are tracked.
 `cwd` is relative to the descriptor; input glob patterns are relative to `cwd`.
 Declare every source/configuration input and any environment variables that affect
 exported schemas. Input globs must match existing paths; `exclude` removes glob

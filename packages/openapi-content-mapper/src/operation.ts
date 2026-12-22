@@ -25,6 +25,22 @@ export type OperationDescriptor = {
   binaryTextResponses?: Record<string, string[]>
 }
 
+/** Whether `InferSchema` resolves a response schema to Blob, so runtime decoding agrees with it. */
+function isBinary(value: unknown, spec: OpenApiDocument, parents: unknown[] = []): boolean {
+  const schema = resolveRef(value, spec)
+  if (parents.includes(schema) || schema.nullable === true) return false
+  const matches = (item: unknown) => isBinary(item, spec, [...parents, schema])
+  const { allOf, anyOf, oneOf } = schema
+  return (
+    (schema.type === 'string' &&
+      schema.format === 'binary' &&
+      !('const' in schema) &&
+      !('enum' in schema)) ||
+    (Array.isArray(allOf) && allOf.some(matches)) ||
+    [anyOf, oneOf].some((items) => Array.isArray(items) && items.length > 0 && items.every(matches))
+  )
+}
+
 /** Build-time only: strip descriptions, examples, schemas, and unused response metadata. */
 export function describeOperations(spec: OpenApiDocument): Map<string, OperationDescriptor> {
   assertDocument(spec)
@@ -117,8 +133,8 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
             Object.keys(record(resolveRef(response, spec).content)),
           ]),
       )
-      const binaryTextResponses = Object.fromEntries(
-        Object.entries(responseContentTypes).flatMap(([status, types]) => {
+      const binaryTextTypes = Object.entries(responseContentTypes).map(
+        ([status, types]): [string, string[]] => {
           const responseContent = record(
             resolveRef(record(operation.responses)[status], spec).content,
           )
@@ -126,10 +142,17 @@ export function describeOperations(spec: OpenApiDocument): Map<string, Operation
             (type) =>
               type.startsWith('text/') &&
               type !== 'text/event-stream' &&
-              resolveRef(record(responseContent[type]).schema, spec).format === 'binary',
+              isBinary(record(responseContent[type]).schema, spec),
           )
-          return binary.length ? [[status, binary]] : []
-        }),
+          return [status, binary]
+        },
+      )
+      // An explicit status without binary text must not fall back to a binary `2XX` declaration.
+      const hasBinaryRange = binaryTextTypes.some(
+        ([status, types]) => status === '2XX' && types.length,
+      )
+      const binaryTextResponses = Object.fromEntries(
+        binaryTextTypes.filter(([, types]) => types.length || hasBinaryRange),
       )
       const wildcardResponse = Object.values(responseContentTypes).some((types) =>
         types.some((type) => type.endsWith('/*')),

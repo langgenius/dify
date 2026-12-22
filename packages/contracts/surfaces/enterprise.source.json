@@ -11,6 +11,8 @@
     "event-streams.ts",
     "scripts/export-contract-types.ts",
     "package.json",
+    "../../pnpm-lock.yaml",
+    "../../pnpm-workspace.yaml",
     "generated/*/openapi.gen.json"
   ],
   "timeoutMs": 120000

@@ -87,6 +87,21 @@ test('command sources stay in memory, cache by backend inputs, and do not cache 
   assert.equal(resolveDocument(content, file).content.trim(), first.content.trim())
 })
 
+test('a file selected by an environment variable is tracked by path and content', (t) => {
+  const { directory, file, content } = fixture(t)
+  const descriptor = JSON.stringify({ ...JSON.parse(content), envFiles: ['OPENAPI_TEST_DOCUMENT'] })
+  const document = join(directory, 'selected.json')
+  t.after(() => delete process.env.OPENAPI_TEST_DOCUMENT)
+  const unset = inspectSource(descriptor, file)
+  process.env.OPENAPI_TEST_DOCUMENT = document
+  writeFileSync(document, '{"version":1}')
+  const first = inspectSource(descriptor, file)
+  assert.notEqual(first.identity, unset.identity)
+  assert(first.dependencies.includes(document))
+  writeFileSync(document, '{"version":2}')
+  assert.notEqual(inspectSource(descriptor, file).identity, first.identity)
+})
+
 test('excluded inputs do not invalidate contracts; optional inputs track creation, edits and removal', (t) => {
   const { directory, file } = fixture(t)
   mkdirSync(join(directory, 'tests'))

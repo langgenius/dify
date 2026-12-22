@@ -32,7 +32,10 @@ const isEnterprise = (surface: Surface) => surface.startsWith('enterprise')
  */
 const documentsFile = () => process.env.DIFY_OPENAPI_DOCUMENTS
 
+// The lockfile and catalog select the generator versions.
 const rendererFiles = [
+  '../../pnpm-lock.yaml',
+  '../../pnpm-workspace.yaml',
   'api-documents.ts',
   'api-generation.ts',
   'enterprise-generation.ts',

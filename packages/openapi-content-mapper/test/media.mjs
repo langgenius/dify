@@ -33,6 +33,36 @@ export const mediaSpec = {
     '/csv-file': {
       get: { responses: { '2XX': { content: { 'text/csv': { schema: binary } } } } },
     },
+    '/csv-composed': {
+      get: {
+        responses: {
+          200: {
+            content: {
+              'text/csv': {
+                schema: {
+                  allOf: [{ $ref: '#/components/schemas/Binary' }, { description: 'CSV' }],
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/csv-range': {
+      get: {
+        responses: {
+          '2XX': { content: { 'text/csv': { schema: binary } } },
+          200: { content: { 'text/csv': { schema: { type: 'string' } } } },
+        },
+      },
+    },
+    '/csv-optional': {
+      get: {
+        responses: {
+          200: { content: { 'text/csv': { schema: { oneOf: [binary, { type: 'string' }] } } } },
+        },
+      },
+    },
     '/mixed': post({
       // Deliberately put vendor JSON first: the default must not depend on key order.
       'application/vnd.example+json': json('vendor'),

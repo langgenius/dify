@@ -58,10 +58,15 @@ function inspectInputs(config: Record<string, unknown>, cwd: string): InputSnaps
   const inputs = strings(config.inputs, 'inputs')
   const exclude = strings(config.exclude ?? [], 'exclude')
   if (!inputs.length) throw new Error('inputs must declare the files used by the exporter')
-  const env = strings(config.env ?? [], 'env')
+  const envFiles = strings(config.envFiles ?? [], 'envFiles')
+  const env = [...strings(config.env ?? [], 'env'), ...envFiles]
   const dependencies = new Set<string>()
   const optional = new Set(
-    strings(config.optionalInputs ?? [], 'optionalInputs').map((input) => resolve(cwd, input)),
+    [
+      ...strings(config.optionalInputs ?? [], 'optionalInputs'),
+      // The variable selects the file, so its content matters as well as its path.
+      ...envFiles.flatMap((name) => process.env[name] || []),
+    ].map((input) => resolve(cwd, input)),
   )
   for (const input of optional) {
     dependencies.add(input)
@@ -132,6 +137,7 @@ export function inspectSource(
     config.exclude,
     config.optionalInputs,
     config.env,
+    config.envFiles,
   ])
   let inputs = inputSnapshots?.get(key)
   if (!inputs) {

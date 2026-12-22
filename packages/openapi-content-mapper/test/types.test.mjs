@@ -647,6 +647,8 @@ const csvFile: Blob = await api.csvFile.get();
 // @ts-expect-error a binary CSV download is a file, not decoded text
 const csvText: string = await api.csvFile.get();
 const csv: Blob | string = await api.csv.get();
+const composed: Blob = await api.csvComposed.get();
+const optional: string = await api.csvOptional.get();
 // @ts-expect-error each status keeps its own declaration
 const csvOnlyFile: Blob = await api.csv.get();
 // @ts-expect-error a binary wildcard cannot promise decoded text

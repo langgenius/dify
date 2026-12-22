@@ -11,6 +11,8 @@
     "event-streams.ts",
     "scripts/export-contract-types.ts",
     "package.json",
+    "../../pnpm-lock.yaml",
+    "../../pnpm-workspace.yaml",
     "../../api/**/*.py",
     "../../dify-agent/src/**/*.py",
     "../../dify-agent/pyproject.toml",
@@ -19,6 +21,7 @@
   ],
   "exclude": ["../../api/tests/**"],
   "optionalInputs": ["../../.env", "../../api/.env"],
-  "env": ["DIFY_OPENAPI_DOCUMENTS", "UV_PROJECT_ENVIRONMENT"],
-  "timeoutMs": 240000
+  "env": ["UV_PROJECT_ENVIRONMENT"],
+  "timeoutMs": 240000,
+  "envFiles": ["DIFY_OPENAPI_DOCUMENTS"]
 }
