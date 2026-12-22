@@ -18,6 +18,14 @@ const loadExternalAgentSidebar = () =>
     (mod) => mod.ExternalAgentDetailSidebarSlot,
   )
 
+/** Catches page errors below the console layout, so navigation stays usable when a page fails. */
+const withConsoleErrorBoundary = (children: RouteObject[]): RouteObject[] => [
+  {
+    lazy: async () => ({ ErrorBoundary: (await import('./console-route')).ConsoleErrorBoundary }),
+    children,
+  },
+]
+
 const rootChildren: RouteObject[] = [
   {
     path: 'explore/apps',
@@ -341,9 +349,9 @@ const rootChildren: RouteObject[] = [
   // (console) route group
   {
     ...consoleTranslations,
-    lazy: () => import('./console-route'),
+    lazy: async () => ({ Component: (await import('./console-route')).ConsoleRoute }),
     handle: { routeGroup: '(console)' },
-    children: [
+    children: withConsoleErrorBoundary([
       {
         index: true,
         ...lazyPage(() => import('./(console)/page')),
@@ -737,7 +745,7 @@ const rootChildren: RouteObject[] = [
         path: '*',
         Component: ConsoleNotFound,
       },
-    ],
+    ]),
   },
 ]
 

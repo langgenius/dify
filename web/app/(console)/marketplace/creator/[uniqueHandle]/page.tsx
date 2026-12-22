@@ -1,5 +1,5 @@
 import { queryOptions, useSuspenseQuery } from '@tanstack/react-query'
-import { Suspense } from 'react'
+import { Suspense, useDeferredValue } from 'react'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { loadCreatorProfile } from '@/app/components/plugins/marketplace/creator-profile/data.server'
@@ -16,7 +16,8 @@ const creatorProfileQueryOptions = (request: Parameters<typeof loadCreatorProfil
 
 function CreatorProfile() {
   const { uniqueHandle = '' } = useParams<{ uniqueHandle: string }>()
-  const searchParams = useSearchParams()
+  // Keeps the current profile on screen while the next sort order loads.
+  const searchParams = useDeferredValue(useSearchParams())
   const locale = useLocale()
   const { data: loadedProfile } = useSuspenseQuery(
     creatorProfileQueryOptions({

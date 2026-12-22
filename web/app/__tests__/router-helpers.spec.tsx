@@ -6,7 +6,7 @@ import { AgentDetailSidebar } from '@/features/agent-v2/agent-detail/detail-side
 import Link from '@/next/link'
 import { useParams, usePathname, useRouter, useSearchParams } from '@/next/navigation'
 import { I18nServerProvider } from '../components/provider/i18n-server'
-import { ErrorBoundary as ConsoleErrorBoundary } from '../console-route'
+import { ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
 import {
@@ -155,6 +155,23 @@ describe('RoutePage & Console detailSidebar routing', () => {
       }
     },
   )
+
+  it('catches console page errors below the console layout', async () => {
+    const matches = matchRoutes(appRoutes, '/apps') ?? []
+    const layoutIndex = matches.findIndex(
+      ({ route }) => (route.handle as RouteHandle | undefined)?.routeGroup === '(console)',
+    )
+    const layoutRoute = matches[layoutIndex]?.route
+    const boundaryRoute = matches[layoutIndex + 1]?.route
+
+    const loadRoute = async (route: typeof layoutRoute) =>
+      typeof route?.lazy === 'function' ? route.lazy() : undefined
+    const layout = await loadRoute(layoutRoute)
+    const boundary = await loadRoute(boundaryRoute)
+    expect(layout).toHaveProperty('Component')
+    expect(layout).not.toHaveProperty('ErrorBoundary')
+    expect(boundary).toMatchObject({ ErrorBoundary: ConsoleErrorBoundary })
+  })
 
   it('matches consent and application routes case-sensitively', () => {
     for (const [canonicalPath, mixedCasePath] of [
