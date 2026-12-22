@@ -308,6 +308,7 @@ jobs:
               - 'skills/**'
               - 'connectors/**'
               - 'e2e/**'
+              - 'openspec/**'
               - 'sdks/nodejs-client/**'
               - 'packages/**'
               - 'package.json'
