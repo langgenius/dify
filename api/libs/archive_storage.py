@@ -13,11 +13,11 @@ from collections.abc import Generator
 from typing import Any, cast
 
 import boto3
-import orjson
 from botocore.client import Config
 from botocore.exceptions import ClientError
 
 from configs import dify_config
+from libs import json_codec
 
 logger = logging.getLogger(__name__)
 
@@ -261,7 +261,7 @@ class ArchiveStorage:
         lines = []
         for record in records:
             serialized = ArchiveStorage._serialize_record(record)
-            lines.append(orjson.dumps(serialized))
+            lines.append(json_codec.dumps(serialized))
 
         jsonl_content = b"\n".join(lines)
         if jsonl_content:
@@ -284,7 +284,7 @@ class ArchiveStorage:
 
         for line in data.splitlines():
             if line:
-                records.append(orjson.loads(line))
+                records.append(json_codec.loads(line))
 
         return records
 

@@ -18,7 +18,6 @@ dependencies = [
     "flask-cors~=6.0.5",
     "flask-login~=0.6.3",
     "flask-migrate~=4.1.0",
-    "flask-orjson~=2.0.0",
     "flask-sqlalchemy~=3.1.1",
     "gevent~=26.9.0",
     "gmpy2~=2.3.1",
@@ -36,6 +35,9 @@ dependencies = [
     "langfuse~=2.51.3",
     "langsmith>=0.8.18",
     "markdown~=3.11.0",
+    # Keep the orjson import available for LangSmith and vector stores.
+    # Revisit before Trail of Bits support ends on 2027-05-31.
+    "meteorjson[orjson]>=3.13.0,<4",
     "mlflow-skinny>=3.0.0",
     "numpy~=2.5.3",
     "openpyxl~=3.1.5",
@@ -103,6 +105,8 @@ packages = []
 [tool.uv]
 default-groups = ["storage", "tools", "vdb"]
 package = false
+# Only meteorjson[orjson] should provide the orjson import.
+exclude-dependencies = ["orjson"]
 # litellm==1.83.7 pins jsonschema==4.23.0 and python-dotenv==1.0.1; overrides keep
 # resolution aligned with our direct deps (see dependency-groups / CI lock checks).
 override-dependencies = [

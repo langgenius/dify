@@ -13,7 +13,7 @@ from dify_graph.repositories.draft_variable_repository import (
 )
 from dify_graph.variables.input_entities import VariableEntityType
 from factories import file_factory
-from libs.orjson import orjson_dumps
+from libs.sse import encode_sse_data
 from models import Account, EndUser
 from services.app.file_input_defaults import apply_file_input_defaults
 from services.workflow_draft_variable_service import DraftVariableSaver as DraftVariableSaverImpl
@@ -214,7 +214,7 @@ class BaseAppGenerator:
             def gen():
                 for message in generator:
                     if isinstance(message, Mapping | dict):
-                        yield f"data: {orjson_dumps(message)}\n\n"
+                        yield encode_sse_data(message)
                     else:
                         yield f"event: {message}\n\n"
 

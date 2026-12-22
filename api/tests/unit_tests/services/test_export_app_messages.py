@@ -1,8 +1,20 @@
 import datetime
+import gzip
+import json
+from io import BytesIO
 
 import pytest
 
-from services.retention.conversation.message_export_service import AppMessageExportService
+from services.retention.conversation.message_export_service import AppMessageExportRecord, AppMessageExportService
+
+
+def test_jsonl_export_preserves_large_integers() -> None:
+    record = AppMessageExportRecord(
+        conversation_id="conversation", message_id="message", query="你好", answer="ok", inputs={"id": 2**100 + 1}
+    )
+    output = BytesIO()
+    AppMessageExportService.write_jsonl_gz([record], output)
+    assert json.loads(gzip.decompress(output.getvalue())) == record.model_dump(mode="json")
 
 
 def test_validate_export_filename_accepts_relative_path():

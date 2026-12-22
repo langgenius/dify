@@ -222,13 +222,20 @@ def test_webhook_trigger_creates_trigger_log(
         _fake_trigger_workflow_async,
     )
 
-    response = test_client_with_containers.post(f"/triggers/webhook/{webhook_trigger.webhook_id}", json={"foo": "bar"})
+    # Send raw JSON so the test client cannot round the identifiers before the webhook receives them.
+    body = {"foo": "bar", "id": 2**100 + 1, "items": [{"id": -(2**80 + 1), "text": "你好\nworld"}]}
+    response = test_client_with_containers.post(
+        f"/triggers/webhook/{webhook_trigger.webhook_id}",
+        data=json.dumps(body, ensure_ascii=False).encode(),
+        content_type="application/json",
+    )
 
     assert response.status_code == 200
 
     db_session_with_containers.expire_all()
     logs = db_session_with_containers.query(WorkflowTriggerLog).filter_by(app_id=app_model.id).all()
     assert logs, "Webhook trigger should create trigger log"
+    assert json.loads(logs[0].inputs)["webhook_body"] == body
 
 
 @pytest.mark.parametrize("schedule_type", ["visual", "cron"])

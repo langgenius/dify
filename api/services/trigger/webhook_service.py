@@ -5,7 +5,6 @@ import secrets
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-import orjson
 from flask import request
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -30,6 +29,7 @@ from enums.quota_type import QuotaType
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from factories import file_factory
+from libs import json_codec
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
@@ -274,8 +274,8 @@ class WebhookService:
             return {}, {}
 
         try:
-            body = orjson.loads(raw_body)
-        except orjson.JSONDecodeError as exc:
+            body = json_codec.loads(raw_body)
+        except ValueError as exc:
             logger.warning("Failed to parse JSON body: %s", exc)
             raise ValueError(f"Invalid JSON body: {exc}") from exc
         return body, {}

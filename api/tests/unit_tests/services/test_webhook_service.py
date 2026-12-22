@@ -176,12 +176,21 @@ class TestWebhookServiceUnit:
             assert result == "application/octet-stream"
             mock_logger.debug.assert_called_once()
 
-    def test_extract_webhook_data_invalid_json(self):
+    def test_json_body_preserves_large_integers(self) -> None:
+        app = Flask(__name__)
+        identifier = 2**100 + 1
+        body = f'{{"id":{identifier}}}'.encode()
+        with app.test_request_context("/webhook", method="POST", content_type="application/json", data=body):
+            data = WebhookService.extract_webhook_data(MagicMock())
+        assert data["body"] == {"id": identifier}
+
+    @pytest.mark.parametrize("body", [b"invalid json", b'{"x":NaN}', b'{"x":1e400}', b'{"x":"\xff"}'])
+    def test_extract_webhook_data_invalid_json(self, body: bytes) -> None:
         """Test webhook data extraction with invalid JSON."""
         app = Flask(__name__)
 
         with app.test_request_context(
-            "/webhook", method="POST", headers={"Content-Type": "application/json"}, data="invalid json"
+            "/webhook", method="POST", headers={"Content-Type": "application/json"}, data=body
         ):
             webhook_trigger = MagicMock()
             with pytest.raises(ValueError, match="Invalid JSON body"):
