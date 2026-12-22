@@ -110,6 +110,7 @@
   "chatVariable.tips": "Dicas",
   "chatVariable.updatedAt": "Atualizado em ",
   "collaboration.capabilityUnavailable": "Não foi possível determinar se a colaboração está disponível para este espaço de trabalho.",
+  "collaboration.draftReplaced": "Este fluxo de trabalho foi substituído por uma importação ou uma versão restaurada. A tela agora mostra a nova versão.",
   "collaboration.historyAction.generic": "Um colaborador realizou desfazer/refazer",
   "collaboration.joinDenied": "Não foi possível entrar na colaboração. Verifique seu acesso e o plano do espaço de trabalho e abra o editor novamente.",
   "collaboration.joinUnavailable": "Não foi possível conectar à colaboração. As alterações nesta área podem não ter sido salvas.",

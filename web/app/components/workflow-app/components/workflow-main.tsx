@@ -43,6 +43,7 @@ import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/edito
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
+import { useDraftReplacedNotice } from '../hooks/use-draft-replaced-notice'
 import { useDSLByCanEdit } from '../hooks/use-DSL'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
@@ -264,6 +265,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
   const varsUpdateSyncRequestRef = useRef(0)
   const varsUpdateCompletedSyncRef = useRef(0)
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
+  const showDraftReplacedNotice = useDraftReplacedNotice()
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
   const {
     handleBackupDraft,
@@ -281,8 +283,11 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
 
       handleWorkflowDataUpdate(snapshot.response)
       const replacementId = snapshot.response.graph.replacement_id ?? null
-      if (replacementId !== workflowStore.getState().draftReplacementId)
+      if (
+        replacementId !== workflowStore.getState().draftReplacementId &&
         collaborationManager.requireGraphReload()
+      )
+        showDraftReplacedNotice()
       varsUpdateAppliedGenerationRef.current = snapshot.generation
       if (
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
@@ -374,7 +379,14 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     )
 
     return unsubscribe
-  }, [appId, doSyncWorkflowDraft, handleWorkflowDataUpdate, isCollaborationEnabled, workflowStore])
+  }, [
+    appId,
+    doSyncWorkflowDraft,
+    handleWorkflowDataUpdate,
+    isCollaborationEnabled,
+    showDraftReplacedNotice,
+    workflowStore,
+  ])
 
   // Listen for workflow updates from other users
   useEffect(() => {

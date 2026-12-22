@@ -110,6 +110,7 @@
   "chatVariable.tips": "Nasveti",
   "chatVariable.updatedAt": "Posodobljeno ob",
   "collaboration.capabilityUnavailable": "Ni mogoče ugotoviti, ali je sodelovanje na voljo za ta delovni prostor.",
+  "collaboration.draftReplaced": "Ta potek dela je bil zamenjan z uvozom ali obnovljeno različico. Platno zdaj prikazuje novo različico.",
   "collaboration.historyAction.generic": "Sodelavec je izvedel razveljavitev/ponovitev",
   "collaboration.joinDenied": "Pridružitev sodelovanju ni uspela. Preverite dostop in paket delovnega prostora ter znova odprite urejevalnik.",
   "collaboration.joinUnavailable": "Povezava za sodelovanje ni uspela. Spremembe na tem platnu morda niso shranjene.",

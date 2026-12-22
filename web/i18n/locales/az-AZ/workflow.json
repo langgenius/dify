@@ -110,6 +110,7 @@
   "chatVariable.tips": "Məsləhətlər",
   "chatVariable.updatedAt": "Yenilənib ",
   "collaboration.capabilityUnavailable": "Bu iş məkanında əməkdaşlığın mövcud olub-olmadığını müəyyən etmək mümkün olmadı.",
+  "collaboration.draftReplaced": "Bu iş axını idxal və ya bərpa edilmiş versiya ilə əvəz olundu. Kətan indi yeni versiyanı göstərir.",
   "collaboration.historyAction.generic": "Əməkdaş əməliyyatı geri qaytardı və ya yenidən tətbiq etdi",
   "collaboration.joinDenied": "Birgə redaktəyə qoşulmaq mümkün olmadı. Giriş icazənizi və iş sahəsinin planını yoxlayın, sonra redaktoru yenidən açın.",
   "collaboration.joinUnavailable": "Birgə redaktəyə qoşulmaq olmadı. Bu lövhədəki dəyişikliklər saxlanmamış ola bilər.",

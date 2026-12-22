@@ -15,6 +15,7 @@ import {
   WorkflowHistoryEvent,
 } from '@/app/components/workflow/hooks/use-workflow-history'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
@@ -193,6 +194,7 @@ function openEditor() {
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks()
   Object.assign(server.state, {
     graph: graphOf('first'),
     version: 1,
@@ -215,6 +217,7 @@ it('shows an import instead of saving the old graph over it', async () => {
 })
 
 it('keeps the saves that waited behind the refused one off the import', async () => {
+  const notice = vi.spyOn(toast, 'info')
   const { current, shownIds, draw } = openEditor()
   server.import(graphOf('imported'))
   await draw('mine')
@@ -226,6 +229,7 @@ it('keeps the saves that waited behind the refused one off the import', async ()
 
   await waitFor(() => expect(shownIds()).toEqual(['imported']))
   expect(savedNodeIds()).toEqual(['imported'])
+  expect(notice).toHaveBeenCalledExactlyOnceWith('workflow.collaboration.draftReplaced')
 })
 
 it('shows an import also when the refused save asked for no refresh', async () => {
@@ -255,6 +259,7 @@ it('undoes back to an import, not to the graph before it', async () => {
 })
 
 it('keeps the drawing when the page only fell behind its own save', async () => {
+  const notice = vi.spyOn(toast, 'info')
   const { current, shownIds, draw, save } = openEditor()
   await act(async () => current().sync.syncWorkflowDraftWhenPageClose())
   await draw('mine')
@@ -265,6 +270,7 @@ it('keeps the drawing when the page only fell behind its own save', async () => 
   await save()
 
   expect(savedNodeIds()).toEqual(['first', 'mine'])
+  expect(notice).not.toHaveBeenCalled()
 })
 
 it('still saves a drawing that waits while the page refreshes only its stamp', async () => {
@@ -297,6 +303,7 @@ it('shows an import when the page is told to refresh only its stamp', async () =
 
 it('has the shared graph loaded again when a restored version replaced it', async () => {
   const reload = vi.spyOn(collaborationManager, 'requireGraphReload').mockReturnValue(true)
+  const notice = vi.spyOn(toast, 'info')
   const { current, shownIds } = openEditor()
   server.import(graphOf('restored'))
 
@@ -311,6 +318,7 @@ it('has the shared graph loaded again when a restored version replaced it', asyn
   })
   expect(reload).toHaveBeenCalledOnce()
   await waitFor(() => expect(shownIds()).toEqual(['restored']))
+  expect(notice).not.toHaveBeenCalled()
   reload.mockRestore()
 })
 

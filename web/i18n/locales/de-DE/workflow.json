@@ -110,6 +110,7 @@
   "chatVariable.tips": "Tipps",
   "chatVariable.updatedAt": "Aktualisiert am ",
   "collaboration.capabilityUnavailable": "Es konnte nicht ermittelt werden, ob die Zusammenarbeit für diesen Arbeitsbereich verfügbar ist.",
+  "collaboration.draftReplaced": "Dieser Workflow wurde durch einen Import oder eine wiederhergestellte Version ersetzt. Der Canvas zeigt jetzt die neue Version.",
   "collaboration.historyAction.generic": "Ein Mitbearbeiter hat Rückgängig/Wiederholen ausgeführt",
   "collaboration.joinDenied": "Die Verbindung zur Zusammenarbeit konnte nicht hergestellt werden. Prüfe deine Zugriffsrechte und den Tarif des Arbeitsbereichs und öffne den Editor erneut.",
   "collaboration.joinUnavailable": "Verbindung zur Zusammenarbeit fehlgeschlagen. Änderungen auf dieser Arbeitsfläche sind möglicherweise nicht gespeichert.",

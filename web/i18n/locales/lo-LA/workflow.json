@@ -110,6 +110,7 @@
   "chatVariable.tips": "ຄຳແນະນຳ",
   "chatVariable.updatedAt": "ອັບເດດເມື່ອ ",
   "collaboration.capabilityUnavailable": "ບໍ່ສາມາດກວດສອບໄດ້ວ່າການຮ່ວມມືມີໃຫ້ໃຊ້ສຳລັບພື້ນທີ່ເຮັດວຽກນີ້ຫຼືບໍ່.",
+  "collaboration.draftReplaced": "ເວີກໂຟລນີ້ຖືກແທນທີ່ດ້ວຍການນຳເຂົ້າ ຫຼື ເວີຊັນທີ່ກູ້ຄືນ. ຕອນນີ້ແຄນວາສສະແດງເວີຊັນໃໝ່ແລ້ວ.",
   "collaboration.historyAction.generic": "ຜູ້ຮ່ວມງານໄດ້ເຮັດການ Undo/Redo",
   "collaboration.joinDenied": "ບໍ່ສາມາດເຂົ້າຮ່ວມການແກ້ໄຂຮ່ວມກັນໄດ້. ກວດສອບສິດເຂົ້າເຖິງ ແລະ ແພັກເກັດຂອງພື້ນທີ່ເຮັດວຽກ ແລ້ວເປີດໂຕແກ້ໄຂອີກຄັ້ງ.",
   "collaboration.joinUnavailable": "ບໍ່ສາມາດເຊື່ອມຕໍ່ການແກ້ໄຂຮ່ວມກັນໄດ້. ການປ່ຽນແປງໃນກະດານນີ້ອາດຍັງບໍ່ຖືກບັນທຶກ.",

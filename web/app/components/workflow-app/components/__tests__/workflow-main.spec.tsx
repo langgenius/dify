@@ -16,6 +16,7 @@ import { collaborationManager } from '@/app/components/workflow/collaboration/co
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
@@ -458,6 +459,7 @@ it('loads an imported graph once, and ignores news when it already shows the dra
     }),
   )
 
+  const notice = vi.spyOn(toast, 'info')
   await act(async () => transport.update('vars_and_features_update', {}))
   await waitFor(() =>
     expect(collaborationManager.getNodes().map(({ id }) => id)).toEqual(['imported', 'second']),
@@ -473,6 +475,7 @@ it('loads an imported graph once, and ignores news when it already shows the dra
   await act(async () => transport.update('vars_and_features_update', {}))
   expect(reload).not.toHaveBeenCalled()
   expect(collaborationManager.canPersistLocalGraph()).toBe(true)
+  expect(notice).toHaveBeenCalledExactlyOnceWith('workflow.collaboration.draftReplaced')
 })
 
 it('does not connect collaboration for a view-only app', async () => {

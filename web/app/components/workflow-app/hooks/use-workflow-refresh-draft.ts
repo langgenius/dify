@@ -8,6 +8,7 @@ import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
+import { useDraftReplacedNotice } from './use-draft-replaced-notice'
 import { useWorkflowDraftGraphForCanvas } from './use-workflow-draft-graph-for-canvas'
 
 type RefreshWorkflowDraftOptions = {
@@ -24,6 +25,7 @@ export const useWorkflowRefreshDraft = () => {
   const workflowStore = useWorkflowStore()
   const refreshSequenceRef = useRef(0)
   const { handleUpdateWorkflowCanvas } = useWorkflowUpdate()
+  const showDraftReplacedNotice = useDraftReplacedNotice()
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
 
   const handleRefreshWorkflowDraft = useCallback(
@@ -54,6 +56,8 @@ export const useWorkflowRefreshDraft = () => {
           // The canvas may keep its drawing after a refused save, but not after an import.
           const replacementId = response.graph.replacement_id ?? null
           const isReplaced = replacementId !== workflowStore.getState().draftReplacementId
+          // Nobody asked for another drawing here, unlike after a restore in this page.
+          if (isReplaced && notUpdateCanvas) showDraftReplacedNotice()
           // `shouldApply` marks the reload that the shared graph asked for.
           const isLoadedByLeader =
             isReplaced && !options?.shouldApply && collaborationManager.requireGraphReload()
@@ -104,7 +108,13 @@ export const useWorkflowRefreshDraft = () => {
           if (refreshSequence === refreshSequenceRef.current) setIsSyncingWorkflowDraft(false)
         })
     },
-    [appId, getWorkflowDraftGraphForCanvas, handleUpdateWorkflowCanvas, workflowStore],
+    [
+      appId,
+      getWorkflowDraftGraphForCanvas,
+      handleUpdateWorkflowCanvas,
+      showDraftReplacedNotice,
+      workflowStore,
+    ],
   )
 
   return {

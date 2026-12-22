@@ -7568,6 +7568,7 @@ export default interface Resources {
     'chatVariable.tips': 'Tips'
     'chatVariable.updatedAt': 'Updated at '
     'collaboration.capabilityUnavailable': 'Unable to determine whether collaboration is available for this workspace.'
+    'collaboration.draftReplaced': 'This workflow was replaced by an import or a restored version. The canvas now shows the new version.'
     'collaboration.historyAction.generic': 'A collaborator performed an undo/redo action'
     'collaboration.joinDenied': 'Unable to join collaboration. Check your access and workspace plan, then reopen the editor.'
     'collaboration.joinUnavailable': 'Unable to connect to collaboration. Changes on this canvas may not be saved.'
