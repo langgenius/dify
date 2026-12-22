@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { openapi } from '@dify/openapi-content-mapper/vite'
-import { configDefaults, defineConfig, lazyPlugins, loadEnv } from 'vite-plus'
+import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
 import languages from './i18n/languages.ts'
 import { partialNamespaceLocales } from './i18n/partial-namespaces.ts'
@@ -10,6 +10,7 @@ import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
 import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
+import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
@@ -52,10 +53,10 @@ const forceRerunTriggers = [
 
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
-  const fileEnv = isTest ? {} : loadEnv(mode, projectRoot, '')
-  const configuredBasePath =
-    process.env.NEXT_PUBLIC_BASE_PATH ?? fileEnv.NEXT_PUBLIC_BASE_PATH ?? ''
-  const basePath = configuredBasePath.replace(/\/$/, '')
+  // Read like the server does: Vite ranks `.env.production` and `.env.local` the other way around.
+  const targetEnv = { ...process.env }
+  if (!isTest) loadServerEnvFiles({ envDir: projectRoot, nodeEnv: mode, targetEnv })
+  const basePath = (targetEnv.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/$/, '')
 
   return {
     base: basePath ? `${basePath}/` : '/',
