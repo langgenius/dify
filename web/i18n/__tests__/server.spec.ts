@@ -22,42 +22,22 @@ describe('server translations', () => {
     }))
   })
 
-  it('does not preload the complete catalog for namespaced server metadata', async () => {
+  it('loads only the requested namespace', async () => {
     const { getTranslation } = await import('../server')
-    await getTranslation('en-US', 'login')
-    expect(mocks.loadResource).toHaveBeenCalledExactlyOnceWith('en-US', 'login')
-  })
-
-  it('loads only the requested tuple and translates across its namespaces', async () => {
-    mocks.loadResource.mockImplementation(async (_locale: string, namespace: string) => ({
-      default:
-        namespace === 'common'
-          ? { 'operation.save': 'Save' }
-          : { 'marketplace.home.plugins': 'Plugins' },
-    }))
-    const { getTranslation } = await import('../server')
-    const { t } = await getTranslation('en-US', ['common', 'plugin'])
+    const { t } = await getTranslation('common')
 
     expect(t(($) => $['operation.save'])).toBe('Save')
-    expect(t(($) => $['marketplace.home.plugins'], { ns: 'plugin' })).toBe('Plugins')
-    expect(mocks.loadResource.mock.calls.map(([, ns]) => ns).sort()).toEqual(['common', 'plugin'])
+    expect(mocks.loadResource).toHaveBeenCalledExactlyOnceWith('en-US', 'common')
   })
 
-  it('keeps fallback and cross-namespace translations available', async () => {
+  it('follows the language the application shows', async () => {
+    const { getRootI18n } = await import('../instance')
     const { getTranslation } = await import('../server')
-    const { t } = await getTranslation('zh-Hans', 'common')
+    await getRootI18n().changeLanguage('zh-Hans')
+    const { t } = await getTranslation('common')
 
-    expect(t(($) => $['operation.save'], { ns: 'common' })).toBe('保存')
-    expect(t(($) => $['operation.cancel'], { ns: 'common' })).toBe('Cancel')
-  })
-
-  it('initializes the requested language independently of an earlier consumer', async () => {
-    const { getTranslation } = await import('../server')
-    const english = await getTranslation('en-US', 'common')
-    const chinese = await getTranslation('zh-Hans', 'common')
-
-    expect(chinese.t(($) => $['operation.save'], { ns: 'common' })).toBe('保存')
-    expect(english.t(($) => $['operation.save'], { ns: 'common' })).toBe('Save')
+    expect(t(($) => $['operation.save'])).toBe('保存')
+    expect(t(($) => $['operation.cancel'])).toBe('Cancel')
   })
 })
 

@@ -1,3 +1,4 @@
+import path from 'node:path'
 import process from 'node:process'
 import { serve } from '@hono/node-server'
 import { loadServerEnvFiles } from './load-env'
@@ -8,7 +9,10 @@ async function startServer() {
 
   const [{ env }, { createNodeWebApp }] = await Promise.all([import('@/env'), import('./node-app')])
 
-  const app = createNodeWebApp()
+  // This file is built to `dist/server/index.mjs`.
+  const app = createNodeWebApp({
+    clientDistDir: path.resolve(import.meta.dirname, '../client'),
+  })
   const port = Number(process.env.PORT || env.PORT || 3000)
   const hostname = process.env.HOSTNAME || '0.0.0.0'
 

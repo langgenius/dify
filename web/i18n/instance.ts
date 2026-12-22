@@ -1,11 +1,13 @@
 import type { i18n as I18nInstance, Resource } from 'i18next'
 import type { Locale } from './locale'
+import { match } from '@formatjs/intl-localematcher'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
+import Cookies from 'js-cookie'
 import { initReactI18next } from 'react-i18next'
+import { LOCALE_COOKIE_NAME } from '@/config'
 import { loadI18nResource } from './load-resource'
-import { supportedLocales } from './locale'
-import { getInitialClientLocale } from './server'
+import { canonicalizeLanguageTag, defaultLocale, supportedLocales } from './locale'
 import { getInitOptions } from './settings'
 
 export function createClientI18n(locale: Locale, resource: Resource = {}): I18nInstance {
@@ -23,6 +25,35 @@ export function createClientI18n(locale: Locale, resource: Resource = {}): I18nI
       react: { useSuspense: true },
     })
   return i18n
+}
+
+function getInitialClientLocale(): Locale {
+  const cookieLocale = typeof document !== 'undefined' ? Cookies.get(LOCALE_COOKIE_NAME) : undefined
+  const htmlLocale =
+    typeof document !== 'undefined' ? document.documentElement.lang || undefined : undefined
+  const navigatorLocales =
+    typeof navigator !== 'undefined' && navigator.languages?.length
+      ? [...navigator.languages]
+      : typeof navigator !== 'undefined' && navigator.language
+        ? [navigator.language]
+        : []
+
+  const candidates = cookieLocale
+    ? [cookieLocale]
+    : htmlLocale
+      ? [htmlLocale, ...navigatorLocales]
+      : navigatorLocales
+
+  const languages = candidates.flatMap((language) => {
+    const canonical = canonicalizeLanguageTag(language)
+    return canonical ? [canonical] : []
+  })
+
+  try {
+    return match(languages, supportedLocales, defaultLocale) as Locale
+  } catch {
+    return defaultLocale
+  }
 }
 
 let rootI18n: I18nInstance | undefined

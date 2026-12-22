@@ -1,9 +1,7 @@
 import type { AnchorHTMLAttributes, MouseEvent, Ref } from 'react'
-import { useContext } from 'react'
 import { Link as ReactRouterLink, useInRouterContext } from 'react-router'
 import { env } from '@/env'
 import { isExternalHref, normalizeInternalHref, withBasePath } from '@/utils/url-path'
-import { StandaloneRouterContext } from './navigation-context'
 
 type UrlObject = {
   pathname?: string | null
@@ -93,7 +91,6 @@ export default function Link({
 }: LinkProps) {
   const rawHref = formatHref(href)
   const resolvedHref = isExternalHref(rawHref) ? rawHref : normalizeInternalHref(rawHref)
-  const standaloneRouter = useContext(StandaloneRouterContext)
   const inRouter = useInRouterContext()
 
   if (isExternalHref(resolvedHref)) {
@@ -106,28 +103,19 @@ export default function Link({
 
   if (!inRouter) {
     const basePath = env.NEXT_PUBLIC_BASE_PATH
-    const fallbackHref =
-      standaloneRouter ? resolvedHref : withBasePath(resolvedHref, basePath)
+    const fallbackHref = withBasePath(resolvedHref, basePath)
 
     const handleFallbackClick = (event: MouseEvent<HTMLAnchorElement>) => {
       onClick?.(event)
       if (event.defaultPrevented || isModifiedEvent(event)) return
       if (shouldCancelOnNavigate(event, onNavigate)) return
-      if (standaloneRouter) {
-        const handler = replace ? standaloneRouter.replace : standaloneRouter.push
-        if (handler) {
-          event.preventDefault()
-          handler(resolvedHref, { scroll })
-          return
-        }
-      }
       if (process.env.NODE_ENV === 'test') {
         event.preventDefault()
         return
       }
       if (replace && typeof window !== 'undefined') {
         event.preventDefault()
-        window.location.replace(withBasePath(resolvedHref, basePath))
+        window.location.replace(fallbackHref)
       }
     }
 

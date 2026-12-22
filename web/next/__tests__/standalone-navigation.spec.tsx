@@ -5,7 +5,6 @@ import { NuqsAdapter } from 'nuqs/adapters/react-router/v8'
 import { Suspense, use, useEffect, useState } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { standaloneMarketplaceClient } from '@/app/components/plugins/marketplace/standalone/client'
 import Link from '../link'
 import { usePathname, useRouter, useSearchParams } from '../navigation'
 
@@ -31,31 +30,6 @@ describe('standalone navigation outside React Router', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
-  })
-
-  it('delegates useRouter and Link navigation to StandaloneRouterProvider when supplied', async () => {
-    const user = userEvent.setup()
-    const push = vi.fn()
-    const replace = vi.fn()
-    const { StandaloneRouterProvider } = standaloneMarketplaceClient
-
-    render(
-      <StandaloneRouterProvider router={{ push, replace }}>
-        <RouterProbe />
-      </StandaloneRouterProvider>,
-    )
-
-    await user.click(screen.getByRole('button', { name: 'Replace' }))
-    expect(replace).toHaveBeenCalledWith('/plugins?q=agent', { scroll: false })
-
-    await user.click(screen.getByRole('button', { name: 'Push' }))
-    expect(push).toHaveBeenCalledWith('/plugins/detail', undefined)
-
-    await user.click(screen.getByRole('link', { name: 'Card Link' }))
-    expect(push).toHaveBeenCalledWith('/plugins/card', { scroll: undefined })
-
-    await user.click(screen.getByRole('link', { name: 'Replace Link' }))
-    expect(replace).toHaveBeenCalledWith('/plugins/replaced', { scroll: undefined })
   })
 
   it('falls back to document location navigation in standalone production hosts without a router', async () => {

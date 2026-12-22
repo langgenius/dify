@@ -13,12 +13,7 @@ import { I18nServerProvider } from '../components/provider/i18n-server'
 import { ConsoleErrorBoundary } from '../console-route'
 import { TanStackQueryProvider } from '../query-provider'
 import { appRoutes } from '../router'
-import {
-  AppRouteErrorBoundary,
-  CanonicalPathGuard,
-  RootErrorBoundary,
-  RoutePage,
-} from '../router-helpers'
+import { AppRouteErrorBoundary, RootErrorBoundary, RoutePage } from '../router-helpers'
 
 describe('RoutePage & Console detailSidebar routing', () => {
   it('remounts the page when route params change, but preserves state on query changes', async () => {
@@ -358,17 +353,12 @@ describe('RoutePage & Console detailSidebar routing', () => {
     const router = createMemoryRouter(
       [
         {
-          Component: CanonicalPathGuard,
-          children: [
-            {
-              path: '/',
-              Component: HomePage,
-            },
-            {
-              path: '/app/:appId/workflow',
-              Component: WorkflowPage,
-            },
-          ],
+          path: '/',
+          Component: HomePage,
+        },
+        {
+          path: '/app/:appId/workflow',
+          Component: WorkflowPage,
         },
       ],
       { initialEntries: ['/app/app-init/workflow/?debug=initial'] },

@@ -2,7 +2,6 @@ import type { ComponentType, ReactNode } from 'react'
 import { Suspense } from 'react'
 import { Navigate, Outlet, useLocation, useRouteError } from 'react-router'
 import { useParams } from '@/next/navigation'
-import { normalizePathname } from '@/utils/url-path'
 import { LoadingPlaceholder } from './components/base/loading-placeholder'
 import { I18nServerProvider } from './components/provider/i18n-server'
 import AppError from './error'
@@ -28,23 +27,6 @@ export function RouteLayout({
       </Suspense>
     </Layout>
   )
-}
-
-export function CanonicalPathGuard() {
-  const location = useLocation()
-  if (location.pathname.length > 1 && location.pathname.endsWith('/')) {
-    return (
-      <Navigate
-        to={{
-          pathname: normalizePathname(location.pathname),
-          search: location.search,
-          hash: location.hash,
-        }}
-        replace
-      />
-    )
-  }
-  return <Outlet />
 }
 
 /** `index.html` shows its startup screen while this is on screen. */

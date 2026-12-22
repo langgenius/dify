@@ -1,22 +1,7 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
-import type { Metadata } from '@/next'
 import { useEffect, useState } from 'react'
-import { getBrowserLocale } from '@/features/app-access-error/locale'
 import AppNotAccessible from '@/features/app-access-error/view'
-import { getTranslation } from '@/i18n/server'
 import { consoleClient } from '@/service/console'
-
-export async function generateMetadata(): Promise<Metadata> {
-  const languages = typeof navigator !== 'undefined' ? [...navigator.languages] : ['en-US']
-  const locale = getBrowserLocale(languages)
-  const { t } = await getTranslation(locale, 'share')
-  return {
-    title: {
-      absolute: t(($) => $['appNotAccessible.documentTitle']),
-    },
-    robots: { index: false },
-  }
-}
 
 export default function UnavailableWebAppDocument() {
   const [account, setAccount] = useState<
