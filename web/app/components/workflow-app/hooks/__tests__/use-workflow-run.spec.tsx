@@ -151,7 +151,7 @@ type TriggerResponse = Awaited<ReturnType<typeof api.triggerRun>>
 const eventStream = (events: object[]) =>
   (async function* () {
     yield* events
-  })() as unknown as TriggerResponse
+  })() as TriggerResponse & AsyncGenerator<object>
 const never = () => new Promise<never>(() => {})
 const streamCallbacks = () => api.streamEvents.mock.lastCall?.[1]
 const paused: WorkflowPausedResponse = {
@@ -237,14 +237,6 @@ async function setup() {
 }
 
 beforeEach(() => {
-  // Trigger polling writes these window handles; restore them after each run.
-  for (const key of [
-    '__webhookDebugAbortController',
-    '__pluginDebugAbortController',
-    '__scheduleDebugAbortController',
-    '__allTriggersDebugAbortController',
-  ])
-    vi.stubGlobal(key, undefined)
   api.sync
     .mockReset()
     .mockResolvedValue({ result: 'success', hash: 'saved', updated_at: 1700000000 })
@@ -264,7 +256,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.unstubAllGlobals()
   act(() => toast.dismiss())
 })
 
@@ -371,25 +362,86 @@ it('does not start a run if the editor unmounts while saving the draft', async (
   expect(api.run).not.toHaveBeenCalled()
 })
 
-it('stops waiting for a webhook when leaving the editor', async () => {
+it('leaves the active run alone when a new caller has already been cancelled', async () => {
+  const { result } = await setup()
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await act(async () => result.current.run.handleRun({}, { ownerSignal: AbortSignal.abort() }))
+  expect(api.sync).toHaveBeenCalledOnce()
+  expect(api.run).toHaveBeenCalledOnce()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(false)
+})
+
+it.each(['editor', 'caller'])('stops waiting for a webhook when the %s leaves', async (owner) => {
+  const caller = new AbortController()
   const pending = createDeferred<TriggerResponse>()
+  const response = eventStream([started])
+  const close = vi.spyOn(response, 'return')
   api.triggerRun.mockReturnValueOnce(pending.promise)
-  const { result, unmount } = await setup()
+  const { result, store, unmount } = await setup()
   let run: Promise<void>
   act(() => {
+    run = result.current.run.handleRun(
+      {},
+      { ownerSignal: caller.signal },
+      { mode: TriggerType.Webhook, webhookNodeId: 'node-1' },
+    )
+  })
+  await waitFor(() => expect(api.triggerRun).toHaveBeenCalledOnce())
+  if (owner === 'editor') unmount()
+  else act(() => caller.abort())
+  await act(async () => {
+    pending.resolve(response)
+    await run
+  })
+  expect(api.triggerRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(close).toHaveBeenCalledOnce()
+  expect(api.streamEvents).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(store.getState().isListening).toBe(owner === 'editor')
+  expect(store.getState().workflowRunningData?.result.status).toBe(
+    owner === 'editor' ? WorkflowRunningStatus.Running : WorkflowRunningStatus.Stopped,
+  )
+})
+
+it('keeps a new webhook listener independent of a paused run and cancels retries on exit', async () => {
+  const caller = new AbortController()
+  const resumed = createDeferred<Awaited<ReturnType<typeof api.events>>>()
+  api.run.mockResolvedValueOnce(eventStream([started, paused]))
+  api.events.mockReturnValueOnce(resumed.promise)
+  api.triggerRun
+    .mockResolvedValueOnce({ status: 'waiting', retry_in: 2000 })
+    .mockResolvedValueOnce({ status: 'failed', message: 'Unexpected retry' })
+  using toastError = vi.spyOn(toast, 'error')
+  const onError = vi.fn()
+  const { result, store, unmount } = await setup()
+  await act(async () => result.current.run.handleRun({}, { ownerSignal: caller.signal, onError }))
+  await waitFor(() => expect(api.events).toHaveBeenCalledOnce())
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let run: Promise<void>
+  await act(async () => {
     run = result.current.run.handleRun({}, undefined, {
       mode: TriggerType.Webhook,
       webhookNodeId: 'node-1',
     })
   })
-  await waitFor(() => expect(api.triggerRun).toHaveBeenCalledOnce())
+  expect(api.triggerRun).toHaveBeenCalledOnce()
+  expect(api.events.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  await act(async () => resumed.reject(new DOMException('Aborted', 'AbortError')))
+  expect(onError).not.toHaveBeenCalled()
+  act(() => caller.abort())
+  expect(store.getState()).toMatchObject({
+    isListening: true,
+    workflowRunningData: { result: { status: WorkflowRunningStatus.Running } },
+  })
+
   unmount()
   await act(async () => {
-    pending.resolve(eventStream([started]))
+    await vi.advanceTimersByTimeAsync(2000)
     await run
   })
-  expect(api.triggerRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
-  expect(api.streamEvents).not.toHaveBeenCalled()
+  expect(api.triggerRun).toHaveBeenCalledOnce()
+  expect(toastError).not.toHaveBeenCalled()
   expect(api.stop).not.toHaveBeenCalled()
 })
 
@@ -585,12 +637,8 @@ it.each([
 it('aborts the run transport when stopped before a task identifier arrives', async () => {
   const { result, store } = await setup()
   await act(async () => result.current.run.handleRun({ inputs: {} }))
-  const callbacks = streamCallbacks()
-  assert(callbacks?.getAbortController)
-  const controller = new AbortController()
-  callbacks.getAbortController(controller)
   act(() => result.current.run.handleStopRun(''))
-  expect(controller.signal.aborted).toBe(true)
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
   expect(api.stop).not.toHaveBeenCalled()
   expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
 })

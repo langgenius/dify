@@ -368,23 +368,21 @@ const consumeFrames = async (
   const iterator = (Array.isArray(frames) ? frames.values() : frames[Symbol.asyncIterator]()) as
     | AsyncIterator<unknown>
     | Iterator<unknown>
-  const retireStream = () => {
+  const retireStream = async () => {
     abortController.abort()
-    void iterator.return?.()
+    try {
+      await iterator.return?.()
+    } catch {
+      // Closing a stream can also reject if the request was already aborted.
+    }
   }
   while (true) {
-    if (!isRequestCurrent()) {
-      retireStream()
-      return
-    }
+    if (!isRequestCurrent()) return retireStream()
     let result: IteratorResult<unknown>
     try {
       result = await iterator.next()
     } catch (error) {
-      if (!isRequestCurrent()) {
-        retireStream()
-        return
-      }
+      if (!isRequestCurrent()) return retireStream()
       fail({
         conversationId: field(lastFrame, 'conversation_id'),
         messageId: field(lastFrame, 'message_id') ?? '',
@@ -393,10 +391,7 @@ const consumeFrames = async (
       })
       return
     }
-    if (!isRequestCurrent()) {
-      retireStream()
-      return
-    }
+    if (!isRequestCurrent()) return retireStream()
     if (result.done) break
     let shouldContinue: boolean
     try {
@@ -431,10 +426,6 @@ export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks)
   callbacks.getAbortController?.(abortController)
   request(streamRequestOptions(signal)).then(
     (output) => {
-      if (!isRequestCurrent()) {
-        abortController.abort()
-        return
-      }
       void consumeFrames(toFrames(output), callbacks, isRequestCurrent, abortController)
     },
     (error: unknown) => {
