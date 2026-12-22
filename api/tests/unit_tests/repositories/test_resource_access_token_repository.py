@@ -82,7 +82,7 @@ def _roster_agent_app(
     agent = Agent(
         id=str(uuid4()),
         tenant_id=tenant_id,
-        name="Support Agent",
+        name=f"Support Agent {uuid4().hex[:8]}",
         scope=AgentScope.ROSTER,
         source=AgentSource.AGENT_APP,
         agent_kind=AgentKind.DIFY_AGENT,
@@ -583,3 +583,85 @@ def test_quota_disabled_resource_blocks_openapi_without_recording_usage_and_rest
     service.delete_relation(context, token_id=created.token_id, relation_id=created.rows[0].relation_id)
     sqlite_session.expire_all()
     assert sqlite_session.get(ResourceAccessToken, created.token_id) is None
+
+
+@pytest.mark.parametrize("resource_kind", ["normal_app", "roster_agent"])
+def test_update_preserves_existing_quota_disabled_binding_while_blocking_new_ones(
+    sqlite_session: Session,
+    service: ResourceAccessTokenService,
+    resource_kind: str,
+) -> None:
+    from services.auth.resource_access_token_contracts import ResourceAccessTokenForbiddenError
+
+    tenant, owner = _workspace(sqlite_session)
+    context = RequestContext("test", None, owner.id, tenant.id)
+    active_app = _app(sqlite_session, tenant.id)
+    added_active_app = _app(sqlite_session, tenant.id)
+    if resource_kind == "normal_app":
+        bound_app = _app(sqlite_session, tenant.id)
+        bound_agent: Agent | None = None
+        new_disabled_app = _app(sqlite_session, tenant.id, status=AppStatus.DISABLED)
+    else:
+        bound_app, bound_agent = _roster_agent_app(sqlite_session, tenant.id, agent_status=AgentStatus.ACTIVE)
+        new_disabled_app, _ = _roster_agent_app(sqlite_session, tenant.id, agent_status=AgentStatus.DISABLED)
+
+    created = service.create(
+        context,
+        name="Shared Token",
+        resources=(
+            ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, active_app.id),
+            ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, bound_app.id),
+        ),
+    )
+
+    if bound_agent is None:
+        bound_app.status = AppStatus.DISABLED
+    else:
+        bound_agent.status = AgentStatus.DISABLED
+    sqlite_session.commit()
+
+    # Retaining the existing quota-disabled binding while renaming and adding an active App succeeds.
+    updated = service.update(
+        context,
+        token_id=created.token_id,
+        name="Shared Token v2",
+        resources=(
+            ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, active_app.id),
+            ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, bound_app.id),
+            ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, added_active_app.id),
+        ),
+    )
+    assert {row.name for row in updated} == {"Shared Token v2"}
+    assert {row.resource_id for row in updated} == {active_app.id, bound_app.id, added_active_app.id}
+
+    # Retained disabled resource remains blocked on OpenAPI until restored.
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        service.authorize_openapi(token_id=created.token_id, workspace_id=tenant.id, app_id=bound_app.id)
+
+    # Adding a different, newly disabled resource is still rejected and rolled back.
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        service.update(
+            context,
+            token_id=created.token_id,
+            name="Should fail",
+            resources=(
+                ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, bound_app.id),
+                ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, new_disabled_app.id),
+            ),
+        )
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(ResourceAccessToken, created.token_id).name == "Shared Token v2"
+
+    # Manually disabling enable_api on an existing binding is still rejected on update.
+    sqlite_session.get_one(App, bound_app.id).enable_api = False
+    sqlite_session.commit()
+    with pytest.raises(ResourceAccessTokenForbiddenError):
+        service.update(
+            context,
+            token_id=created.token_id,
+            name="API disabled",
+            resources=(
+                ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, active_app.id),
+                ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, bound_app.id),
+            ),
+        )

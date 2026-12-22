@@ -73,6 +73,35 @@ class AppAvailabilityStatus(StrEnum):
     MISSING = "missing"
 
 
+def classify_app_row_availability_in_session(
+    session: Session | scoped_session,
+    *,
+    tenant_id: str,
+    app_id: str,
+    status: str | AppStatus,
+    mode: str | AppMode,
+) -> AppAvailabilityStatus:
+    """Classify availability for a freshly read or locked App row in the caller's session.
+
+    Preconditions: ``session`` is an open SQLAlchemy session and ``status`` / ``mode``
+    came from the current transaction's read of ``(tenant_id, app_id)``.
+    Postconditions: returns ``AppAvailabilityStatus.AVAILABLE`` only when the App is ``normal``
+    and any owning Agent is active, ``AppAvailabilityStatus.DISABLED`` when explicitly
+    quota-locked, and ``AppAvailabilityStatus.MISSING`` otherwise without mutating state.
+    """
+    if status == AppStatus.DISABLED:
+        return AppAvailabilityStatus.DISABLED
+    if status != AppStatus.NORMAL:
+        return AppAvailabilityStatus.MISSING
+    if mode != AppMode.AGENT:
+        return AppAvailabilityStatus.AVAILABLE
+    is_agent_disabled = (
+        session.scalar(select(App.id).where(App.tenant_id == tenant_id, App.id == app_id, ~available_agent_binding()))
+        is not None
+    )
+    return AppAvailabilityStatus.DISABLED if is_agent_disabled else AppAvailabilityStatus.AVAILABLE
+
+
 def app_availability_status_in_session(
     session: Session | scoped_session, *, tenant_id: str, app_id: str
 ) -> AppAvailabilityStatus:
@@ -90,17 +119,13 @@ def app_availability_status_in_session(
     if row is None:
         return AppAvailabilityStatus.MISSING
     status, mode = row
-    if status == AppStatus.DISABLED:
-        return AppAvailabilityStatus.DISABLED
-    if status != AppStatus.NORMAL:
-        return AppAvailabilityStatus.MISSING
-    if mode != AppMode.AGENT:
-        return AppAvailabilityStatus.AVAILABLE
-    is_agent_disabled = (
-        session.scalar(select(App.id).where(App.tenant_id == tenant_id, App.id == app_id, ~available_agent_binding()))
-        is not None
+    return classify_app_row_availability_in_session(
+        session,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        status=status,
+        mode=mode,
     )
-    return AppAvailabilityStatus.DISABLED if is_agent_disabled else AppAvailabilityStatus.AVAILABLE
 
 
 def app_availability_status(
@@ -118,38 +143,17 @@ def is_app_available(
     return app_availability_status(tenant_id, app_id, sessions=sessions) == "available"
 
 
-def is_app_available_in_session(
-    session: Session | scoped_session,
-    *,
-    tenant_id: str,
-    app_id: str,
-    status: str | AppStatus,
-    mode: str | AppMode,
-) -> bool:
-    """Check availability for a freshly read or locked App row in the caller's session.
-
-    Preconditions: ``session`` is an open SQLAlchemy session and ``status`` / ``mode``
-    came from the current transaction's read of ``(tenant_id, app_id)``.
-    Postconditions: returns ``True`` only when the App is ``normal`` and any owning
-    Agent is active, without mutating rows or committing the transaction.
-    """
-    if status != AppStatus.NORMAL:
-        return False
-    if mode != AppMode.AGENT:
-        return True
-    return (
-        session.scalar(select(App.id).where(App.id == app_id, App.tenant_id == tenant_id, available_app())) is not None
-    )
-
-
 def app_allows_use(session: Session | scoped_session, app: App) -> bool:
     """For a freshly loaded App, check its current quota owner without mutating either row."""
-    return is_app_available_in_session(
-        session,
-        tenant_id=app.tenant_id,
-        app_id=app.id,
-        status=app.status,
-        mode=app.mode,
+    return (
+        classify_app_row_availability_in_session(
+            session,
+            tenant_id=app.tenant_id,
+            app_id=app.id,
+            status=app.status,
+            mode=app.mode,
+        )
+        == AppAvailabilityStatus.AVAILABLE
     )
 
 

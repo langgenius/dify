@@ -1,5 +1,7 @@
 """Resource access token persistence with repository-owned transactions and value results."""
 
+from collections.abc import Set
+from dataclasses import dataclass
 from typing import override
 from uuid import uuid4
 
@@ -13,7 +15,11 @@ from models.account import Tenant, TenantStatus
 from models.dataset import Dataset
 from models.model import App
 from models.resource_access_token import ResourceAccessToken, ResourceAccessTokenRelation
-from repositories.app.availability import available_app, is_app_available_in_session
+from repositories.app.availability import (
+    AppAvailabilityStatus,
+    available_app,
+    classify_app_row_availability_in_session,
+)
 from repositories.knowledge.dataset_read_repository import lock_dataset_row_for_child_write
 from services.auth.resource_access_token_contracts import (
     BoundResource,
@@ -29,6 +35,14 @@ from services.auth.resource_access_token_contracts import (
 from services.resource_access_token_service import ResourceAccessTokenCleanupStore, ResourceAccessTokenStore
 
 
+@dataclass(frozen=True, slots=True)
+class _LockedResourceState:
+    resource: ResourceAccessTokenResource
+    exists: bool
+    enable_api: bool
+    availability: AppAvailabilityStatus
+
+
 class ResourceAccessTokenRepository(ResourceAccessTokenStore):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -38,7 +52,8 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
         self, tenant_id: str, created_by: str, name: str, resources: tuple[ResourceAccessTokenResource, ...]
     ) -> ResourceAccessTokenCreateResult:
         with self._session_factory.begin() as session:
-            self._lock_resources_for_binding(session, tenant_id, resources)
+            locked_resources = self._lock_resources(session, tenant_id, resources)
+            self._validate_locked_resources(locked_resources)
             token = ResourceAccessToken(
                 tenant_id=tenant_id,
                 name=name,
@@ -132,18 +147,18 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
         self, tenant_id: str, token_id: str, name: str, resources: tuple[ResourceAccessTokenResource, ...] | None
     ) -> tuple[ResourceAccessTokenRow, ...]:
         with self._session_factory.begin() as session:
-            if resources is not None:
-                # Resource deletion takes the parent row before any token row.
-                # Keep the same order here so validation and relation writes are
-                # protected by the parent lifecycle lock.
-                self._lock_resources_for_binding(session, tenant_id, resources)
+            # Resource deletion takes the parent row before any token row.
+            # Keep the same lock order here so validation and relation writes are
+            # protected by the parent lifecycle lock without deadlocking.
+            locked_resources = self._lock_resources(session, tenant_id, resources) if resources is not None else ()
             token = self._get_token(session, tenant_id, token_id)
-            token.name = name
             if resources is not None:
                 existing = session.scalars(
                     select(ResourceAccessTokenRelation).where(ResourceAccessTokenRelation.token_id == token.id)
                 ).all()
                 by_key = {self._relation_key(relation): relation for relation in existing}
+                self._validate_locked_resources(locked_resources, existing_keys=frozenset(by_key))
+                token.name = name
                 desired_keys = {(resource.type, resource.id) for resource in resources}
                 for key, relation in by_key.items():
                     if key not in desired_keys:
@@ -151,6 +166,8 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 for resource in resources:
                     if (resource.type, resource.id) not in by_key:
                         session.add(self._relation(token.id, resource))
+            else:
+                token.name = name
             session.flush()
             return self._rows(session, tenant_id, (token.id,), include_token=False)
 
@@ -220,22 +237,45 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
         return relation.resource_type, resource_id
 
     @classmethod
-    def _lock_resources_for_binding(
+    def _lock_resources(
         cls, session: Session, tenant_id: str, resources: tuple[ResourceAccessTokenResource, ...]
-    ) -> None:
+    ) -> tuple[_LockedResourceState, ...]:
         """Lock resource parents in one stable order before locking a token."""
 
-        for resource in sorted(resources, key=lambda item: (item.type.value, item.id)):
-            resource_enabled = cls._lock_resource_parent(session, tenant_id, resource)
-            if resource.type == ResourceAccessTokenResourceType.APP:
-                if resource_enabled is None:
+        return tuple(
+            cls._lock_resource_parent(session, tenant_id, resource)
+            for resource in sorted(resources, key=lambda item: (item.type.value, item.id))
+        )
+
+    @staticmethod
+    def _validate_locked_resources(
+        locked_resources: tuple[_LockedResourceState, ...],
+        *,
+        existing_keys: Set[tuple[ResourceAccessTokenResourceType, str]] = frozenset(),
+    ) -> None:
+        """Reject missing, API-disabled, or newly added quota-disabled bindings while preserving existing ones.
+
+        Preconditions: ``locked_resources`` were locked in the caller's active transaction and
+        ``existing_keys`` reflects the token's already-persisted bindings (empty on creation).
+        Postconditions: returns ``None`` when every binding is permitted; raises
+        ``ResourceAccessTokenNotFoundError`` or ``ResourceAccessTokenForbiddenError`` otherwise.
+        """
+        for state in locked_resources:
+            if state.resource.type == ResourceAccessTokenResourceType.APP:
+                if not state.exists:
                     raise ResourceAccessTokenNotFoundError("App not found.")
-                if not resource_enabled:
+                if not state.enable_api:
+                    raise ResourceAccessTokenForbiddenError("App API access is not enabled.")
+                is_retained_quota_disabled = (
+                    state.availability == AppAvailabilityStatus.DISABLED
+                    and (state.resource.type, state.resource.id) in existing_keys
+                )
+                if state.availability != AppAvailabilityStatus.AVAILABLE and not is_retained_quota_disabled:
                     raise ResourceAccessTokenForbiddenError("App API access is not enabled.")
             else:
-                if resource_enabled is None:
+                if not state.exists:
                     raise ResourceAccessTokenNotFoundError("Knowledge base not found.")
-                if not resource_enabled:
+                if not state.enable_api:
                     raise ResourceAccessTokenForbiddenError("Knowledge base API access is not enabled.")
 
     @staticmethod
@@ -256,23 +296,48 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
     @classmethod
     def _lock_resource_parent(
         cls, session: Session, tenant_id: str, resource: ResourceAccessTokenResource
-    ) -> bool | None:
+    ) -> _LockedResourceState:
         if resource.type == ResourceAccessTokenResourceType.APP:
             locked = cls._lock_app_row(session, tenant_id, resource.id)
             if locked is None:
-                return None
+                return _LockedResourceState(
+                    resource=resource,
+                    exists=False,
+                    enable_api=False,
+                    availability=AppAvailabilityStatus.MISSING,
+                )
             app_status, app_mode, enable_api = locked
-            if not enable_api:
-                return False
-            return is_app_available_in_session(
-                session,
-                tenant_id=tenant_id,
-                app_id=resource.id,
-                status=app_status,
-                mode=app_mode,
+            availability = (
+                classify_app_row_availability_in_session(
+                    session,
+                    tenant_id=tenant_id,
+                    app_id=resource.id,
+                    status=app_status,
+                    mode=app_mode,
+                )
+                if enable_api
+                else AppAvailabilityStatus.MISSING
+            )
+            return _LockedResourceState(
+                resource=resource,
+                exists=True,
+                enable_api=enable_api,
+                availability=availability,
             )
         dataset = lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=resource.id)
-        return bool(dataset.enable_api) if dataset is not None else None
+        if dataset is None:
+            return _LockedResourceState(
+                resource=resource,
+                exists=False,
+                enable_api=False,
+                availability=AppAvailabilityStatus.MISSING,
+            )
+        return _LockedResourceState(
+            resource=resource,
+            exists=True,
+            enable_api=bool(dataset.enable_api),
+            availability=AppAvailabilityStatus.AVAILABLE,
+        )
 
     @staticmethod
     def _generate_token(session: Session) -> str:
