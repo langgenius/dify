@@ -33,7 +33,7 @@ from libs.datetime_utils import utc_now
 from libs.external_api import ExternalApi
 from libs.token import generate_csrf_token
 from models import Account, Tenant, TenantAccountJoin, WorkflowAppLog, WorkflowRun
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.enums import AppStatus, CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode, DifySetup
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
@@ -334,6 +334,32 @@ def test_result_list_admits_current_identity_and_only_live_app_targets(export_cl
         )
         assert response.status_code == 403
     assert len(harness.results.reads) == 2
+
+
+def test_result_list_skips_quota_disabled_workflow_app(
+    export_client: _ExportClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    harness = export_client
+    scope = _result_scope(harness)
+    disabled_app = make_app(
+        app_id=str(uuid4()),
+        tenant_id=harness.tenant_id,
+        mode=AppMode.WORKFLOW,
+        name="Disabled Workflow",
+        status=AppStatus.DISABLED,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(disabled_app)
+
+    active_result = _result(harness)
+    disabled_result = replace(active_result, app_id=disabled_app.id, task_id=str(uuid4()))
+    harness.results.page = LogExportResultPage((disabled_result, active_result), True, None)
+
+    response = harness.client.get(_RESULTS_PATH, query_string=scope, headers=harness.headers)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json is not None
+    assert [item["app_id"] for item in response.json["results"]] == [harness.app_id]
 
 
 def test_result_access_reconciles_role_plan_and_rbac(
