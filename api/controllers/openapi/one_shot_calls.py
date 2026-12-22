@@ -71,9 +71,10 @@ _PASSED_HEADERS: Final = ("Content-Type", "Content-Length", "Retry-After", "WWW-
 
 
 def one_shot_call_url(call_id: str) -> str:
-    """Precondition: inside a request to this blueprint. Postcondition: the call's address on the host the caller
-    reached."""
-    return url_for(f".{ONE_SHOT_CALL_ENDPOINT}", call_id=call_id, _external=True)
+    """Precondition: inside a request to this blueprint. Postcondition: the call's public address, on the host MCP
+    clients sign in to: behind a proxy that ends HTTPS, the request itself looks like plain HTTP."""
+    urls = application_services().authorization_server.urls.for_request(request.host_url)
+    return urls.resource_url(url_for(f".{ONE_SHOT_CALL_ENDPOINT}", call_id=call_id))
 
 
 @openapi_ns.route("/one-shot-calls/<string:call_id>", endpoint=ONE_SHOT_CALL_ENDPOINT)
