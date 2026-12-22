@@ -91,7 +91,7 @@ export const StarredAppCard = memo(
           <AppIcon size="large" icon={app} />
           <AppTypeIcon
             type={app.mode}
-            wrapperClassName="absolute -right-0.5 -bottom-0.5 h-4 w-4 shadow-sm"
+            wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 h-4 w-4 shadow-sm"
             className="size-3"
           />
         </div>
