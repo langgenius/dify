@@ -6,7 +6,7 @@ from uuid import UUID
 from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel, ValidationError
-from werkzeug.exceptions import BadRequest, NotFound
+from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
 from configs import dify_config
 from controllers.common.human_input_v2_errors import (
@@ -188,7 +188,7 @@ class BatchHumanInputFormStatus(Resource):
         """Read only persisted statuses for exact Enterprise form owners; omitted IDs are unknown."""
         _require_enterprise()
         try:
-            payload = BatchFormStatusPayload.model_validate(request.get_json())
+            payload = BatchFormStatusPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as error:
             raise BadRequest(str(error)) from error
         references = [
@@ -213,7 +213,7 @@ class PrepareHumanInputForm(Resource):
             return AppDeployHumanInputService().prepare(
                 app_id,
                 workflow_run_id,
-                PreparePayload.model_validate(request.get_json()),
+                PreparePayload.model_validate(inner_api_ns.payload or {}),
                 ensure_file_owner=application_services().file_grants.ensure_owner,
             )
         except LookupError as error:
@@ -246,17 +246,19 @@ class ListHumanInputForms(Resource):
             projection = project_prepared(prepared, deliveries=deliveries)
             node_id = form.owner_ref["node_id"] if form.owner_ref else ""
             content = _restore_v2_content(prepared, workflow_run_id=workflow_run_id, node_id=node_id)
-            assert content.form_definition is not None
-            defaults = content.form_definition.resolved_default_values
-            visible = content.form_definition.display_in_ui
+            definition = content.form_definition
+            if definition is None:
+                raise InternalServerError(f"Human input form {form.id} restored without a definition")
+            defaults = definition.resolved_default_values
+            visible = definition.display_in_ui
             if form.form_version == "1":
                 defaults = build_service_api_form_presentation(form.resolved_form).resolved_default_values
                 if form.status == HumanInputFormStatus.SUBMITTED:
                     # Only initiator deliveries are loaded for submitted forms.
-                    visible = content.form_definition.display_in_ui or bool(deliveries)
+                    visible = definition.display_in_ui or bool(deliveries)
             content = content.model_copy(
                 update={
-                    "form_definition": content.form_definition.model_copy(
+                    "form_definition": definition.model_copy(
                         update={
                             "form_version": form.form_version,
                             "resolved_default_values": defaults,
@@ -381,7 +383,7 @@ class CreateHumanInputUploadToken(Resource):
         """Authorize the Enterprise caller for either projected version and issue an upload-only v2 grant."""
         _require_enterprise()
         try:
-            query = FormQuery.model_validate(request.get_json())
+            query = FormQuery.model_validate(inner_api_ns.payload or {})
         except ValidationError as error:
             raise BadRequest(str(error)) from error
         version = "2"
@@ -417,7 +419,7 @@ class SubmitHumanInputForm(Resource):
         """Commit a validated submission before requesting Enterprise resume."""
         _require_enterprise()
         try:
-            payload = SubmitPayload.model_validate(request.get_json())
+            payload = SubmitPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as error:
             raise BadRequest(str(error)) from error
         version = "2"
