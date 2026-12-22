@@ -338,7 +338,8 @@ def test_live_agent_message_end_attaches_a_downloadable_card_after_the_call_even
             session.get_one(Message, reply.message_id),
             stream=True,
         )
-        assert not pipeline._message_end_to_stream_response().files
+        # Delivery remains authoritative even if the optional Thinking observer misses its event.
+        assert len(pipeline._message_end_to_stream_response().files) == 1
         (event,) = pipeline._process_stream_response(None)
         assert isinstance(event, AgentCallStreamResponse)
         end = pipeline._message_end_to_stream_response()
@@ -399,6 +400,7 @@ def test_reply_files_require_the_exact_turn_and_sender(reply: _Reply) -> None:
         "parent_run",
         "file_owner",
         "file_run",
+        "wrong_file_run",
     ],
 )
 # spec: agent-v2-conversation-runtime/download-delivered-files-from-a-parent-reply
@@ -431,6 +433,8 @@ def test_reply_download_rechecks_the_delivery_and_access_after_ticket_issue(repl
             session.get_one(ToolFile, reply.file_id).user_id = _id()
         elif loss == "file_run":
             session.get_one(ToolFile, reply.file_id).agent_run_id = None
+        elif loss == "wrong_file_run":
+            session.get_one(ToolFile, reply.file_id).agent_run_id = _id()
     assert reply.cards() == {}
     with pytest.raises(CallFileError, match="file_deleted" if loss == "file" else "permission_denied"):
         reply.files.download(ticket)

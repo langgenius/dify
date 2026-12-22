@@ -205,6 +205,18 @@ class AgentCallFileRepository:
                 ToolFile.tenant_id == tenant_id,
                 ToolFile.user_id == actor_id,
                 ToolFile.agent_run_id.is_not(None),
+                # Native IDs may be compact or hyphenated. The External producer
+                # is the durable Call itself, never a remote Task identifier.
+                (
+                    (
+                        AgentCall.target_kind.in_((TargetKind.DIFY, TargetKind.TEMPORARY))
+                        & (
+                            func.replace(cast(ToolFile.agent_run_id, String), "-", "")
+                            == func.replace(AgentCall.execution_ref, "-", "")
+                        )
+                    )
+                    | ((AgentCall.target_kind == TargetKind.EXTERNAL) & (ToolFile.agent_run_id == AgentCall.id))
+                ),
             )
             .order_by(AgentCallFile.created_at, AgentCallFile.id)
         )

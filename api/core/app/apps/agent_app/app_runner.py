@@ -52,7 +52,7 @@ from core.app.apps.agent_app.session_store import (
 )
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import DifyRunContext
+from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.entities.queue_entities import (
     QueueAgentCallEvent,
     QueueAgentMessageEvent,
@@ -554,10 +554,16 @@ class _AgentProcessRecorder:
         if not self._use_call_ledger:
             return False
         if name in CALL_TOOL_NAMES:
+            self.begin_file_reply()
             if call_id is not None:
                 self._call_tool_ids.add(call_id)
             return True
         return call_id is not None and call_id in self._call_tool_ids
+
+    def begin_file_reply(self) -> None:
+        """Guard UI replies from the first delegation event even if the log observer is unavailable."""
+        if self.file_reply is None and self._dify_context.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
+            self.file_reply = FileReplyText()
 
     def _record_tool_call_delta(self, index: int, delta: dict[str, JsonValue]) -> None:
         """Persist partial tool input, retaining one row for each native identity."""
@@ -1245,8 +1251,8 @@ class AgentAppRunner:
                         for item in internal_events
                     )
                     for change in thinking.changes(force=force):
-                        if change.files and process_recorder.file_reply is None:
-                            process_recorder.file_reply = FileReplyText()
+                        if change.files:
+                            process_recorder.begin_file_reply()
                         queue_manager.publish(QueueAgentCallEvent(data=change), PublishFrom.APPLICATION_MANAGER)
                 if terminal is not None:
                     break

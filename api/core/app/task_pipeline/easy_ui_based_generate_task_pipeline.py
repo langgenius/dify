@@ -109,7 +109,6 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         self._conversation_mode = conversation.mode
 
         self._message_id = message.id
-        self._has_delegation = False
         self._message_created_at = int(message.created_at.timestamp())
 
         self._task_state = EasyUITaskState(
@@ -404,7 +403,6 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     if annotation_content:
                         self._task_state.llm_result.message.content = annotation_content
                 case QueueAgentCallEvent():
-                    self._has_delegation = True
                     yield AgentCallStreamResponse(task_id=self._application_generate_entity.task_id, data=event.data)
                 case QueueAgentThoughtEvent():
                     agent_thought_response = self._agent_thought_to_stream_response(event)
@@ -607,8 +605,6 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
 
     def _agent_reply_files(self, entity: AgentAppGenerateEntity) -> list[Mapping[str, Any]]:
         """Resolve reply cards for a streamed Agent turn after the message has committed."""
-        if not self._has_delegation or entity.invoke_from not in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
-            return []
         from extensions.ext_application_services import application_services
 
         actor = (
