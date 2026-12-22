@@ -72,7 +72,7 @@ Route reports are then merged by source page. A group can differ across environm
 This is not a client-only bundle analysis. Custom environment names or other
 framework-specific cross-environment reference mechanisms are not inferred.
 
-When build output writing is enabled, `<build.outDir>/i18n-routes.json` contains
+When build output writing is enabled, `dist/i18n-routes.json` contains
 `{ version: 3, routes, modules, paths, evidence, metrics }`, including when no routes were detected.
 Every route retains `route`, `page` and `namespaces`, with `groups` mapping each
 category to `{ namespace, sources, dependencyPaths }` entries. Each dependency
