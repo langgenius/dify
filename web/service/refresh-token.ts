@@ -5,26 +5,28 @@ import { isClient } from '@/utils/client'
 import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
 
 const LOCAL_STORAGE_KEY = 'is_other_tab_refreshing'
-const TAB_ID_KEY = 'token_refresh_tab_id'
+const PREVIOUS_DOCUMENT_KEY = 'token_refresh_previous_document'
+
+/** Names this document in the refresh lock. */
+const documentId = uuid()
 
 let isRefreshing = false
 
-/** Names this tab in the refresh lock. Session storage outlives the document but not the tab. */
-function getTabId() {
-  const existing = sessionStorage.getItem(TAB_ID_KEY)
-  if (existing) return existing
-  const tabId = uuid()
-  sessionStorage.setItem(TAB_ID_KEY, tabId)
-  return tabId
+/**
+ * A page can be replaced after it takes the lock and before it releases it. It then leaves its name
+ * to the next document of the tab. A duplicated tab copies session storage, but a page that is still
+ * open has not left its name there, so its lock stays.
+ */
+if (isClient) {
+  globalThis.addEventListener('pagehide', () =>
+    sessionStorage.setItem(PREVIOUS_DOCUMENT_KEY, documentId),
+  )
 }
 
-/**
- * A page can be replaced after it takes the lock and before it releases it. This document holds no
- * lock while it is not refreshing, so one with this tab's name was left by the previous document.
- */
 function releaseLockLeftByPreviousDocument() {
   // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh lock synchronously outside React hooks.
-  if (!isRefreshing && globalThis.localStorage.getItem(LOCAL_STORAGE_KEY) === getTabId())
+  const lock = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
+  if (!isRefreshing && lock && lock === sessionStorage.getItem(PREVIOUS_DOCUMENT_KEY))
     releaseRefreshLock()
 }
 
@@ -63,7 +65,7 @@ async function getNewAccessToken(timeout: number): Promise<void> {
     } else {
       isRefreshing = true
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex sets the cross-tab refresh lock synchronously outside React hooks.
-      globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, getTabId())
+      globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, documentId)
       // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex records the cross-tab refresh timestamp synchronously outside React hooks.
       globalThis.localStorage.setItem('last_refresh_time', new Date().getTime().toString())
       globalThis.addEventListener('beforeunload', releaseRefreshLock)
