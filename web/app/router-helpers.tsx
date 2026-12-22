@@ -57,16 +57,16 @@ export function ExploreAppsRedirect() {
 }
 
 export function AppRouteErrorBoundary() {
-  const { error, isReloading, retry } = useRouteErrorRecovery(useRouteError())
-  if (isReloading) return <RootHydrateFallback />
+  const { error, isRecovering, retry } = useRouteErrorRecovery(useRouteError())
+  if (isRecovering) return <RootHydrateFallback />
   return <AppError error={error} retry={retry} />
 }
 
 export function RootErrorBoundary() {
-  const { error, isReloading, retry } = useRouteErrorRecovery(useRouteError(), {
+  const { error, isRecovering, retry } = useRouteErrorRecovery(useRouteError(), {
     resetGlobalQueries: true,
   })
-  if (isReloading) return <RootHydrateFallback />
+  if (isRecovering) return <RootHydrateFallback />
 
   return (
     <TanStackQueryProvider>

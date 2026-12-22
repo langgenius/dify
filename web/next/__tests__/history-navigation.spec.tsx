@@ -38,17 +38,17 @@ describe('location hooks during history navigation', () => {
 
     await act(() => router.navigate('/second'))
     act(() => window.history.pushState(window.history.state, '', '/second?tab=logs'))
-    expect(screen.getByRole('main')).toHaveTextContent('second /second?tab=logs')
+    expect(screen.getByRole('main').textContent).toBe('second /second?tab=logs')
 
     act(() => window.history.back())
     await waitFor(() => expect(window.location.search).toBe(''))
-    expect(screen.getByRole('main')).toHaveTextContent('second /second')
+    expect(screen.getByRole('main').textContent).toBe('second /second')
 
     delayFirst = true
     act(() => window.history.back())
     await waitFor(() => expect(window.location.pathname).toBe('/first'))
     await waitFor(() => expect(router.state.navigation.state).toBe('loading'))
-    expect(screen.getByRole('main')).toHaveTextContent('second /second')
+    expect(screen.getByRole('main').textContent).toBe('second /second')
 
     await act(async () => releaseFirst())
     await screen.findByText('first /first')

@@ -1,7 +1,7 @@
-const RELOADED_BUILD_KEY = 'dify-chunk-reload-build'
+const LEFT_BUILDS_KEY = 'dify-left-builds'
+const ENTRY_SELECTOR = 'script[type="module"][src]'
 
 const chunkLoadErrors = new WeakSet<object>()
-let reloading = false
 
 /** Remembers which errors come from a missing chunk, so error boundaries can recognize them. */
 export function trackChunkLoadErrors() {
@@ -14,27 +14,36 @@ export function isChunkLoadError(error: unknown) {
   return typeof error === 'object' && error !== null && chunkLoadErrors.has(error)
 }
 
-function getBuildId() {
-  return document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src ?? ''
+/** The hashed entry script names the build a document belongs to. */
+const getBuild = (page: Document) => page.querySelector(ENTRY_SELECTOR)?.getAttribute('src')
+
+async function fetchServedBuild() {
+  // oxlint-disable-next-line no-restricted-globals -- Reads this page's own document, which is not an API.
+  const response = await fetch(window.location.href, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(5000),
+  })
+  return getBuild(new DOMParser().parseFromString(await response.text(), 'text/html'))
 }
 
 /**
  * A deployment removes the chunks of the previous build, so an open tab needs the new document.
- * Each build reloads at most once on its own: a chunk still missing after that is a real failure.
+ * Reloads only when the server answers with another build: during an outage the current page is
+ * worth more than an error document. Leaves each build once, so replicas on different builds
+ * cannot bounce a tab between them. Resolves to whether the page is reloading.
  */
-export function shouldReloadForChunkError(error: unknown) {
-  if (!isChunkLoadError(error)) return false
-  if (reloading) return true
+export async function reloadIntoNewBuild(): Promise<boolean> {
   try {
-    return navigator.onLine && sessionStorage.getItem(RELOADED_BUILD_KEY) !== getBuildId()
+    const currentBuild = getBuild(document)
+    const servedBuild = await fetchServedBuild()
+    if (!currentBuild || !servedBuild || servedBuild === currentBuild) return false
+
+    const leftBuilds = (sessionStorage.getItem(LEFT_BUILDS_KEY) ?? '').split(' ')
+    if (leftBuilds.includes(currentBuild)) return false
+    sessionStorage.setItem(LEFT_BUILDS_KEY, [...leftBuilds, currentBuild].join(' ').trim())
   } catch {
     return false
   }
-}
-
-export function reloadForChunkError() {
-  if (reloading) return
-  reloading = true
-  sessionStorage.setItem(RELOADED_BUILD_KEY, getBuildId())
   window.location.reload()
+  return true
 }

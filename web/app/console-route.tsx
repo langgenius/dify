@@ -9,8 +9,8 @@ import { useRouteErrorRecovery } from './route-error'
 
 /** Belongs on a route below `ConsoleLayout`, which stays on screen when a page fails. */
 export function ConsoleErrorBoundary() {
-  const { error, isReloading, retry } = useRouteErrorRecovery(useRouteError())
-  if (isReloading) return <LoadingPlaceholder className="h-full min-h-40 flex-1" />
+  const { error, isRecovering, retry } = useRouteErrorRecovery(useRouteError())
+  if (isRecovering) return <LoadingPlaceholder className="h-full min-h-40 flex-1" />
   return <ConsoleError error={error} retry={retry} />
 }
 
