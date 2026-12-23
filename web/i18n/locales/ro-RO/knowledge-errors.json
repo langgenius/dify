@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Procesarea documentului a eșuat înainte de crearea unei revizii utilizabile. Reîncearcă sarcina; dacă eșuează din nou, contactează un administrator.",
   "taskFailure.documentSourceMissing": "Fișierul original nu mai este disponibil. Încărcați din nou documentul.",
   "taskFailure.embeddingDimension": "Dimensiunea vectorului modelului de embedding nu mai corespunde indexului acestei baze de cunoștințe Agent. Restaurați modelul de embedding anterior sau reconstruiți indexul pentru noul model.",
+  "taskFailure.embeddingModelChanged": "Modelul de embedding s-a schimbat în timpul procesării documentului. Reîncearcă pentru a regenera vectorii cu modelul actual.",
   "taskFailure.failedAtStage": "A eșuat în etapa: {{stage}}",
   "taskFailure.internal": "O eroare internă a bazei de cunoștințe Agent a oprit această activitate. Încearcă din nou; dacă eșuează în continuare, contactează un administrator.",
   "taskFailure.invalid": "Datele sarcinii nu au putut fi procesate. Verifică fișierul sau setările și încearcă din nou.",

@@ -16,6 +16,14 @@ transport for the Python Console API.
 - Routes/layouts own prefetching and hydration. Use the existing
   [QueryClient factory].
 
+## Requests without contracts
+
+The browser sends requests from the generated table of methods and paths in
+`@dify/contracts/api/console/routes.gen`, so pages do not download contract schemas. Documented
+errors load only after a request fails with a documented code. Types still come from
+`@dify/contracts/console`. After changing a contract by hand, such as `sso.ts`, run
+`pnpm -C packages/contracts gen-console-routes`.
+
 ## Policy ownership
 
 Shared operation defaults belong in the domain file under `policies/`. Call sites own inputs,
@@ -86,7 +94,9 @@ stale and refetches the observed ones, restarting a read already running; unobse
 mutation of the same domain is pending it waits, so the last one refreshes for all; writes
 that opt out of refreshing (autosaves) count, reads sent as POST (`meta.readOnly`) do not. A read
 that remounts its owner on new data and is kept current by it (a streaming chat's history)
-sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy.
+sets `meta: { invalidateAfterWrites: false }` in its `queryOptions` policy. A query call site that
+passes its own `meta` replaces the policy's, so it sets the flag itself (an Agent's build draft).
+Restarting an observed first load does not reject a caller that awaits it.
 
 A policy that writes into the cache (`setQueryData`, `setQueriesData`) first awaits
 `cancelQueries` for those keys, so a read that started before the write cannot land over it.

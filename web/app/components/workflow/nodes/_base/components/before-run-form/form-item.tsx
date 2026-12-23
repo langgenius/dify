@@ -21,8 +21,8 @@ import { useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
-import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { VarBlockIcon } from '@/app/components/workflow/var-block-icon'
 import { Resolution, TransferMethod } from '@/types/app'
 import { BlockEnum, InputVarType, SupportUploadFileTypes } from '../../../../types'
 import { CodeLanguage } from '../../../code/types'
@@ -248,7 +248,7 @@ const FormItem = ({
 
         {isBooleanType && (
           <BoolInput
-            name={payload.label as string}
+            name={typeof payload.label === 'object' ? nodeKey : payload.label}
             value={!!value}
             required={payload.required}
             onChange={onChange}

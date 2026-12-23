@@ -16,6 +16,7 @@ import {
 } from '@/app/components/step-by-step-tour/menu'
 
 type CreateAppMenuProps = {
+  disabled?: boolean
   onCreateBlank?: () => void
   onCreateTemplate?: () => void
   onImportDSL?: () => void
@@ -25,6 +26,7 @@ type CreateAppMenuProps = {
 }
 
 export function CreateAppMenu({
+  disabled,
   onCreateBlank,
   onCreateTemplate,
   onImportDSL,
@@ -40,11 +42,12 @@ export function CreateAppMenu({
   return (
     <Menu modal={false} open={menu.open} onOpenChange={menu.onOpenChange}>
       <MenuTrigger
+        disabled={disabled}
         render={
           <Button
             data-step-by-step-tour-target={stepByStepTourTarget}
             variant="primary"
-            size="medium"
+            size="md"
             className="px-2 whitespace-nowrap shadow-xs shadow-shadow-shadow-3"
           >
             <span aria-hidden className="i-ri-add-line size-4 shrink-0" />

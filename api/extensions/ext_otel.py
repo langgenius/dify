@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def init_app(app: DifyApp):
+    """Register platform telemetry, retaining SDK header defaults only when no HTTP API key is set."""
     from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter as GRPCMetricExporter
     from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter as GRPCSpanExporter
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter as HTTPMetricExporter
@@ -52,6 +53,7 @@ def init_app(app: DifyApp):
     from extensions.otel.parser.base import should_include_content
     from extensions.otel.redaction import ContentRedactingSpanExporter
     from extensions.otel.runtime import setup_context_propagation, shutdown_tracer
+    from libs.otlp import OTLPHeaderSession
     from services.moderation_tracing import configure_moderation_tracing
 
     include_content = should_include_content()
@@ -110,7 +112,7 @@ def init_app(app: DifyApp):
                 trace_endpoint = dify_config.OTLP_BASE_ENDPOINT + "/v1/traces"
             exporter = HTTPSpanExporter(
                 endpoint=trace_endpoint,
-                headers=headers,
+                session=OTLPHeaderSession(headers) if headers else None,
             )
 
             metric_endpoint = dify_config.OTLP_METRIC_ENDPOINT
@@ -118,7 +120,7 @@ def init_app(app: DifyApp):
                 metric_endpoint = dify_config.OTLP_BASE_ENDPOINT + "/v1/metrics"
             metric_exporter = HTTPMetricExporter(
                 endpoint=metric_endpoint,
-                headers=headers,
+                session=OTLPHeaderSession(headers) if headers else None,
             )
     else:
         exporter = ConsoleSpanExporter()

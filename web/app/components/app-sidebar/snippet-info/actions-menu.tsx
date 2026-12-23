@@ -100,7 +100,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
             setIsEditDialogOpen(false)
           },
           onError: (error) => {
-            toast.error(error instanceof Error ? error.message : t(($) => $.editFailed))
+            toast.error(getErrorMessage(error) ?? t(($) => $.editFailed))
           },
         },
       )
@@ -120,7 +120,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
           replace('/snippets')
         },
         onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t(($) => $.deleteFailed))
+          toast.error(getErrorMessage(error) ?? t(($) => $.deleteFailed))
         },
       },
     )

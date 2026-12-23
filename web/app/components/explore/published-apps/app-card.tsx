@@ -5,10 +5,13 @@ import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import AppCardSummary from '@/app/components/app/app-card-summary'
+import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
+import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
   app: InstalledAppResponse
@@ -39,7 +42,27 @@ export default function PublishedAppCard({ app, dialog }: Props) {
         // oxlint-disable-next-line shadcn/no-restyle -- The stretched card overlay owns the inset focus outline around the full card.
         className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-state-accent-solid focus-visible:after:outline-solid"
       >
-        <AppCardSummary app={app.app} />
+        <div className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
+          <div className="relative shrink-0">
+            <AppIcon size="large" icon={app.app} />
+            <AppTypeIcon
+              type={app.app.mode}
+              wrapperClassName="absolute -bottom-0.5 -end-0.5 size-4 shadow-sm"
+              className="size-3"
+            />
+          </div>
+          <div className="flex w-0 grow flex-col gap-1 py-px">
+            <div className="truncate text-sm/5 font-semibold text-text-secondary">
+              {app.app.name}
+            </div>
+            <div className="truncate system-2xs-medium-uppercase text-text-tertiary">
+              <AppTypeLabel type={app.app.mode} />
+            </div>
+          </div>
+        </div>
+        <div className="shrink-0 px-4 py-1 system-xs-regular text-text-tertiary">
+          <div className="line-clamp-2 min-h-8">{app.app.description}</div>
+        </div>
       </DialogTrigger>
       <div className="mt-auto flex min-h-9.5 items-center justify-end gap-1 px-4 pt-2">
         <IconButton
@@ -69,9 +92,30 @@ export default function PublishedAppCard({ app, dialog }: Props) {
       </div>
       {pin.error && (
         <p role="alert" className="px-4 system-xs-regular text-text-destructive">
-          {pin.error.message}
+          {getErrorMessage(pin.error)}
         </p>
       )}
     </li>
+  )
+}
+
+export function PublishedAppCardSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg pb-3 shadow-xs">
+      <div className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
+        <Skeleton className="size-10 rounded-[10px]" />
+        <div className="flex w-0 grow flex-col gap-1 py-px">
+          <SkeletonText className="w-2/3 text-sm/5" />
+          <SkeletonText className="w-1/3 system-2xs-medium" />
+        </div>
+      </div>
+      <div className="shrink-0 px-4 py-1">
+        <SkeletonText className="w-full system-xs-regular" />
+        <SkeletonText className="w-4/5 system-xs-regular" />
+      </div>
+      <div className="flex min-h-9.5 items-center justify-end px-5.5 pt-2">
+        <Skeleton className="size-4" />
+      </div>
+    </div>
   )
 }

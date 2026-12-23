@@ -9,11 +9,11 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
+import dynamic from '@/next/dynamic'
 import {
   appEnvironmentDeploymentsAtom,
   appEnvironmentDeploymentsIsErrorAtom,
@@ -179,7 +179,7 @@ export const EnvironmentTable = memo(
               <AlertTitle>{t(($) => $['studio.latestVersionLoadFailed'])}</AlertTitle>
               <AlertActions>
                 <Button
-                  size="small"
+                  size="sm"
                   loading={latestVersionIsRetrying}
                   onClick={() => void refetchLatestVersion()}
                 >

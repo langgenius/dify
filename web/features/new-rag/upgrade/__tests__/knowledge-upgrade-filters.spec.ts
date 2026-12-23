@@ -15,6 +15,7 @@ const upgrade = {
 } as KnowledgeUpgrade
 
 describe('matchesKnowledgeUpgradeFilters', () => {
+  // spec: knowledge-upgrade/filter-excludes-the-upgrading-knowledge-base
   it('matches case-insensitive name and description searches', () => {
     expect(
       matchesKnowledgeUpgradeFilters(upgrade, {

@@ -3,7 +3,10 @@
 import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
 import type { useAgentConfigureData } from './data'
 import type { AgentPreviewChatController } from './preview/chat-conversation'
+import type { AgentWorkingDirectorySource } from './preview/working-directory-panel'
 import type { AgentConfigureRightPanelMode } from './state'
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { ScopeProvider } from 'jotai-scope'
@@ -21,9 +24,10 @@ import {
   trackAgentPreviewModeRun,
 } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { AgentBuildDraftBar } from './configuration/build-draft-bar'
-import { AgentConfigureClearSessionConfirmDialog } from './confirm-clear-session-dialog'
+import { ClearSessionConfirmDialogContent } from './confirm-clear-session-dialog'
 import { AgentConfigurePageLoading } from './page-loading'
 import { AgentBuildPanelBackground } from './preview/build-background'
 import { AgentChatFeaturesPanel } from './preview/chat-features-panel'
@@ -32,7 +36,7 @@ import { AgentConfigureRightPanelChat } from './preview/right-panel-chat'
 import { AgentConfigurePreviewBody, AgentConfigurePreviewSurface } from './preview/surface'
 import { AgentPreviewVersionsPanel } from './preview/versions-panel'
 import { invalidateAgentWorkingDirectoryFiles } from './preview/working-directory-cache'
-import { AgentWorkingDirectoryPanel } from './preview/working-directory-panel'
+import { AgentWorkingDirectoryDialogContent } from './preview/working-directory-panel'
 import {
   agentConfigureConversationIdsAtom,
   agentConfigureShowChatFeaturesAtom,
@@ -159,7 +163,7 @@ function AgentRosterEditorSession({
     refreshDebugConversationRequest(
       { params: { agent_id: agentId } },
       {
-        onError: (error) => toast.error(error.message),
+        onError: (error) => toast.error(getErrorMessage(error)),
       },
     )
   }
@@ -255,7 +259,7 @@ function AgentRosterEditorContent({
   const rightPanelChatControllerRef = useRef<AgentPreviewChatController>(null)
   const conversationIds = useAtomValue(agentConfigureConversationIdsAtom)
   const rightPanelChatMode = rightPanelMode
-  const [showWorkingDirectory, setShowWorkingDirectory] = useState(false)
+  const [workingDirectoryDialog] = useState(() => createDialogHandle<AgentWorkingDirectorySource>())
   const workingDirectoryCallerId =
     rightPanelChatMode === 'build' ? buildDraft.id : conversationIds.preview
 
@@ -301,13 +305,13 @@ function AgentRosterEditorContent({
     changeMode,
     confirmSwitchToPreview: confirmSessionSwitchToPreview,
     finishBuildAction,
+    isConfirmingSwitchToPreview,
     isEnteringBuildMode,
     isBuildCallbackCurrent,
     resetBuildSession: resetSessionController,
     resetBuildSessionState,
     runBuildPreparation,
-    setShowSwitchToPreviewConfirm,
-    showSwitchToPreviewConfirm,
+    switchToPreviewConfirmDialog,
     waitForPendingPreviewDraftSave,
   } = sessionController
   const resetBuildSession = useCallback(
@@ -494,7 +498,7 @@ function AgentRosterEditorContent({
           onSelectModel={setConfigureModel}
           onPublish={publishDraft}
           onOpenVersions={() => {
-            setShowWorkingDirectory(false)
+            workingDirectoryDialog.close()
             setShowPreviewVersions(true)
           }}
           onExitVersions={() => selectVersion(null)}
@@ -518,8 +522,14 @@ function AgentRosterEditorContent({
               }
               onModeChange={changeRightPanelMode}
               onOpenWorkingDirectory={() => {
+                if (!capabilities.canBuild || !workingDirectoryCallerId) return
                 setShowPreviewVersions(false)
-                setShowWorkingDirectory(true)
+                workingDirectoryDialog.openWithPayload({
+                  type: 'agent',
+                  agentId,
+                  callerType: rightPanelChatMode === 'build' ? 'build_draft' : 'conversation',
+                  callerId: workingDirectoryCallerId,
+                })
               }}
               onRefresh={restartCurrentChat}
               refreshDisabled={isRestartCurrentChatDisabled}
@@ -585,30 +595,32 @@ function AgentRosterEditorContent({
           )}
         </div>
       </section>
-      {capabilities.canBuild && workingDirectoryCallerId && (
-        <AgentWorkingDirectoryPanel
-          source={{
-            type: 'agent',
-            agentId,
-            callerType: rightPanelChatMode === 'build' ? 'build_draft' : 'conversation',
-            callerId: workingDirectoryCallerId,
-          }}
-          open={showWorkingDirectory}
-          onOpenChange={setShowWorkingDirectory}
-        />
-      )}
+      <Dialog handle={workingDirectoryDialog}>
+        {({ payload }) => <AgentWorkingDirectoryDialogContent source={payload} />}
+      </Dialog>
       <AgentChatFeaturesPanel
         show={capabilities.canEdit && showChatFeatures}
         appFeatures={buildDraft.agentSoulConfig?.app_features}
         disabled={isChatFeaturesReadOnly}
         onClose={() => setShowChatFeatures(false)}
       />
-      <AgentConfigureClearSessionConfirmDialog
-        open={capabilities.canBuild && showSwitchToPreviewConfirm}
-        title={t(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
-        onOpenChange={setShowSwitchToPreviewConfirm}
-        onConfirm={confirmSwitchToPreview}
-      />
+      {capabilities.canBuild && (
+        <AlertDialog
+          handle={switchToPreviewConfirmDialog}
+          onOpenChange={(open, details) => {
+            if (!open && details.reason !== 'imperative-action' && isConfirmingSwitchToPreview)
+              details.cancel()
+          }}
+        >
+          <ClearSessionConfirmDialogContent
+            isConfirming={isConfirmingSwitchToPreview}
+            title={t(($) => $['agentDetail.configure.switchToPreviewConfirm.title'])}
+            onConfirm={() => {
+              void confirmSwitchToPreview()
+            }}
+          />
+        </AlertDialog>
+      )}
     </>
   )
 }

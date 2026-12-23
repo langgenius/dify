@@ -70,7 +70,7 @@ const OnlineDrive = ({
   const [isLoading, setIsLoading] = useState(false)
   const isLoadingRef = useRef(false)
 
-  const { data: dataSourceAuth } = useQuery(
+  const { data: dataSourceAuth, isPending: isLoadingCredentials } = useQuery(
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: `${nodeData.plugin_id}/${nodeData.provider_name}` } },
     }),
@@ -117,6 +117,10 @@ const OnlineDrive = ({
         },
         onDataSourceNodeError: (error: DataSourceNodeErrorResponse) => {
           toast.error(error.error)
+          setIsLoading(false)
+          isLoadingRef.current = false
+        },
+        onError: () => {
           setIsLoading(false)
           isLoadingRef.current = false
         },
@@ -229,6 +233,11 @@ const OnlineDrive = ({
     setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
+  const credentials = dataSourceAuth?.result ?? []
+  // The first credential is selected once they arrive.
+  const isAwaitingCredential =
+    !currentCredentialId && (isLoadingCredentials || credentials.length > 0)
+
   return (
     <div className="flex flex-col gap-y-2">
       <Header
@@ -238,7 +247,7 @@ const OnlineDrive = ({
         pluginName={nodeData.datasource_label}
         currentCredentialId={currentCredentialId}
         onCredentialChange={onCredentialChange}
-        credentials={dataSourceAuth?.result || []}
+        credentials={credentials}
       />
       <FileList
         fileList={filteredOnlineDriveFileList}
@@ -252,7 +261,7 @@ const OnlineDrive = ({
         handleSelectFile={handleSelectFile}
         handleOpenFolder={handleOpenFolder}
         isInPipeline={isInPipeline}
-        isLoading={isLoading}
+        isLoading={isLoading || isAwaitingCredential}
         supportBatchUpload={supportBatchUpload}
       />
     </div>

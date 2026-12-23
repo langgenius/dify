@@ -42,7 +42,7 @@ describe('Marketplace home chrome', () => {
 
   it('keeps localized catalog navigation and the standalone guide keyboard reachable', async () => {
     const screen = await renderChrome(
-      <TooltipProvider delay={0} closeDelay={0}>
+      <TooltipProvider delay={0}>
         <HomeStickyStateProvider>
           <button type="button">Before header</button>
           <HomeHeader
@@ -127,7 +127,7 @@ describe('Marketplace home chrome', () => {
 
   it('keeps console navigation local and reopens the Enterprise guide from the keyboard', async () => {
     const screen = await renderChrome(
-      <TooltipProvider delay={0} closeDelay={0}>
+      <TooltipProvider delay={0}>
         <HomeStickyStateProvider>
           <HomeHeader activeTab={null} isMarketplacePlatform={false} />
           <HomeCatalogNavigation

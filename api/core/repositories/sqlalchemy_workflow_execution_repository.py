@@ -280,9 +280,10 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
                 previous_payloads=(
                     existing_model.graph if existing_model is not None else None,
                     existing_model.inputs if existing_model is not None else None,
-                    existing_model.outputs if existing_model is not None else None,
                 ),
-                current_payloads=(db_model.graph, db_model.inputs, db_model.outputs),
+                current_payloads=(db_model.graph, db_model.inputs),
+                previous_result_payloads=(existing_model.outputs if existing_model is not None else None,),
+                current_result_payloads=(db_model.outputs,),
             )
 
             # SQLAlchemy merge intelligently handles both insert and update operations

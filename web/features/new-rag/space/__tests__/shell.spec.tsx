@@ -103,17 +103,13 @@ describe('KnowledgeSpaceShell', () => {
     await waitFor(() => expect(document.title).toBe('Refund policy.pdf - Dify'))
   })
 
-  it('renders the header, breadcrumb, and route navigation once the space loads', async () => {
+  // spec: knowledge-spaces/sections-of-the-workspace
+  it('renders the header, return link, and route navigation once the space loads', async () => {
     renderShell()
 
     expect(await screen.findByRole('heading', { name: 'Support knowledge' })).toBeInTheDocument()
     expect(service.getSpace).toHaveBeenCalledWith({ params: { control_space_id: 'space-1' } })
-    const breadcrumb = screen.getByRole('navigation', { name: 'dataset.knowledge' })
-    expect(within(breadcrumb).getAllByRole('listitem')).toHaveLength(2)
-    expect(
-      within(breadcrumb).getByRole('link', { name: 'navigation.mainNav.home' }),
-    ).toHaveAttribute('href', '/')
-    expect(within(breadcrumb).getByRole('link', { name: 'dataset.knowledge' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'navigation.menus.datasets' })).toHaveAttribute(
       'href',
       '/datasets?view=agent',
     )
@@ -152,6 +148,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(current).toEqual([within(navigation).getByRole('link', { name: linkName })])
   })
 
+  // spec: knowledge-spaces/member-not-allowed-to-configure-access
   it('does not report API access status when the user cannot inspect its configuration', async () => {
     service.getSpace.mockResolvedValue(space({ permission_keys: [] }))
 
@@ -173,6 +170,7 @@ describe('KnowledgeSpaceShell', () => {
     expect(await screen.findByText(`knowledgeSpace.apiAccess${status}`)).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/member-allowed-to-configure-access
   it('opens the KnowledgeFS API access dialog with the loaded status', async () => {
     const user = userEvent.setup()
     renderShell()
@@ -189,18 +187,24 @@ describe('KnowledgeSpaceShell', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  // spec: knowledge-spaces/collapsing-the-side-navigation
   it('lets users collapse and restore the knowledge detail sidebar', async () => {
     const user = userEvent.setup()
     renderShell()
 
-    expect(await screen.findByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('link', { name: 'navigation.menus.datasets' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' }))
-    expect(screen.queryByRole('navigation', { name: 'dataset.knowledge' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'navigation.menus.datasets' }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'layout.sidebar.expandSidebar' }))
-    expect(screen.getByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'navigation.menus.datasets' })).toBeInTheDocument()
   })
 
+  // spec: knowledge-spaces/opening-a-knowledge-base-right-after-creation
   it('waits for a provisioning space before mounting data-plane children', async () => {
     service.getSpace
       .mockResolvedValueOnce(space({ state: 'provisioning' }))
@@ -230,6 +234,7 @@ describe('KnowledgeSpaceShell', () => {
     },
   )
 
+  // spec: knowledge-spaces/temporary-load-failure
   it('offers a retry after transient loading errors are exhausted', async () => {
     const user = userEvent.setup()
     service.getSpace.mockRejectedValue(new Error('temporary failure'))

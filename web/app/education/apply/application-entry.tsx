@@ -2,7 +2,7 @@
 
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import { useQuery } from '@tanstack/react-query'
-import { redirect } from '@/next/navigation'
+import { Navigate } from 'react-router'
 import { consoleQuery } from '@/service/console'
 import EducationApplyPage from './application-form'
 
@@ -18,7 +18,7 @@ export default function EducationApplyRoute({ token }: { token: string }) {
 
   if (featuresQuery.isPending) return null
 
-  if (!featuresQuery.data?.enabled) return redirect('/')
+  if (!featuresQuery.data?.enabled) return <Navigate to="/" replace />
 
   return <EducationApplyPage token={token} plan={featuresQuery.data.plan} />
 }

@@ -21,6 +21,8 @@ from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWo
 
 logger = logging.getLogger(__name__)
 
+_DICT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+
 
 class TriggerPostLayer(Layer):
     """
@@ -111,7 +113,7 @@ class TriggerPostLayer(Layer):
 
                 trigger_log.status = self._STATUS_MAP[type(event)]
                 trigger_log.workflow_run_id = workflow_run_id
-                trigger_log.outputs = TypeAdapter(dict[str, Any]).dump_json(outputs).decode()
+                trigger_log.outputs = _DICT_ADAPTER.dump_json(outputs).decode()
                 if isinstance(event, GraphRunAbortedEvent):
                     trigger_log.error = event.reason or "Workflow execution aborted"
                 trigger_log.elapsed_time = (trigger_log.elapsed_time or 0) + elapsed_time

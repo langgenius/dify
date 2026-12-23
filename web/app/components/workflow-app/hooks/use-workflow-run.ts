@@ -8,7 +8,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-q
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useReactFlow, useStoreApi } from 'reactflow'
 import { v4 as uuidV4 } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -24,6 +24,7 @@ import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import {
   toEnvironmentVariables,
   toGraphEdges,
@@ -46,7 +47,6 @@ import {
   buildTTSConfig,
   buildWorkflowRunRequestBody,
   clearListeningState,
-  clearWindowDebugControllers,
   isDebuggableTriggerType,
   mapPublishedWorkflowFeatures,
   normalizePublishedWorkflowNodes,
@@ -58,17 +58,6 @@ import {
 type WorkflowRunParams = Record<string, unknown> & {
   token?: string
   appId?: string
-}
-
-type DebugAbortController = {
-  abort: () => void
-}
-
-type WorkflowDebugWindow = Window & {
-  __webhookDebugAbortController?: DebugAbortController
-  __pluginDebugAbortController?: DebugAbortController
-  __scheduleDebugAbortController?: DebugAbortController
-  __allTriggersDebugAbortController?: DebugAbortController
 }
 
 const WORKFLOW_DATA_CHUNK_SIZE = 900
@@ -169,7 +158,16 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
     (runId) => resumeAfterExternalWaitRef.current?.(runId),
   )
 
-  const abortControllerRef = useRef<AbortController | null>(null)
+  const mountedRef = useRef(false)
+  const activeRunRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      activeRunRef.current?.abort()
+    }
+  }, [])
 
   const {
     handleWorkflowStarted,
@@ -234,11 +232,36 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       callback?: WorkflowRunCallbacks,
       options?: HandleRunOptions,
     ) => {
+      if (!mountedRef.current || callback?.ownerSignal?.aborted) return
+
       const runMode = options?.mode ?? TriggerType.UserInput
+      const resolvedParams: WorkflowRunParams = params ?? {}
+      const isInWorkflowDebug = appDetail.mode === 'workflow'
+      const requestBody = buildWorkflowRunRequestBody(runMode, resolvedParams, options)
+      const request = resolveWorkflowRunRequest(appDetail, runMode, isInWorkflowDebug, requestBody)
+      if (!request) return
+
+      const validationMessage = validateWorkflowRunRequest(runMode, options)
+      if (validationMessage) {
+        console.error(validationMessage)
+        return
+      }
+
+      // Polling, the initial stream and any resumed stream belong to the same run.
+      activeRunRef.current?.abort()
+      const run = new AbortController()
+      activeRunRef.current = run
+      const runSignal = AbortSignal.any([
+        run.signal,
+        workflowStore.getState().debugPreviewController.signal,
+      ])
+      const ownerSignal = callback?.ownerSignal
+        ? AbortSignal.any([runSignal, callback.ownerSignal])
+        : runSignal
+
       discardExternalWaitRun()
       externalCallbacksRef.current = callback ?? {}
       resumeAfterExternalWaitRef.current = undefined
-      const resolvedParams: WorkflowRunParams = params ?? {}
       const { getNodes } = store.getState()
       const newNodes = produce(getNodes(), (draft: Node[]) => {
         draft.forEach((node) => {
@@ -248,6 +271,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       })
       collaborativeWorkflow.setNodes(newNodes, false)
       await doSyncWorkflowDraft()
+      if (ownerSignal.aborted) return
 
       const {
         onWorkflowStarted,
@@ -269,27 +293,11 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         onHumanInputFormTimeout,
         onCompleted,
         ...restCallback
-      } = callback || {}
+      } = { ...callback, ownerSignal }
       workflowStore.setState({ historyWorkflowData: undefined })
       const workflowContainer = document.getElementById('workflow-container')
 
       const { clientWidth, clientHeight } = workflowContainer!
-
-      const isInWorkflowDebug = appDetail.mode === 'workflow'
-
-      const requestBody = buildWorkflowRunRequestBody(runMode, resolvedParams, options)
-      const request = resolveWorkflowRunRequest(appDetail, runMode, isInWorkflowDebug, requestBody)
-
-      if (!request) return
-
-      const validationMessage = validateWorkflowRunRequest(runMode, options)
-      if (validationMessage) {
-        console.error(validationMessage)
-        return
-      }
-
-      abortControllerRef.current?.abort()
-      abortControllerRef.current = null
 
       const {
         setWorkflowRunningData,
@@ -315,6 +323,18 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         options,
       )
 
+      // The caller can leave while the editor is still showing this run.
+      callback?.ownerSignal?.addEventListener(
+        'abort',
+        () => {
+          const state = workflowStore.getState()
+          const status = state.workflowRunningData?.result.status
+          if (status === WorkflowRunningStatus.Running || status === WorkflowRunningStatus.Paused)
+            applyStoppedState(state)
+        },
+        { once: true, signal: runSignal },
+      )
+
       const { ttsUrl, ttsIsPublic } = buildTTSConfig(resolvedParams, pathname)
       // Lazy initialization: Only create AudioPlayer when TTS is actually needed
       // This prevents opening audio channel unnecessarily
@@ -331,11 +351,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
           )
 
         return player
-      }
-
-      const clearAbortController = () => {
-        abortControllerRef.current = null
-        clearWindowDebugControllers(window as unknown as Record<string, unknown>)
       }
 
       const clearListeningStateInStore = () => {
@@ -429,7 +444,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         fetchInspectVars,
         invalidAllLastRun,
         invalidateRunHistory,
-        clearAbortController,
         clearListeningState: clearListeningStateInStore,
         getWorkflowRunningData,
         trackWorkflowRunFailed,
@@ -447,11 +461,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
           debugType: runMode,
           request,
           baseSseOptions,
-          controllerTarget: window as unknown as Record<string, unknown>,
-          setAbortController: (controller) => {
-            abortControllerRef.current = controller
-          },
-          clearAbortController,
           clearListeningState: clearListeningStateInStore,
           setWorkflowRunningData,
         })
@@ -465,7 +474,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         fetchInspectVars,
         invalidAllLastRun,
         invalidateRunHistory,
-        clearAbortController,
         clearListeningState: clearListeningStateInStore,
         getWorkflowRunningData,
         trackWorkflowRunFailed,
@@ -476,9 +484,6 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         player,
         registerResume: (resume) => {
           resumeAfterExternalWaitRef.current = resume
-        },
-        setAbortController: (controller) => {
-          abortControllerRef.current = controller
         },
       })
 
@@ -525,50 +530,11 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
 
   const handleStopRun = useCallback(
     (taskId: string) => {
-      const setStoppedState = () => {
-        const {
-          setWorkflowRunningData,
-          setIsListening,
-          setShowVariableInspectPanel,
-          setListeningTriggerType,
-          setListeningTriggerNodeId,
-        } = workflowStore.getState()
-
-        applyStoppedState({
-          setWorkflowRunningData,
-          setIsListening,
-          setShowVariableInspectPanel,
-          setListeningTriggerType,
-          setListeningTriggerNodeId,
-        })
-      }
-
-      if (taskId) {
-        stopRun({ params: { app_id: appId, task_id: taskId } })
-        setStoppedState()
-        return
-      }
-
-      // Try webhook debug controller from global variable first
-      const debugWindow = window as WorkflowDebugWindow
-
-      const webhookController = debugWindow.__webhookDebugAbortController
-      if (webhookController) webhookController.abort()
-
-      const pluginController = debugWindow.__pluginDebugAbortController
-      if (pluginController) pluginController.abort()
-
-      const scheduleController = debugWindow.__scheduleDebugAbortController
-      if (scheduleController) scheduleController.abort()
-
-      const allTriggerController = debugWindow.__allTriggersDebugAbortController
-      if (allTriggerController) allTriggerController.abort()
-
-      // Also try the ref
-      if (abortControllerRef.current) abortControllerRef.current.abort()
-
-      abortControllerRef.current = null
-      setStoppedState()
+      if (taskId) stopRun({ params: { app_id: appId, task_id: taskId } })
+      else activeRunRef.current?.abort()
+      const state = workflowStore.getState()
+      applyStoppedState(state)
+      state.setShowVariableInspectPanel(true)
     },
     [appId, stopRun, workflowStore],
   )

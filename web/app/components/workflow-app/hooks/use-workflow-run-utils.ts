@@ -5,10 +5,12 @@ import type {
   DraftWorkflowTriggerRunAllPayload,
   DraftWorkflowTriggerRunPayload,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { RunStreamCallbacks } from './use-workflow-run-callbacks'
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { TriggerNodeType } from '@/app/components/workflow/types'
-import type { StreamCallbacks, StreamRequest } from '@/service/event-stream'
+import type { StreamRequest } from '@/service/event-stream'
 import { noop } from 'es-toolkit/function'
+import { delay } from 'es-toolkit/promise'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
@@ -16,6 +18,7 @@ import { toFeaturesData, toGraphNodes } from '@/app/components/workflow/utils/pu
 import { toast } from '@/app/notifications'
 import { consoleClient } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
+import { getErrorMessage } from '@/utils/error-message'
 
 export type HandleRunOptions = {
   mode?: TriggerType
@@ -55,19 +58,9 @@ type ListeningStateActions = {
 type TriggerDebugRunnerOptions = {
   debugType: DebuggableTriggerType
   request: StreamRequest
-  baseSseOptions: StreamCallbacks
-  controllerTarget: Record<string, unknown>
-  setAbortController: (controller: AbortController | null) => void
-  clearAbortController: () => void
+  baseSseOptions: RunStreamCallbacks
   clearListeningState: () => void
   setWorkflowRunningData: ListeningStateActions['setWorkflowRunningData']
-}
-
-const controllerKeyMap: Record<DebuggableTriggerType, string> = {
-  [TriggerType.Webhook]: '__webhookDebugAbortController',
-  [TriggerType.Plugin]: '__pluginDebugAbortController',
-  [TriggerType.All]: '__allTriggersDebugAbortController',
-  [TriggerType.Schedule]: '__scheduleDebugAbortController',
 }
 
 const debugLabelMap: Record<DebuggableTriggerType, string> = {
@@ -271,28 +264,9 @@ export const clearListeningState = (
   actions.setListeningTriggerIsAll(false)
 }
 
-export const applyStoppedState = (
-  actions: Pick<
-    ListeningStateActions,
-    | 'setWorkflowRunningData'
-    | 'setIsListening'
-    | 'setShowVariableInspectPanel'
-    | 'setListeningTriggerType'
-    | 'setListeningTriggerNodeId'
-  >,
-) => {
+export const applyStoppedState = (actions: ListeningStateActions) => {
   actions.setWorkflowRunningData(createStoppedWorkflowState())
-  actions.setIsListening(false)
-  actions.setListeningTriggerType(null)
-  actions.setListeningTriggerNodeId(null)
-  actions.setShowVariableInspectPanel(true)
-}
-
-export const clearWindowDebugControllers = (controllerTarget: Record<string, unknown>) => {
-  delete controllerTarget.__webhookDebugAbortController
-  delete controllerTarget.__pluginDebugAbortController
-  delete controllerTarget.__scheduleDebugAbortController
-  delete controllerTarget.__allTriggersDebugAbortController
+  clearListeningState(actions)
 }
 
 export const buildTTSConfig = (resolvedParams: TTSParamsLike, pathname: string) => {
@@ -332,19 +306,6 @@ export const normalizePublishedWorkflowNodes = (publishedWorkflow: {
   }))
 }
 
-const waitWithAbort = (signal: AbortSignal, delay: number) =>
-  new Promise<void>((resolve) => {
-    const timer = window.setTimeout(resolve, delay)
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer)
-        resolve()
-      },
-      { once: true },
-    )
-  })
-
 /**
  * The trigger stream used to hand its events straight to the stream parser, so stream errors
  * reached `onData` only, without the run's error handler or a notification.
@@ -357,7 +318,7 @@ const toTriggerStreamCallbacks = ({
   onUnhandledEvent: _onUnhandledEvent,
   isPublicAPI: _isPublicAPI,
   ...callbacks
-}: StreamCallbacks): StreamCallbacks => ({
+}: RunStreamCallbacks): RunStreamCallbacks => ({
   ...callbacks,
   onNotifyError: noop,
   onError: (_message, _code, moreInfo) => {
@@ -375,67 +336,50 @@ export const runTriggerDebug = async ({
   debugType,
   request,
   baseSseOptions,
-  controllerTarget,
-  setAbortController,
-  clearAbortController,
   clearListeningState,
   setWorkflowRunningData,
 }: TriggerDebugRunnerOptions) => {
-  const controller = new AbortController()
-  setAbortController(controller)
-
-  const controllerKey = controllerKeyMap[debugType]
-  controllerTarget[controllerKey] = controller
-
+  const { ownerSignal: signal } = baseSseOptions
   const debugLabel = debugLabelMap[debugType]
 
-  const poll = async (): Promise<void> => {
-    try {
+  try {
+    while (!signal.aborted) {
       // The endpoint answers with JSON while it waits for a trigger event, then with the run's
       // event stream.
-      const response = await request({
-        signal: controller.signal,
-        context: { stream: true },
-      })
-
-      if (controller.signal.aborted) return
-
-      if (!isEventStream(response)) {
-        const data = isRecord(response) ? response : null
-
-        if (data?.status === 'waiting') {
-          const delay = Number(data.retry_in) || 2000
-          await waitWithAbort(controller.signal, delay)
-          if (controller.signal.aborted) return
-          await poll()
-          return
-        }
-
-        const errorMessage =
-          typeof data?.message === 'string' ? data.message : `${debugLabel} debug failed`
-        toast.error(errorMessage)
-        clearAbortController()
-        setWorkflowRunningData(createFailedWorkflowState(errorMessage))
-        clearListeningState()
+      const response = await request({ signal, context: { stream: true } })
+      if (signal.aborted) {
+        if (isEventStream(response)) await response[Symbol.asyncIterator]().return?.()
         return
       }
 
-      clearListeningState()
-      // The request was sent with `controller`, which still aborts the stream.
-      streamEvents(() => Promise.resolve(response), toTriggerStreamCallbacks(baseSseOptions))
-    } catch (error) {
-      if (controller.signal.aborted) return
-
-      if (error instanceof Error) {
-        const errorMessage = error.message
-        toast.error(errorMessage)
-        clearAbortController()
-        setWorkflowRunningData(createFailedWorkflowState(errorMessage))
+      if (isEventStream(response)) {
+        clearListeningState()
+        streamEvents(() => Promise.resolve(response), toTriggerStreamCallbacks(baseSseOptions))
+        return
       }
 
-      clearListeningState()
-    }
-  }
+      const data = isRecord(response) ? response : null
+      if (data?.status === 'waiting') {
+        await delay(Number(data.retry_in) || 2000, { signal })
+        continue
+      }
 
-  await poll()
+      const errorMessage =
+        typeof data?.message === 'string' ? data.message : `${debugLabel} debug failed`
+      toast.error(errorMessage)
+      setWorkflowRunningData(createFailedWorkflowState(errorMessage))
+      clearListeningState()
+      return
+    }
+  } catch (error) {
+    if (signal.aborted) return
+
+    if (error instanceof Error) {
+      const errorMessage = getErrorMessage(error) ?? error.message
+      toast.error(errorMessage)
+      setWorkflowRunningData(createFailedWorkflowState(errorMessage))
+    }
+
+    clearListeningState()
+  }
 }

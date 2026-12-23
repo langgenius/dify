@@ -15,13 +15,17 @@ vi.mock('@/next/navigation', () => ({
   useSearchParams: () => searchParams,
 }))
 vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
-  usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn() }),
+  usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn(async () => true) }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'rag.pipelines.byPipelineId.workflows.draft.get': () => ({ graph: { nodes: [], edges: [] } }),
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'rag.pipelines.imports.post': mocks.importDSL,
     }),

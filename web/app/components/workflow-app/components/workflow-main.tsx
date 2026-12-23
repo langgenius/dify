@@ -1,3 +1,4 @@
+import type { WorkflowDslDialogHandles } from '../dsl/workflow-dsl-dialogs'
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { WorkflowProps } from '@/app/components/workflow'
 import type {
@@ -7,11 +8,12 @@ import type {
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { Edge, Node } from '@/app/components/workflow/types'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
+import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow } from 'reactflow'
@@ -40,10 +42,12 @@ import { DifyBuilderProvider } from '@/features/dify-builder/editor'
 import { DifyBuilderNodeDecoration } from '@/features/dify-builder/editor/node-decoration'
 import { useWorkflowDifyBuilderEnabled } from '@/features/dify-builder/editor/use-enabled'
 import { useDifyBuilderViewportInteraction } from '@/features/dify-builder/editor/use-viewport-interaction'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { getAppACLCapabilities } from '@/utils/permission'
-import { useDSLByCanEdit } from '../hooks/use-DSL'
+import { useWorkflowDslExport } from '../dsl/use-workflow-dsl-export'
+import { WorkflowDslDialogs } from '../dsl/workflow-dsl-dialogs'
 import { useNodesSyncDraftByCanEdit } from '../hooks/use-nodes-sync-draft'
 import { useWorkflowDraftGraphForCanvas } from '../hooks/use-workflow-draft-graph-for-canvas'
 import { useWorkflowRefreshDraft } from '../hooks/use-workflow-refresh-draft'
@@ -276,13 +280,8 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         snapshot.syncRequest > varsUpdateCompletedSyncRef.current &&
         collaborationManager.getIsLeader()
       ) {
-        let syncSucceeded = false
-        await doSyncWorkflowDraft(false, {
-          onSuccess: () => {
-            syncSucceeded = true
-          },
-        })
-        if (syncSucceeded)
+        const saved = await doSyncWorkflowDraft(false, undefined, { forceLocal: true })
+        if (saved)
           varsUpdateCompletedSyncRef.current = Math.max(
             varsUpdateCompletedSyncRef.current,
             snapshot.syncRequest,
@@ -407,7 +406,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
         return
       }
 
-      collaborationManager.refreshGraphSynchronously()
       void doSyncWorkflowDraft(false, undefined, { forceLocal: true })
         .then((result) => {
           acknowledge(
@@ -473,14 +471,28 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowRunAllTriggersInWorkflow,
   } = useWorkflowStartRun(handleRun, doSyncWorkflowDraft)
   const availableNodesMetaData = useWorkflowNodeCatalog()
-  const { exportCheck, handleExportDSL, isExporting } = useDSLByCanEdit(appACLCapabilities.canEdit)
+  const [dslDialogs] = useState<WorkflowDslDialogHandles>(() => ({
+    export: createAlertDialogHandle(),
+    import: createDialogHandle(),
+  }))
+  const { exportDraft, exportDSL } = useWorkflowDslExport(doSyncWorkflowDraft)
+  const handleExportDSL = useCallback(() => {
+    void exportDraft().then((result) => {
+      if (result.status === 'confirmation-required')
+        dslDialogs.export.openWithPayload(result.secretEnvList)
+    })
+  }, [dslDialogs.export, exportDraft])
+  const handleImportDSL = useCallback(() => {
+    dslDialogs.import.open(null)
+  }, [dslDialogs.import])
+  const clearContextMenuTarget = useCallback(() => {
+    workflowStore.setState({ contextMenuTarget: undefined })
+  }, [workflowStore])
 
   const fileSettings = useFeatures((state) => state.features.file)
 
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -488,7 +500,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -516,12 +527,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       handleWorkflowTriggerPluginRunInWorkflow,
       handleWorkflowRunAllTriggersInWorkflow,
       availableNodesMetaData,
-      exportCheck,
-      handleExportDSL,
-      isExporting,
       fetchInspectVars,
-      hasNodeInspectVars,
-      hasSetInspectVar,
       fetchInspectVarValue,
       editInspectVarValue,
       renameInspectVarName,
@@ -529,7 +535,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       deleteInspectVar,
       deleteNodeInspectorVars,
       deleteAllInspectorVars,
-      isInspectVarEdited,
       resetToLastRunVar,
       invalidateSysVarValues,
       resetConversationVar,
@@ -562,12 +567,7 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     handleWorkflowTriggerPluginRunInWorkflow,
     handleWorkflowRunAllTriggersInWorkflow,
     availableNodesMetaData,
-    exportCheck,
-    handleExportDSL,
-    isExporting,
     fetchInspectVars,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -575,7 +575,6 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -642,11 +641,17 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
       <WorkflowEditorLayout builderPanel={showBuilder ? DifyBuilderPanel : undefined}>
         <HooksStoreContextProvider {...(hooksStore as unknown as Partial<HooksStoreShape>)}>
           <HumanInputMigrationProvider canEdit={appACLCapabilities.canEdit}>
-            <div ref={containerRef} className="relative size-full min-h-0 flex-1">
+            <div
+              ref={containerRef}
+              className="relative size-full min-h-0 flex-1"
+              inert={isCollaborationGraphLoading}
+            >
               <Workflow
                 nodes={nodes}
                 edges={edges}
                 viewport={viewport}
+                onExportDSL={appACLCapabilities.canImportExportDSL ? handleExportDSL : undefined}
+                onImportDSL={appACLCapabilities.canImportExportDSL ? handleImportDSL : undefined}
                 onWorkflowDataUpdate={handleWorkflowDataUpdate}
                 isCollaborationEnabled={isCollaborationEnabled}
                 cursors={filteredCursors}
@@ -655,51 +660,61 @@ const WorkflowMain = ({ nodes, edges, viewport }: WorkflowMainProps) => {
                 sidePanel={<WorkflowPanel />}
               >
                 <WorkflowChildren />
-                {isCollaborationGraphLoading && (
-                  <div
-                    data-testid="collaboration-graph-loading"
-                    className={cn(
-                      'absolute inset-0 flex items-start justify-center pt-16 transition-[opacity,visibility] delay-300 duration-150 motion-reduce:duration-0 starting:invisible starting:opacity-0',
-                      !joinFailure && 'cursor-wait',
-                    )}
-                    style={{ paddingInlineEnd: loadingPanelInset }}
-                  >
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-3 py-2 system-xs-medium text-text-secondary shadow-lg backdrop-blur-[5px]"
-                    >
-                      {joinFailure ? (
-                        <>
-                          <span>
-                            {joinFailure === 'denied'
-                              ? t(($) => $['collaboration.joinDenied'], { ns: 'workflow' })
-                              : t(($) => $['collaboration.joinUnavailable'], { ns: 'workflow' })}
-                          </span>
-                          {joinFailure !== 'session_unavailable' && (
-                            <Button
-                              size="small"
-                              variant="secondary"
-                              onClick={() => window.location.reload()}
-                            >
-                              {t(($) => $['collaboration.reloadPage'], { ns: 'workflow' })}
-                            </Button>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="i-ri-loader-4-line size-4 animate-spin text-text-accent motion-reduce:animate-none"
-                          />
-                          <span>{t(($) => $['common.syncingData'], { ns: 'workflow' })}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
               </Workflow>
             </div>
+            {appACLCapabilities.canImportExportDSL && (
+              <WorkflowDslDialogs
+                appId={appId}
+                appMode={appDetail.mode}
+                handles={dslDialogs}
+                onBackup={exportDraft}
+                onExport={exportDSL}
+                onImport={clearContextMenuTarget}
+              />
+            )}
+            {isCollaborationGraphLoading && (
+              <div
+                data-testid="collaboration-graph-loading"
+                className={cn(
+                  'absolute inset-0 flex items-start justify-center pt-16 transition-[opacity,visibility] delay-300 duration-150 motion-reduce:duration-0 starting:invisible starting:opacity-0',
+                  !joinFailure && 'cursor-wait',
+                )}
+                style={{ paddingInlineEnd: loadingPanelInset }}
+              >
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur px-3 py-2 system-xs-medium text-text-secondary shadow-lg backdrop-blur-[5px]"
+                >
+                  {joinFailure ? (
+                    <>
+                      <span>
+                        {joinFailure === 'denied'
+                          ? t(($) => $['collaboration.joinDenied'], { ns: 'workflow' })
+                          : t(($) => $['collaboration.joinUnavailable'], { ns: 'workflow' })}
+                      </span>
+                      {joinFailure !== 'session_unavailable' && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => window.location.reload()}
+                        >
+                          {t(($) => $['collaboration.reloadPage'], { ns: 'workflow' })}
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-loader-4-line size-4 animate-spin text-text-accent motion-reduce:animate-none"
+                      />
+                      <span>{t(($) => $['common.syncingData'], { ns: 'workflow' })}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </HumanInputMigrationProvider>
         </HooksStoreContextProvider>
       </WorkflowEditorLayout>

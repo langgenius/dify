@@ -16,12 +16,11 @@ import { useGetLanguage } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import Link from '@/next/link'
 import FeaturedTools from './featured-tools'
-import { useToolTabs } from './hooks'
 import PluginList from './marketplace-plugin/list'
 import { RAGToolRecommendations } from './rag-tool-recommendations'
+import { ToolCategoryBar } from './tool-category-bar'
 import Tools from './tools'
 import { ToolType, ViewType } from './types'
-import ViewTypeSelect from './view-type-select'
 
 const marketplaceFooterClassName =
   'system-sm-medium flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
@@ -120,7 +119,6 @@ function ToolBrowser({
 }: ToolBrowserProps) {
   const { t } = useTranslation(['plugin', 'tools', 'workflow'])
   const language = useGetLanguage()
-  const tabs = useToolTabs()
   const [activeTab, setActiveTab] = useState<ToolType>(ToolType.All)
   const [activeView, setActiveView] = useState<ViewType>(ViewType.flat)
   const trimmedSearchText = searchText.trim()
@@ -136,9 +134,6 @@ function ToolBrowser({
   const handleLoadMoreRAGTools = () => {
     if (!onTagsChange || tags.includes('rag')) return
     onTagsChange([...tags, 'rag'])
-  }
-  const isMatchingKeywords = (text: string, keywords: string) => {
-    return text.toLowerCase().includes(keywords.toLowerCase())
   }
   const allProviders = useMemo(
     () => [...buildInTools, ...customTools, ...workflowTools, ...mcpTools],
@@ -162,6 +157,7 @@ function ToolBrowser({
     if (activeTab === ToolType.MCP) mergedTools = mcpTools
 
     const normalizedSearch = trimmedSearchText.toLowerCase()
+    const isMatchingKeywords = (text: string) => text.toLowerCase().includes(normalizedSearch)
     const getLocalizedText = (text?: Record<string, string> | null) => {
       if (!text) return ''
 
@@ -179,7 +175,7 @@ function ToolBrowser({
     return mergedTools.reduce<ToolWithProvider[]>((acc, toolWithProvider) => {
       const providerLabel = getLocalizedText(toolWithProvider.label)
       const providerMatches = [toolWithProvider.name, providerLabel].some((text) =>
-        isMatchingKeywords(text || '', normalizedSearch),
+        isMatchingKeywords(text || ''),
       )
 
       if (providerMatches) {
@@ -189,9 +185,7 @@ function ToolBrowser({
 
       const matchedTools = toolWithProvider.tools.filter((tool) => {
         const toolLabel = getLocalizedText(tool.label)
-        return [tool.name, toolLabel].some((text) =>
-          isMatchingKeywords(text || '', normalizedSearch),
-        )
+        return [tool.name, toolLabel].some((text) => isMatchingKeywords(text || ''))
       })
 
       if (matchedTools.length > 0) {
@@ -270,26 +264,12 @@ function ToolBrowser({
 
   return (
     <div className={cn('max-w-125', className)}>
-      <div className="flex items-center justify-between border-b border-divider-subtle px-3">
-        <div className="flex h-8 items-center space-x-1">
-          {tabs.map((tab) => (
-            <button
-              type="button"
-              className={cn(
-                'flex h-6 items-center rounded-md border-0 bg-transparent px-2 hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-                'text-xs font-medium text-text-secondary',
-                activeTab === tab.key && 'bg-state-base-hover-alt',
-              )}
-              key={tab.key}
-              aria-pressed={activeTab === tab.key}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.name}
-            </button>
-          ))}
-        </div>
-        {isSupportGroupView && <ViewTypeSelect viewType={activeView} onChange={setActiveView} />}
-      </div>
+      <ToolCategoryBar
+        activeTab={activeTab}
+        activeView={activeView}
+        onTabChange={setActiveTab}
+        onViewChange={setActiveView}
+      />
       <div className="flex max-h-116 flex-col">
         <div
           ref={wrapElemRef}

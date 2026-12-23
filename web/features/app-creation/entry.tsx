@@ -5,11 +5,16 @@ import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactNode, Ref } from 'react'
 import type { PromptAppMode } from './prompt-dialog'
 import type { CreateAppTypeMenuProps } from './type-menu'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import dynamic from 'next/dynamic'
 import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
@@ -18,6 +23,7 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { pendingBuilderPromptAtom } from '@/features/dify-builder/creation/pending-prompt'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import dynamic from '@/next/dynamic'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getRedirection } from '@/utils/app-redirection'
@@ -70,7 +76,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
   )
   const [starter, setStarter] = useState<{ mode: PromptAppMode; open: boolean } | null>(null)
   const starterActionsRef = useRef<DialogActions>(null)
-  const [showQuota, setShowQuota] = useState(false)
+  const [quotaDialog] = useState(() => createDialogHandle())
   const [isRedirecting, setIsRedirecting] = useState(false)
   const isBusy = createMutation.isPending || isRedirecting
   const isMutating = () =>
@@ -132,7 +138,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
     if (unavailable || isMutating()) return
     createMutation.reset()
     if (isAppsFull) {
-      setShowQuota(true)
+      quotaDialog.open(null)
       return
     }
     if (isWorkflowAppMode(mode)) {
@@ -175,7 +181,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
           error={error}
         />
       )}
-      <Dialog open={showQuota} onOpenChange={setShowQuota}>
+      <Dialog handle={quotaDialog}>
         <DialogContent>
           <DialogTitle className="sr-only">
             {t(($) => $['apps.fullTip1'], { ns: 'billing' })}

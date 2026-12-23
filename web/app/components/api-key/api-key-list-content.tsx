@@ -18,15 +18,16 @@ import { useTranslation } from 'react-i18next'
 import { ApiKeyTable } from './api-key-table'
 import { maskApiKey } from './mask-api-key'
 
-type ApiKeyListContentProps = ComponentProps<typeof ApiKeyTable> & {
-  children: ReactNode
-  isDeleting: boolean
-  isFetching: boolean
-  isError: boolean
-  onRetry: () => void
-  onDelete: (keyId: string, onSuccess: () => void) => void
-  finalFocus: RefObject<HTMLButtonElement | null>
-}
+type ApiKeyListContentProps = Required<Pick<ComponentProps<typeof ApiKeyTable>, 'apiKeys'>> &
+  ComponentProps<typeof ApiKeyTable> & {
+    children: ReactNode
+    isDeleting: boolean
+    isFetching: boolean
+    isError: boolean
+    onRetry: () => void
+    onDelete: (keyId: string, onSuccess: () => void) => void
+    finalFocus: RefObject<HTMLButtonElement | null>
+  }
 
 export function ApiKeyListContent({
   apiKeys,
@@ -61,7 +62,7 @@ export function ApiKeyListContent({
       {isError && (
         <div className="flex items-center gap-2 px-6 py-4">
           <p role="status">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
-          <Button variant="secondary" size="small" onClick={onRetry}>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>
@@ -84,7 +85,6 @@ export function ApiKeyListContent({
               allowCopy={allowCopy}
             />
             <AlertDialogContent
-              backdropProps={{ forceRender: true }}
               finalFocus={() => (deleteSucceededRef.current ? finalFocus.current : true)}
             >
               <AlertDialogHeader>

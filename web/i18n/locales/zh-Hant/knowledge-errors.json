@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "文件處理過程中發生錯誤，未能產生可用版本。請重試；若仍失敗，請聯絡管理員。",
   "taskFailure.documentSourceMissing": "原始檔案已無法讀取，請重新上傳。",
   "taskFailure.embeddingDimension": "Embedding 模型的向量維度與目前 Agent 知識庫索引不一致。請恢復原本的 Embedding 模型，或為新模型重建索引。",
+  "taskFailure.embeddingModelChanged": "文件處理期間向量模型已更換，點擊重試將使用新模型重新產生向量。",
   "taskFailure.failedAtStage": "失敗階段：{{stage}}",
   "taskFailure.internal": "Agent 知識庫發生內部錯誤，任務已停止。請重試；若仍失敗，請聯絡管理員。",
   "taskFailure.invalid": "無法處理任務輸入，請檢查檔案或設定後重試。",

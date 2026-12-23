@@ -1,32 +1,31 @@
+import type { TurnstileApi, TurnstileRenderOptions } from '../turnstile'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import MailAndCodeAuth from '../mail-and-code-auth'
 
-type TurnstileOptions = {
-  sitekey: string
-  action: string
-  callback: (token: string) => void
-  'error-callback': (errorCode: string) => boolean
-  'expired-callback': () => void
-  'timeout-callback': () => void
-}
-
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
-  remove: vi.fn(),
-  render: vi.fn(),
+  remove: vi.fn<TurnstileApi['remove']>(),
+  render: vi.fn<TurnstileApi['render']>(),
+  reset: vi.fn<TurnstileApi['reset']>(),
   sendEMailLoginCode: vi.fn(),
   searchParams: new URLSearchParams(),
   turnstileSiteKey: 'site-key-for-tests',
 }))
 
-let turnstileOptions: TurnstileOptions | undefined
+let turnstileOptions: TurnstileRenderOptions | undefined
+
+function MailAndCodeAuthHost() {
+  const [email, setEmail] = useState('')
+  return <MailAndCodeAuth email={email} onEmailChange={setEmail} isInvite={false} />
+}
 
 const renderMailAndCodeAuth = (deploymentEdition: 'CLOUD' | 'COMMUNITY' = 'CLOUD') =>
-  renderWithConsoleQuery(<MailAndCodeAuth isInvite={false} />, {
+  renderWithConsoleQuery(<MailAndCodeAuthHost />, {
     systemFeatures: { deployment_edition: deploymentEdition },
   })
 
@@ -78,12 +77,12 @@ describe('MailAndCodeAuth', () => {
     turnstileOptions = undefined
     mocks.turnstileSiteKey = 'site-key-for-tests'
     mocks.searchParams = new URLSearchParams()
-    mocks.render.mockImplementation((_container: HTMLElement, options: TurnstileOptions) => {
+    mocks.render.mockImplementation((_container: HTMLElement, options: TurnstileRenderOptions) => {
       turnstileOptions = options
       return 'widget-id'
     })
     mocks.sendEMailLoginCode.mockResolvedValue({ result: 'success', data: 'login-token' })
-    vi.stubGlobal('turnstile', { remove: mocks.remove, render: mocks.render })
+    vi.stubGlobal('turnstile', { remove: mocks.remove, render: mocks.render, reset: mocks.reset })
   })
 
   afterEach(() => {
@@ -206,7 +205,8 @@ describe('MailAndCodeAuth', () => {
     })
     await waitFor(() => {
       expect(continueButton).toBeDisabled()
-      expect(mocks.render).toHaveBeenCalledTimes(2)
+      expect(mocks.reset).toHaveBeenCalledWith('widget-id')
+      expect(mocks.render).toHaveBeenCalledTimes(1)
     })
 
     act(() => {

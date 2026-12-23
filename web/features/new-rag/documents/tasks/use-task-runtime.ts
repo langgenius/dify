@@ -64,6 +64,9 @@ export function useTaskRuntimeController({
   onTaskReachedTerminal,
   tasksOpen,
 }: UseTaskRuntimeOptions) {
+  // Reads the mutable read guard and progress store while rendering; their owners re-render this hook
+  // through revisions that React Compiler cannot relate to those reads.
+  'use no memo'
   const queryClient = useQueryClient()
   const tasksQueryOptions = useMemo(
     () => documentTasksInfiniteOptions(knowledgeSpaceId, { enabled: !documentPermissionDenied }),

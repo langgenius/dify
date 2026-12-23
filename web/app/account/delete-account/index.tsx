@@ -61,9 +61,7 @@ export default function DeleteAccount({ open = true, onCancel, onConfirm }: Dele
         if (!nextOpen) onCancel()
       }}
     >
-      <DialogContent
-        backdropProps={{ className: 'bg-background-overlay-backdrop backdrop-blur-[6px]' }}
-      >
+      <DialogContent>
         <DeleteAccountContent onCancel={onCancel} onConfirm={onConfirm} />
       </DialogContent>
     </Dialog>

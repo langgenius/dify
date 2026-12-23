@@ -3,8 +3,12 @@ import type { MouseEvent, KeyboardEvent as ReactKeyboardEvent, RefObject } from 
 import type { Field, StructuredOutput } from '../../../llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
@@ -21,6 +25,7 @@ import {
   getVariableCategory,
   getVariableDisplayName,
   normalizeSpecialVariableSelector,
+  resolveSelectedChildVar,
 } from './var-reference-vars.helpers'
 import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
@@ -323,12 +328,13 @@ const Item = ({
             }}
             payload={structuredOutput!}
             onHovering={setIsChildrenHovering}
-            onSelect={(valueSelector) => {
+            onSelect={(valueSelector, field) => {
               const selector = filterVar
                 ? normalizeSpecialVariableSelector(valueSelector)
                 : valueSelector
-              if (filterVar && !filterVar(itemData, selector)) return
-              onChange(selector, itemData)
+              const selectedItem = resolveSelectedChildVar(itemData, valueSelector, field)
+              if (filterVar && !filterVar(selectedItem, selector)) return
+              onChange(selector, selectedItem)
             }}
           />
         )}
@@ -540,16 +546,15 @@ const VarReferenceVars = ({
               onValueChange={setInternalSearchValue}
               onKeyDown={handleKeyDown}
             />
-            <InputGroupAddon className="ps-2 pe-0.5">
+            <InputGroupAddon>
               <span
                 aria-hidden="true"
                 className="i-ri-search-line size-4 text-components-input-text-placeholder"
               />
             </InputGroupAddon>
             {!!searchValue && (
-              <InputGroupAddon align="inline-end" className="ps-0.5 pe-2">
-                <IconButton
-                  size="xs"
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
                   aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
                   className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
                   onClick={() => {
@@ -558,7 +563,7 @@ const VarReferenceVars = ({
                   }}
                 >
                   <span aria-hidden="true" className="i-ri-close-circle-fill size-3.5" />
-                </IconButton>
+                </InputGroupButton>
               </InputGroupAddon>
             )}
           </InputGroup>

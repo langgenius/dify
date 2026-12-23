@@ -8,6 +8,7 @@ import { v4 as uuid } from 'uuid'
 import { MCPAuthMethod } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const DEFAULT_ICON = { type: 'emoji', icon: '🔗', background: '#6366F1' } satisfies IconPickerValue
 const extractFileId = (url: string) => {
@@ -141,10 +142,7 @@ export const useMCPModalForm = (data?: ToolWithProvider) => {
       } catch (e) {
         if (isStale()) return
 
-        let errorMessage = 'Failed to fetch remote icon'
-        if (e instanceof Error) {
-          errorMessage = e.message
-        }
+        const errorMessage = getErrorMessage(e) ?? 'Failed to fetch remote icon'
         console.error('Failed to fetch remote icon:', e)
         toast.warning(errorMessage)
       } finally {

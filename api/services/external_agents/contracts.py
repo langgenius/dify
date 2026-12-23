@@ -149,6 +149,7 @@ class ExternalAgentLimits:
     max_background_queries: int = 300
     workspace_query_concurrency: int = 20
     endpoint_query_concurrency: int = 5
+    query_defer_seconds: int = 2
     unsubmitted_file_seconds: int = 3600
     test_data_seconds: int = 86400
 

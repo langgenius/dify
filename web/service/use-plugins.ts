@@ -59,6 +59,7 @@ import {
 } from './plugin-normalizers'
 import { refreshPluginList } from './plugin-refresh'
 import { invalidateQueryKeys } from './query-invalidation'
+import { keepPreviousDataForKey } from './query-placeholder'
 
 const TRIGGER_OPTION_CONFIG = { fallbackLabelToValue: true } as const
 
@@ -345,15 +346,22 @@ const getInstalledPluginCategoryListQueryKey = (
 
 export const useInstalledPluginList = (options: UseInstalledPluginListOptions = {}) => {
   const { category, enabled = true, filters, gcTime, pageSize = 100, staleTime } = options
+  const queryCategory = category ?? PluginCategoryEnum.tool
   const categoryQuery = useInfiniteQuery({
     ...getInstalledPluginCategoryListInfiniteOptions({
-      category: category ?? PluginCategoryEnum.tool,
+      category: queryCategory,
       filters,
       pageSize,
     }),
     enabled: enabled && !!category,
     gcTime,
     staleTime,
+    placeholderData: keepPreviousDataForKey(
+      consoleQuery.workspaces.current.plugin.byCategory.list.get.key({
+        input: { params: { category: queryCategory } },
+        type: 'infinite',
+      }),
+    ),
   })
   const legacyQuery = useInfiniteQuery({
     ...consoleQuery.workspaces.current.plugin.list.get.infiniteOptions({
@@ -371,8 +379,16 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
     gcTime,
     staleTime,
   })
-  const { data, error, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isSuccess } =
-    category ? categoryQuery : legacyQuery
+  const {
+    data,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+    isPlaceholderData,
+    isSuccess,
+  } = category ? categoryQuery : legacyQuery
 
   const categoryData = category
     ? (data as InfiniteData<PluginCategoryListResponse, number> | undefined)
@@ -402,6 +418,7 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
     },
     isLoading,
     isFetching: isFetchingNextPage,
+    isPlaceholderData,
     error,
     isSuccess,
   }

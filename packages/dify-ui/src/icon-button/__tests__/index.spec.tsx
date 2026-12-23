@@ -26,6 +26,31 @@ describe('IconButton', () => {
       .toHaveAttribute('type', 'button')
   })
 
+  it('allows overriding type on native buttons', async () => {
+    const screen = await render(
+      <IconButton aria-label="Submit" type="submit">
+        <span aria-hidden="true" className="i-ri-check-line size-4" />
+      </IconButton>,
+    )
+
+    await expect
+      .element(screen.getByRole('button', { name: 'Submit' }))
+      .toHaveAttribute('type', 'submit')
+  })
+
+  it('omits type when rendered as a non-native button', async () => {
+    const screen = await render(
+      <IconButton aria-label="Close" nativeButton={false} render={<span />}>
+        <span aria-hidden="true" className="i-ri-close-line size-4" />
+      </IconButton>,
+    )
+
+    const button = screen.getByRole('button', { name: 'Close' })
+    expect(button.element().tagName).toBe('SPAN')
+    await expect.element(button).toHaveAttribute('role', 'button')
+    await expect.element(button).not.toHaveAttribute('type')
+  })
+
   it('preserves Base UI render prop composition', async () => {
     const onClick = vi.fn()
     const onRenderedClick = vi.fn()
@@ -80,6 +105,43 @@ describe('IconButton', () => {
       throw new TypeError('Expected IconButton to render a button element')
     element.click()
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'default', props: { variant: 'default' as const } },
+    { name: 'ghost', props: { variant: 'ghost' as const } },
+    { name: 'ghost-accent', props: { variant: 'ghost-accent' as const } },
+    {
+      name: 'destructive ghost',
+      props: { variant: 'ghost' as const, tone: 'destructive' as const },
+    },
+  ])('does not apply hover background when disabled ($name)', async ({ props }) => {
+    const screen = await render(
+      <div className="flex gap-4 p-4">
+        <IconButton aria-label="Enabled" {...props}>
+          <span aria-hidden="true" className="i-ri-close-line size-4" />
+        </IconButton>
+        <IconButton aria-label="Disabled" disabled {...props}>
+          <span aria-hidden="true" className="i-ri-close-line size-4" />
+        </IconButton>
+      </div>,
+    )
+
+    const enabled = screen.getByRole('button', { name: 'Enabled' })
+    const enabledStyle = getComputedStyle(enabled.element())
+    const enabledRestingBg = enabledStyle.backgroundColor
+
+    await userEvent.hover(enabled)
+    expect(enabled.element().matches(':hover')).toBe(true)
+    expect(enabledStyle.backgroundColor).not.toBe(enabledRestingBg)
+
+    const disabled = screen.getByRole('button', { name: 'Disabled' })
+    const disabledStyle = getComputedStyle(disabled.element())
+    const disabledRestingBg = disabledStyle.backgroundColor
+
+    await userEvent.hover(disabled)
+    expect(disabled.element().matches(':hover')).toBe(true)
+    expect(disabledStyle.backgroundColor).toBe(disabledRestingBg)
   })
 
   it('paints the 1px inner contrast separator on focused primary and destructive primary icon buttons', async () => {

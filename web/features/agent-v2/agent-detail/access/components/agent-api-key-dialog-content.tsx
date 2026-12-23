@@ -25,6 +25,7 @@ export function AgentApiKeyDialogContent(props: AgentApiKeyDialogContentProps) {
   const { t } = useTranslation(['appApi'])
   return (
     <ApiKeyDialogContent
+      allowCopy
       closeDisabled={props.isCreating || props.isDeleting}
       limitDescription={t(($) => $['apiKeyModal.keyLimit'], { limit: API_KEY_LIMIT })}
     >

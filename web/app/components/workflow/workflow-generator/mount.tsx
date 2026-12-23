@@ -1,5 +1,5 @@
 'use client'
-import dynamic from 'next/dynamic'
+import dynamic from '@/next/dynamic'
 import { useWorkflowGeneratorStore } from './store'
 
 // Lazy-load the modal so the bundle of the common layout stays light;

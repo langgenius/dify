@@ -1,6 +1,7 @@
 'use client'
 import type { WorkflowGeneratorMode } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchWorkflowInstructionSuggestions } from '@/service/workflow-generator'
@@ -12,14 +13,7 @@ type Props = {
 }
 
 const SUGGESTION_COUNT = 4
-// Placeholder pill widths (px) while suggestions stream in — varied so the
-// skeleton reads like a row of chips rather than a progress bar.
-const SKELETONS = [
-  { id: 'short', width: 88 },
-  { id: 'long', width: 132 },
-  { id: 'medium', width: 104 },
-  { id: 'wide', width: 120 },
-] as const
+const SKELETON_WIDTHS = ['w-24', 'w-50', 'w-78', 'w-51']
 
 /**
  * "Ideas for you" chips under the instruction textarea.
@@ -31,7 +25,7 @@ const SKELETONS = [
  * the row is never empty. Create-only — the parent hides it in refine mode.
  */
 const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
-  const { t, i18n } = useTranslation(['workflow', 'workflowGenerator'])
+  const { t, i18n } = useTranslation(['common', 'workflow', 'workflowGenerator'])
 
   // Curated fallback, shown until AI suggestions arrive and whenever generation
   // is unavailable. The spread per mode covers a range of workflow shapes.
@@ -127,26 +121,35 @@ const ExamplePromptsContent = ({ mode, onSelect }: Props) => {
           />
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {isLoading
-          ? SKELETONS.map(({ id, width }) => (
-              <div
-                key={id}
-                className="h-6.5 animate-pulse rounded-md bg-components-button-secondary-bg"
-                style={{ width }}
-              />
-            ))
-          : prompts.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                onClick={() => onSelect(prompt)}
-              >
-                {prompt}
-              </button>
-            ))}
-      </div>
+      {isLoading ? (
+        <div
+          role="status"
+          aria-label={t(($) => $.loading, { ns: 'common' })}
+          className="flex flex-wrap gap-1.5"
+        >
+          {SKELETON_WIDTHS.map((width) => (
+            <div
+              key={width}
+              className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1"
+            >
+              <SkeletonText className={cn('system-xs-regular', width)} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {prompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="rounded-md border-[0.5px] border-divider-regular bg-components-button-secondary-bg px-2 py-1 system-xs-regular text-text-secondary outline-hidden hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={() => onSelect(prompt)}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

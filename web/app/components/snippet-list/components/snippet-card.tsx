@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 import type { SnippetListItem } from '@/types/snippet'
 import {
   AlertDialog,
@@ -11,6 +12,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo, useState } from 'react'
@@ -28,6 +30,46 @@ import { consoleQuery } from '@/service/console'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatTime } from '@/utils/time'
+
+type SnippetCardContentProps = {
+  name: ReactNode
+  updated: ReactNode
+  description: ReactNode
+}
+
+function SnippetCardContent({ name, updated, description }: SnippetCardContentProps) {
+  return (
+    <>
+      <div className="flex h-16.5 shrink-0 grow-0 flex-col justify-center px-3.5 pt-3.5 pb-3">
+        <div className="flex items-center text-sm/5 font-semibold text-text-secondary">{name}</div>
+        <div className="flex items-center gap-1 text-2xs leading-4.5 font-medium text-text-tertiary">
+          {updated}
+        </div>
+      </div>
+      <div className="h-22.5 px-3.5 text-xs leading-normal text-text-tertiary">{description}</div>
+    </>
+  )
+}
+
+export function SnippetCardSkeleton() {
+  return (
+    <div className="relative col-span-1 h-40 rounded-xl border border-solid border-components-card-border bg-components-card-bg shadow-sm">
+      <SnippetCardContent
+        name={<SkeletonText className="w-2/5 text-sm/5" />}
+        updated={<SkeletonText className="w-3/5 text-2xs leading-4.5" />}
+        description={
+          <>
+            <SkeletonText className="w-full text-xs leading-normal" />
+            <SkeletonText className="w-3/4 text-xs leading-normal" />
+          </>
+        }
+      />
+      <div className="absolute inset-s-0 inset-e-0 bottom-1 flex h-10.5 items-center ps-4.5 pe-1.5 pt-1 pb-1.5">
+        <Skeleton className="h-5 w-16 rounded-[5px]" />
+      </div>
+    </div>
+  )
+}
 
 type Props = {
   snippet: SnippetListItem
@@ -121,7 +163,7 @@ const SnippetCard = ({
           onRefresh?.()
         },
         onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t(($) => $.deleteFailed))
+          toast.error(getErrorMessage(error) ?? t(($) => $.deleteFailed))
         },
       },
     )
@@ -142,7 +184,7 @@ const SnippetCard = ({
           onRefresh?.()
         },
         onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t(($) => $.editFailed))
+          toast.error(getErrorMessage(error) ?? t(($) => $.editFailed))
         },
       },
     )
@@ -155,27 +197,29 @@ const SnippetCard = ({
           href={`/snippets/${snippet.id}/orchestrate`}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="flex h-16.5 shrink-0 grow-0 flex-col justify-center px-3.5 pt-3.5 pb-3">
-            <div className="flex items-center text-sm/5 font-semibold text-text-secondary">
+          <SnippetCardContent
+            name={
               <div className="truncate" title={snippet.name}>
                 {snippet.name}
               </div>
-            </div>
-            <div className="flex items-center gap-1 text-2xs leading-4.5 font-medium text-text-tertiary">
-              <div className="truncate" title={updatedByName}>
-                {updatedByName}
+            }
+            updated={
+              <>
+                <div className="truncate" title={updatedByName}>
+                  {updatedByName}
+                </div>
+                <div>·</div>
+                <div className="truncate" title={updatedAtText}>
+                  {updatedAtText}
+                </div>
+              </>
+            }
+            description={
+              <div className="line-clamp-2" title={snippet.description ?? undefined}>
+                {snippet.description}
               </div>
-              <div>·</div>
-              <div className="truncate" title={updatedAtText}>
-                {updatedAtText}
-              </div>
-            </div>
-          </div>
-          <div className="h-22.5 px-3.5 text-xs leading-normal text-text-tertiary">
-            <div className="line-clamp-2" title={snippet.description ?? undefined}>
-              {snippet.description}
-            </div>
-          </div>
+            }
+          />
         </StudioListLink>
 
         <div className="absolute inset-s-0 inset-e-0 bottom-1 flex h-10.5 shrink-0 items-center ps-3.5 pe-1.5 pt-1 pb-1.5">
