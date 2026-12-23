@@ -18,14 +18,17 @@ import { CallAgentAvatar, ExternalCallAgentBadge } from './agent-presentation'
 import { useCallAgentPresentation } from './use-agent-presentation'
 
 const PAGE_SIZE = 10
+type PickerVariant = 'configure' | 'mention'
 
 function CallAgentOption({
+  variant,
   agent,
   added,
   disabled,
   loading,
   onSelect,
 }: {
+  variant: PickerVariant
   agent: CallTargetListItem
   added: boolean
   disabled: boolean
@@ -51,14 +54,16 @@ function CallAgentOption({
         <span className="truncate system-sm-medium text-text-secondary" title={name}>
           {name}
         </span>
-        <span className="flex min-h-4.5 min-w-0 items-center gap-1">
-          {target.kind === 'external' && <ExternalCallAgentBadge />}
-          {role && (
-            <span className="truncate system-xs-regular text-text-tertiary" title={role}>
-              {role}
-            </span>
-          )}
-        </span>
+        {(variant === 'mention' || target.kind === 'external' || role?.trim()) && (
+          <span className="flex min-h-4.5 min-w-0 items-center gap-1">
+            {target.kind === 'external' && <ExternalCallAgentBadge />}
+            {role && (
+              <span className="truncate system-xs-regular text-text-tertiary" title={role}>
+                {role}
+              </span>
+            )}
+          </span>
+        )}
       </span>
       {added && (
         <span className="shrink-0 system-xs-regular text-text-quaternary">
@@ -70,6 +75,7 @@ function CallAgentOption({
 }
 
 export function CallAgentPicker({
+  variant = 'mention',
   agentId,
   addedAgentIds,
   pendingTargetId,
@@ -80,6 +86,7 @@ export function CallAgentPicker({
   onSelect,
   onConnectExternal,
 }: {
+  variant?: PickerVariant
   agentId: string
   addedAgentIds: ReadonlySet<string>
   pendingTargetId?: string
@@ -187,6 +194,7 @@ export function CallAgentPicker({
           {items.map((agent) => (
             <CallAgentOption
               key={`${agent.target.kind}:${agent.target.id}`}
+              variant={variant}
               agent={agent}
               added={addedAgentIds.has(agent.target.id)}
               disabled={isSearching || (pending && pendingTargetId !== agent.target.id)}
