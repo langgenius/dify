@@ -46,6 +46,7 @@ jobs:
       cli-changed: ${{ steps.changes.outputs.cli }}
       e2e-changed: ${{ steps.changes.outputs.e2e }}
       web-changed: ${{ steps.changes.outputs.web }}
+      openapi-mapper-changed: ${{ steps.changes.outputs.openapi-mapper }}
       vdb-changed: ${{ steps.changes.outputs.vdb }}
       migration-changed: ${{ steps.changes.outputs.migration }}
       mysql-transaction-changed: ${{ steps.changes.outputs.mysql-transaction }}
@@ -127,6 +128,14 @@ jobs:
               - '.github/workflows/main-ci.yml'
               - '.github/workflows/web-tests.yml'
               - '.github/actions/setup-web/**'
+            # Dependency updates count too: the mapper relies on TypeScript and Vite internals.
+            openapi-mapper:
+              - 'packages/openapi-content-mapper/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'patches/**'
+              - '.github/workflows/web-tests.yml'
             e2e:
               - 'api/**'
               - 'e2e/**'
@@ -452,6 +461,8 @@ jobs:
       - check-changes
     if: needs.pre_job.outputs.should_skip != 'true' && needs.check-changes.outputs.web-changed == 'true'
     uses: ./.github/workflows/web-tests.yml
+    with:
+      run-openapi-mapper-tests: ${{ needs.check-changes.outputs.openapi-mapper-changed == 'true' }}
     secrets: inherit
 
   web-tests:

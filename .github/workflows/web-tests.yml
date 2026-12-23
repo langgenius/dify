@@ -2,6 +2,11 @@ name: Web Tests
 
 on:
   workflow_call:
+    inputs:
+      run-openapi-mapper-tests:
+        description: Test the OpenAPI content mapper that types and bundles API documents.
+        required: true
+        type: boolean
     secrets:
       CODECOV_TOKEN:
         required: false
@@ -222,6 +227,27 @@ jobs:
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7
+
+  openapi-mapper-test:
+    name: OpenAPI Mapper Tests
+    if: ${{ inputs.run-openapi-mapper-tests }}
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installing also builds the mapper, which its tests load.
+      - name: Setup web environment
+        uses: ./.github/actions/setup-web
+        with:
+          cache-save: 'false'
+
+      - name: Run mapper tests
+        working-directory: packages/openapi-content-mapper
+        run: pnpm test
 
   dify-ui-test:
     name: dify-ui Tests
