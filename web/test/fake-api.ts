@@ -1,6 +1,12 @@
 import type { consoleRouterContract } from '@dify/contracts/console'
-import type { AnyContractProcedure, InferSchemaInput, InferSchemaOutput } from '@orpc/contract'
+import type {
+  AnyContractProcedure,
+  AnyContractRouter,
+  InferSchemaInput,
+  InferSchemaOutput,
+} from '@orpc/contract'
 import type { Mock } from 'vite-plus/test'
+import { contractLoaders } from '@dify/contracts/api/console/orpc.gen'
 import { marketplaceRouterContract } from '@dify/contracts/marketplace'
 import { ContractProcedure, ValidationError } from '@orpc/contract'
 import { SmartCoercionPlugin } from '@orpc/json-schema'
@@ -10,8 +16,20 @@ import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4'
 import { beforeEach, onTestFinished, vi } from 'vite-plus/test'
 import { API_PREFIX, PUBLIC_API_PREFIX } from '@/config'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
-import { loadConsoleContractForSegment } from '@/service/console/contract-loader'
 import { repeatedQueryArrayRules } from '@/service/console/openapi-url'
+
+/** Loads only the segments a test handles; the whole contract would slow every browser spec. */
+async function loadConsoleContractForSegment(segment: string): Promise<AnyContractRouter> {
+  if (segment === 'enterprise') {
+    const { consoleRouterContract: contract } = await import('@dify/contracts/console')
+    return { enterprise: contract.enterprise }
+  }
+  const load = (contractLoaders as Partial<Record<string, () => Promise<AnyContractRouter>>>)[
+    segment
+  ]
+  if (!load) throw new Error(`Console contract segment "${segment}" is not configured.`)
+  return load()
+}
 
 type HandlerResult<T> = T | Promise<T>
 

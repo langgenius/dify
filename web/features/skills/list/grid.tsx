@@ -11,12 +11,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { ResourceCardGrid, ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { DeleteSkillDialogContent } from '../delete-dialog'
 import { SkillCard } from './card'
 import { SkillPlaceholderState } from './empty-state'
 import { SKILL_GRID_CLASS_NAME } from './layout'
-import { SkillCardSkeleton, SkillCardSkeletonCards } from './skeleton'
+import { SkillCardSkeleton } from './skeleton'
 
 type SkillGridRetryState = { status: 'error'; isRetrying: boolean; onRetry: () => void }
 
@@ -89,7 +90,7 @@ function SkillGridPagination({
     <div role="status" className={cn('mt-2.5', SKILL_GRID_CLASS_NAME)}>
       <span className="sr-only col-span-full">{t(($) => $.loading)}</span>
       <div aria-hidden="true" className="contents">
-        <SkillCardSkeletonCards />
+        <ResourceCardSkeleton count={3} subtitle />
       </div>
     </div>
   )
@@ -143,8 +144,7 @@ export function SkillGrid({ state }: SkillGridProps) {
           {readyContent.refresh.status === 'error' && (
             <SkillGridRetryStatus state={readyContent.refresh} />
           )}
-          {/* Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility */}
-          <ul role="list" className={SKILL_GRID_CLASS_NAME}>
+          <ResourceCardGrid>
             {readyContent.skills.map((skill) => (
               <SkillCard
                 key={skill.id}
@@ -154,16 +154,14 @@ export function SkillGrid({ state }: SkillGridProps) {
                 onDelete={(item) =>
                   deleteSkillHandle.openWithPayload({
                     skill,
-                    adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                      sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                    ),
+                    adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                     fallbackFocus: { current: null },
                   })
                 }
                 onOpenTagManagement={readyContent.cardActions.onOpenTagManagement}
               />
             ))}
-          </ul>
+          </ResourceCardGrid>
           <SkillGridPagination state={readyContent.pagination} />
         </>
       )}
