@@ -2,7 +2,7 @@ import contextlib
 import json
 import queue
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 
 import httpx
 import pytest
@@ -73,7 +73,7 @@ def make_http_client() -> Iterator[MakeHTTPClient]:
 
 
 @contextlib.contextmanager
-def _client_accepting(*bodies: dict[str, str | int]) -> Iterator[httpx.Client]:
+def _client_accepting(*bodies: dict[str, str | int]) -> Generator[httpx.Client]:
     """Accept exactly these messages, in this order.
 
     pytest.fail does not raise an Exception, so code under test that catches errors cannot hide it.

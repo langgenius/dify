@@ -7,7 +7,7 @@ Contains tests for only the client side of the StreamableHTTP transport.
 import json
 import queue
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
@@ -107,7 +107,7 @@ def _client_returning(response: httpx.Response) -> httpx.Client:
 @contextmanager
 def _client_answering_once(
     is_expected: Callable[[httpx.Request], bool], response: httpx.Response
-) -> Iterator[httpx.Client]:
+) -> Generator[httpx.Client]:
     """Answer exactly one expected request.
 
     pytest.fail does not raise an Exception, so code under test that swallows errors cannot hide it.
