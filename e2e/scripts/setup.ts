@@ -565,6 +565,9 @@ export const startMiddleware = async () => {
       'plugin_daemon',
     ],
     cwd: dockerDir,
+    // Template execution has hit the default sandbox deadline in CI. Keep the
+    // larger budget within the HTTP timeout and workflow result assertions.
+    env: { SANDBOX_WORKER_TIMEOUT: process.env.SANDBOX_WORKER_TIMEOUT || '45' },
   })
 
   const [postgresContainerId, redisContainerId] = await Promise.all([
