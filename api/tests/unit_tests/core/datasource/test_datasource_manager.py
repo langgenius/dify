@@ -563,15 +563,20 @@ def test_stream_node_events_builds_file_and_variables_from_messages(
 
 def test_stream_node_events_raises_when_toolfile_missing(mocker: MockerFixture, tool_file_session: Session) -> None:
     _persist_tool_file(tool_file_session, file_id="missing", tenant_id="other-tenant")
+    mocker.patch.object(DatasourceManager, "stream_online_results", return_value=_gen_messages_text_only("ignored"))
 
-    def _messages() -> Generator[DatasourceMessage]:
+    # Only the transformer returns the image, so online documents must use its output.
+    def _transformed(**_kwargs) -> Generator[DatasourceMessage]:
         yield DatasourceMessage(
             type=DatasourceMessage.MessageType.IMAGE_LINK,
             message=DatasourceMessage.TextMessage(text="/files/datasources/missing.png"),
             meta={},
         )
 
-    mocker.patch.object(DatasourceManager, "stream_online_results", return_value=_messages())
+    mocker.patch(
+        "core.datasource.datasource_manager.DatasourceFileMessageTransformer.transform_datasource_invoke_messages",
+        side_effect=_transformed,
+    )
 
     with pytest.raises(ValueError, match="ToolFile not found for file_id=missing, tenant_id=t1"):
         _node_events("online_document", datasource_param=DatasourceParameter(workspace_id="w", page_id="pg", type="t"))
