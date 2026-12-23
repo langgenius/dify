@@ -496,6 +496,9 @@ class TestNodeFactoryCasesWorkflow:
             assert isinstance(loaded_conversation, Conversation)
             assert loaded_conversation.id == "conversation-id"
             assert token_buffer_memory.call_args.kwargs["model_instance"] is sentinel.model_instance
+            history_session_maker = token_buffer_memory.call_args.kwargs["session_maker"]
+            with history_session_maker() as session, memory_session_maker() as lookup_session:
+                assert session.get_bind() is lookup_session.get_bind()
 
         def test_uses_configured_session_factory_without_flask_app_context(
             self, monkeypatch: pytest.MonkeyPatch, memory_session_maker: sessionmaker[Session]

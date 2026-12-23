@@ -281,10 +281,11 @@ class ApiToolManageService:
                 .limit(1)
             )
 
-        if provider is None:
-            raise ValueError(f"you have not added provider {provider_name}")
+            if provider is None:
+                raise ValueError(f"you have not added provider {provider_name}")
 
-        controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
+            controller = ToolTransformService.api_provider_to_controller(db_provider=provider, session=_session)
+
         labels = ToolLabelManager.get_tool_labels(controller)
 
         return [
@@ -567,16 +568,17 @@ class ApiToolManageService:
         """
         # get all api providers
         # create new session with automatic transaction management
-        providers: list[ApiToolProvider] = []
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            providers = list(
-                _session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all()
-            )
+            providers = [
+                (provider, ToolTransformService.api_provider_to_controller(db_provider=provider, session=_session))
+                for provider in _session.scalars(
+                    select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)
+                ).all()
+            ]
 
         result: list[ToolProviderApiEntity] = []
-        for provider in providers:
+        for provider, provider_controller in providers:
             # convert provider controller to user provider
-            provider_controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
             labels = ToolLabelManager.get_tool_labels(provider_controller)
             user_provider = ToolTransformService.api_provider_to_user_provider(
                 provider_controller, db_provider=provider, decrypt_credentials=True, session=db.session()

@@ -6,12 +6,13 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Self, override
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, event
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
 from core.memory import token_buffer_memory as memory_module
@@ -302,6 +303,37 @@ class TestGetHistoryPromptMessages:
             tenant_id=app.tenant_id, app_id=app.id, run_id=message.workflow_run_id
         )
         assert database.session.get(Workflow, workflow.id) is workflow
+
+    def test_session_maker_history_closes_its_session_before_counting_tokens(
+        self, database: Database, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        conversation = _persist_conversation(database)
+        _persist_message(database, conversation.id)
+        opened: list[Session] = []
+
+        class _RecordedSession(Session):
+            @override
+            def __enter__(self) -> Self:
+                opened.append(self)
+                return super().__enter__()
+
+        def count_tokens(_messages: Sequence[PromptMessage]) -> int:
+            assert [session.in_transaction() for session in opened] == [False]
+            return 1
+
+        session_maker: sessionmaker[Session] = sessionmaker(
+            bind=database.engine, class_=_RecordedSession, expire_on_commit=False
+        )
+        model_instance = make_model_instance(provider="test-provider", model="test-model")
+        monkeypatch.setattr(model_instance, "get_llm_num_tokens", count_tokens)
+        monkeypatch.setattr(memory_module, "db", None)
+
+        result = TokenBufferMemory(
+            conversation=conversation, model_instance=model_instance, session_maker=session_maker
+        ).get_history_prompt_messages()
+
+        assert [prompt.content for prompt in result] == ["user query", "hello"]
+        assert len(opened) == 1
 
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_skips_newest_message_without_answer(self, database: Database) -> None:
