@@ -346,16 +346,40 @@ def _workspace_skills(session: Session, storage: _MemoryStorage) -> WorkspaceSki
     )
 
 
-def _roster_export(session: Session, storage: _MemoryStorage) -> bytes:
-    app = _source(session, storage)
-    _add_roster_node(session, app)
+def _export_app(
+    session: Session,
+    storage: _MemoryStorage,
+    app: App,
+    *,
+    workflow_id: str | None = None,
+    preserve_agent_bindings: bool = False,
+) -> bytes:
+    """Return the package bytes of an App whose Workflow Tools may all be bundled."""
     with AppPackageService().export_app(
         workspace_skills=_workspace_skills(session, storage),
         may_bundle=_bundle_any_app,
         app_model=app,
-        preserve_agent_bindings=True,
+        workflow_id=workflow_id,
+        preserve_agent_bindings=preserve_agent_bindings,
     ) as exported:
         return exported.archive.read()
+
+
+def _pending_imports(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Keep imports awaiting confirmation in the returned dict instead of Redis."""
+    pending: dict[str, str] = {}
+    monkeypatch.setattr(
+        "services.app_dsl_service.redis_client.setex", lambda key, _ttl, value: pending.__setitem__(key, value)
+    )
+    monkeypatch.setattr("services.app_dsl_service.redis_client.get", pending.get)
+    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", pending.pop)
+    return pending
+
+
+def _roster_export(session: Session, storage: _MemoryStorage) -> bytes:
+    app = _source(session, storage)
+    _add_roster_node(session, app)
+    return _export_app(session, storage, app, preserve_agent_bindings=True)
 
 
 def _bindings_by_node(session: Session, app_id: str | None) -> dict[str, WorkflowAgentNodeBinding]:
@@ -383,13 +407,7 @@ class TestWorkflowPackageServiceCases:
         published: bool,
     ) -> None:
         app = _source(sqlite_session, storage, mode=mode, published=published)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage),
-            may_bundle=_bundle_any_app,
-            app_model=app,
-            workflow_id="workflow-1" if published else None,
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app, workflow_id="workflow-1" if published else None)
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             manifest = yaml.safe_load(archive.read("manifest.yaml"))
             assert all(
@@ -546,10 +564,7 @@ class TestWorkflowPackageServiceCases:
         mutation: str,
     ) -> None:
         app = _source(sqlite_session, storage)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app)
 
         def mutate(manifest: AppPackageManifest, data: dict[str, object], members: dict[str, bytes]) -> None:
             resources = manifest.agent_resources
@@ -580,10 +595,7 @@ class TestWorkflowPackageServiceCases:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         app = _source(sqlite_session, storage)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app)
 
         def mutate(manifest: AppPackageManifest, data: dict[str, object], members: dict[str, bytes]) -> None:
             resources = manifest.agent_resources
@@ -591,12 +603,7 @@ class TestWorkflowPackageServiceCases:
             resource = resources["agent_1"].skills[0]
             members[resource.path] = b"x" * resource.size
 
-        pending: dict[str, str] = {}
-        monkeypatch.setattr(
-            "services.app_dsl_service.redis_client.setex", lambda key, _ttl, value: pending.__setitem__(key, value)
-        )
-        monkeypatch.setattr("services.app_dsl_service.redis_client.get", pending.get)
-        monkeypatch.setattr("services.app_dsl_service.redis_client.delete", pending.pop)
+        pending = _pending_imports(monkeypatch)
         result = _import(sqlite_session, _rewrite(content, mutate))
         assert result.status == ImportStatus.PENDING
         saved_count = len(storage.saved)
@@ -616,10 +623,7 @@ class TestWorkflowPackageServiceCases:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         app = _source(sqlite_session, storage)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app)
         monkeypatch.setattr(AppDslService, "_load_app_for_overwrite", Mock(side_effect=NoPermissionError("Denied")))
         with pytest.raises(NoPermissionError):
             _import(sqlite_session, content, app_id="protected-app")
@@ -632,10 +636,7 @@ class TestWorkflowPackageServiceCases:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         app = _source(sqlite_session, storage)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app)
         original = _import(sqlite_session, content)
         assert original.status == ImportStatus.COMPLETED, original.error
         old_agents = set(
@@ -694,10 +695,7 @@ class TestWorkflowPackageServiceCases:
 
         monkeypatch.setattr(storage, "load_stream", checked_load)
         monkeypatch.setattr(storage, "save", checked_save)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app)
         result = _import(sqlite_session, content)
         assert result.status == ImportStatus.COMPLETED, result.error
 
@@ -711,20 +709,14 @@ class TestWorkflowPackageServiceCases:
         soul.config_files[0].file_id = ""
         snapshot.config_snapshot = soul
         sqlite_session.commit()
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            result = _import(sqlite_session, exported.archive.read())
+        result = _import(sqlite_session, _export_app(sqlite_session, storage, app))
         assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
         assert any(warning.code == "agent_file_omitted" for warning in result.warnings)
 
     @staticmethod
     def test_reader_keeps_legacy_packaged_roster_nodes(sqlite_session: Session, storage: _MemoryStorage) -> None:
         app = _source(sqlite_session, storage)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage), may_bundle=_bundle_any_app, app_model=app
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app)
 
         def mutate(_manifest: AppPackageManifest, data: dict[str, object], _members: dict[str, bytes]) -> None:
             cast(dict[str, object], _node_data(data, "node-1")["agent_binding"])["binding_type"] = "roster_agent"
@@ -738,13 +730,7 @@ class TestWorkflowPackageServiceCases:
     def test_package_export_keeps_roster_references(sqlite_session: Session, storage: _MemoryStorage) -> None:
         app = _source(sqlite_session, storage)
         _add_roster_node(sqlite_session, app)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage),
-            may_bundle=_bundle_any_app,
-            app_model=app,
-            preserve_agent_bindings=True,
-        ) as exported:
-            data, manifest = _read_export(exported.archive.read())
+        data, manifest = _read_export(_export_app(sqlite_session, storage, app, preserve_agent_bindings=True))
         node = _node_data(data)
         assert node["agent_binding"] == {
             "binding_type": "roster_agent",
@@ -772,13 +758,7 @@ class TestWorkflowPackageServiceCases:
         sqlite_session.add_all([app, workflow])
         sqlite_session.commit()
         _add_roster_node(sqlite_session, app)
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage),
-            may_bundle=_bundle_any_app,
-            app_model=app,
-            preserve_agent_bindings=True,
-        ) as exported:
-            data, manifest = _read_export(exported.archive.read())
+        data, manifest = _read_export(_export_app(sqlite_session, storage, app, preserve_agent_bindings=True))
         assert not manifest.get("agent_resources")
         assert cast(dict[str, object], _node_data(data)["agent_binding"])["agent_id"] == "roster-agent-1"
 
@@ -788,14 +768,7 @@ class TestWorkflowPackageServiceCases:
     ) -> None:
         app = _source(sqlite_session, storage, published=True)
         _add_roster_node(sqlite_session, app, graph_binding={"binding_type": "roster_agent", "agent_id": "stale-agent"})
-        with AppPackageService().export_app(
-            workspace_skills=_workspace_skills(sqlite_session, storage),
-            may_bundle=_bundle_any_app,
-            app_model=app,
-            workflow_id="workflow-1",
-            preserve_agent_bindings=True,
-        ) as exported:
-            content = exported.archive.read()
+        content = _export_app(sqlite_session, storage, app, workflow_id="workflow-1", preserve_agent_bindings=True)
         data, _manifest = _read_export(content)
         node = _node_data(data)
         assert cast(dict[str, object], node["agent_binding"])["agent_id"] == "roster-agent-1"
@@ -851,12 +824,7 @@ class TestWorkflowPackageServiceCases:
         def mutate(_manifest: AppPackageManifest, data: dict[str, object], _members: dict[str, bytes]) -> None:
             data["version"] = "99.0.0"
 
-        pending: dict[str, str] = {}
-        monkeypatch.setattr(
-            "services.app_dsl_service.redis_client.setex", lambda key, _ttl, value: pending.__setitem__(key, value)
-        )
-        monkeypatch.setattr("services.app_dsl_service.redis_client.get", pending.get)
-        monkeypatch.setattr("services.app_dsl_service.redis_client.delete", pending.pop)
+        _pending_imports(monkeypatch)
         account = _account("tenant-1")
         result = _import(sqlite_session, _rewrite(content, mutate), account=account, preserve_agent_bindings=True)
         assert result.status == ImportStatus.PENDING
