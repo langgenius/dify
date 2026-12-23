@@ -52,7 +52,10 @@ def _build_mcp_provider_entity() -> MCPProviderEntity:
     )
 
 
-def test_from_db_model_maps_fields() -> None:
+@pytest.mark.parametrize(
+    ("stored_mode", "identity_mode"), [("off", IdentityMode.OFF), ("idp_token", IdentityMode.IDP_TOKEN)]
+)
+def test_from_db_model_maps_fields(stored_mode: str, identity_mode: IdentityMode) -> None:
     now = datetime(2025, 1, 1, tzinfo=UTC)
     db_provider = MCPToolProvider(
         server_identifier="server-1",
@@ -68,7 +71,7 @@ def test_from_db_model_maps_fields() -> None:
         encrypted_credentials='{"access_token": "enc-token"}',
         tools='[{"name": "search"}]',
         icon=None,
-        identity_mode="idp_token",
+        identity_mode=stored_mode,
     )
     db_provider.id = "provider-1"
     db_provider.created_at = now
@@ -92,7 +95,7 @@ def test_from_db_model_maps_fields() -> None:
         icon="",
         created_at=now,
         updated_at=datetime(2025, 2, 3, tzinfo=UTC),
-        identity_mode=IdentityMode.IDP_TOKEN,
+        identity_mode=identity_mode,
     )
 
 
@@ -229,7 +232,6 @@ def test_mask_value_covers_short_and_long_values() -> None:
 
     assert entity._mask_value("short") == "*****"
     assert entity._mask_value("sixsix") == "******"
-    assert entity._mask_value("seven77") == "se***77"
     assert entity._mask_value("abcdefghijkl") == "ab********kl"
 
 

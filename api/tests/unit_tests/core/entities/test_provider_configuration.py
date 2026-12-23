@@ -802,7 +802,10 @@ class TestEntitiesProviderConfigurationCases:
         assert [model.model for model in second] == ["b-model"]
 
     @staticmethod
-    def test_validator_adds_predefined_model_for_customizable_provider_with_restrictions() -> None:
+    @pytest.mark.parametrize("base_model_name", ["base-model", None])
+    def test_validator_adds_predefined_model_for_customizable_provider_with_restrictions(
+        base_model_name: str | None,
+    ) -> None:
         provider = ProviderEntity(
             provider="openai",
             label=I18nObject(en_US="OpenAI"),
@@ -821,7 +824,7 @@ class TestEntitiesProviderConfigurationCases:
                     quota_used=0,
                     is_valid=True,
                     restrict_models=[
-                        RestrictModel(model="restricted", base_model_name="base-model", model_type=ModelType.LLM)
+                        RestrictModel(model="restricted", base_model_name=base_model_name, model_type=ModelType.LLM)
                     ],
                 )
             ],
@@ -868,6 +871,15 @@ class TestEntitiesProviderConfigurationCases:
         for model in ("gpt-4", "gpt-3.5-turbo"):
             assert configuration.get_current_credentials(ModelType.LLM, model) == {"api_key": "test-key"}
 
+        configuration.system_configuration.credentials = {"openai_api_key": "test_key"}
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4") == {"openai_api_key": "test_key"}
+
+        configuration.model_settings = [
+            ModelSettings(model="gpt-4", model_type=ModelType.LLM, enabled=False, load_balancing_configs=[])
+        ]
+        with pytest.raises(ValueError, match=r"^Model gpt-4 is disabled\.$"):
+            configuration.get_current_credentials(ModelType.LLM, "gpt-4")
+
     @staticmethod
     def test_get_current_credentials_prefers_model_specific_custom_credentials() -> None:
         configuration = _build_custom_provider_configuration(current_credential_id="provider-credential")
@@ -894,6 +906,10 @@ class TestEntitiesProviderConfigurationCases:
         assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {"api_key": "model-key"}
         configuration.custom_configuration.provider = None
         assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {"api_key": "model-key"}
+
+        custom_model.current_credential_id = "model-credential"
+        custom_model.credentials = {"openai_api_key": "custom_key"}
+        assert configuration.get_current_credentials(ModelType.LLM, "gpt-4o") == {"openai_api_key": "custom_key"}
 
     @staticmethod
     def test_get_system_configuration_status_falsey_quota_returns_unsupported() -> None:
