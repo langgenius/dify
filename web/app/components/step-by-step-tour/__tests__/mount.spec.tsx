@@ -516,9 +516,9 @@ describe('StepByStepTourMount', () => {
     expect(dismissButton).toHaveAccessibleDescription(
       'You’re all set You’ve seen the essentials. Time to build something.',
     )
-    await waitFor(() => {
-      expect(dismissButton).toHaveFocus()
-    })
+    // Page load leaves focus with the page.
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    expect(dismissButton).not.toHaveFocus()
     await user.click(dismissButton)
 
     await waitFor(() => {
@@ -621,7 +621,9 @@ describe('StepByStepTourMount', () => {
     ).toBeInTheDocument()
 
     const minimizeButton = await screen.findByRole('button', { name: 'Minimize tour' })
-    await waitFor(() => expect(minimizeButton).toHaveFocus())
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    expect(minimizeButton).not.toHaveFocus()
+    act(() => minimizeButton.focus())
     await user.keyboard('{Enter}')
 
     const restoreButton = await screen.findByRole('button', { name: /^Get to know Dify/ })
@@ -707,9 +709,65 @@ describe('StepByStepTourMount', () => {
       expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
       expect(field).toHaveFocus()
       await user.keyboard('{Escape}')
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveFocus())
+      const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+      // A background completion leaves focus where the closing dialog returns it.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus())
+      await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+      expect(dismiss).not.toHaveFocus()
     },
   )
+
+  it('leaves focus in the page when a background refetch completes the tour', async () => {
+    setStepByStepTourTestState({
+      manuallyEnabledWorkspaceIds: [TEST_WORKSPACE_ID],
+      minimized: false,
+      completedTaskIds: ['home', 'studio', 'knowledge'],
+    })
+    const { queryClient } = renderStepByStepTourMount()
+    render(<input aria-label="App name" />)
+    await screen.findByRole('dialog', { name: 'Get to know Dify' })
+    const field = screen.getByRole('textbox', { name: 'App name' })
+    await user.click(field)
+
+    mockStepByStepTour.setState({
+      ...mockStepByStepTour.state,
+      completed_task_ids: ['home', 'studio', 'knowledge', 'integration'],
+    })
+    await act(() =>
+      queryClient.invalidateQueries({
+        queryKey: consoleQuery.onboarding.stepByStepTour.state.get.queryKey(),
+      }),
+    )
+
+    const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)))
+    expect(dismiss).not.toHaveFocus()
+    expect(field).toHaveFocus()
+  })
+
+  it('moves focus to Dismiss when completion removes the focused checklist control', async () => {
+    setStepByStepTourTestState({
+      manuallyEnabledWorkspaceIds: [TEST_WORKSPACE_ID],
+      minimized: false,
+      completedTaskIds: ['home', 'studio', 'knowledge'],
+    })
+    const { queryClient } = renderStepByStepTourMount()
+    const minimize = await screen.findByRole('button', { name: 'Minimize tour' })
+    act(() => minimize.focus())
+    expect(minimize).toHaveFocus()
+
+    mockStepByStepTour.setState({
+      ...mockStepByStepTour.state,
+      completed_task_ids: ['home', 'studio', 'knowledge', 'integration'],
+    })
+    await act(() =>
+      queryClient.invalidateQueries({
+        queryKey: consoleQuery.onboarding.stepByStepTour.state.get.queryKey(),
+      }),
+    )
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveFocus())
+  })
 
   it('keeps the checklist open when Escape is pressed elsewhere on the page', async () => {
     setStepByStepTourTestState({
@@ -726,9 +784,7 @@ describe('StepByStepTourMount', () => {
     try {
       renderStepByStepTourMount()
 
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Minimize tour' })).toHaveFocus(),
-      )
+      await screen.findByRole('button', { name: 'Minimize tour' })
       await user.click(search)
       await user.keyboard('{Escape}')
 
@@ -750,7 +806,6 @@ describe('StepByStepTourMount', () => {
     renderStepByStepTourMount()
 
     const checklist = await screen.findByRole('dialog', { name: 'Get to know Dify' })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Minimize tour' })).toHaveFocus())
     const tabbables = checklist.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')
     tabbables[tabbables.length - 1]!.focus()
 
@@ -777,12 +832,17 @@ describe('StepByStepTourMount', () => {
     renderStepByStepTourMount()
 
     expect(await screen.findByRole('dialog', { name: 'Get to know Dify' })).toBeInTheDocument()
+    act(() => screen.getByRole('button', { name: 'Minimize tour' }).focus())
     await user.keyboard('{Escape}')
 
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Get to know Dify' })).not.toBeInTheDocument(),
     )
-    expect(screen.getByRole('button', { name: /^Get to know Dify/ })).toHaveFocus()
+    const pill = screen.getByRole('button', { name: /^Get to know Dify/ })
+    expect(pill).toHaveFocus()
+    // Reopening from the pill is the user's own action, so focus moves into the checklist.
+    await user.click(pill)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Minimize tour' })).toHaveFocus())
   })
 
   it.each([false, true])(
@@ -1231,11 +1291,9 @@ describe('StepByStepTourMount', () => {
       ).toBeInTheDocument()
       // A blocked step traps focus in the coachmark and hides the page behind it.
       expect(screen.queryByRole('button', { name: /^Get to know Dify/ })).not.toBeInTheDocument()
-      const [minimizedTourButton] = screen.getAllByRole('button', {
-        name: /^Get to know Dify/,
-        hidden: true,
-      })
+      const minimizedTourButton = screen.getByText('Get to know Dify').closest('button')
       expect(minimizedTourButton).toBeInTheDocument()
+      expect(minimizedTourButton?.closest('[aria-hidden="true"]')).not.toBeNull()
       expect(screen.getByText('1 of 6')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Skip tour' })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: 'Learn more' })).not.toBeInTheDocument()
@@ -1296,6 +1354,7 @@ describe('StepByStepTourMount', () => {
       expect(
         await screen.findByRole('region', { name: 'Step-by-step Tour completed' }),
       ).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveFocus())
     } finally {
       targets.forEach((target) => target.remove())
     }
@@ -1545,6 +1604,9 @@ describe('StepByStepTourMount', () => {
         mockStepByStepTour.patchState.mock.calls.map(([variables]) => variables.body),
       ).not.toContainEqual(expect.objectContaining({ action: 'complete_task' }))
       expect(screen.getByRole('dialog', { name: 'Get to know Dify' })).toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Minimize tour' })).toHaveFocus(),
+      )
       expect(
         screen.queryByRole('dialog', { name: 'Step-by-step Tour recovery tip' }),
       ).not.toBeInTheDocument()

@@ -149,6 +149,7 @@ const listQuery = () =>
 
 const onUrlUpdate = vi.fn()
 const render = createNuqsTestRenderer(renderWithConsoleQuery, () => ({
+  hasMemory: true,
   onUrlUpdate,
   searchParams: { keyword: mocks.queryState.keyword, tag: mocks.queryState.tag.join(';') },
 }))
@@ -227,7 +228,7 @@ describe('SkillsPage', () => {
       name: 'skill.skillManagement.listLabel',
     })
     expect(skillRegion).toHaveAttribute('aria-busy', 'true')
-    expect(within(skillRegion).getByRole('status')).toHaveTextContent('common.loading')
+    expect(within(skillRegion).getByRole('status', { name: 'common.loading' })).toBeVisible()
     expect(within(skillRegion).queryByRole('list')).not.toBeInTheDocument()
     expect(within(skillRegion).queryByRole('listitem')).not.toBeInTheDocument()
   })
@@ -364,6 +365,76 @@ describe('SkillsPage', () => {
     })
   })
 
+  it('keeps the current skills while a search loads, without paging the old results', async () => {
+    const user = userEvent.setup()
+    let resolveSearch!: () => void
+    const searched = new Promise<void>((resolve) => {
+      resolveSearch = resolve
+    })
+    mocks.list.mockImplementation(async ({ query }: Parameters<typeof mocks.list>[0] = {}) => {
+      if (!query?.keyword)
+        return { data: [createSkill()], has_more: true, limit: 20, page: 1, total: 21 }
+      await searched
+      return {
+        data: [createSkill({ id: 'skill-2', display_name: 'Invoice review' })],
+        has_more: false,
+        limit: 20,
+        page: 1,
+        total: 1,
+      }
+    })
+    renderSkillsPage()
+    expect(await screen.findByRole('heading', { name: 'Refund approval' })).toBeInTheDocument()
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'skill.skillManagement.searchLabel' }),
+      'invoice',
+    )
+    await waitFor(() =>
+      expect(mocks.list.mock.lastCall?.[0]?.query).toMatchObject({ keyword: 'invoice', page: 1 }),
+    )
+    const requestCount = mocks.list.mock.calls.length
+    const scrollViewport = screen.getByRole('region', { name: 'skill.skillManagement.title' })
+    Object.defineProperties(scrollViewport, {
+      clientHeight: { configurable: true, value: 600 },
+      scrollHeight: { configurable: true, value: 1200 },
+      scrollTop: { configurable: true, value: 560 },
+    })
+    fireEvent.scroll(scrollViewport)
+
+    const skillRegion = screen.getByRole('region', { name: 'skill.skillManagement.listLabel' })
+    expect(
+      within(skillRegion).getByRole('heading', { name: 'Refund approval' }),
+    ).toBeInTheDocument()
+    expect(within(skillRegion).queryByRole('status')).not.toBeInTheDocument()
+    expect(skillRegion).toHaveAttribute('aria-busy', 'true')
+    expect(mocks.list).toHaveBeenCalledTimes(requestCount)
+
+    resolveSearch()
+    expect(await screen.findByRole('heading', { name: 'Invoice review' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Refund approval' })).not.toBeInTheDocument()
+  })
+
+  it('shows loading instead of an old empty result while another search loads', async () => {
+    const user = userEvent.setup()
+    mocks.queryState.keyword = 'missing'
+    mocks.list.mockImplementation(({ query }: Parameters<typeof mocks.list>[0] = {}) =>
+      query?.keyword === 'missing'
+        ? Promise.resolve({ data: [], has_more: false, limit: 20, page: 1, total: 0 })
+        : new Promise(() => {}),
+    )
+    renderSkillsPage()
+    expect(await screen.findByText('skill.skillManagement.emptySearch')).toBeInTheDocument()
+
+    await user.type(
+      screen.getByRole('searchbox', { name: 'skill.skillManagement.searchLabel' }),
+      ' skill',
+    )
+
+    expect(await screen.findByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByText('skill.skillManagement.emptySearch')).not.toBeInTheDocument()
+  })
+
   it('clears stale tag names from the URL-backed filter state', async () => {
     mocks.queryState.tag = ['renamed-tag']
 
@@ -436,8 +507,9 @@ describe('SkillsPage', () => {
     })
     fireEvent.scroll(scrollViewport)
 
-    const paginationLoading = await within(skillList).findByRole('status')
-    expect(paginationLoading).toHaveTextContent('common.loading')
+    const paginationLoading = await within(skillList).findByRole('status', {
+      name: 'common.loading',
+    })
     expect(paginationLoading).toBeVisible()
     expect(within(skillList).getAllByRole('listitem')).toHaveLength(20)
 
@@ -984,7 +1056,7 @@ describe('SkillsPage', () => {
     })),
     {
       error: new TypeError('Failed to fetch'),
-      message: 'skill.skillManagement.importFailed',
+      message: 'requestErrors.generic.network',
     },
   ])('explains import errors for $error.code', async ({ error, message }) => {
     const user = userEvent.setup()
@@ -1315,7 +1387,7 @@ describe('SkillsPage', () => {
     })
     renderSkillsPage()
     const card = await screen.findByRole('listitem', { name: 'Refund approval' })
-    await user.click(within(card).getByRole('combobox', { name: 'support' }))
+    await user.click(within(card).getByRole('combobox', { name: 'support: Refund approval' }))
     await user.click(screen.getByRole('option', { name: 'sales' }))
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -1323,7 +1395,9 @@ describe('SkillsPage', () => {
         body: { type: 'skill', target_id: 'skill-1', tag_ids: ['tag-sales'] },
       }),
     )
-    await user.click(await within(card).findByRole('combobox', { name: 'support, sales' }))
+    await user.click(
+      await within(card).findByRole('combobox', { name: 'support, sales: Refund approval' }),
+    )
     expect(screen.getByRole('option', { name: 'sales' })).toHaveAttribute('aria-selected', 'true')
   })
 })

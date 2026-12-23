@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentPublishResponse,
   AgentSoulConfig,
@@ -30,6 +28,7 @@ import { agentComposerToolPresentationIdentitiesAtom } from '@/features/agent-v2
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { getErrorMessage } from '@/utils/error-message'
 import {
   getAgentToolPublishIssue,
   useAgentToolPresentation,
@@ -466,7 +465,7 @@ export function useAgentConfigureSync({
       })
       return { kind: published.publication_kind, draft }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : tCommon(($) => $['api.actionFailed']))
+      toast.error(getErrorMessage(error) ?? tCommon(($) => $['api.actionFailed']))
       throw error
     } finally {
       publishInFlightRef.current = false

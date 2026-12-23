@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { useLocale } from '#i18n'
 import { useSearchParams } from '@/next/navigation'
-import { getBrowserTimezone } from '@/utils/timezone'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import SocialAuth from '../social-auth'
 
 vi.mock('@/next/navigation', () => ({
@@ -14,7 +14,7 @@ vi.mock('#i18n', async (importOriginal) => ({
   useLocale: vi.fn(),
 }))
 
-vi.mock('@/utils/timezone', () => ({
+vi.mock('@/utils/browser-timezone', () => ({
   getBrowserTimezone: vi.fn(),
 }))
 

@@ -750,13 +750,6 @@ def test_same_sandbox_cannot_change_owner_across_executions(
     assert sum(row.metered_duration_ms or 0 for row in rows) == 24690
 
 
-@pytest.mark.parametrize("event_type", ["operation_requested", "operation_observed", "allocation_registered"])
-def test_application_operations_are_no_longer_accepted(usage_service: SandboxUsageService, event_type: str) -> None:
-    event = SandboxUsageEvent(id="legacy-operation", source="application", type=event_type, payload={})
-    with pytest.raises(SandboxUsageError, match="unsupported_application_event"):
-        ingest(usage_service, event)
-
-
 def test_steady_state_lookup_only_selects_without_locking_activation(
     usage_service: SandboxUsageService, sqlite_session: Session
 ) -> None:

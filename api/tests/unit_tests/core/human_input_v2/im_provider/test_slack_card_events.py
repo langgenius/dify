@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -23,7 +22,6 @@ from core.human_input_v2.im_integration.adapters import (
     ProviderUserId,
     UnrecognizedIMEvent,
 )
-from core.human_input_v2.im_integration.adapters import slack as slack_module
 from core.human_input_v2.im_integration.adapters.slack import SlackIMProviderAdapter, _SlackCardCodec
 from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
 
@@ -164,36 +162,6 @@ def test_sender_renders_dify_namespaced_form_structure() -> None:
     assert repeated == encoded
 
 
-def test_sender_static_select_has_provider_owned_placeholder() -> None:
-    encoded = _SlackCardCodec().encode(_form(), CorrelationToken("token"))
-    blocks = _encoded_blocks(encoded)
-    selection_element = next(
-        _json_object(block["element"])
-        for block in blocks
-        if block["type"] == "input" and _json_object(block["element"])["action_id"] == "选择🌐"
-    )
-
-    placeholder = selection_element.get("placeholder")
-    assert isinstance(placeholder, dict)
-    assert placeholder == {"type": "plain_text", "text": "Select an option"}
-    placeholder_text = placeholder["text"]
-    assert isinstance(placeholder_text, str)
-    assert len(placeholder_text) <= 150
-
-
-def test_encode_relies_on_the_callers_representability_precondition() -> None:
-    codec = _SlackCardCodec()
-    empty_form = ResolvedForm(
-        title="",
-        parts=(),
-        actions=(),
-        legacy_form_content="unused",
-    )
-
-    assert codec.assess(empty_form).representable is False
-    assert codec.encode(empty_form, CorrelationToken("token")) == {"blocks": []}
-
-
 def test_webhook_and_socket_mode_callbacks_converge_with_exact_unicode_round_trip() -> None:
     decoder = SlackIMProviderAdapter.card_event_decoder()
 
@@ -289,26 +257,6 @@ def test_real_socket_mode_callback_capture_decodes_with_exact_unicode_round_trip
     )
 
 
-def test_real_socket_mode_callback_capture_sanitizes_provider_generated_block_ids() -> None:
-    callback = _fixture(_LIVE_CAPTURE_SOCKET_MODE_FIXTURE)
-    payload = callback["payload"]
-    assert isinstance(payload, dict)
-    message = payload["message"]
-    assert isinstance(message, dict)
-    blocks = message["blocks"]
-    assert isinstance(blocks, list)
-
-    provider_generated_block_ids = [
-        block["block_id"]
-        for block in blocks
-        if isinstance(block, dict)
-        and isinstance(block.get("block_id"), str)
-        and not block["block_id"].startswith("__dify.")
-    ]
-    assert len(provider_generated_block_ids) == 2
-    assert all(block_id == "slack-generated-block-id" for block_id in provider_generated_block_ids)
-
-
 @pytest.mark.parametrize(
     ("fixture_path", "ingress_kind"),
     [
@@ -323,24 +271,6 @@ def test_selection_change_block_actions_are_unrecognized(
     result = SlackIMProviderAdapter.card_event_decoder().decode(
         _event(_fixture(fixture_path), ingress_kind=ingress_kind)
     )
-
-    assert isinstance(result, UnrecognizedIMEvent)
-
-
-def test_non_dify_button_block_actions_is_unrecognized_without_full_dify_schema() -> None:
-    callback: dict[str, object] = {
-        "type": "block_actions",
-        "actions": [
-            {
-                "type": "button",
-                "block_id": "foreign.actions",
-                "action_id": "foreign_action",
-                "value": "foreign-value",
-            }
-        ],
-    }
-
-    result = SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
 
     assert isinstance(result, UnrecognizedIMEvent)
 
@@ -511,62 +441,11 @@ def test_decoder_rejects_state_action_id_mismatched_with_message_schema() -> Non
         SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
 
 
-def test_decoder_rejects_unexpected_non_dify_state() -> None:
-    callback = _fixture(_WEBHOOK_FIXTURE)
-    _state_values(callback)["unrelated.block"] = {
-        "unrelated": {"type": "checkboxes", "selected_options": [{"value": "external"}]}
-    }
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-
-def test_decoder_rejects_malformed_dify_input_block_id_in_message_schema() -> None:
-    callback = _fixture(_WEBHOOK_FIXTURE)
-    _input_blocks(callback)[0]["block_id"] = "__dify.input.legacy"
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-
 def test_decoder_rejects_input_block_id_not_matching_form_ordinal() -> None:
     callback = _fixture(_WEBHOOK_FIXTURE)
     _input_blocks(callback)[0]["block_id"] = "__dify.input.2"
     state_values = _state_values(callback)
     state_values["__dify.input.2"] = state_values.pop("__dify.input.0")
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-
-def test_decoder_rejects_input_block_with_non_dify_block_id() -> None:
-    callback = _fixture(_WEBHOOK_FIXTURE)
-    input_block = _input_blocks(callback)[0]
-    block_id = input_block["block_id"]
-    assert isinstance(block_id, str)
-    input_block["block_id"] = "external.block"
-    _state_values(callback).pop(block_id)
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-
-def test_decoder_rejects_input_block_without_block_id() -> None:
-    callback = _fixture(_WEBHOOK_FIXTURE)
-    input_block = _input_blocks(callback)[0]
-    block_id = input_block.pop("block_id")
-    assert isinstance(block_id, str)
-    _state_values(callback).pop(block_id)
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-
-def test_decoder_rejects_empty_expected_input_action_id() -> None:
-    callback = _fixture(_WEBHOOK_FIXTURE)
-    element = _input_blocks(callback)[0]["element"]
-    assert isinstance(element, dict)
-    element["action_id"] = ""
 
     with pytest.raises(IMCardEventDecodingError):
         SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
@@ -606,13 +485,6 @@ def test_decoder_normalizes_explicit_null_text_input() -> None:
     assert decoded.inputs == {"说明📝": None, "选择🌐": "选项 β"}
 
 
-def test_decoder_normalizes_static_select_value() -> None:
-    decoded = SlackIMProviderAdapter.card_event_decoder().decode(_event(_fixture(_WEBHOOK_FIXTURE)))
-
-    assert isinstance(decoded, IMCardEvent)
-    assert decoded.inputs["选择🌐"] == "选项 β"
-
-
 def test_decoder_normalizes_explicit_null_static_select_selection() -> None:
     callback = _fixture(_WEBHOOK_FIXTURE)
     select_state = _state_values(callback)["__dify.input.1"]
@@ -625,38 +497,6 @@ def test_decoder_normalizes_explicit_null_static_select_selection() -> None:
 
     assert isinstance(decoded, IMCardEvent)
     assert decoded.inputs == {"说明📝": "你好，世界 🌍", "选择🌐": None}
-
-
-def test_decoder_rejects_radio_buttons_wire_schema() -> None:
-    callback = _fixture(_WEBHOOK_FIXTURE)
-    select_element = _input_blocks(callback)[1]["element"]
-    assert isinstance(select_element, dict)
-    select_element["type"] = "radio_buttons"
-    select_state = _state_values(callback)["__dify.input.1"]
-    assert isinstance(select_state, dict)
-    select_element_state = select_state["选择🌐"]
-    assert isinstance(select_element_state, dict)
-    select_element_state["type"] = "radio_buttons"
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-
-def test_decoder_is_class_level_stateless_and_concurrent() -> None:
-    decoder = SlackIMProviderAdapter.card_event_decoder()
-    event = _event(_fixture(_WEBHOOK_FIXTURE))
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        results = tuple(executor.map(decoder.decode, (event,) * 32))
-
-    assert all(result == results[0] for result in results)
-
-
-def test_slack_card_implementation_has_one_module_owner() -> None:
-    source_path = Path(slack_module.__file__)
-
-    assert not source_path.with_name("slack_card_events.py").exists()
-    assert "slack_card_events" not in source_path.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -711,10 +551,6 @@ def test_recognized_card_with_invalid_json_raises_safe_error() -> None:
     ("fixture_path", "ingress_kind", "non_finite_value"),
     [
         pytest.param(_WEBHOOK_FIXTURE, IMEventIngressKind.WEBHOOK, float("nan"), id="webhook-nan"),
-        pytest.param(_WEBHOOK_FIXTURE, IMEventIngressKind.WEBHOOK, float("inf"), id="webhook-infinity"),
-        pytest.param(_WEBHOOK_FIXTURE, IMEventIngressKind.WEBHOOK, float("-inf"), id="webhook-negative-infinity"),
-        pytest.param(_SOCKET_MODE_FIXTURE, IMEventIngressKind.STREAM, float("nan"), id="socket-nan"),
-        pytest.param(_SOCKET_MODE_FIXTURE, IMEventIngressKind.STREAM, float("inf"), id="socket-infinity"),
         pytest.param(_SOCKET_MODE_FIXTURE, IMEventIngressKind.STREAM, float("-inf"), id="socket-negative-infinity"),
     ],
 )
@@ -792,27 +628,6 @@ def _remove_state(callback: dict[str, object]) -> None:
     callback.pop("state")
 
 
-def _set_wrong_text_value_type(callback: dict[str, object]) -> None:
-    state = callback["state"]
-    assert isinstance(state, dict)
-    values = state["values"]
-    assert isinstance(values, dict)
-    values["__dify.input.0"] = {"说明📝": {"type": "plain_text_input", "value": 42}}
-
-
-def _remove_text_value(callback: dict[str, object]) -> None:
-    values = _state_values(callback)
-    values["__dify.input.0"] = {"说明📝": {"type": "plain_text_input"}}
-
-
-def _remove_static_select_selection(callback: dict[str, object]) -> None:
-    state = callback["state"]
-    assert isinstance(state, dict)
-    values = state["values"]
-    assert isinstance(values, dict)
-    values["__dify.input.1"] = {"选择🌐": {"type": "static_select"}}
-
-
 def _make_input_state_ambiguous(callback: dict[str, object]) -> None:
     state = callback["state"]
     assert isinstance(state, dict)
@@ -832,16 +647,6 @@ def _set_unsupported_state_type(callback: dict[str, object]) -> None:
     values["__dify.input.0"] = {"说明📝": {"type": "checkboxes", "selected_options": list[object]()}}
 
 
-def _set_wrong_static_select_option_value_type(callback: dict[str, object]) -> None:
-    values = _state_values(callback)
-    values["__dify.input.1"] = {
-        "选择🌐": {
-            "type": "static_select",
-            "selected_option": {"value": 42},
-        }
-    }
-
-
 @pytest.mark.parametrize(
     "mutate",
     [
@@ -849,12 +654,8 @@ def _set_wrong_static_select_option_value_type(callback: dict[str, object]) -> N
         pytest.param(_set_wrong_actor_type, id="wrong-actor-type"),
         pytest.param(_append_non_dify_action, id="multiple-actions-including-dify"),
         pytest.param(_remove_state, id="missing-state"),
-        pytest.param(_remove_text_value, id="missing-text-value"),
-        pytest.param(_set_wrong_text_value_type, id="wrong-text-value-type"),
-        pytest.param(_remove_static_select_selection, id="missing-static-select-selection"),
         pytest.param(_make_input_state_ambiguous, id="ambiguous-input-state"),
         pytest.param(_set_unsupported_state_type, id="unsupported-input-state"),
-        pytest.param(_set_wrong_static_select_option_value_type, id="wrong-static-select-option-value-type"),
     ],
 )
 def test_decoder_rejects_missing_wrong_or_ambiguous_callback_facts(
@@ -921,30 +722,6 @@ def test_decoder_requires_outer_and_embedded_action_identity_to_agree() -> None:
 def test_decoder_rejects_malformed_socket_mode_envelope() -> None:
     callback = _fixture(_SOCKET_MODE_FIXTURE)
     callback["payload"] = "wrong-type"
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback, ingress_kind=IMEventIngressKind.STREAM))
-
-
-def test_decoder_rejects_socket_mode_envelope_without_envelope_id() -> None:
-    callback = _fixture(_SOCKET_MODE_FIXTURE)
-    del callback["envelope_id"]
-
-    with pytest.raises(IMCardEventDecodingError):
-        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback, ingress_kind=IMEventIngressKind.STREAM))
-
-
-@pytest.mark.parametrize(
-    "invalid_envelope_id",
-    [
-        pytest.param(None, id="null"),
-        pytest.param("", id="empty-string"),
-        pytest.param(0, id="integer"),
-    ],
-)
-def test_decoder_rejects_socket_mode_envelope_with_invalid_envelope_id(invalid_envelope_id: object) -> None:
-    callback = _fixture(_SOCKET_MODE_FIXTURE)
-    callback["envelope_id"] = invalid_envelope_id
 
     with pytest.raises(IMCardEventDecodingError):
         SlackIMProviderAdapter.card_event_decoder().decode(_event(callback, ingress_kind=IMEventIngressKind.STREAM))

@@ -16,6 +16,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { deleteTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
+import { getErrorMessage } from '@/utils/error-message'
 import { useSubscriptionList } from './use-subscription-list'
 
 type Props = {
@@ -57,9 +58,8 @@ export const DeleteConfirm = (props: Props) => {
       },
       onError: (error: unknown) => {
         toast.error(
-          error instanceof Error
-            ? error.message
-            : t(($) => $[`${tPrefix}.error`], { ns: 'pluginTrigger', name: currentName }),
+          getErrorMessage(error) ??
+            t(($) => $[`${tPrefix}.error`], { ns: 'pluginTrigger', name: currentName }),
         )
       },
     })

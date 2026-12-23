@@ -1,11 +1,13 @@
 import type { DeliveryMethod } from '../../../types'
 import { createInstance } from 'i18next'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowBrowserComponent } from '@/app/components/workflow/__tests__/workflow-browser-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
+import billing from '@/i18n/locales/en-US/billing.json'
 import workflowHumanInput from '@/i18n/locales/en-US/workflow-human-input.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
@@ -20,26 +22,24 @@ beforeAll(async () => {
     lng: 'en-US',
     fallbackLng: false,
     keySeparator: false,
-    resources: { 'en-US': { workflowHumanInput } },
+    resources: { 'en-US': { billing, workflowHumanInput } },
   })
 })
 
 const webapp = () => page.getByText('Webapp')
 const email = () => page.getByText('Email')
+const emailButton = () => page.getByRole('button', { name: /Email/ })
 
 async function renderSelector(initial: DeliveryMethod[] = [], trigger = false) {
   function Caller() {
     const [data, setData] = useState(initial)
-    const [upgrade, setUpgrade] = useState(false)
     return (
       <>
         <MethodSelector
           data={data}
           onAdd={(method) => setData((previous) => [...previous, method])}
-          onShowUpgradeTip={() => setUpgrade(true)}
         />
         <output aria-label="Delivery methods">{JSON.stringify(data)}</output>
-        {upgrade && <p>Upgrade requested</p>}
       </>
     )
   }
@@ -48,9 +48,11 @@ async function renderSelector(initial: DeliveryMethod[] = [], trigger = false) {
     features: { human_input_email_delivery_enabled: !trigger },
   })
   return renderWorkflowBrowserComponent(
-    <I18nextProvider i18n={i18n}>
-      <Caller />
-    </I18nextProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <I18nextProvider i18n={i18n}>
+        <Caller />
+      </I18nextProvider>
+    </NuqsTestingAdapter>,
     {
       queryClient,
       initialStoreState: {
@@ -102,14 +104,39 @@ it('does not add duplicates when both methods already exist', async () => {
     .toHaveTextContent(JSON.stringify(initial))
 })
 
-it('guards trigger workflows and routes unavailable email delivery to the upgrade caller', async () => {
+it('opens the upgrade dialog from unavailable email while keeping the popover open and restoring focus', async () => {
   await renderSelector([], true)
-  await page.getByRole('button', { name: 'Delivery Method' }).click()
+  const selectorTrigger = page.getByRole('button', { name: 'Delivery Method' })
+  await selectorTrigger.click()
   await expect.element(page.getByText('Not available')).toBeVisible()
   await webapp().click()
-  await email().click()
-  await expect.element(page.getByText('Upgrade requested')).toBeVisible()
+
+  await emailButton().click()
+  const upgradeDialog = page.getByRole('dialog', {
+    name: workflowHumanInput['nodes.humanInput.deliveryMethod.upgradeTip'],
+  })
+  await expect.element(upgradeDialog).toBeVisible()
+
+  await upgradeDialog
+    .getByRole('button', {
+      name: workflowHumanInput['nodes.humanInput.deliveryMethod.upgradeTipHide'],
+    })
+    .click()
+  await expect.element(upgradeDialog).not.toBeInTheDocument()
+  await expect.element(emailButton()).toBeVisible()
+  await expect.element(emailButton()).toHaveFocus()
   await expect
     .element(page.getByRole('status', { name: 'Delivery methods' }))
     .toHaveTextContent('[]')
+
+  await userEvent.keyboard('{Enter}')
+  await expect.element(upgradeDialog).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(upgradeDialog).not.toBeInTheDocument()
+  await expect.element(emailButton()).toBeVisible()
+  await expect.element(emailButton()).toHaveFocus()
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(emailButton()).not.toBeInTheDocument()
+  await expect.element(selectorTrigger).toHaveFocus()
 })

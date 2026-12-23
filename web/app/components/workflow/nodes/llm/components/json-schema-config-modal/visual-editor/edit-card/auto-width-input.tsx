@@ -44,7 +44,7 @@ const AutoWidthInput = ({
       {/* Hidden measurement span */}
       <span
         ref={textRef}
-        className="invisible absolute inset-s-0 top-0 -z-10 px-1 system-sm-semibold whitespace-pre"
+        className="invisible absolute inset-s-0 top-0 px-1 system-sm-semibold whitespace-pre"
         aria-hidden="true"
       >
         {value || placeholder}

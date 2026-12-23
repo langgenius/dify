@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -104,7 +103,6 @@ const InfoGroup = ({
             {isEdit ? (
               <div className="flex items-center space-x-0.5">
                 <InputCombined
-                  className="h-6"
                   label={item.name}
                   type={item.type}
                   value={item.value}

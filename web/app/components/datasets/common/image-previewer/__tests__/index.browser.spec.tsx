@@ -1,10 +1,4 @@
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import ImagePreviewer from '..'
@@ -17,18 +11,13 @@ const images = [
   },
 ]
 
-it('paints the scrim on its backdrop across the viewport when opened inside a drawer', async () => {
+it('paints the scrim on its backdrop across the viewport when opened inside a sheet', async () => {
   await render(
-    <Drawer defaultOpen swipeDirection="right">
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup aria-label="Chunk details">
-            <ImagePreviewer images={images} onClose={() => {}} />
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>,
+    <Sheet defaultOpen>
+      <SheetContent aria-label="Chunk details">
+        <ImagePreviewer images={images} onClose={() => {}} />
+      </SheetContent>
+    </Sheet>,
   )
   const dialog = page.getByRole('dialog', { name: 'chunk.svg' })
   await expect.element(dialog).toBeVisible()

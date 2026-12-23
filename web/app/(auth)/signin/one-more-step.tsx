@@ -1,5 +1,3 @@
-'use client'
-
 import type { Reducer } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'

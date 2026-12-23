@@ -7,7 +7,6 @@ import {
   ComboboxGroupLabel,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -17,79 +16,80 @@ import {
   ComboboxPositioner,
   ComboboxSeparator,
   ComboboxStatus,
+  ComboboxTrigger,
   useComboboxFilteredItems,
 } from '@langgenius/dify-ui/combobox'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import * as React from 'react'
 
-type WorkflowTool = {
+type Activity = {
   value: string
   label: string
 }
 
-type ToolGroup = {
+type ActivityGroup = {
   label: string
-  items: WorkflowTool[]
+  items: Activity[]
 }
 
-const toolGroups: ToolGroup[] = [
+const activityGroups: ActivityGroup[] = [
   {
-    label: 'Search & web',
+    label: 'Outdoors',
     items: [
-      { value: 'web-search', label: 'Web search' },
-      { value: 'firecrawl', label: 'Firecrawl scraper' },
-      { value: 'jina-reader', label: 'Jina Reader' },
-      { value: 'wikipedia', label: 'Wikipedia lookup' },
+      { value: 'hiking', label: 'Hiking' },
+      { value: 'cycling', label: 'Cycling' },
+      { value: 'kayaking', label: 'Kayaking' },
+      { value: 'surfing', label: 'Surfing' },
     ],
   },
   {
-    label: 'Knowledge & files',
+    label: 'Culture',
     items: [
-      { value: 'doc-extractor', label: 'Document extractor' },
-      { value: 'pdf-parser', label: 'PDF table parser' },
-      { value: 'notion-sync', label: 'Notion reader' },
-      { value: 'gdrive-fetch', label: 'Google Drive fetcher' },
+      { value: 'museums', label: 'Museums' },
+      { value: 'architecture', label: 'Architecture walk' },
+      { value: 'live-music', label: 'Live music' },
+      { value: 'food-market', label: 'Food market' },
     ],
   },
   {
-    label: 'Communication',
+    label: 'Relaxation',
     items: [
-      { value: 'slack-post', label: 'Slack message' },
-      { value: 'lark-bot', label: 'Lark webhook' },
-      { value: 'email-send', label: 'Email sender' },
-      { value: 'pagerduty', label: 'PagerDuty alert' },
+      { value: 'spa', label: 'Spa day' },
+      { value: 'beach', label: 'Beach day' },
+      { value: 'hot-springs', label: 'Hot springs' },
+      { value: 'wine-tasting', label: 'Wine tasting' },
     ],
   },
   {
-    label: 'Developer tools',
+    label: 'Family',
     items: [
-      { value: 'github-issue', label: 'GitHub issue' },
-      { value: 'linear-ticket', label: 'Linear ticket' },
-      { value: 'postgres-query', label: 'PostgreSQL query' },
-      { value: 'http-webhook', label: 'HTTP webhook' },
+      { value: 'aquarium', label: 'Aquarium' },
+      { value: 'zoo', label: 'Zoo' },
+      { value: 'theme-park', label: 'Theme park' },
+      { value: 'science-museum', label: 'Science museum' },
     ],
   },
 ]
 
-function GroupedToolList() {
-  const groups = useComboboxFilteredItems<ToolGroup>()
+function GroupedActivityList() {
+  const groups = useComboboxFilteredItems<ActivityGroup>()
   const matchCount = groups.reduce((total, group) => total + group.items.length, 0)
 
   return (
     <React.Fragment>
       <ComboboxStatus className="border-b-[0.5px] border-divider-subtle py-1.5 system-xs-regular tabular-nums">
-        {matchCount > 0 ? `${matchCount} ${matchCount === 1 ? 'tool' : 'tools'}` : ''}
+        {matchCount > 0 ? `${matchCount} ${matchCount === 1 ? 'activity' : 'activities'}` : ''}
       </ComboboxStatus>
-      <ComboboxEmpty>No workflow tool matches.</ComboboxEmpty>
-      <ComboboxList<ToolGroup>>
+      <ComboboxEmpty>No activity matches.</ComboboxEmpty>
+      <ComboboxList<ActivityGroup>>
         {(group, index) => (
-          <ComboboxGroup<WorkflowTool> key={group.label} items={group.items}>
+          <ComboboxGroup<Activity> key={group.label} items={group.items}>
             {index > 0 && <ComboboxSeparator />}
             <ComboboxGroupLabel>{group.label}</ComboboxGroupLabel>
-            <ComboboxCollection<WorkflowTool>>
-              {(tool) => (
-                <ComboboxItem<WorkflowTool> key={tool.value} value={tool}>
-                  <ComboboxItemText>{tool.label}</ComboboxItemText>
+            <ComboboxCollection<Activity>>
+              {(activity) => (
+                <ComboboxItem<Activity> key={activity.value} value={activity}>
+                  <ComboboxItemText>{activity.label}</ComboboxItemText>
                   <ComboboxItemIndicator />
                 </ComboboxItem>
               )}
@@ -103,18 +103,18 @@ function GroupedToolList() {
 
 export function ComboboxGroupsDemo() {
   return (
-    <Field name="workflowTool" className="w-full max-w-72">
-      <FieldLabel>Workflow tool</FieldLabel>
-      <Combobox items={toolGroups}>
+    <Field name="activity" className="w-full max-w-72">
+      <FieldLabel>Activity</FieldLabel>
+      <Combobox items={activityGroups}>
         <ComboboxInputGroup>
-          <ComboboxInput placeholder="e.g. Web search" />
+          <ComboboxInput placeholder="e.g. Hiking" />
           <ComboboxClear />
-          <ComboboxInputTrigger />
+          <ComboboxTrigger />
         </ComboboxInputGroup>
         <ComboboxPortal>
           <ComboboxPositioner>
             <ComboboxPopup>
-              <GroupedToolList />
+              <GroupedActivityList />
             </ComboboxPopup>
           </ComboboxPositioner>
         </ComboboxPortal>

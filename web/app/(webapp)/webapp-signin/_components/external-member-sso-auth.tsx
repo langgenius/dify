@@ -1,4 +1,3 @@
-'use client'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect } from 'react'

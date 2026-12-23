@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type { PluginDetail } from '../../../types'
 import type { ModalStates } from './use-detail-header-state'

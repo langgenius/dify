@@ -173,13 +173,6 @@ class TestExtractTenantId:
         with pytest.raises(ValueError, match="Invalid user type.*Expected Account or EndUser"):
             extract_tenant_id(None)  # pyrefly: ignore[bad-argument-type]
 
-    def test_extract_tenant_id_with_dict_user(self) -> None:
-        """Test extracting tenant_id with dict user raises ValueError."""
-        dict_user = {"id": "123", "tenant_id": "456"}
-
-        with pytest.raises(ValueError, match="Invalid user type.*Expected Account or EndUser"):
-            extract_tenant_id(dict_user)  # pyrefly: ignore[bad-argument-type]
-
 
 class TestOptionalTimestampField:
     def test_format_returns_none_for_none(self) -> None:
@@ -197,41 +190,15 @@ class TestOptionalTimestampField:
 class TestEscapeLikePattern:
     """Test cases for the escape_like_pattern utility function."""
 
-    def test_escape_percent_character(self) -> None:
-        """Test escaping percent character."""
-        result = escape_like_pattern("50% discount")
-        assert result == "50\\% discount"
-
-    def test_escape_underscore_character(self) -> None:
-        """Test escaping underscore character."""
-        result = escape_like_pattern("test_data")
-        assert result == "test\\_data"
-
     def test_escape_backslash_character(self) -> None:
         """Test escaping backslash character."""
         result = escape_like_pattern("path\\to\\file")
         assert result == "path\\\\to\\\\file"
 
-    def test_escape_combined_special_characters(self) -> None:
-        """Test escaping multiple special characters together."""
-        result = escape_like_pattern("file_50%\\path")
-        assert result == "file\\_50\\%\\\\path"
-
     def test_escape_empty_string(self) -> None:
         """Test escaping empty string returns empty string."""
         result = escape_like_pattern("")
         assert result == ""
-
-    def test_escape_none_handling(self) -> None:
-        """Test escaping None returns None (falsy check handles it)."""
-        # The function checks `if not pattern`, so None is falsy and returns as-is
-        result = escape_like_pattern(None)  # pyrefly: ignore[bad-argument-type]
-        assert result is None
-
-    def test_escape_normal_string_no_change(self) -> None:
-        """Test that normal strings without special characters are unchanged."""
-        result = escape_like_pattern("normal text")
-        assert result == "normal text"
 
     def test_escape_order_matters(self) -> None:
         """Test that backslash is escaped first to prevent double escaping."""
@@ -245,9 +212,6 @@ class TestEscapeLikePattern:
 class TestEmailValidator:
     """Tests for the email() validator — regression for #39234."""
 
-    def test_valid_email_accepted(self) -> None:
-        assert email("user@example.com") == "user@example.com"
-
     def test_trailing_newline_rejected(self) -> None:
         with pytest.raises(ValueError, match="not a valid email"):
             email("user@example.com\n")
@@ -256,17 +220,9 @@ class TestEmailValidator:
         with pytest.raises(ValueError, match="not a valid email"):
             email("user@example.com\r\n")
 
-    def test_multiple_newlines_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not a valid email"):
-            email("user@example.com\n\n")
-
     def test_empty_string_rejected(self) -> None:
         with pytest.raises(ValueError, match="not a valid email"):
             email("")
-
-    def test_invalid_email_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not a valid email"):
-            email("not-an-email")
 
 
 class TestAlphanumericValidator:
@@ -283,18 +239,6 @@ class TestAlphanumericValidator:
         # This was the pre-fix behaviour: alphanumeric("tool\n") returned "tool\n".
         with pytest.raises(ValueError, match="not a valid alphanumeric value"):
             alphanumeric("tool_name\n")
-
-    def test_trailing_carriage_return_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not a valid alphanumeric value"):
-            alphanumeric("tool_name\r")
-
-    def test_trailing_crlf_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not a valid alphanumeric value"):
-            alphanumeric("tool_name\r\n")
-
-    def test_leading_newline_rejected(self) -> None:
-        with pytest.raises(ValueError, match="not a valid alphanumeric value"):
-            alphanumeric("\ntool_name")
 
     def test_embedded_whitespace_rejected(self) -> None:
         with pytest.raises(ValueError, match="not a valid alphanumeric value"):

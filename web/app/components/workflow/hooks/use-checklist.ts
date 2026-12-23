@@ -310,7 +310,7 @@ export const useChecklist = (
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
-  const map = useNodesAvailableVarList(nodes)
+  const map = useNodesAvailableVarList(nodes, connections)
   const externalAgentIds = useMemo(
     () => [
       ...new Set(
