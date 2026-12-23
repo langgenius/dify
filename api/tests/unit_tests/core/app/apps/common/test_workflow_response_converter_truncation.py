@@ -29,7 +29,7 @@ from core.app.entities.queue_entities import (
 from dify_graph.entities.workflow_start_reason import WorkflowStartReason
 from dify_graph.enums import BuiltinNodeTypes
 from dify_graph.system_variable import SystemVariable
-from dify_graph.variables import SecretVariable, SegmentGroup, StringSegment
+from dify_graph.variables import IntegerSegment, SecretVariable, SegmentGroup, StringSegment
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.model import AppMode
@@ -861,6 +861,27 @@ class TestWorkflowResponseConverterServiceApiTruncation:
         assert not response.data.inputs_truncated
         assert not response.data.process_data_truncated
         assert not response.data.outputs_truncated
+
+    @pytest.mark.parametrize("invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.DEBUGGER])
+    def test_node_finish_preserves_plain_groups_and_masks_nested_secrets(self, invoke_from: InvokeFrom) -> None:
+        converter = self.create_test_converter(invoke_from)
+        plain = SegmentGroup(value=[StringSegment(value="step"), IntegerSegment(value=2)])
+        secret = SecretVariable(name="token", value="synthetic-test-value")
+        auth = SegmentGroup(value=[StringSegment(value="Bearer "), SegmentGroup(value=[secret])])
+        event = self._create_event_by_type(
+            QueueEvent.NODE_SUCCEEDED,
+            inputs={"parts": plain},
+            process_data={"auth": auth},
+            outputs={"groups": SegmentGroup(value=[plain, SegmentGroup(value=[])])},
+        )
+
+        response = converter.workflow_node_finish_to_stream_response(event=event, task_id="test_task")
+
+        assert response is not None
+        assert response.data.inputs == {"parts": ["step", 2]}
+        assert response.data.process_data == {"auth": f"Bearer {secret.log}"}
+        assert response.data.outputs == {"groups": [["step", 2], []]}
+        assert secret.value not in response.model_dump_json()
 
     def test_service_api_node_retry_event_no_truncation(self):
         """Test that Service API doesn't truncate node retry events."""
