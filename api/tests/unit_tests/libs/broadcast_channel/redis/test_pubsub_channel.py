@@ -20,6 +20,7 @@ def test_topic_uses_regular_pubsub_commands(
     server = PubSubServer()
     topic = BroadcastChannel(FakePubSubRedis(server)).topic("orders")
 
+    assert topic.as_subscriber() is topic
     with topic.as_subscriber().subscribe() as subscription:
         topic.as_producer().publish(b"event")
         assert subscription.receive(timeout=GUARD_SECONDS) == b"event"

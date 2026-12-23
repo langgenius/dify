@@ -3,6 +3,7 @@
 import itertools
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -154,6 +155,7 @@ class TestActivation:
 
         if busy:
             run_in_thread(send_unrelated_messages)
+        started_at = time.monotonic()
         entered = run_in_thread(subscription.__enter__)
         try:
             with pytest.raises(
@@ -161,6 +163,7 @@ class TestActivation:
                 match=f"^Timed out waiting for Redis {variant.name} subscription acknowledgement for channel {TOPIC}$",
             ):
                 entered.result(1)
+            assert time.monotonic() - started_at < 0.5
         finally:
             stop.set()
 

@@ -26,6 +26,7 @@ def test_topic_uses_sharded_pubsub_commands(
     client = FakePubSubRedisCluster(server, {redis_name: OWNING_NODE}) if cluster else FakePubSubRedis(server)
     topic = ShardedRedisBroadcastChannel(client).topic("orders")
 
+    assert topic.as_subscriber() is topic
     with topic.as_subscriber().subscribe() as subscription:
         topic.as_producer().publish(b"event")
         assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
