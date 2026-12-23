@@ -834,6 +834,29 @@ class TestRunMethod:
         assert (usage.prompt_tokens, usage.completion_tokens, usage.total_tokens) == (11, 22, 33)
         assert (usage.prompt_price, usage.completion_price, usage.total_price) == (22, 66, 165)
 
+    @pytest.mark.usefixtures("agent_runtime_app")
+    def test_run_with_an_empty_stream_ends_with_an_empty_answer(
+        self, real_runner: FunctionCallAgentRunner, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_runner.stream_tool_call = True
+
+        def invoke_model(*_args: object, **_kwargs: object) -> Generator[LLMResultChunk]:
+            yield from ()
+
+        monkeypatch.setattr(PluginModelClient, "invoke_llm", invoke_model)
+
+        assert list(real_runner.run(sqlite_session, real_runner.message, "query")) == []
+
+        (end_event,) = [
+            queued.event
+            for queued in real_runner.queue_manager.listen()
+            if isinstance(queued.event, QueueMessageEndEvent)
+        ]
+        assert end_event.llm_result is not None
+        assert end_event.llm_result.message.content == "\n"
+        assert end_event.llm_result.usage == LLMUsage.empty_usage()
+
+    @pytest.mark.parametrize("stream", [False, True])
     @pytest.mark.parametrize(
         ("content", "text"),
         [
@@ -843,8 +866,14 @@ class TestRunMethod:
         ],
     )
     def test_run_non_streaming_no_tool_calls(
-        self, runner: _RunnerUnderTest, content: str | list[PromptMessageContentUnionTypes] | None, text: str
+        self,
+        runner: _RunnerUnderTest,
+        stream: bool,
+        content: str | list[PromptMessageContentUnionTypes] | None,
+        text: str,
     ) -> None:
+        # A model may answer with a complete result even when a stream is requested.
+        runner.stream_tool_call = stream
         message = _make_message()
         dummy_message = AssistantPromptMessage(content=content)
         result = _result(message=dummy_message, usage=build_usage())

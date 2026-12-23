@@ -26,9 +26,11 @@ def _parameter(
     )
 
 
-def _strategy(*parameters: AgentStrategyParameter, meta_version: str | None = "v1") -> PluginAgentStrategy:
+def _strategy(
+    *parameters: AgentStrategyParameter, tenant_id: str = "tenant_123", meta_version: str | None = "v1"
+) -> PluginAgentStrategy:
     return PluginAgentStrategy(
-        tenant_id="tenant_123",
+        tenant_id=tenant_id,
         declaration=AgentStrategyEntity(
             identity=AgentStrategyIdentity(
                 author="author", name="strategy_x", label=I18nObject(en_US="Strategy"), provider="provider_x"
@@ -44,9 +46,9 @@ def _strategy(*parameters: AgentStrategyParameter, meta_version: str | None = "v
 @pytest.mark.parametrize("meta_version", ["meta_v", None])
 def test_init_sets_attributes(meta_version: str | None) -> None:
     parameters = [_parameter("param1"), _parameter("param2")]
-    strategy = _strategy(*parameters, meta_version=meta_version)
+    strategy = _strategy(*parameters, tenant_id="tenant_test", meta_version=meta_version)
 
-    assert strategy.tenant_id == "tenant_123"
+    assert strategy.tenant_id == "tenant_test"
     assert strategy.declaration.identity.name == "strategy_x"
     assert strategy.plugin_unique_identifier == IDENTIFIER
     assert strategy.meta_version == meta_version
@@ -96,6 +98,7 @@ class TestInvoke:
         monkeypatch.setattr(PluginAgentClient, "invoke", invoke)
         return requests
 
+    @pytest.mark.parametrize("tenant_id", ["tenant_123", "tenant_456"])
     @pytest.mark.parametrize(
         ("conversation_id", "app_id", "message_id", "credentials"),
         [
@@ -110,12 +113,13 @@ class TestInvoke:
     def test_invoke_forwards_all_arguments(
         self,
         requests: list[tuple[str | None, dict[str, object]]],
+        tenant_id: str,
         conversation_id: str | None,
         app_id: str | None,
         message_id: str | None,
         credentials: InvokeCredentials | None,
     ) -> None:
-        strategy = _strategy(_parameter("param1"), _parameter("param2", default="fallback"))
+        strategy = _strategy(_parameter("param1"), _parameter("param2", default="fallback"), tenant_id=tenant_id)
 
         result = list(
             strategy.invoke(
@@ -133,7 +137,7 @@ class TestInvoke:
             (
                 IDENTIFIER,
                 {
-                    "tenant_id": "tenant_123",
+                    "tenant_id": tenant_id,
                     "user_id": "user_1",
                     "agent_provider": "provider_x",
                     "agent_strategy": "strategy_x",

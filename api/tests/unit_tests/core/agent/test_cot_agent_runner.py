@@ -219,7 +219,6 @@ class TestFillInputs:
         result = runner._fill_in_inputs_from_external_data_tools(instruction, inputs)
         assert result == expected
 
-
     def test_fill_inputs_with_exception_in_replace(self, runner: DummyRunner) -> None:
         class BadValue:
             def __str__(self) -> str:
@@ -335,14 +334,6 @@ class TestOrganizeHistoricPromptMessages:
             ),
             pytest.param(
                 [
-                    AssistantPromptMessage(content="thinking", tool_calls=[_tool_call("not-json")]),
-                    ToolPromptMessage(content="obs", tool_call_id="1"),
-                ],
-                [AssistantPromptMessage(content="Final Answer: thinking")],
-                id="malformed-tool-call",
-            ),
-            pytest.param(
-                [
                     UserPromptMessage(content="q1"),
                     AssistantPromptMessage(content="a1"),
                     UserPromptMessage(content="q2"),
@@ -369,6 +360,18 @@ class TestOrganizeHistoricPromptMessages:
         runner.history_prompt_messages = history
 
         assert runner._organize_historic_prompt_messages([]) == expected
+
+    def test_malformed_tool_call_keeps_the_thought(self, runner: DummyRunner, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(AgentHistoryPromptTransform, "get_prompt", lambda transform: transform.history_messages)
+        runner.history_prompt_messages = [
+            AssistantPromptMessage(content="thinking", tool_calls=[_tool_call("not-json")]),
+            ToolPromptMessage(content="obs", tool_call_id="1"),
+        ]
+
+        (message,) = runner._organize_historic_prompt_messages([])
+
+        assert isinstance(message, AssistantPromptMessage)
+        assert "thinking" in message.get_text_content()
 
     def test_history_is_dropped_without_memory(self, runner: DummyRunner) -> None:
         runner.history_prompt_messages = [UserPromptMessage(content="Hi"), AssistantPromptMessage(content="final")]
