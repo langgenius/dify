@@ -3,7 +3,7 @@ from collections.abc import Generator
 import pytest
 
 from core.agent.entities import AgentInvokeMessage
-from core.plugin.utils.chunk_merger import merge_blob_chunks
+from core.plugin.utils.chunk_merger import FileChunk, merge_blob_chunks
 from core.tools.entities.tool_entities import ToolInvokeMessage
 
 
@@ -39,6 +39,14 @@ def _text(text: str) -> ToolInvokeMessage:
     return ToolInvokeMessage(
         type=ToolInvokeMessage.MessageType.TEXT, message=ToolInvokeMessage.TextMessage(text=text), meta={"text": text}
     )
+
+
+def test_file_chunk_allocates_exactly_the_declared_size() -> None:
+    chunk = FileChunk(1024)
+
+    assert chunk.total_length == 1024
+    assert chunk.bytes_written == 0
+    assert len(chunk.data) == 1024
 
 
 @pytest.mark.parametrize("require_complete", [False, True])
