@@ -1,9 +1,10 @@
 import type { Plugin, ViteDevServer } from 'vite'
 import type { Surface } from './render.ts'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import {
   contractSource,
+  inputDirectories,
   isOutdated,
   parseContractFile,
   refreshSurface,
@@ -15,6 +16,7 @@ import {
 export function contracts(): Plugin {
   const surfaces = new Set<Surface>()
   const watched = new Set<string>()
+  const directories = new Set<string>()
   let root = ''
   let server: ViteDevServer | undefined
   let allowOutdated = false
@@ -22,10 +24,19 @@ export function contracts(): Plugin {
   let refreshing = false
 
   function watchInputs(surface: Surface) {
+    const addedDirectories = inputDirectories(surface).filter((path) => !directories.has(path))
+    for (const directory of addedDirectories) directories.add(directory)
     const added = surfaceInputs(surface).filter((file) => !watched.has(file))
     for (const file of added) watched.add(file)
-    server?.watcher.add(added)
+    server?.watcher.add([...addedDirectories, ...added.filter((file) => !isInDirectory(file))])
   }
+
+  const isInDirectory = (file: string) =>
+    [...directories].some((directory) => file.startsWith(`${directory}${sep}`))
+
+  /** A new Python file counts as well: creating a missing one can fix a failed export. */
+  const isInput = (file: string) =>
+    watched.has(file) || (file.endsWith('.py') && isInDirectory(file))
 
   async function refresh({ config, environments }: ViteDevServer) {
     for (const surface of surfaces) {
@@ -90,7 +101,7 @@ export function contracts(): Plugin {
       // Pages reload with the current contracts, but a test run must start with them.
       allowOutdated = server.config.mode !== 'test'
       server.watcher.on('all', (_event, file) => {
-        if (watched.has(file)) void refreshLater()
+        if (isInput(file)) void refreshLater()
       })
     },
     resolveId(specifier, importer) {

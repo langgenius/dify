@@ -60,6 +60,18 @@ const enterpriseSnapshot = (surface: Surface) =>
   join(contractsRoot, 'generated', surface, 'openapi.gen.json')
 
 const ignoredDirectories = new Set(['.venv', 'node_modules', '__pycache__', 'api/tests'])
+const isIgnored = (path: string) =>
+  ignoredDirectories.has(path) || ignoredDirectories.has(path.split('/').at(-1)!)
+
+/** Directories whose new Python files are inputs too, although `surfaceInputs` cannot list them yet. */
+export function inputDirectories(surface: Surface): string[] {
+  if (isEnterprise(surface) || documentsFile()) return []
+  // Leave out the virtual environment, which has far more files than the backend.
+  const api = readdirSync(join(repo, 'api'), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !isIgnored(`api/${entry.name}`))
+    .map((entry) => `api/${entry.name}`)
+  return [...api, 'dify-agent/src'].map((directory) => join(repo, directory))
+}
 
 /** Every file whose content can change the rendered contracts of a surface. */
 export function surfaceInputs(surface: Surface): string[] {
@@ -68,8 +80,7 @@ export function surfaceInputs(surface: Surface): string[] {
   if (documents) return [...rendererFiles, documents]
   const python = globSync(['api/**/*.py', 'dify-agent/src/**/*.py'], {
     cwd: repo,
-    exclude: (path) =>
-      ignoredDirectories.has(path) || ignoredDirectories.has(path.split('/').at(-1)!),
+    exclude: isIgnored,
   })
   const configuration = ['api/pyproject.toml', 'api/uv.lock', 'dify-agent/pyproject.toml']
   return [...rendererFiles, ...[...python, ...configuration].sort().map((file) => join(repo, file))]
