@@ -12,7 +12,6 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocale } from '#i18n'
 import Answer from './answer'
 import ChatInputArea from './chat-input-area'
 import { ChatContextProvider } from './context-provider'
@@ -158,8 +157,7 @@ const Chat = ({
   onHumanInputFormSubmit,
   getHumanInputNodeData,
 }: ChatProps) => {
-  const { t } = useTranslation(['agentV2', 'appDebug', 'common'])
-  const locale = useLocale()
+  const { t } = useTranslation(['agentV2', 'appDebug'])
   const responseStatusRef = useRef<HTMLDivElement>(null)
   const wasRespondingRef = useRef(false)
   const hasAgentContent = !!renderAgentContent
@@ -174,15 +172,13 @@ const Chat = ({
     }
 
     const announcement = isResponding
-      ? locale === 'ja-JP'
-        ? t(($) => $['chat.thinking'], { ns: 'common' })
-        : t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      ? t(($) => $['agentDetail.configure.answer.responseStarted'], { ns: 'agentV2' })
       : wasRespondingRef.current
         ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
         : undefined
     if (announcement && status.textContent !== announcement) status.textContent = announcement
     wasRespondingRef.current = !!isResponding
-  }, [hasAgentContent, isResponding, locale, t])
+  }, [hasAgentContent, isResponding, t])
   const { chatContainerRef, chatContainerInnerRef, chatFooterRef, chatFooterInnerRef } =
     useChatLayout({
       chatList,

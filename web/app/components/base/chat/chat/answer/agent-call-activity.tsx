@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
 import { consoleQuery } from '@/service/console'
+import styles from './agent-activity.module.css'
 import { AgentCallAuthorization } from './agent-call-authorization'
 import { renderExchangeMarkdown } from './agent-call-exchange-markdown'
 import { AgentCallInputGap } from './agent-call-input-gap'
@@ -279,7 +280,7 @@ export function AgentCallActivity({
   const statusLabel = !isPending || responding ? statusLabels[status]?.() : undefined
 
   return (
-    <Collapsible data-agent-call="" className="w-full items-start gap-1">
+    <Collapsible className={cn(styles.agentCall, 'w-full items-start gap-1')}>
       <CollapsibleTrigger className="group/agent-call flex min-h-6 max-w-full items-center rounded-md px-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex min-w-0 items-center gap-1">
