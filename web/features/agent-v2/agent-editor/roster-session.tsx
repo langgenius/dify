@@ -292,6 +292,7 @@ function AgentRosterEditorContent({
     addCallAgent,
     isPublishing,
     publishDraft,
+    preparePreview,
     removeCallAgent,
     replaceCallAgent,
     saveDraft,
@@ -453,7 +454,7 @@ function AgentRosterEditorContent({
           return preparedBuildDraft
         }
       : async () => {
-          await saveDraft()
+          await preparePreview()
           trackAgentPreviewModeRun(AgentScope.Global)
         }
   const handleSendInterrupted = () => {

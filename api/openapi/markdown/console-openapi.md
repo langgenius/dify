@@ -23628,7 +23628,8 @@ Risk marker for CLI tool bootstrap commands.
 | ---- | ---- | ----------- | -------- |
 | errors | [ string ] |  | No |
 | knowledge_retrieval_placeholder | [ [ComposerKnowledgePlaceholderResponse](#composerknowledgeplaceholderresponse) ] |  | No |
-| result | string |  | Yes |
+| result | [ComposerValidationResult](#composervalidationresult) |  | Yes |
+| tool_issues | [ [AgentToolIssueResponse](#agenttoolissueresponse) ] |  | No |
 | warnings | [ [ComposerValidationWarningResponse](#composervalidationwarningresponse) ] |  | No |
 
 #### AgentConfigDeleteResponse
@@ -25305,6 +25306,14 @@ Missing metadata on older thoughts conveys no execution or quota claim.
 | tool_call_id | string |  | Yes |
 | tool_name | string |  | Yes |
 
+#### AgentToolAppSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| files | [  ] |  | No |
+| inputs | object |  | No |
+
 #### AgentToolCallResponse
 
 | Name | Type | Description | Required |
@@ -25318,6 +25327,31 @@ Missing metadata on older thoughts conveys no execution or quota claim.
 | tool_name | string |  | Yes |
 | tool_output | object |  | Yes |
 | tool_parameters | object |  | Yes |
+
+#### AgentToolIssueResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| code | string |  | Yes |
+| parameter | string |  | Yes |
+| provider_id | string |  | Yes |
+| provider_type | string |  | Yes |
+| remediation | string |  | Yes |
+| retryable | boolean |  | Yes |
+| severity | string |  | Yes |
+| tool_name | string |  | Yes |
+
+#### AgentToolModelSelection
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| completion_params | object |  | No |
+| language | string |  | No |
+| mode | string |  | No |
+| model | string |  | Yes |
+| model_type | string |  | Yes |
+| provider | string |  | Yes |
+| voice | string |  | No |
 
 #### AgentUserSatisfactionRateStatisticResponse
 
@@ -28484,6 +28518,12 @@ Original outcome of one candidate addition, separate from current draft state.
 | ---- | ---- | ----------- | -------- |
 | knowledge_retrieval_placeholder | [ [ComposerKnowledgePlaceholderResponse](#composerknowledgeplaceholderresponse) ] |  | No |
 | warnings | [ [ComposerValidationWarningResponse](#composervalidationwarningresponse) ] |  | No |
+
+#### ComposerValidationResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ComposerValidationResult | string, <br>**Available values:** "invalid", "success" |  |  |
 
 #### ComposerValidationWarningResponse
 

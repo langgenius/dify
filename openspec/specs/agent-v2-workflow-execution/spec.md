@@ -12,6 +12,15 @@ See [Agent V2 Composer](../agent-v2-composer/spec.md) for draft editing and bind
 
 ## Requirements
 
+### Requirement: Check the effective Agent tools before publishing a Workflow
+
+Workflow publication SHALL check enabled tools against the configuration selected for each Agent node. It SHALL stop when the selection changes during validation or an operation cannot be configured. Model-supplied arguments SHALL remain available to the model without requiring draft values.
+
+#### Scenario: Publish an Agent node with unavailable tool settings
+
+- **WHEN** the Agent selected for publication requires a tool setting with no usable value
+- **THEN** the Workflow cannot publish and its previous published version is unchanged
+
 ### Requirement: Agent V2 Node Identity and Availability
 
 The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version `2`. In both Workflow and Chatflow, the editor SHALL offer New Agent when the global New Agent setting is enabled and Classic Agent when it is disabled.

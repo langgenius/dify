@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Mapping
+from functools import cache
 from typing import Any
 
 from pydantic import ValidationError
@@ -11,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
+from core.db.session_factory import sessionmaker_for
 from core.workflow.nodes.agent_v2.validators import (
     UnavailableRosterAgentError,
     WorkflowAgentNodeValidationError,
@@ -39,6 +41,7 @@ from repositories.agent.composer_candidate_repository import (
     is_managed_composer,
     workflow_composer_scope,
 )
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from repositories.agent_call_publication import check_call_agents, require_valid_call_agents
 from repositories.app.availability import agent_quota_disabled
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
@@ -52,6 +55,9 @@ from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
 )
+from services.agent.tool_catalog_gateway import AgentToolCatalog
+from services.agent.tool_parameters import REMEDIATION
+from services.agent.tool_validation import ToolIssue, validate_tools
 from services.agent_call_publication import (
     CallAgentCheckSource,
     CallAgentFindingReason,
@@ -180,7 +186,39 @@ class WorkflowAgentPublishService:
         return graph
 
     @classmethod
-    def validate_agent_nodes_for_publish(cls, *, session: Session, draft_workflow: Workflow) -> None:
+    def prepare_tool_checks(cls, *, session: Session, tenant_id: str, app_id: str) -> dict[str, list[ToolIssue]]:
+        """Check detached immutable snapshots before taking the draft write lock.
+
+        A concurrent binding change cannot publish an unchecked snapshot: the locked
+        pass below requires the effective snapshot ID to have a matching result.
+        """
+        sessions = sessionmaker_for(session)
+        with sessions() as reader:
+            draft = reader.scalar(
+                select(Workflow).where(
+                    Workflow.tenant_id == tenant_id,
+                    Workflow.app_id == app_id,
+                    Workflow.version == Workflow.VERSION_DRAFT,
+                )
+            )
+            if draft is None:
+                return {}
+            souls = {
+                snapshot.id: AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
+                for binding in cls._publish_bindings(session=reader, draft_workflow=draft)
+                if (snapshot := cls._publish_snapshot(session=reader, binding=binding)) is not None
+            }
+        catalog = AgentToolCatalog(AgentToolCatalogRepository(sessions))
+        for soul in souls.values():
+            catalog.require_app_access(tenant_id, soul)
+        # The cache lives for one publication and never crosses a workspace or request.
+        lookup = cache(catalog)
+        return {key: validate_tools(tenant_id, soul, lookup) for key, soul in souls.items()}
+
+    @classmethod
+    def validate_agent_nodes_for_publish(
+        cls, *, session: Session, draft_workflow: Workflow, tool_checks: dict[str, list[ToolIssue]] | None = None
+    ) -> None:
         """Check the exact locked source releases before staging any new Workflow version.
 
         The caller owns the draft lock and the transaction. Source Agent locks
@@ -193,7 +231,15 @@ class WorkflowAgentPublishService:
             raise CallAgentPublicationError(incomplete_publication_check()) from exc
         require_valid_call_agents(session, tenant_id=draft_workflow.tenant_id, sources=sources)
         WorkflowAgentNodeValidator.validate_published_workflow(session=session, workflow=draft_workflow)
-        cls._validate_composer_configs_for_publish(session=session, draft_workflow=draft_workflow)
+        for binding in cls._publish_bindings(session=session, draft_workflow=draft_workflow):
+            snapshot = cls._publish_snapshot(session=session, binding=binding)
+            if snapshot is not None:
+                cls._validate_binding_composer_config_for_publish(
+                    session=session,
+                    binding=binding,
+                    snapshot=snapshot,
+                    tool_checks=tool_checks or {},
+                )
 
     @classmethod
     def check_call_agent_references(cls, *, session: Session, draft_workflow: Workflow) -> PublicationCheckResult:
@@ -315,12 +361,12 @@ class WorkflowAgentPublishService:
         WorkflowAgentNodeValidator.validate_draft_workflow(session=session, workflow=draft_workflow)
 
     @classmethod
-    def _validate_composer_configs_for_publish(cls, *, session: Session, draft_workflow: Workflow) -> None:
+    def _publish_bindings(cls, *, session: Session, draft_workflow: Workflow) -> list[WorkflowAgentNodeBinding]:
         node_ids = {
             node_id for node_id, _node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict)
         }
         if not node_ids:
-            return
+            return []
 
         bindings = session.scalars(
             select(WorkflowAgentNodeBinding).where(
@@ -331,18 +377,12 @@ class WorkflowAgentPublishService:
                 WorkflowAgentNodeBinding.node_id.in_(node_ids),
             )
         ).all()
-        for binding in bindings:
-            cls._validate_binding_composer_config_for_publish(session=session, binding=binding)
+        return list(bindings)
 
-    @classmethod
-    def _validate_binding_composer_config_for_publish(
-        cls,
-        *,
-        session: Session,
-        binding: WorkflowAgentNodeBinding,
-    ) -> None:
+    @staticmethod
+    def _publish_snapshot(*, session: Session, binding: WorkflowAgentNodeBinding) -> AgentConfigSnapshot | None:
         if not binding.agent_id:
-            return
+            return None
 
         agent = session.scalar(
             select(Agent)
@@ -353,7 +393,7 @@ class WorkflowAgentPublishService:
             .limit(1)
         )
         if agent is None:
-            return
+            return None
 
         snapshot_id = (
             agent.active_config_snapshot_id
@@ -361,9 +401,9 @@ class WorkflowAgentPublishService:
             else binding.current_snapshot_id
         )
         if snapshot_id is None:
-            return
+            return None
 
-        snapshot = session.scalar(
+        return session.scalar(
             select(AgentConfigSnapshot)
             .where(
                 AgentConfigSnapshot.tenant_id == binding.tenant_id,
@@ -372,9 +412,17 @@ class WorkflowAgentPublishService:
             )
             .limit(1)
         )
-        if snapshot is None:
-            return
 
+    @classmethod
+    def _validate_binding_composer_config_for_publish(
+        cls,
+        *,
+        session: Session,
+        binding: WorkflowAgentNodeBinding,
+        snapshot: AgentConfigSnapshot,
+        tool_checks: dict[str, list[ToolIssue]],
+    ) -> None:
+        snapshot_id = snapshot.id
         agent_soul = AgentSoulConfig.model_validate(snapshot.config_snapshot_dict)
         node_job = WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict)
         payload = ComposerSavePayload.model_construct(
@@ -385,6 +433,15 @@ class WorkflowAgentPublishService:
             node_job=node_job,
         )
         ComposerConfigValidator.validate_publish_payload(payload)
+        if any(tool.enabled for tool in agent_soul.tools.dify_tools):
+            if snapshot_id not in tool_checks:
+                raise WorkflowAgentNodeValidationError("Agent tools changed during validation. Retry publication.")
+            for issue in tool_checks[snapshot_id]:
+                if issue.blocking:
+                    raise WorkflowAgentNodeValidationError(
+                        f"Agent node {binding.node_id}: {issue.code} ({issue.tool_name or 'provider'}). "
+                        f"{REMEDIATION[issue.code]}"
+                    )
         cls._require_config_asset_refs_resolved_for_publish(
             session=session,
             binding=binding,

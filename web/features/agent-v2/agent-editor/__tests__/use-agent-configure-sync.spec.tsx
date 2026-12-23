@@ -40,6 +40,7 @@ const trackEventMock = vi.hoisted(() => vi.fn())
 const composerGetQueryFn = vi.hoisted(() => vi.fn())
 const callableCardQueryFn = vi.hoisted(() => vi.fn())
 
+const validateToolConfig = vi.hoisted(() => vi.fn())
 const toolProviderState = vi.hoisted(() => ({
   builtInTools: [] as ToolWithProvider[] | undefined,
   customTools: [] as ToolWithProvider[] | undefined,
@@ -185,6 +186,9 @@ vi.mock('@/service/console', async () => {
     'agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get',
   )
   return {
+    consoleClient: {
+      agent: { byAgentId: { composer: { validate: { post: validateToolConfig } } } },
+    },
     consoleQuery: {
       workspaces: {
         current: {
@@ -1773,6 +1777,62 @@ describe('useAgentConfigureSync', () => {
 
     expect(publishAgentMutationFn).toHaveBeenCalledTimes(1)
     expect(toastMock.error).not.toHaveBeenCalled()
+  })
+
+  it('blocks both preview and publication on a fresh server tool error after a successful local check', async () => {
+    toolProviderState.builtInTools = [
+      {
+        ...credentialRequiredProvider,
+        team_credentials: {},
+        is_team_authorization: true,
+        tools: [
+          {
+            name: 'search',
+            label: credentialRequiredProvider.label,
+            author: 'Google',
+            description: credentialRequiredProvider.description,
+            labels: [],
+            output_schema: {},
+            parameters: [],
+          },
+        ],
+      },
+    ]
+    validateToolConfig.mockResolvedValue({
+      result: 'invalid',
+      tool_issues: [
+        {
+          severity: 'error',
+          provider_id: 'google',
+          tool_name: 'search',
+          remediation: 'Replace the operation.',
+        },
+      ],
+    })
+    const { result, store } = renderUseAgentConfigureSync({ currentModel: configuredModel })
+    act(() => {
+      store.set(agentComposerDraftAtom, {
+        ...store.get(agentComposerDraftAtom),
+        tools: [
+          {
+            kind: 'provider',
+            id: 'google',
+            name: 'google',
+            providerType: 'builtin',
+            credentialVariant: 'none',
+            iconClassName: '',
+            actions: [{ id: 'google:search', name: 'Search', toolName: 'search', description: '' }],
+          },
+        ],
+      })
+    })
+    await act(async () => {
+      expect(await result.current.publishDraft()).toBe(false)
+      await expect(result.current.preparePreview()).rejects.toThrow()
+    })
+    expect(validateToolConfig).toHaveBeenCalledTimes(2)
+    expect(publishAgentMutationFn).not.toHaveBeenCalled()
+    expect(toastMock.error).toHaveBeenCalledWith('search · Replace the operation.')
   })
 
   it('should toast and skip publish when a configured tool is not installed', async () => {
