@@ -8,6 +8,7 @@ from uuid import UUID
 
 import numpy as np
 import pytest
+from pydantic import JsonValue
 
 import core.tools.utils.message_transformer as mt
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
@@ -189,7 +190,7 @@ class TestMessageTransformerCases:
         assert "existing-tool-file" in current_scope.granted_tool_file_ids
 
 
-def _assert_same_json_value(actual: object, expected: object) -> None:
+def _assert_same_json_value(actual: object, expected: JsonValue) -> None:
     """Compare values and types: ``repr`` also separates True from 1, 1.0 from 1, and a list from a tuple."""
     assert actual == expected
     assert repr(actual) == repr(expected)
@@ -284,7 +285,7 @@ class TestSafeJsonValue:
             ),
         ],
     )
-    def test_conversion(self, value: object, expected: object) -> None:
+    def test_conversion(self, value: object, expected: JsonValue) -> None:
         _assert_same_json_value(safe_json_value(value), expected)
 
     def test_naive_datetime_is_read_as_local_time_and_written_in_utc(self) -> None:
@@ -333,7 +334,7 @@ class TestSafeJsonDict:
             ),
         ],
     )
-    def test_conversion(self, value: dict[str, object], expected: dict[str, object]) -> None:
+    def test_conversion(self, value: dict[str, object], expected: dict[str, JsonValue]) -> None:
         _assert_same_json_value(safe_json_dict(value), expected)
 
     @pytest.mark.parametrize("value", ["not a dict", [1, 2, 3], 42, MappingProxyType({"key": 1})])
@@ -498,7 +499,7 @@ class TestSafeJsonDict:
     ],
 )
 def test_transformer_makes_json_messages_serializable(
-    json_object: dict[str, object], expected: dict[str, object]
+    json_object: dict[str, object], expected: dict[str, JsonValue]
 ) -> None:
     message = ToolInvokeMessage(
         type=ToolInvokeMessage.MessageType.JSON,

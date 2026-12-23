@@ -1,5 +1,5 @@
 from json.decoder import JSONDecodeError
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from unittest.mock import patch
 
 import httpx
@@ -459,7 +459,18 @@ def test_auto_parse_openapi_swagger_then_plugin() -> None:
     assert schema_type == ApiProviderSchemaType.OPENAI_PLUGIN
 
 
-def _minimal_openapi(servers: list[dict[str, Any]], path: str) -> dict[str, Any]:
+class _ServerVariable(TypedDict):
+    default: str
+    enum: NotRequired[list[str]]
+
+
+class _Server(TypedDict):
+    url: str
+    env: NotRequired[str]
+    variables: NotRequired[dict[str, _ServerVariable]]
+
+
+def _minimal_openapi(servers: list[_Server], path: str) -> dict[str, Any]:
     return {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
@@ -541,7 +552,7 @@ def _minimal_openapi(servers: list[dict[str, Any]], path: str) -> dict[str, Any]
     ],
 )
 def test_parse_openapi_to_tool_bundle_server_url(
-    app: Flask, servers: list[dict[str, Any]], path: str, headers: dict[str, str], expected_url: str
+    app: Flask, servers: list[_Server], path: str, headers: dict[str, str], expected_url: str
 ) -> None:
     with app.test_request_context(headers=headers):
         bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(_minimal_openapi(servers, path))

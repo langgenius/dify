@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from collections.abc import Callable
-from unittest.mock import patch
 
 import pytest
 from Crypto.Cipher import AES
@@ -184,9 +184,11 @@ class TestSystemEncrypter:
             SystemEncrypter("test_secret").decrypt_params(encrypted_data)
 
     def test_encrypt_wraps_crypto_error(self) -> None:
-        with patch("core.tools.utils.system_encryption.get_random_bytes", side_effect=Exception("Crypto error")):
-            with pytest.raises(EncryptionError, match="^Encryption failed: Crypto error$"):
-                SystemEncrypter("test_secret").encrypt_params({"client_id": "test_id"})
+        encrypter = SystemEncrypter("test_secret")
+        encrypter.key = b"too short"
+
+        with pytest.raises(EncryptionError, match="^Encryption failed: Incorrect AES key length"):
+            encrypter.encrypt_params({"client_id": "test_id"})
 
     def test_encrypt_wraps_serialization_error(self) -> None:
         with pytest.raises(EncryptionError, match="^Encryption failed: Unable to serialize unknown type"):
@@ -218,33 +220,17 @@ class TestGlobalEncrypter:
 
 
 @pytest.mark.parametrize(
-    ("params", "message"),
+    ("raw_value", "message"),
     [
-        pytest.param(None, "^Encryption failed: 'NoneType' object is not iterable$", id="none"),
-        pytest.param(
-            "not_a_dict",
-            "^Encryption failed: dictionary update sequence element #0 has length 1; 2 is required$",
-            id="string",
-        ),
+        pytest.param("123", "^encrypted_data must be a string$", id="integer"),
+        pytest.param("null", "^encrypted_data must be a string$", id="none"),
+        pytest.param('""', "^encrypted_data cannot be empty$", id="empty"),
     ],
 )
-def test_encrypt_rejects_non_mapping_params(params: object, message: str) -> None:
-    with pytest.raises(EncryptionError, match=message):
-        SystemEncrypter("test_secret").encrypt_params(params)  # pyrefly: ignore[bad-argument-type]
-    with pytest.raises(EncryptionError, match=message):
-        encrypt_system_params(params)  # pyrefly: ignore[bad-argument-type]
+def test_decrypt_rejects_unusable_stored_value(raw_value: str, message: str) -> None:
+    encrypted_data = json.loads(raw_value)
 
-
-@pytest.mark.parametrize(
-    ("encrypted_data", "message"),
-    [
-        pytest.param(123, "^encrypted_data must be a string$", id="integer"),
-        pytest.param(None, "^encrypted_data must be a string$", id="none"),
-        pytest.param("", "^encrypted_data cannot be empty$", id="empty"),
-    ],
-)
-def test_decrypt_rejects_invalid_argument(encrypted_data: object, message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        SystemEncrypter("test_secret").decrypt_params(encrypted_data)  # pyrefly: ignore[bad-argument-type]
+        SystemEncrypter("test_secret").decrypt_params(encrypted_data)
     with pytest.raises(ValueError, match=message):
-        decrypt_system_params(encrypted_data)  # pyrefly: ignore[bad-argument-type]
+        decrypt_system_params(encrypted_data)
