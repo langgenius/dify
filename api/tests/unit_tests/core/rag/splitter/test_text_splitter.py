@@ -140,23 +140,18 @@ class TestRecursiveCharacterTextSplitter:
 
 
 class TestDocuments:
-    @pytest.mark.parametrize("method", ["split_documents", "transform_documents"])
-    def test_chunks_inherit_document_metadata(self, method: Literal["split_documents", "transform_documents"]) -> None:
+    def test_chunks_inherit_document_metadata(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
         documents = [
             Document(page_content="alpha\n\nbeta", metadata={"source": "a"}),
             Document(page_content="gamma", metadata={"source": "b"}),
         ]
-        result = (
-            splitter.split_documents(documents)
-            if method == "split_documents"
-            else splitter.transform_documents(documents)
-        )
-        assert [(doc.page_content, doc.metadata) for doc in result] == [
-            ("alpha", {"source": "a"}),
-            ("beta", {"source": "a"}),
-            ("gamma", {"source": "b"}),
-        ]
+        for result in (splitter.split_documents(documents), splitter.transform_documents(documents)):
+            assert [(doc.page_content, doc.metadata) for doc in result] == [
+                ("alpha", {"source": "a"}),
+                ("beta", {"source": "a"}),
+                ("gamma", {"source": "b"}),
+            ]
 
     def test_add_start_index_records_chunk_offsets(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0, add_start_index=True)
