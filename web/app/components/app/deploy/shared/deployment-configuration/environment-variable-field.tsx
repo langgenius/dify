@@ -23,11 +23,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import dynamic from 'next/dynamic'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
+import dynamic from '@/next/dynamic'
 import { environmentVariableFieldId } from './utils/field-id'
 import { resolveEnvironmentVariableSelection } from './utils/workflow-deployment-input'
 
@@ -37,12 +38,7 @@ const LLMEnvironmentVariableValueField = dynamic(
       (module) => module.LLMEnvironmentVariableValueField,
     ),
   {
-    loading: () => (
-      <div
-        aria-hidden
-        className="h-8 w-full animate-pulse rounded-lg bg-components-input-bg-normal"
-      />
-    ),
+    loading: () => <Skeleton className="h-8 w-full rounded-lg" />,
   },
 )
 

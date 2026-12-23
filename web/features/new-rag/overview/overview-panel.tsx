@@ -1,21 +1,8 @@
 'use client'
 
-import type { CSSProperties, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-
-export function Skeleton({ className, style }: { className?: string; style?: CSSProperties }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'block animate-pulse rounded bg-util-colors-gray-gray-200 [animation-duration:1.2s] motion-reduce:animate-none',
-        className,
-      )}
-      style={style}
-    />
-  )
-}
 
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
   return (

@@ -1,15 +1,16 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
 import { KnowledgeSpaceIcon } from '../components/knowledge-space-icon'
 import { KNOWLEDGE_DESCRIPTION_MAX_LENGTH, KNOWLEDGE_NAME_MAX_LENGTH } from '../constants'
@@ -23,25 +24,46 @@ import {
 import { knowledgeSettingsSpaceAtom } from './state/queries'
 import { knowledgeSettingsInteractionLockedAtom } from './state/workflow'
 
-function BasicInformationSkeleton() {
+function BasicInformationLayout({
+  description,
+  nameAndIcon,
+  permissions,
+}: {
+  description: ReactNode
+  nameAndIcon: ReactNode
+  permissions: ReactNode
+}) {
   const { t } = useTranslation(['knowledgeSettings'])
   const { t: tSettings } = useTranslation(['datasetSettings'])
 
   return (
-    <div className="flex flex-col gap-4 pt-2">
+    <section className="flex flex-col gap-4 overflow-hidden pt-2">
       <h2 className="flex h-8 items-center system-sm-semibold text-text-secondary">
         {t(($) => $['settings.basicInfo'], { ns: 'knowledgeSettings' })}
       </h2>
-      {[
-        tSettings(($) => $['form.nameAndIcon']),
-        tSettings(($) => $['form.desc']),
-        tSettings(($) => $['form.permissions']),
-      ].map((label) => (
-        <SettingsFieldRow key={label} label={label}>
-          <SkeletonRectangle className="h-9 w-full rounded-lg" />
-        </SettingsFieldRow>
-      ))}
-    </div>
+      <SettingsFieldRow label={tSettings(($) => $['form.nameAndIcon'])}>
+        <div className="flex items-start gap-2">{nameAndIcon}</div>
+      </SettingsFieldRow>
+      <SettingsFieldRow label={tSettings(($) => $['form.desc'])}>{description}</SettingsFieldRow>
+      <SettingsFieldRow label={tSettings(($) => $['form.permissions'])}>
+        {permissions}
+      </SettingsFieldRow>
+    </section>
+  )
+}
+
+export function BasicInformationSkeleton() {
+  return (
+    <BasicInformationLayout
+      nameAndIcon={
+        <>
+          <Skeleton className="size-8 rounded-lg" />
+          <Skeleton className="h-8 min-w-0 flex-1 rounded-lg" />
+        </>
+      }
+      description={<Skeleton className="h-20 rounded-lg" />}
+      permissions={<Skeleton className="h-8 rounded-lg" />}
+    />
   )
 }
 
@@ -63,7 +85,15 @@ export function BasicInformationSection() {
   const [nameTouched, setNameTouched] = useState(false)
 
   if (!space || !current) return null
-  if (membersQuery.isPending) return <BasicInformationSkeleton />
+  if (membersQuery.isPending)
+    return (
+      <>
+        <span className="sr-only" role="status">
+          {tCommon(($) => $.loading)}
+        </span>
+        <BasicInformationSkeleton />
+      </>
+    )
   if (membersQuery.isError && !membersQuery.data) {
     return (
       <div
@@ -89,13 +119,9 @@ export function BasicInformationSection() {
   }
 
   return (
-    <section className="flex flex-col gap-4 overflow-hidden pt-2">
-      <h2 className="flex h-8 items-center system-sm-semibold text-text-secondary">
-        {t(($) => $['settings.basicInfo'], { ns: 'knowledgeSettings' })}
-      </h2>
-
-      <SettingsFieldRow label={tSettings(($) => $['form.nameAndIcon'])}>
-        <div className="flex items-start gap-2">
+    <BasicInformationLayout
+      nameAndIcon={
+        <>
           <IconPicker
             value={{ type: 'emoji', background: current.iconBackground, icon: current.icon }}
             onValueChange={(selection) => {
@@ -150,10 +176,9 @@ export function BasicInformationSection() {
               </p>
             )}
           </div>
-        </div>
-      </SettingsFieldRow>
-
-      <SettingsFieldRow label={tSettings(($) => $['form.desc'])}>
+        </>
+      }
+      description={
         <Field
           name="knowledge-description"
           invalid={descriptionInvalid}
@@ -178,9 +203,8 @@ export function BasicInformationSection() {
             </FieldError>
           )}
         </Field>
-      </SettingsFieldRow>
-
-      <SettingsFieldRow label={tSettings(($) => $['form.permissions'])}>
+      }
+      permissions={
         <KnowledgeSettingsMembers
           disabled={!canManageAccess || interactionLocked}
           hasError={membersInvalid}
@@ -196,7 +220,7 @@ export function BasicInformationSection() {
             if (!interactionLocked && canEdit && canManageAccess) updateDraft({ visibility })
           }}
         />
-      </SettingsFieldRow>
-    </section>
+      }
+    />
   )
 }

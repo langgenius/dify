@@ -1,7 +1,8 @@
 import SnippetPage from '@/app/components/snippets'
+import { useParams } from '@/next/navigation'
 
-const Page = async (props: { params: Promise<{ snippetId: string }> }) => {
-  const { snippetId } = await props.params
+const Page = () => {
+  const { snippetId = '' } = useParams<{ snippetId: string }>()
 
   return <SnippetPage snippetId={snippetId} />
 }

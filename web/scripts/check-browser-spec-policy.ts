@@ -25,12 +25,7 @@ const MOCK_ALLOWLIST: MockAllowance[] = []
 const LINE_ALLOWLIST: LineAllowance[] = []
 
 // Specs that need a navigation export `createTestNavigation` cannot provide.
-const NAVIGATION_MOCK_ALLOWLIST: LineAllowance[] = [
-  {
-    path: 'app/components/provider/__tests__/i18n-hydration.browser.spec.tsx',
-    reason: 'collects useServerInsertedHTML callbacks while server-rendering the same tree',
-  },
-]
+const NAVIGATION_MOCK_ALLOWLIST: LineAllowance[] = []
 
 export type PolicyViolation = {
   kind:
@@ -55,7 +50,14 @@ type SourceAnalysis = {
 }
 
 const browserSpecPattern = /\.browser\.spec\.[cm]?[jt]sx?$/
-const skippedDirectories = new Set(['.git', '.next', '.turbo', 'coverage', 'node_modules'])
+const skippedDirectories = new Set([
+  '.cloudflare',
+  '.git',
+  '.turbo',
+  'coverage',
+  'dist',
+  'node_modules',
+])
 
 function mockAllowanceKey(path: string, specifier: string, occurrence: number) {
   return `${path}\0${specifier}\0${occurrence}`

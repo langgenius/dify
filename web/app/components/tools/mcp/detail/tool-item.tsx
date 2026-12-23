@@ -2,9 +2,20 @@
 import type { Tool } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { getPluginLanguage } from '@/i18n/metadata'
+
+export function MCPToolItemSkeleton() {
+  return (
+    <div className="w-full rounded-xl border-[0.5px] border-components-panel-border-subtle px-4 py-3 shadow-xs">
+      <SkeletonText className="mb-0.5 w-2/5 system-md-semibold" />
+      <SkeletonText className="w-full system-xs-regular" />
+      <SkeletonText className="w-4/5 system-xs-regular" />
+    </div>
+  )
+}
 
 type Props = {
   tool: Tool

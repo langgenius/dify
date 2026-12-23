@@ -273,7 +273,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
             />
           ) : type !== 'number' ? (
             <Textarea
-              className="h-20 p-2"
+              className="h-20"
               value={typeof value === 'string' || typeof value === 'number' ? value : ''}
               placeholder={t(($) => $['env.modal.valuePlaceholder'], { ns: 'workflow' })}
               onValueChange={(value) => setValue(value)}
@@ -298,7 +298,7 @@ const VariableModal = ({ env, onClose, onSave }: ModalPropsType) => {
             {t(($) => $['env.modal.description'], { ns: 'workflow' })}
           </FieldLabel>
           <Textarea
-            className="h-20 p-2"
+            className="h-20"
             value={description}
             placeholder={t(($) => $['env.modal.descriptionPlaceholder'], { ns: 'workflow' })}
             onValueChange={(value) => setDescription(value)}

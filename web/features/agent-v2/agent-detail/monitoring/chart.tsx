@@ -4,6 +4,7 @@ import type { AgentMonitoringChartRow, AgentMonitoringChartType } from './chart-
 import type { I18nKeysWithoutVariables } from '@/types/i18n'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import dayjs from 'dayjs'
 import ReactECharts from 'echarts-for-react/lib/core'
 import { useId, useState } from 'react'
@@ -14,6 +15,7 @@ import { formatToLocalTime } from '@/utils/format'
 import { buildChartOptions, getChartValueField, getTokenSummary } from './chart-utils'
 
 type AgentMonitoringChartProps = {
+  isLoading?: boolean
   titleKey: I18nKeysWithoutVariables<'agentV2', 'agentDetail.monitoring.'>
   explanationKey: I18nKeysWithoutVariables<'agentV2', 'agentDetail.monitoring.'>
   summaryValue: string
@@ -29,6 +31,7 @@ const hasChartData = (rows: AgentMonitoringChartRow[], valueKey: string) => {
 }
 
 export function AgentMonitoringChart({
+  isLoading = false,
   titleKey,
   explanationKey,
   summaryValue,
@@ -70,40 +73,51 @@ export function AgentMonitoringChart({
       </div>
 
       <div className="flex h-8 shrink-0 items-start gap-1 px-6 py-1">
-        <div
-          className={`truncate text-3xl leading-7 font-normal ${isEmptySummary ? 'text-text-quaternary' : 'text-text-primary'}`}
-        >
-          {summaryValue}
-        </div>
-        {chartType !== 'tokenUsage' && unitKey && (
-          <div className="mt-0.5 truncate system-sm-regular text-text-secondary">
-            {t(($) => $[unitKey])}
-          </div>
-        )}
-        {chartType === 'tokenUsage' && (
-          <div className="mt-0.5 truncate system-sm-regular text-text-secondary">
-            {t(($) => $['agentDetail.monitoring.tokenUsageConsumed'])}{' '}
-            <span className="text-util-colors-orange-orange-600">
-              (~
-              {tokenSummary})
-            </span>
-          </div>
+        {isLoading ? (
+          <SkeletonText className="w-24 text-3xl leading-7" />
+        ) : (
+          <>
+            <div
+              className={`truncate text-3xl leading-7 font-normal ${isEmptySummary ? 'text-text-quaternary' : 'text-text-primary'}`}
+            >
+              {summaryValue}
+            </div>
+            {chartType !== 'tokenUsage' && unitKey && (
+              <div className="mt-0.5 truncate system-sm-regular text-text-secondary">
+                {t(($) => $[unitKey])}
+              </div>
+            )}
+            {chartType === 'tokenUsage' && (
+              <div className="mt-0.5 truncate system-sm-regular text-text-secondary">
+                {t(($) => $['agentDetail.monitoring.tokenUsageConsumed'])}{' '}
+                <span className="text-util-colors-orange-orange-600">
+                  (~
+                  {tokenSummary})
+                </span>
+              </div>
+            )}
+          </>
         )}
       </div>
 
       <div className="h-60 px-6">
-        <ReactECharts
-          aria-hidden="true"
-          echarts={echarts}
-          option={options}
-          style={{ height: 240, width: '100%' }}
-        />
+        {isLoading ? (
+          <Skeleton className="size-full rounded-md" />
+        ) : (
+          <ReactECharts
+            aria-hidden="true"
+            echarts={echarts}
+            option={options}
+            style={{ height: 240, width: '100%' }}
+          />
+        )}
       </div>
       <div className="px-6 pb-4">
         <Button
           variant="ghost"
           size="sm"
-          aria-controls={tableId}
+          disabled={isLoading}
+          aria-controls={isLoading ? undefined : tableId}
           aria-expanded={isDataVisible}
           onClick={() => setIsDataVisible((value) => !value)}
         >
@@ -112,36 +126,38 @@ export function AgentMonitoringChart({
             : t(($) => $['agentDetail.monitoring.table.viewData'])}
         </Button>
       </div>
-      <div className={isDataVisible ? 'overflow-x-auto px-6 pb-6' : 'sr-only'}>
-        <table
-          id={tableId}
-          aria-labelledby={titleId}
-          className="w-full border-collapse system-sm-regular"
-        >
-          <thead className="font-bold">
-            <tr>
-              <th scope="col">{t(($) => $['agentDetail.monitoring.table.date'])}</th>
-              <th scope="col">{t(($) => $['agentDetail.monitoring.table.value'])}</th>
-              {chartType === 'tokenUsage' && (
-                <th scope="col">{t(($) => $['agentDetail.monitoring.table.estimatedCost'])}</th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.date}>
-                <th scope="row" className="font-bold">
-                  <time dateTime={row.date}>
-                    {formatToLocalTime(dayjs(row.date), locale, 'MMM D, YYYY')}
-                  </time>
-                </th>
-                <td>{row[yField] ?? 0}</td>
-                {chartType === 'tokenUsage' && <td>${row.total_price ?? 0}</td>}
+      {!isLoading && (
+        <div className={isDataVisible ? 'overflow-x-auto px-6 pb-6' : 'sr-only'}>
+          <table
+            id={tableId}
+            aria-labelledby={titleId}
+            className="w-full border-collapse system-sm-regular"
+          >
+            <thead className="font-bold">
+              <tr>
+                <th scope="col">{t(($) => $['agentDetail.monitoring.table.date'])}</th>
+                <th scope="col">{t(($) => $['agentDetail.monitoring.table.value'])}</th>
+                {chartType === 'tokenUsage' && (
+                  <th scope="col">{t(($) => $['agentDetail.monitoring.table.estimatedCost'])}</th>
+                )}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.date}>
+                  <th scope="row" className="font-bold">
+                    <time dateTime={row.date}>
+                      {formatToLocalTime(dayjs(row.date), locale, 'MMM D, YYYY')}
+                    </time>
+                  </th>
+                  <td>{row[yField] ?? 0}</td>
+                  {chartType === 'tokenUsage' && <td>${row.total_price ?? 0}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </article>
   )
 }

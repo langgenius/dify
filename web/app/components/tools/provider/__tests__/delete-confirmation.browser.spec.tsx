@@ -124,6 +124,9 @@ it.each([
     const confirm = page.getByRole('alertdialog', {
       name: 'tools.createTool.deleteToolConfirmTitle',
     })
+    await expect.element(confirm).toBeVisible()
+    // The confirmation shares the editor's backdrop instead of dimming the page a second time.
+    expect(document.querySelectorAll('[role="presentation"][data-open]')).toHaveLength(1)
     const submit = confirm.getByRole('button', { name: 'common.operation.confirm' })
     await submit.click()
     await expect.element(submit).toHaveAttribute('aria-disabled', 'true')
@@ -148,6 +151,9 @@ it.each([
     await submit.click()
     await expect.element(confirm).not.toBeInTheDocument()
     await expect.element(editor).not.toBeInTheDocument()
+    await expect
+      .element(page.getByRole('button', { name: 'tools.createTool.editAction' }))
+      .toHaveFocus()
     expect(operation).toHaveBeenCalledTimes(2)
     expect(onRefreshData).toHaveBeenCalledOnce()
   },

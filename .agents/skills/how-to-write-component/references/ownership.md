@@ -34,7 +34,7 @@ Read this document when adding, moving, splitting, or refactoring React componen
 - Extract components or hooks when they clarify ownership or hide a cohesive implementation; keep logic local when extraction only shortens the file or relocates the same coordination.
 - Avoid wrapper components and wrapper DOM that only rename props, pass children through, or hide the real primitive. A wrapper must own behavior, validation, state, accessibility, layout, or library integration.
 - Keep feature workflows out of shared components: do not encode one feature through many boolean props or import its copy, routes, and API contracts into a generic component. Do not pass pre-rendered fragments merely to avoid assigning the behavior to its owner.
-- Loading states for page sections, cards, lists, tables, forms, and drawers should use skeletons scoped to the loaded content. Reserve spinners for small inline busy indicators.
+- Prefer no loading state: open with the data, or keep the previous content on screen. When one is needed, the component that lays out the content also owns its placeholder, so the two cannot differ in size.
 
 ## Components And Types
 

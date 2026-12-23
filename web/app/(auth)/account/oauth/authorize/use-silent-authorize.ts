@@ -6,6 +6,7 @@ import { flushEvents } from '@/app/components/base/amplitude/utils'
 import { reportOAuthRegistrationIfNewUser } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { useRouter } from '@/next/navigation'
+import { getErrorMessage } from '@/utils/error-message'
 
 const ANALYTICS_FLUSH_TIMEOUT_MS = 500
 
@@ -110,7 +111,7 @@ export function useSilentAuthorize({
       })
       .catch((error: unknown) => {
         setAutoAuthorizationFailed(true)
-        const message = error instanceof Error ? error.message : String(error)
+        const message = getErrorMessage(error) ?? String(error)
         toast.error(`${t(($) => $['error.authorizeFailed'], { ns: 'oauth' })}: ${message}`)
       })
   }, [

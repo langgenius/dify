@@ -132,6 +132,8 @@ export type WorkflowProps = {
   viewport?: Viewport
   children?: React.ReactNode
   sidePanel?: React.ReactNode
+  onExportDSL?: () => void
+  onImportDSL?: () => void
   onWorkflowDataUpdate?: (v: WorkflowDataUpdatePayload) => void
   isCollaborationEnabled?: boolean
   cursors?: Record<string, CursorPosition>
@@ -146,6 +148,8 @@ export const Workflow = memo(
     viewport,
     children,
     sidePanel,
+    onExportDSL,
+    onImportDSL,
     onWorkflowDataUpdate,
     isCollaborationEnabled = false,
     cursors,
@@ -318,14 +322,10 @@ export const Workflow = memo(
 
       handleSyncWorkflowDraft(true, true, {
         onError: (error) => {
+          // The user has left the editor, so the title says what failed.
           toast.error(
-            describeRequestError(
-              error,
-              t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
-            ),
-            {
-              timeout: 0,
-            },
+            t(($) => $['common.draftSaveFailed'], { ns: 'workflow' }),
+            { description: error ? describeRequestError(error) : undefined, timeout: 0 },
           )
         },
       })
@@ -487,8 +487,8 @@ export const Workflow = memo(
 
     // Set up scroll to node event listener using the utility function
     useEffect(() => {
-      return setupScrollToNodeListener(nodes, reactflow)
-    }, [nodes, reactflow])
+      return setupScrollToNodeListener(currentNodes, reactflow)
+    }, [currentNodes, reactflow])
 
     const { schemaTypeDefinitions } = useMatchSchemaType()
     const { fetchInspectVars } = useSetWorkflowVarsWithValue()
@@ -573,7 +573,7 @@ export const Workflow = memo(
         )}
         ref={workflowContainerRef}
       >
-        <WorkflowContextmenu>
+        <WorkflowContextmenu onExportDSL={onExportDSL} onImportDSL={onImportDSL}>
           <WorkflowCanvas
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}

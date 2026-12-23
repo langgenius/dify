@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { ProviderConfigForm } from './provider-config-form'
 import { normalizeDestination, tracingProviders } from './providers'
 
@@ -157,7 +158,7 @@ export function ProviderConfigModal({
               inUse,
               onConfirm: handleRemove,
               pending: removeConfig.isPending,
-              error: removeConfig.error?.message,
+              error: getErrorMessage(removeConfig.error),
               onDismiss: removeConfig.reset,
             }
           : undefined
@@ -171,7 +172,7 @@ export function ProviderConfigModal({
     >
       {saveError && (
         <p role="alert" className="mt-4 system-sm-regular text-text-destructive">
-          {saveError.message}
+          {getErrorMessage(saveError)}
         </p>
       )}
     </ProviderConfigForm>

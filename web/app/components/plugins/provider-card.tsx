@@ -4,6 +4,7 @@ import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -14,6 +15,7 @@ import Description from './card/base/description'
 import DownloadCount from './card/base/download-count'
 import usePluginInstallPermission from './install-plugin/hooks/use-plugin-install-permission'
 import InstallFromMarketplace from './install-plugin/install-from-marketplace'
+import { GRID_CLASS } from './marketplace/list/collection-constants'
 import { getDarkIconUrl } from './marketplace/plugin-identity-icon/asset-url'
 import { useMarketplaceDetailNavigation } from './marketplace/use-detail-navigation'
 
@@ -120,6 +122,49 @@ const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
         onSuccess={hideInstallFromMarketplace}
       />
     </article>
+  )
+}
+
+type ProviderCardListSkeletonProps = {
+  cardClassName: string
+  cardContainerClassName: string
+}
+
+/** Takes the class names that the marketplace `List` and its cards are given. */
+export function ProviderCardListSkeleton({
+  cardClassName,
+  cardContainerClassName,
+}: ProviderCardListSkeletonProps) {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => $.loading, { ns: 'common' })}
+      className={cn(GRID_CLASS, cardContainerClassName)}
+    >
+      {Array.from({ length: 6 }, (_, index) => (
+        <div
+          key={index}
+          className={cn(
+            'rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-4 pb-3 shadow-xs',
+            cardClassName,
+          )}
+        >
+          <div className="flex">
+            <Skeleton className="size-10 rounded-[10px]" />
+            <div className="ms-3 w-0 grow">
+              <SkeletonText className="w-3/5 system-md-semibold" />
+              <SkeletonText className="w-2/5 system-xs-regular" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <SkeletonText className="w-full system-xs-regular" />
+            <SkeletonText className="w-4/5 system-xs-regular" />
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 

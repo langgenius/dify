@@ -13,6 +13,7 @@ import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useS
 import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
 import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
+import { matchesShowOn } from '../../utils/show-on'
 import BaseField from './base-field'
 
 export type BaseFormProps = {
@@ -180,14 +181,9 @@ const BaseForm = ({
   const renderFieldWrapper = useCallback(
     (formSchema: FormSchema) => {
       const validators = getValidators(formSchema)
-      const { name, show_on = [] } = formSchema
+      const { name, show_on } = formSchema
 
-      const show = show_on?.every((condition) => {
-        const conditionValue = showOnValues[condition.variable]
-        return conditionValue === condition.value
-      })
-
-      if (!show) return null
+      if (!matchesShowOn(show_on, showOnValues)) return null
 
       return (
         <Fragment key={name}>

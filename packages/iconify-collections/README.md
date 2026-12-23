@@ -15,6 +15,8 @@ After adding or changing SVG files, regenerate the packaged collections:
 pnpm --filter @dify/iconify-collections generate
 ```
 
+The web stylesheet contains the icons it uses. Large multi-color icons are the exception: the stylesheet links to their files in `assets/public`, and the browser downloads one only when it is shown (see `web/app/styles/plugins/icons.ts`). Remove `shape-rendering="crispEdges"` from Figma exports, because it gives jagged edges.
+
 Then run the dimension guard:
 
 ```bash

@@ -193,6 +193,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
         <div
           ref={containerRef}
           aria-label={t(($) => $['menus.tools'], { ns: 'navigation' })}
+          aria-busy={isCollectionListLoading}
           className="flex min-h-0 grow flex-col overflow-y-auto overscroll-contain bg-components-panel-bg"
           role="region"
         >
@@ -246,13 +247,11 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
           )}
         </div>
       </div>
-      {currentProvider && !currentProvider.plugin_id && (
-        <ProviderDetail
-          collection={currentProvider}
-          onHide={() => setCurrentProviderId(undefined)}
-          onRefreshData={refetch}
-        />
-      )}
+      <ProviderDetail
+        collection={currentProvider && !currentProvider.plugin_id ? currentProvider : undefined}
+        onHide={() => setCurrentProviderId(undefined)}
+        onRefreshData={refetch}
+      />
       <PluginDetailPanel
         detail={currentPluginDetail}
         onUpdate={() => {

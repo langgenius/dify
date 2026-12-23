@@ -105,6 +105,9 @@ class TestBaseAppQueueManager:
         with pytest.raises(TypeError):
             manager._check_for_sqlalchemy_models(bad)
 
+        with pytest.raises(TypeError):
+            manager.publish(QueueErrorEvent(error={"nested": [bad]}), PublishFrom.TASK_PIPELINE)
+
     def test_completed_listener_defers_graph_runtime_state_cleanup_until_listener_exits(self) -> None:
         with (
             patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis,

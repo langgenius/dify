@@ -10,15 +10,15 @@ import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { useObjectUrl } from '@/hooks/use-object-url'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
@@ -1458,9 +1458,7 @@ function SkillFileEditorContent({
             )}
           </div>
         ) : canPreviewBinaryFile && binaryPreviewQuery.isPending ? (
-          <div className="flex h-full items-center justify-center bg-background-default">
-            <SkeletonRectangle className="h-full w-full" />
-          </div>
+          <LoadingPlaceholder className="bg-background-default" />
         ) : canPreviewBinaryFile && binaryPreviewQuery.isError ? (
           <div className="flex h-full items-center justify-center bg-background-default">
             <p className="system-sm-regular text-text-tertiary">

@@ -113,6 +113,7 @@ it('replaces live progress with the completed total and a usable knowledge link 
   const link = page.getByRole('link', { name: 'Support knowledge', exact: true })
   await expect.element(link).toBeVisible()
   await expect.element(link).toHaveAttribute('href', '/datasets/new/space-1')
+  await expect.element(link).toHaveAccessibleDescription('Support articles')
   const completedTotal = page.getByLabelText('knowledgeSpace.documents: 52')
   await expect.element(completedTotal).toBeVisible()
   const totalRect = completedTotal.element().getBoundingClientRect()

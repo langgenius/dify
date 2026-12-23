@@ -1,11 +1,8 @@
-import { AgentDetailPage } from '@/features/agent-v2/agent-detail/page'
+import { AgentAccessPage } from '@/features/agent-v2/agent-detail/access/page'
+import { useParams } from '@/next/navigation'
 
-type PageProps = {
-  params: Promise<{ agentId: string }>
-}
+export default function Page() {
+  const { agentId = '' } = useParams<{ agentId: string }>()
 
-export default async function Page({ params }: PageProps) {
-  const { agentId } = await params
-
-  return <AgentDetailPage agentId={agentId} section="access" />
+  return <AgentAccessPage agentId={agentId} />
 }

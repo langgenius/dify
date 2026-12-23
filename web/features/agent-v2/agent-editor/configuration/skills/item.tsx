@@ -48,7 +48,7 @@ export function AgentSkillPreviewDialogContent({
   skill?: AgentSkill
 }) {
   return (
-    <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+    <DialogContent className="h-180 w-240 overflow-hidden">
       {skill && (
         <AgentSkillPreviewSession apiContext={apiContext} canDownload={canDownload} skill={skill} />
       )}
@@ -201,7 +201,7 @@ export function AgentSkillItem({
                   name: skill.name,
                 })}
                 className={cn(
-                  'pointer-events-none absolute inset-e-1 top-1/2 z-10 -translate-y-1/2 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
+                  'pointer-events-none absolute inset-e-1 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
                   isRemoveHighlighted && 'text-text-destructive!',
                 )}
                 onClick={(event) => event.stopPropagation()}

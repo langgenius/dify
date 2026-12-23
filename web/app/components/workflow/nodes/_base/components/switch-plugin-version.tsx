@@ -44,6 +44,7 @@ import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
+import { getErrorMessage } from '@/utils/error-message'
 
 type PluginVersionSelection = {
   plugin: PluginDetail
@@ -184,7 +185,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
                 </div>
                 {upgrade.isError && (
                   <p role="alert" className="mt-2 text-text-destructive">
-                    {upgrade.error.message}
+                    {getErrorMessage(upgrade.error)}
                   </p>
                 )}
               </DialogBody>

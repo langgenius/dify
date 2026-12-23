@@ -1,5 +1,4 @@
 import { env } from '@/env'
-import 'server-only'
 
 const withoutTrailingSlash = (value: string) => (value.endsWith('/') ? value.slice(0, -1) : value)
 

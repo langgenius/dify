@@ -2,22 +2,35 @@ import type { ReactNode } from 'react'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type {
+  NodeFinishedResponse,
+  NodeStartedResponse,
   WorkflowFinishedResponse,
   WorkflowPausedResponse,
   WorkflowStartedResponse,
 } from '@/types/workflow'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import ReactFlow, { ReactFlowProvider, useReactFlow } from 'reactflow'
 import { assert } from 'vite-plus/test'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
-import { createNode, createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
+import {
+  createEdge,
+  createNode,
+  createNodeTracing,
+} from '@/app/components/workflow/__tests__/fixtures'
 import { createTestWorkflowStore } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from '@/app/components/workflow/constants'
+import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import Header from '@/app/components/workflow/header'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
-import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import CustomNode from '@/app/components/workflow/nodes'
-import { WorkflowContext } from '@/app/components/workflow/store/workflow'
+import humanInput from '@/app/components/workflow/nodes/human-input/default'
+import { useChat } from '@/app/components/workflow/panel/debug-and-preview/hooks'
+import WorkflowPreview from '@/app/components/workflow/panel/workflow-preview'
+import { useStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import {
   BlockEnum,
   NodeRunningStatus,
@@ -38,6 +51,7 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createHumanInputFormFixture } from '@/test/fixtures/workflow-process'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { useWorkflowRun } from '../use-workflow-run'
 
@@ -54,6 +68,10 @@ const api = vi.hoisted(() => ({
   run: vi.fn<
     typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.run.post
   >(),
+  chatRun:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.apps.byAppId.advancedChat.workflows.draft.run.post
+    >(),
   triggerRun:
     vi.fn<
       typeof import('@/service/console').consoleClient.apps.byAppId.workflows.draft.trigger.run.post
@@ -79,6 +97,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflowRuns.get': async () => ({
+        data: [{ id: 'older-run', status: 'succeeded', finished_at: 120 }],
+        has_more: false,
+        limit: 10,
+      }),
       'apps.byAppId.workflowRuns.tasks.byTaskId.stop.post': api.stop,
       'apps.byAppId.workflowRuns.byRunId.get': api.runDetail,
       'apps.byAppId.workflowRuns.byRunId.nodeExecutions.get': api.executions,
@@ -89,6 +112,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.post': api.sync,
       'apps.byAppId.workflows.draft.run.post': api.run,
+      'apps.byAppId.advancedChat.workflows.draft.run.post': api.chatRun,
       'apps.byAppId.workflows.draft.trigger.run.post': api.triggerRun,
       'apps.byAppId.workflows.draft.trigger.runAll.post': api.triggerRunAll,
       'workflow.byWorkflowRunId.events.get': api.events,
@@ -128,6 +152,16 @@ const started: WorkflowStartedResponse = {
   event: 'workflow_started',
   data: { id: 'run-1', workflow_id: 'workflow-1', created_at: 1700000000 },
 }
+const nodeStarted: NodeStartedResponse = {
+  ...started,
+  event: 'node_started',
+  data: createNodeTracing({ node_id: 'node-1', node_type: BlockEnum.Start }),
+}
+const nodeFinished: NodeFinishedResponse = {
+  ...started,
+  event: 'node_finished',
+  data: { ...nodeStarted.data, status: NodeRunningStatus.Succeeded },
+}
 const finished: WorkflowFinishedResponse = {
   ...started,
   event: 'workflow_finished',
@@ -150,7 +184,7 @@ type TriggerResponse = Awaited<ReturnType<typeof api.triggerRun>>
 const eventStream = (events: object[]) =>
   (async function* () {
     yield* events
-  })() as unknown as TriggerResponse
+  })() as TriggerResponse & AsyncGenerator<object>
 const never = () => new Promise<never>(() => {})
 const streamCallbacks = () => api.streamEvents.mock.lastCall?.[1]
 const paused: WorkflowPausedResponse = {
@@ -161,7 +195,13 @@ const paused: WorkflowPausedResponse = {
 
 const nodeTypes = { [CUSTOM_NODE]: CustomNode }
 
-async function setup() {
+function Preview() {
+  const open = useStore((s) => s.showDebugAndPreviewPanel)
+  return open ? <WorkflowPreview /> : null
+}
+
+function createEditor({ preview = false, header = false, chatflow = false } = {}) {
+  const mode = chatflow ? 'advanced-chat' : 'workflow'
   const node = createNode({
     id: 'node-1',
     width: 240,
@@ -172,8 +212,9 @@ async function setup() {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
     queryClient,
   })
-  seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode: 'workflow' }))
+  seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode }))
   queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
+  queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
   seedAppDslVersion(queryClient)
   seedModelProviderQueries(queryClient)
   seedToolProviders(queryClient, {
@@ -192,26 +233,35 @@ async function setup() {
     })
   const store = createTestWorkflowStore({
     isWorkflowDataLoaded: true,
+    showDebugAndPreviewPanel: preview || chatflow,
     environmentVariables: [environment],
   })
   const features = createFeaturesStore()
-  const canvasUpdate = vi.fn<(message: EventEmitterValue) => void>()
+  const hooks = createHooksStore({})
   function Providers({ children }: { children: ReactNode }) {
     return (
       <ConsoleProvider>
         <EditorResourceScope
-          resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
+          resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode }}
         >
           <WorkflowContext value={store}>
             <FeaturesContext value={features}>
               <EventEmitterContextProvider>
                 <ReactFlowProvider>
-                  <HooksStoreContextProvider>
+                  <HooksStoreContext value={hooks}>
                     <div id="workflow-container" style={{ width: 960, height: 540 }}>
                       <ReactFlow defaultNodes={[node]} defaultEdges={[]} nodeTypes={nodeTypes} />
                       {children}
+                      {header && (
+                        <NuqsTestingAdapter>
+                          <DatasetsDetailProvider nodes={[node]}>
+                            <Header />
+                          </DatasetsDetailProvider>
+                        </NuqsTestingAdapter>
+                      )}
+                      {preview && <Preview />}
                     </div>
-                  </HooksStoreContextProvider>
+                  </HooksStoreContext>
                 </ReactFlowProvider>
               </EventEmitterContextProvider>
             </FeaturesContext>
@@ -220,6 +270,15 @@ async function setup() {
       </ConsoleProvider>
     )
   }
+  return { wrapper: Providers, store, features, hooks, node }
+}
+
+async function setup({ preview = false, header = false } = {}) {
+  const { wrapper, store, features, hooks, node } = createEditor({ preview, header })
+  const user = userEvent.setup()
+  const closePreview = () =>
+    user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+  const canvasUpdate = vi.fn<(message: EventEmitterValue) => void>()
   const view = await act(async () =>
     renderHook(
       () => {
@@ -228,22 +287,32 @@ async function setup() {
         eventEmitter?.useSubscription(canvasUpdate)
         return { run: useWorkflowRun(), flow }
       },
-      { wrapper: Providers },
+      { wrapper },
     ),
   )
   await waitFor(() => expect(view.result.current.flow.getNodes()).toHaveLength(1))
-  return { ...view, store, features, canvasUpdate, node }
+  act(() => hooks.getState().refreshAll(view.result.current.run))
+  return { ...view, store, features, canvasUpdate, node, closePreview }
+}
+
+async function setupChatflow() {
+  const { wrapper, store, hooks } = createEditor({ chatflow: true })
+  const stopChat = vi.fn()
+  const { result } = await act(async () =>
+    renderHook(
+      () => ({
+        run: useWorkflowRun(),
+        flow: useReactFlow(),
+        chat: useChat({}, undefined, undefined, stopChat),
+      }),
+      { wrapper },
+    ),
+  )
+  act(() => hooks.getState().refreshAll(result.current.run))
+  return { result, store, stopChat }
 }
 
 beforeEach(() => {
-  // Trigger polling writes these window handles; restore them after each run.
-  for (const key of [
-    '__webhookDebugAbortController',
-    '__pluginDebugAbortController',
-    '__scheduleDebugAbortController',
-    '__allTriggersDebugAbortController',
-  ])
-    vi.stubGlobal(key, undefined)
   api.sync
     .mockReset()
     .mockResolvedValue({ result: 'success', hash: 'saved', updated_at: 1700000000 })
@@ -251,6 +320,7 @@ beforeEach(() => {
   api.executions.mockReset()
   api.streamEvents.mockClear()
   api.run.mockReset().mockImplementation(never)
+  api.chatRun.mockReset().mockImplementation(never)
   api.triggerRun.mockReset()
   api.triggerRunAll.mockReset()
   api.events.mockReset().mockImplementation(never)
@@ -263,7 +333,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.unstubAllGlobals()
   act(() => toast.dismiss())
 })
 
@@ -317,6 +386,406 @@ it('saves the graph before running and applies streamed results to the real work
     appId: 'app-1',
     mode: 'workflow',
   })
+})
+
+it('ignores a late node result after leaving the editor without stopping the task', async () => {
+  const pending = createDeferred<NodeFinishedResponse>()
+  api.run.mockResolvedValueOnce(eventStream([started, nodeStarted, pending.promise]))
+  using toastError = vi.spyOn(toast, 'error')
+  const onCompleted = vi.fn()
+  const { result, store, unmount } = await setup()
+  await act(async () => result.current.run.handleRun({ inputs: {} }, { onCompleted }))
+  await waitFor(() =>
+    expect(result.current.flow.getNodes()[0]?.data._runningStatus).toBe(NodeRunningStatus.Running),
+  )
+  const running = store.getState().workflowRunningData
+  unmount()
+  await act(async () => pending.resolve(nodeFinished))
+
+  expect(toastError).not.toHaveBeenCalled()
+  expect(store.getState().workflowRunningData).toBe(running)
+  expect(onCompleted).not.toHaveBeenCalled()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+})
+
+it.each([
+  { before: [], late: started },
+  { before: [started, nodeStarted], late: nodeFinished },
+  { before: [started, nodeStarted, nodeFinished], late: finished },
+])(
+  'discards a late $late.event after closing Test Run without leaving the editor',
+  async ({ before, late }) => {
+    const pending = createDeferred<typeof late>()
+    // A frame already buffered by the client can still arrive after abort.
+    api.run.mockResolvedValueOnce(eventStream([...before, pending.promise]))
+    using toastError = vi.spyOn(toast, 'error')
+    const onCompleted = vi.fn()
+    const { result, store, closePreview } = await setup({ preview: true })
+    await act(async () => result.current.run.handleRun({ inputs: {} }, { onCompleted }))
+    expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Running)
+    await closePreview()
+    await act(async () => pending.resolve(late))
+
+    expect(toastError).not.toHaveBeenCalled()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+    expect(store.getState().workflowRunningData).toBeUndefined()
+    expect(result.current.flow.getNode('node-1')).toBeDefined()
+    expect(api.stop).not.toHaveBeenCalled()
+  },
+)
+
+it.each(['handleStop', 'handleRestart'] as const)(
+  'ignores the interrupted Chatflow stream after %s',
+  async (operation) => {
+    api.chatRun.mockImplementationOnce(async (_input, options) => {
+      const signal = options?.signal
+      assert(signal)
+      const pending = createDeferred<NodeFinishedResponse>()
+      signal.addEventListener('abort', () => pending.reject(signal.reason), { once: true })
+      return eventStream([
+        started,
+        nodeStarted,
+        { event: 'message', task_id: started.task_id, id: 'answer', answer: 'Partial answer' },
+        pending.promise,
+      ])
+    })
+    const { result, store, stopChat } = await setupChatflow()
+    const { flow } = result.current
+    act(() => {
+      flow.addNodes(createNode({ id: 'next', data: { type: BlockEnum.End, outputs: [] } }))
+      flow.addEdges(createEdge({ source: 'node-1', target: 'next' }))
+      result.current.chat.handleSend({ query: 'hello' }, {})
+    })
+    await waitFor(() => expect(result.current.chat.chatList.at(-1)?.content).toBe('Partial answer'))
+    expect(flow.getNode('node-1')?.data._runningStatus).toBe(NodeRunningStatus.Running)
+    expect(flow.getEdges()[0]?.data._waitingRun).toBe(true)
+
+    await act(async () => result.current.chat[operation]())
+
+    expect(stopChat).toHaveBeenCalledExactlyOnceWith(started.task_id)
+    expect(api.chatRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+    const stoppedAnswer = {
+      content: 'Partial answer',
+      workflowProcess: {
+        status: WorkflowRunningStatus.Stopped,
+        tracing: [{ status: NodeRunningStatus.Stopped }],
+      },
+    }
+    expect(result.current.chat.chatList).toMatchObject(
+      operation === 'handleRestart' ? [] : [{ content: 'hello' }, stoppedAnswer],
+    )
+    expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
+    expect(store.getState().showVariableInspectPanel).toBe(false)
+    expect(flow.getNode('node-1')?.data._runningStatus).toBeUndefined()
+    expect(flow.getNode('next')?.data._waitingRun).toBe(false)
+    expect(flow.getEdges()[0]?.data._waitingRun).toBe(false)
+    expect(api.track).not.toHaveBeenCalledWith('workflow_run_failed', expect.anything())
+  },
+)
+
+it('clears running markers when switching from a regenerated reply to a paused sibling', async () => {
+  const form = createHumanInputFormFixture()
+  const pending = createDeferred<NodeFinishedResponse>()
+  const retry = { task_id: 'task-2', workflow_run_id: 'run-2', message_id: 'retry' }
+  api.chatRun
+    .mockResolvedValueOnce(
+      eventStream([
+        { ...started, message_id: 'original' },
+        { ...started, event: 'human_input_required', data: form },
+        { ...paused, data: { ...paused.data, paused_nodes: [form.node_id] } },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      eventStream([
+        { ...started, ...retry, data: { ...started.data, id: retry.workflow_run_id } },
+        { ...nodeStarted, ...retry },
+        pending.promise,
+      ]),
+    )
+  const { result, stopChat } = await setupChatflow()
+  const { flow } = result.current
+  act(() => {
+    flow.addNodes(
+      createNode({
+        id: form.node_id,
+        data: { ...humanInput.defaultValue, type: BlockEnum.HumanInput },
+      }),
+    )
+    flow.addEdges(createEdge({ source: 'node-1', target: form.node_id }))
+    result.current.chat.handleSend({ query: 'hello' }, {})
+  })
+  await waitFor(() => expect(result.current.chat.isResponding).toBe(false))
+  act(() => {
+    result.current.chat.handleSend({ query: 'hello' }, {})
+  })
+  await waitFor(() =>
+    expect(flow.getNode('node-1')?.data._runningStatus).toBe(NodeRunningStatus.Running),
+  )
+  expect(flow.getEdges()[0]?.data._waitingRun).toBe(true)
+
+  act(() => result.current.chat.handleSwitchSibling('original', {}))
+  await act(async () => pending.resolve({ ...nodeFinished, ...retry }))
+  expect(result.current.chat.chatList.at(-1)).toMatchObject({
+    id: 'original',
+    workflowProcess: { status: WorkflowRunningStatus.Paused },
+    humanInputFormDataList: [form],
+  })
+  expect(api.chatRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.events.mock.lastCall?.[0].params.workflow_run_id).toBe(started.workflow_run_id)
+  expect(api.events.mock.lastCall?.[1]?.signal?.aborted).toBe(false)
+  expect(stopChat).not.toHaveBeenCalled()
+  expect(flow.getNode('node-1')?.data._runningStatus).toBeUndefined()
+  expect(flow.getEdges()[0]?.data._waitingRun).toBe(false)
+  expect(result.current.chat.isResponding).toBe(false)
+
+  act(() => result.current.chat.handleSwitchSibling('retry', {}))
+  expect(result.current.chat.chatList.at(-1)?.workflowProcess).toMatchObject({
+    status: WorkflowRunningStatus.Stopped,
+    tracing: [{ status: NodeRunningStatus.Stopped }],
+  })
+})
+
+it.each(['handleStop', 'handleRestart'] as const)(
+  'does not start a cancelled Chatflow response or stop the previous task on %s during draft sync',
+  async (operation) => {
+    api.chatRun.mockResolvedValueOnce(eventStream([started, finished]))
+    const { result, stopChat } = await setupChatflow()
+    act(() => {
+      result.current.chat.handleSend({ query: 'hello' }, {})
+    })
+    await waitFor(() => expect(result.current.chat.isResponding).toBe(false))
+    expect(api.chatRun).toHaveBeenCalledOnce()
+
+    const sync = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+    api.sync.mockReturnValueOnce(sync.promise)
+    act(() => {
+      result.current.chat.handleSend({ query: 'next' }, {})
+    })
+    await waitFor(() => expect(api.sync).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      result.current.chat[operation]()
+      sync.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+    })
+    expect(api.chatRun).toHaveBeenCalledOnce()
+    expect(stopChat).not.toHaveBeenCalled()
+  },
+)
+
+it('returns from run history without restoring an active node on the draft', async () => {
+  const user = userEvent.setup()
+  const pending = createDeferred<NodeFinishedResponse>()
+  api.run.mockResolvedValueOnce(eventStream([started, nodeStarted, pending.promise]))
+  const { result, store, canvasUpdate } = await setup({ preview: true, header: true })
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await waitFor(() =>
+    expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe(
+      NodeRunningStatus.Running,
+    ),
+  )
+  await user.click(screen.getByRole('button', { name: 'workflow.common.viewRunHistory' }))
+  await user.click(await screen.findByRole('button', { name: /^Test Run \(/ }))
+  await user.click(await screen.findByRole('button', { name: 'workflow.common.goBackToEdit' }))
+  await act(async () => pending.resolve(nodeFinished))
+
+  expect(store.getState().historyWorkflowData).toBeUndefined()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(canvasUpdate.mock.lastCall?.[0]).toMatchObject({
+    type: WORKFLOW_DATA_UPDATE,
+    payload: { nodes: [{ id: 'node-1', data: { _runningStatus: undefined, _waitingRun: false } }] },
+  })
+})
+
+it('detaches the run before backing up the canvas for version history', async () => {
+  const user = userEvent.setup()
+  const pending = createDeferred<NodeFinishedResponse>()
+  api.run.mockResolvedValueOnce(eventStream([started, nodeStarted, pending.promise]))
+  using toastError = vi.spyOn(toast, 'error')
+  const { result, store } = await setup({ preview: true, header: true })
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await waitFor(() =>
+    expect(result.current.flow.getNode('node-1')?.data._runningStatus).toBe(
+      NodeRunningStatus.Running,
+    ),
+  )
+  await user.click(screen.getByRole('button', { name: 'workflow.common.versionHistory' }))
+  act(() => result.current.flow.setNodes([createNode({ id: 'older-node' })]))
+  await act(async () => pending.resolve(nodeFinished))
+
+  expect(toastError).not.toHaveBeenCalled()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(store.getState().workflowRunningData).toBeUndefined()
+  const draft = store.getState().backupDraft
+  expect(draft?.nodes[0]?.id).toBe('node-1')
+  expect(draft?.nodes[0]?.data._runningStatus).toBeUndefined()
+})
+
+it('keeps the new result when a previous run reports its task ID after reopening Test Run', async () => {
+  const previous = createDeferred<WorkflowStartedResponse>()
+  api.run
+    .mockResolvedValueOnce(eventStream([previous.promise]))
+    .mockResolvedValueOnce(eventStream([started, finished]))
+  const { result, store, closePreview } = await setup({ preview: true })
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await closePreview()
+  await act(async () => {
+    store.getState().setShowDebugAndPreviewPanel(true)
+    await result.current.run.handleRun({ inputs: {} })
+  })
+  await act(async () => previous.resolve({ ...started, task_id: 'previous-task' }))
+  expect(store.getState().workflowRunningData).toMatchObject({
+    task_id: started.task_id,
+    result: { status: WorkflowRunningStatus.Succeeded, outputs: finished.data.outputs },
+  })
+})
+
+it.each(['editor', 'preview'])(
+  'skips the run when the %s closes while saving the draft',
+  async (target) => {
+    const pending = createDeferred<Awaited<ReturnType<typeof api.sync>>>()
+    api.sync.mockReturnValueOnce(pending.promise)
+    const { result, unmount, closePreview } = await setup({ preview: target === 'preview' })
+    let run: Promise<void>
+    act(() => {
+      run = result.current.run.handleRun({ inputs: {} })
+    })
+    await waitFor(() => expect(api.sync).toHaveBeenCalledOnce())
+    if (target === 'editor') unmount()
+    else await closePreview()
+    await act(async () => {
+      pending.resolve({ result: 'success', hash: 'saved', updated_at: 1700000000 })
+      await run
+    })
+    expect(api.run).not.toHaveBeenCalled()
+  },
+)
+
+it('leaves the active run alone when a new caller has already been cancelled', async () => {
+  const { result } = await setup()
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  await act(async () => result.current.run.handleRun({}, { ownerSignal: AbortSignal.abort() }))
+  expect(api.sync).toHaveBeenCalledOnce()
+  expect(api.run).toHaveBeenCalledOnce()
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(false)
+})
+
+it.each([
+  { owner: 'editor', status: WorkflowRunningStatus.Running },
+  { owner: 'caller', status: WorkflowRunningStatus.Stopped },
+  { owner: 'preview', status: undefined },
+])('stops waiting for a webhook when the $owner leaves', async ({ owner, status }) => {
+  const caller = new AbortController()
+  const pending = createDeferred<TriggerResponse>()
+  const response = eventStream([started])
+  const close = vi.spyOn(response, 'return')
+  api.triggerRun.mockReturnValueOnce(pending.promise)
+  const { result, store, unmount, closePreview } = await setup({ preview: owner === 'preview' })
+  let run: Promise<void>
+  act(() => {
+    run = result.current.run.handleRun(
+      {},
+      { ownerSignal: caller.signal },
+      { mode: TriggerType.Webhook, webhookNodeId: 'node-1' },
+    )
+  })
+  await waitFor(() => expect(api.triggerRun).toHaveBeenCalledOnce())
+  if (owner === 'editor') unmount()
+  else if (owner === 'preview') await closePreview()
+  else act(() => caller.abort())
+  await act(async () => {
+    pending.resolve(response)
+    await run
+  })
+  expect(api.triggerRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(close).toHaveBeenCalledOnce()
+  expect(api.streamEvents).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(store.getState().isListening).toBe(owner === 'editor')
+  expect(store.getState().workflowRunningData?.result.status).toBe(status)
+})
+
+it('keeps a new webhook listener independent of a paused run and cancels retries on exit', async () => {
+  const caller = new AbortController()
+  const resumed = createDeferred<Awaited<ReturnType<typeof api.events>>>()
+  api.run.mockResolvedValueOnce(eventStream([started, paused]))
+  api.events.mockReturnValueOnce(resumed.promise)
+  api.triggerRun
+    .mockResolvedValueOnce({ status: 'waiting', retry_in: 2000 })
+    .mockResolvedValueOnce({ status: 'failed', message: 'Unexpected retry' })
+  using toastError = vi.spyOn(toast, 'error')
+  const onError = vi.fn()
+  const { result, store, unmount } = await setup()
+  await act(async () => result.current.run.handleRun({}, { ownerSignal: caller.signal, onError }))
+  await waitFor(() => expect(api.events).toHaveBeenCalledOnce())
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let run: Promise<void>
+  await act(async () => {
+    run = result.current.run.handleRun({}, undefined, {
+      mode: TriggerType.Webhook,
+      webhookNodeId: 'node-1',
+    })
+  })
+  expect(api.triggerRun).toHaveBeenCalledOnce()
+  expect(api.events.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  await act(async () => resumed.reject(new DOMException('Aborted', 'AbortError')))
+  expect(onError).not.toHaveBeenCalled()
+  act(() => caller.abort())
+  expect(store.getState()).toMatchObject({
+    isListening: true,
+    workflowRunningData: { result: { status: WorkflowRunningStatus.Running } },
+  })
+
+  unmount()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000)
+    await run
+  })
+  expect(api.triggerRun).toHaveBeenCalledOnce()
+  expect(toastError).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+})
+
+it('detaches the resumed stream even after the original trigger stream has ended', async () => {
+  api.triggerRun.mockResolvedValueOnce(eventStream([started, paused]))
+  const pending = createDeferred<Awaited<ReturnType<typeof api.events>>>()
+  api.events.mockReturnValueOnce(pending.promise)
+  const onError = vi.fn()
+  const { result, unmount } = await setup()
+  await act(async () =>
+    result.current.run.handleRun(
+      {},
+      { onError },
+      { mode: TriggerType.Webhook, webhookNodeId: 'node-1' },
+    ),
+  )
+  await waitFor(() => expect(api.events).toHaveBeenCalledOnce())
+  unmount()
+  await act(async () => pending.reject(new DOMException('Aborted', 'AbortError')))
+  expect(onError).not.toHaveBeenCalled()
+  expect(api.events.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.stop).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['无法连接到服务器。', 'connection_failed', 'connection_failed'],
+  ['AbortError: Aborted', 'stream_read_error', 'AbortError: Aborted'],
+  ['Invalid input', 'invalid_param', 'Invalid input'],
+])('reports the failure "%s" (%s) to analytics as "%s"', async (message, code, reason) => {
+  const { result, store } = await setup()
+  await act(async () => result.current.run.handleRun({ inputs: {} }))
+  const callbacks = streamCallbacks()
+  assert(callbacks?.onWorkflowStarted && callbacks.onError)
+  act(() => {
+    callbacks.onWorkflowStarted?.(started)
+    callbacks.onError?.(message, code)
+  })
+
+  expect(store.getState().workflowRunningData?.result.error).toBe(message)
+  expect(api.track.mock.lastCall?.[1]).toMatchObject({ reason })
 })
 
 it('marks the active node failed and reports the current trace in bounded analytics chunks', async () => {
@@ -424,6 +893,7 @@ it('stops an identified task through the stop endpoint', async () => {
     }),
   )
   expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
+  expect(store.getState().showVariableInspectPanel).toBe(true)
 })
 
 it('keeps the first draft backup while inspecting another graph and restores its canvas and environment', async () => {
@@ -490,12 +960,8 @@ it.each([
 it('aborts the run transport when stopped before a task identifier arrives', async () => {
   const { result, store } = await setup()
   await act(async () => result.current.run.handleRun({ inputs: {} }))
-  const callbacks = streamCallbacks()
-  assert(callbacks?.getAbortController)
-  const controller = new AbortController()
-  callbacks.getAbortController(controller)
   act(() => result.current.run.handleStopRun(''))
-  expect(controller.signal.aborted).toBe(true)
+  expect(api.run.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
   expect(api.stop).not.toHaveBeenCalled()
   expect(store.getState().workflowRunningData?.result.status).toBe(WorkflowRunningStatus.Stopped)
 })

@@ -1,7 +1,7 @@
 'use client'
 import { useQuery } from '@tanstack/react-query'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { getBrowserTimezone } from '@/utils/timezone'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 
 export const getFallbackTimezone = () => getBrowserTimezone() ?? 'UTC'
 

@@ -12,10 +12,9 @@ type Props = {
 }
 
 export default function EmailChangeModal({ open = true, email, onClose }: Props) {
-  const { mutateAsync: logout } = useMutation({
-    ...logoutMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutateAsync: logout } = useMutation(
+    logoutMutationOptions({ meta: { errorToast: false } }),
+  )
   const { mutateAsync: sendCode } = useMutation(
     consoleQuery.account.changeEmail.post.mutationOptions({ meta: { errorToast: false } }),
   )

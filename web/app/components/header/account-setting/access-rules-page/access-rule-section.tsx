@@ -58,7 +58,7 @@ const AccessRuleSection = ({
   const anchorRef = useRef<HTMLDivElement>(null)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canManage = hasPermission(workspacePermissionKeys, 'workspace.role.manage')
-  const ruleCount = totalCount ?? rules.length
+  const ruleCount = totalCount ?? (isLoadingRules || error ? undefined : rules.length)
 
   useEffect(() => {
     const hasMore = hasNextPage ?? true
@@ -113,9 +113,11 @@ const AccessRuleSection = ({
         >
           <div className="flex min-w-0 items-center gap-4">
             <span className="truncate system-sm-semibold text-text-primary">{title}</span>
-            <span className="shrink-0 system-xs-regular text-text-tertiary">
-              {t(($) => $['accessRule.summary'], { ns: 'permission', count: ruleCount })}
-            </span>
+            {ruleCount !== undefined && (
+              <span className="shrink-0 system-xs-regular text-text-tertiary">
+                {t(($) => $['accessRule.summary'], { ns: 'permission', count: ruleCount })}
+              </span>
+            )}
           </div>
         </CollapsibleTrigger>
         <div className="flex shrink-0 items-center gap-3">

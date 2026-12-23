@@ -6,6 +6,7 @@ import type { MarkdownProps } from '@/app/components/base/markdown'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync } from 'jotai'
 import { createContext, use, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -125,6 +126,78 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
   )
 }
 
+function EvidenceCardLayout({
+  body,
+  className,
+  footer,
+  header,
+  ...props
+}: Omit<ComponentProps<'article'>, 'children'> & {
+  body: ReactNode
+  footer: ReactNode
+  header: ReactNode
+}) {
+  return (
+    <article
+      className={cn('overflow-hidden rounded-xl bg-components-panel-bg outline-hidden', className)}
+      {...props}
+    >
+      <div className="flex flex-col gap-1 px-3 pt-3 pb-2">
+        <div className="flex items-center gap-2">{header}</div>
+        {body}
+      </div>
+      {!!footer && (
+        <footer className="flex h-10 items-center gap-1.5 border-t border-divider-subtle py-2 ps-3 pe-2">
+          {footer}
+        </footer>
+      )}
+    </article>
+  )
+}
+
+export function EvidenceCardSkeleton() {
+  return (
+    <EvidenceCardLayout
+      aria-hidden="true"
+      header={
+        <>
+          <div className="min-w-0 flex-1">
+            <SkeletonText className="w-30 system-xs-medium" />
+          </div>
+          <Skeleton className="h-5 w-16 rounded-md" />
+        </>
+      }
+      body={
+        <div>
+          <SkeletonText className="w-full body-md-regular" />
+          <SkeletonText className="w-full body-md-regular" />
+          <SkeletonText className="w-3/5 body-md-regular" />
+        </div>
+      }
+      footer={
+        <>
+          <Skeleton className="size-4 rounded-sm" />
+          <SkeletonText className="w-50 system-sm-regular" />
+          <span className="min-w-0 flex-1" />
+          <SkeletonText className="w-10 system-xs-medium" />
+        </>
+      }
+    />
+  )
+}
+
+export function ResultSkeleton() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="space-y-3">
+      <EvidenceCardSkeleton />
+      <EvidenceCardSkeleton />
+      <EvidenceCardSkeleton />
+    </div>
+  )
+}
+
 export function EvidenceCard({
   citationTargetId,
   citationTargeted,
@@ -140,16 +213,12 @@ export function EvidenceCard({
   const unavailable = evidence.availability === 'unavailable'
 
   return (
-    <article
+    <EvidenceCardLayout
       id={citationTargetId}
       tabIndex={citationTargetId ? -1 : undefined}
-      className={cn(
-        'overflow-hidden rounded-xl bg-components-panel-bg outline-hidden',
-        citationTargeted && 'ring-2 ring-state-accent-solid ring-inset',
-      )}
-    >
-      <div className="flex flex-col gap-1 px-3 pt-3 pb-2">
-        <div className="flex items-center gap-2">
+      className={citationTargeted ? 'ring-2 ring-state-accent-solid ring-inset' : undefined}
+      header={
+        <>
           <h3 className="flex min-w-0 flex-1 items-center gap-0.5 truncate system-xs-medium text-text-tertiary">
             <span aria-hidden className="i-custom-public-knowledge-selection-mod size-3 shrink-0" />
             <span className="truncate">
@@ -159,103 +228,80 @@ export function EvidenceCard({
             </span>
           </h3>
           {!unavailable && evidence.score !== undefined && <ScorePill score={evidence.score} />}
-        </div>
-        {unavailable ? (
-          <div className="flex items-start gap-2 rounded-lg bg-state-base-hover px-3 py-2 text-text-tertiary">
-            <span aria-hidden className="mt-0.5 i-ri-error-warning-line size-4 shrink-0" />
-            <p className="body-sm-regular">
-              {t(($) => $['qualityPage.evaluation.evidenceUnavailable'], {
-                ns: 'knowledgeSpace',
-              })}
+        </>
+      }
+      body={
+        <>
+          {unavailable ? (
+            <div className="flex items-start gap-2 rounded-lg bg-state-base-hover px-3 py-2 text-text-tertiary">
+              <span aria-hidden className="mt-0.5 i-ri-error-warning-line size-4 shrink-0" />
+              <p className="body-sm-regular">
+                {t(($) => $['qualityPage.evaluation.evidenceUnavailable'], {
+                  ns: 'knowledgeSpace',
+                })}
+              </p>
+            </div>
+          ) : (
+            <p className="body-md-regular tracking-[-0.07px] whitespace-pre-wrap text-text-secondary">
+              {evidence.text}
             </p>
-          </div>
-        ) : (
-          <p className="body-md-regular tracking-[-0.07px] whitespace-pre-wrap text-text-secondary">
-            {evidence.text}
-          </p>
-        )}
-        {!unavailable && evidence.images.length > 0 && (
-          <div className="flex gap-1 overflow-hidden py-1">
-            {evidence.images.slice(0, 4).map((image) => (
-              <span key={image} className="flex size-8 shrink-0 items-center justify-center p-0.5">
-                <img
-                  src={image}
-                  alt=""
-                  className="size-7.5 border-2 border-effects-image-frame object-cover shadow-xs"
-                />
-              </span>
-            ))}
-            {evidence.images.length > 4 && (
-              <span className="flex h-8 shrink-0 items-center px-0.5 py-1">
-                <span className="flex size-7 items-center justify-center rounded-sm border-[1.5px] border-components-panel-bg bg-divider-regular system-xs-regular text-text-tertiary">
-                  +{evidence.images.length - 4}
+          )}
+          {!unavailable && evidence.images.length > 0 && (
+            <div className="flex gap-1 overflow-hidden py-1">
+              {evidence.images.slice(0, 4).map((image) => (
+                <span
+                  key={image}
+                  className="flex size-8 shrink-0 items-center justify-center p-0.5"
+                >
+                  <img
+                    src={image}
+                    alt=""
+                    className="size-7.5 border-2 border-effects-image-frame object-cover shadow-xs"
+                  />
                 </span>
+              ))}
+              {evidence.images.length > 4 && (
+                <span className="flex h-8 shrink-0 items-center px-0.5 py-1">
+                  <span className="flex size-7 items-center justify-center rounded-sm border-[1.5px] border-components-panel-bg bg-divider-regular system-xs-regular text-text-tertiary">
+                    +{evidence.images.length - 4}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
+        </>
+      }
+      footer={
+        !unavailable && (
+          <>
+            <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+              <DocumentFileIcon name={evidence.documentName ?? evidence.title} size="sm" />
+            </span>
+            <span className="min-w-0 truncate system-sm-regular text-text-secondary">
+              {evidence.documentName ?? evidence.title}
+            </span>
+            {evidence.revision && (
+              <span className="shrink-0 rounded-xs bg-divider-subtle px-1.25 py-px system-xs-regular text-text-tertiary">
+                {t(($) => $['retrievalTest.revision'], {
+                  ns: 'knowledgeRetrieval',
+                  revision: evidence.revision,
+                })}
               </span>
             )}
-          </div>
-        )}
-      </div>
-      {!unavailable && (
-        <footer className="flex h-10 items-center gap-1.5 border-t border-divider-subtle py-2 ps-3 pe-2">
-          <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
-            <DocumentFileIcon name={evidence.documentName ?? evidence.title} size="sm" />
-          </span>
-          <span className="min-w-0 truncate system-sm-regular text-text-secondary">
-            {evidence.documentName ?? evidence.title}
-          </span>
-          {evidence.revision && (
-            <span className="shrink-0 rounded-xs bg-divider-subtle px-1.25 py-px system-xs-regular text-text-tertiary">
-              {t(($) => $['retrievalTest.revision'], {
-                ns: 'knowledgeRetrieval',
-                revision: evidence.revision,
-              })}
-            </span>
-          )}
-          {evidence.page !== undefined && (
-            <span className="shrink-0 system-xs-regular text-text-tertiary">
-              {t(($) => $['retrievalTest.page'], { ns: 'knowledgeRetrieval', page: evidence.page })}
-            </span>
-          )}
-          <span className="min-w-0 flex-1" />
-          <EvidenceOpenAction evidence={evidence} />
-        </footer>
-      )}
-    </article>
-  )
-}
-
-export function ResultSkeleton() {
-  const { t } = useTranslation(['common'])
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label={t(($) => $.loading, { ns: 'common' })}
-      className="space-y-3"
-    >
-      {[0, 1, 2].map((item) => (
-        <div
-          key={item}
-          className={cn(
-            'flex animate-pulse flex-col gap-2.5 overflow-hidden rounded-xl bg-components-panel-bg px-3 py-3.5 motion-reduce:animate-none',
-            item === 2 && 'opacity-60',
-          )}
-        >
-          <div className="flex items-center justify-between overflow-hidden">
-            <div className="h-3 w-30 shrink-0 rounded-xs bg-divider-regular" />
-            <div className="h-4 w-14 shrink-0 rounded-md bg-divider-subtle" />
-          </div>
-          <div className="h-3 w-full shrink-0 rounded-xs bg-divider-subtle" />
-          <div className="h-3 w-110 max-w-full shrink-0 rounded-xs bg-divider-subtle" />
-          <div className="h-px w-full shrink-0 bg-divider-subtle" />
-          <div className="flex items-start justify-between overflow-hidden">
-            <div className="h-3 w-50 shrink-0 rounded-xs bg-divider-subtle" />
-            <div className="h-3 w-10 shrink-0 rounded-xs bg-divider-subtle" />
-          </div>
-        </div>
-      ))}
-    </div>
+            {evidence.page !== undefined && (
+              <span className="shrink-0 system-xs-regular text-text-tertiary">
+                {t(($) => $['retrievalTest.page'], {
+                  ns: 'knowledgeRetrieval',
+                  page: evidence.page,
+                })}
+              </span>
+            )}
+            <span className="min-w-0 flex-1" />
+            <EvidenceOpenAction evidence={evidence} />
+          </>
+        )
+      }
+    />
   )
 }
 
@@ -430,6 +476,7 @@ export function ResearchAnswer({
         {streaming && (
           <span
             aria-hidden
+            // oxlint-disable-next-line dify/no-handwritten-skeleton -- Marks an answer that is still being written.
             className="size-1.5 animate-pulse rounded-full bg-text-accent motion-reduce:animate-none"
           />
         )}
