@@ -298,7 +298,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
             created_by: str,
             created_by_role: CreatorUserRole,
         ) -> None:
-            expected_payload = sample_workflow_node_execution.model_dump()
+            expected_payloads = [sample_workflow_node_execution.model_dump()]
 
             def deliver(
                 *,
@@ -309,7 +309,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                 creator_user_id: str,
                 creator_user_role: str,
             ) -> None:
-                assert execution_data == expected_payload
+                assert execution_data == expected_payloads.pop(0)
                 save_workflow_node_execution_task.run(
                     execution_data=execution_data,
                     tenant_id=tenant_id,
@@ -324,6 +324,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
 
             repo.save(sample_workflow_node_execution)
 
+            assert expected_payloads == []
             with sqlite_session_factory() as session:
                 stored = session.get(WorkflowNodeExecutionModel, sample_workflow_node_execution.id)
                 assert stored is not None
