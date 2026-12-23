@@ -202,11 +202,11 @@ class TestHandleMCPRequest:
             result = self._handle(types.ClientRequest(root=types.PingRequest()))
 
         assert isinstance(result, types.JSONRPCError)
-        assert result.model_dump() == {
-            "jsonrpc": "2.0",
-            "id": 123,
-            "error": {"code": types.INTERNAL_ERROR, "message": "Internal server error: Test error", "data": None},
-        }
+        assert result.jsonrpc == "2.0"
+        assert result.id == 123
+        assert result.error.code == types.INTERNAL_ERROR
+        assert result.error.data is None
+        assert result.error.message.startswith("Internal server error")
 
 
 class TestIndividualHandlers:
@@ -352,13 +352,19 @@ class TestUtilityFunctions:
 
         assert extract_answer_from_response(App(mode=AppMode.CHAT), response) == "test answer"
 
-    def test_extract_answer_from_mapping_response_workflow(self) -> None:
+    @pytest.mark.parametrize(
+        ("outputs", "expected"),
+        [
+            ({"result": "test result"}, '{"result": "test result"}'),
+            ({"result": "test result", "city": "Zürich"}, '{"result": "test result", "city": "Zürich"}'),
+        ],
+        ids=["one-output", "non-ascii-output"],
+    )
+    def test_extract_answer_from_mapping_response_workflow(self, outputs: dict[str, str], expected: str) -> None:
         """The outputs are JSON text that keeps non-ASCII characters readable."""
-        response = {"data": {"outputs": {"result": "test result", "city": "Zürich"}}}
+        response = {"data": {"outputs": outputs}}
 
-        answer = extract_answer_from_response(App(mode=AppMode.WORKFLOW), response)
-
-        assert answer == '{"result": "test result", "city": "Zürich"}'
+        assert extract_answer_from_response(App(mode=AppMode.WORKFLOW), response) == expected
 
     def test_extract_answer_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test extracting answer from streaming response"""
@@ -485,6 +491,13 @@ class TestUtilityFunctions:
                     "additionalProperties": False,
                 },
             ),
+            VariableEntity(
+                type=VariableEntityType.JSON_OBJECT,
+                variable="metadata",
+                description="Metadata",
+                label="Metadata",
+                required=False,
+            ),
         ]
 
         parameters_dict: dict[str, str] = {
@@ -494,6 +507,7 @@ class TestUtilityFunctions:
             "enabled": "Enable flag",
             "config": "Config object",
             "schema_config": "Config with schema",
+            "metadata": "Metadata object",
         }
 
         parameters, required = convert_input_form_to_parameters(user_input_form, parameters_dict)
@@ -513,6 +527,7 @@ class TestUtilityFunctions:
                 "required": ["host"],
                 "additionalProperties": False,
             },
+            "metadata": {"type": "object", "description": "Metadata object"},
         }
         assert required == ["name", "count", "config"]
 

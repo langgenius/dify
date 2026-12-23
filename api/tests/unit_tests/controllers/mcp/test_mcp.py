@@ -307,15 +307,19 @@ class TestMCPAppApi:
         assert response.get_json() == _SERVER_NOT_FOUND
 
     def test_server_or_app_not_found(self) -> None:
-        """An unknown server code and a server whose app is gone get the same answer."""
+        """A missing server, a server whose app is gone and another server code get the same answer."""
         api = module.MCPAppApi(request_namespace=_fake_mcp_namespace)
 
         server_missing = _post(api, _initialize_payload())
         db.session.add(_server(module.AppMCPServerStatus.ACTIVE))
         db.session.commit()
         app_missing = _post(api, _initialize_payload())
+        db.session.add(_app(module.AppMode.CHAT, with_model_config=True))
+        db.session.commit()
+        fake_payload(_initialize_payload())
+        other_code = unwrap(api.post)("server-2")
 
-        for response in (server_missing, app_missing):
+        for response in (server_missing, app_missing, other_code):
             assert response.status_code == 404
             assert response.get_json() == _SERVER_NOT_FOUND
 
