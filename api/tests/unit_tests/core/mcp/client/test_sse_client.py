@@ -72,6 +72,25 @@ def make_http_client() -> Iterator[MakeHTTPClient]:
         yield make
 
 
+@contextlib.contextmanager
+def _client_accepting(*bodies: dict[str, str | int]) -> Iterator[httpx.Client]:
+    """Accept exactly these messages, in this order.
+
+    pytest.fail does not raise an Exception, so code under test that catches errors cannot hide it.
+    """
+    remaining = list(bodies)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        is_post = (request.method, str(request.url)) == ("POST", MESSAGES_URL)
+        if not remaining or not is_post or json.loads(request.content) != remaining.pop(0):
+            pytest.fail(f"Unexpected request: {request.method} {request.url} {request.content!r}")
+        return httpx.Response(200)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        yield client
+    assert not remaining, "Not every expected message was sent"
+
+
 def _ping_message() -> types.SessionMessage:
     return types.SessionMessage(types.JSONRPCMessage.model_validate(PING))
 
@@ -414,21 +433,16 @@ class TestSSEReader:
 class TestPostWriter:
     """The writer runs until a None message or an error, and always leaves a None sentinel."""
 
-    def test_messages_are_posted_in_order(self, make_http_client: MakeHTTPClient) -> None:
+    def test_messages_are_posted_in_order(self) -> None:
         write_queue: WriteQueue = queue.Queue()
         write_queue.put(_ping_message())
         notification = types.JSONRPCNotification(jsonrpc="2.0", method="notifications/initialized", params=None)
         write_queue.put(types.SessionMessage(types.JSONRPCMessage(notification)))
         write_queue.put(None)
 
-        client, requests = make_http_client(httpx.Response(200))
-        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+        with _client_accepting(PING, {"jsonrpc": "2.0", "method": "notifications/initialized"}) as client:
+            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
 
-        assert [(request.method, str(request.url)) for request in requests] == [("POST", MESSAGES_URL)] * 2
-        assert [json.loads(request.content) for request in requests] == [
-            PING,
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-        ]
         assert _drain(write_queue) == [None]
 
     def test_none_message_exits_loop(self, make_http_client: MakeHTTPClient) -> None:
@@ -482,17 +496,15 @@ class TestPostWriter:
         assert error.response.status_code == status
         assert _drain(write_queue) == [None]
 
-    def test_empty_queue_timeout_keeps_writer_running(
-        self, make_http_client: MakeHTTPClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_empty_queue_timeout_keeps_writer_running(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A message that arrives after an empty poll is still sent."""
         write_queue: WriteQueue = queue.Queue()
         original_get = write_queue.get
-        polls: list[float | None] = []
+        first_poll_expired = threading.Event()
 
         def get(block: bool = True, timeout: float | None = None) -> types.SessionMessage | Exception | None:
-            polls.append(timeout)
-            if len(polls) == 1:
+            if not first_poll_expired.is_set():
+                first_poll_expired.set()
                 raise queue.Empty
             return original_get(block, timeout)
 
@@ -500,12 +512,12 @@ class TestPostWriter:
         write_queue.put(_ping_message())
         write_queue.put(None)
 
-        client, requests = make_http_client(httpx.Response(200))
-        SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
+        with _client_accepting(PING) as client:
+            SSETransport("http://example.com/sse").post_writer(client, MESSAGES_URL, write_queue)
 
-        assert len(polls) == 3
-        assert len(requests) == 1
-        assert original_get(block=False) is None
+        assert first_poll_expired.is_set()
+        # The writer took the stop marker and left its own sentinel.
+        assert _drain(write_queue) == [None]
 
 
 class TestWaitForEndpoint:

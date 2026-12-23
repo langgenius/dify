@@ -7,8 +7,9 @@ Contains tests for only the client side of the StreamableHTTP transport.
 import json
 import queue
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import TypedDict, override
 from unittest.mock import patch
@@ -101,6 +102,26 @@ def _make_ctx(
 
 def _client_returning(response: httpx.Response) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(lambda _request: response))
+
+
+@contextmanager
+def _client_answering_once(
+    is_expected: Callable[[httpx.Request], bool], response: httpx.Response
+) -> Iterator[httpx.Client]:
+    """Answer exactly one expected request.
+
+    pytest.fail does not raise an Exception, so code under test that swallows errors cannot hide it.
+    """
+    responses = [response]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if not responses or not is_expected(request):
+            pytest.fail(f"Unexpected request: {request.method} {request.url} {request.headers} {request.extensions}")
+        return responses.pop()
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        yield client
+    assert not responses, "The expected request was not sent"
 
 
 def _payload(item: object) -> dict[str, object]:
@@ -462,19 +483,18 @@ class TestHandleGetStream:
         if stopped:
             t.stop_event.set()
         q: queue.Queue = queue.Queue()
-        # Checked after the call: handle_get_stream would swallow an assertion raised by the handler.
-        requests: list[httpx.Request] = []
 
-        def respond(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(200, headers=SSE_HEADERS, content=_sse(_result(), NOTIFICATION))
+        def is_expected(request: httpx.Request) -> bool:
+            return (
+                (request.method, str(request.url)) == ("GET", "http://example.com/mcp")
+                and request.headers.get(MCP_SESSION_ID) == "sess-1"
+                and request.extensions["timeout"] == {"connect": 7, "read": 70, "write": 7, "pool": 7}
+            )
 
-        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        response = httpx.Response(200, headers=SSE_HEADERS, content=_sse(_result(), NOTIFICATION))
+        with _client_answering_once(is_expected, response) as client:
             t.handle_get_stream(client, q)
 
-        assert [(request.method, str(request.url)) for request in requests] == [("GET", "http://example.com/mcp")]
-        assert requests[0].headers[MCP_SESSION_ID] == "sess-1"
-        assert requests[0].extensions["timeout"] == {"connect": 7, "read": 70, "write": 7, "pool": 7}
         assert _payloads(q) == ([] if stopped else [_result(), NOTIFICATION])
         assert t._active_responses == []
 
@@ -515,22 +535,22 @@ class TestHandleResumptionRequest:
         t = _new_transport(timeout=7, sse_read_timeout=70)
         t.session_id = "sess-1"
         q: queue.Queue = queue.Queue()
-        requests: list[httpx.Request] = []
         tokens: list[str] = []
 
-        def respond(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(200, headers=SSE_HEADERS, content=f"id: resume-next\n{_sse(_result(42))}")
+        def is_expected(request: httpx.Request) -> bool:
+            return (
+                (request.method, str(request.url)) == ("GET", "http://example.com/mcp")
+                and request.headers.get(LAST_EVENT_ID) == "resume-999"
+                and request.headers.get(MCP_SESSION_ID) == "sess-1"
+                and request.extensions["timeout"] == {"connect": 7, "read": 70, "write": 7, "pool": 7}
+            )
 
+        response = httpx.Response(200, headers=SSE_HEADERS, content=f"id: resume-next\n{_sse(_result(42))}")
         metadata = ClientMessageMetadata(resumption_token="resume-999", on_resumption_token_update=tokens.append)
-        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with _client_answering_once(is_expected, response) as client:
             ctx = _make_ctx(t, q, client, _make_request_msg("tools/list", 42), metadata)
             t._handle_resumption_request(ctx)
 
-        assert [(request.method, str(request.url)) for request in requests] == [("GET", "http://example.com/mcp")]
-        assert requests[0].headers[LAST_EVENT_ID] == "resume-999"
-        assert requests[0].headers[MCP_SESSION_ID] == "sess-1"
-        assert requests[0].extensions["timeout"] == {"connect": 7, "read": 70, "write": 7, "pool": 7}
         assert tokens == ["resume-next"]
         assert _payloads(q) == [_result(42)]
         assert t._active_responses == []
@@ -780,7 +800,7 @@ class TestPostWriter:
         assert c2s.qsize() == 2
         assert s2c.empty()
 
-    def test_initialized_notification_calls_start_get_stream(self, client: httpx.Client, requests: list[httpx.Request]):
+    def test_initialized_notification_calls_start_get_stream(self):
         t = _new_transport()
         c2s: queue.Queue = queue.Queue()
         s2c: queue.Queue = queue.Queue()
@@ -788,11 +808,16 @@ class TestPostWriter:
         c2s.put(SessionMessage(_make_notification_msg("notifications/initialized")))
         c2s.put(None)
 
-        t.post_writer(client, c2s, s2c, lambda: started.append(True))
+        body = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+
+        def is_expected(request: httpx.Request) -> bool:
+            return (request.method, json.loads(request.content)) == ("POST", body)
+
+        with _client_answering_once(is_expected, httpx.Response(200, json=_result(5))) as client:
+            t.post_writer(client, c2s, s2c, lambda: started.append(True))
 
         assert started == [True]
-        assert [request.method for request in requests] == ["POST"]
-        assert json.loads(requests[0].content) == {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        assert s2c.empty()
 
     def test_resumption_message_calls_handle_resumption_request(
         self, client: httpx.Client, requests: list[httpx.Request]
@@ -813,7 +838,7 @@ class TestPostWriter:
         assert started == []
         assert _payloads(s2c) == [_result(10)]
 
-    def test_regular_message_calls_handle_post_request(self, client: httpx.Client, requests: list[httpx.Request]):
+    def test_regular_message_calls_handle_post_request(self):
         t = _new_transport(headers={"Authorization": "Bearer tok"})
         t.session_id = "sess-1"
         c2s: queue.Queue = queue.Queue()
@@ -822,13 +847,18 @@ class TestPostWriter:
         c2s.put(SessionMessage(_make_request_msg("tools/list", 5)))
         c2s.put(None)
 
-        t.post_writer(client, c2s, s2c, lambda: started.append(True))
+        def is_expected(request: httpx.Request) -> bool:
+            return (
+                (request.method, str(request.url)) == ("POST", "http://example.com/mcp")
+                and json.loads(request.content) == {"jsonrpc": "2.0", "id": 5, "method": "tools/list"}
+                and request.headers.get("Accept") == "application/json, text/event-stream"
+                and request.headers.get("Authorization") == "Bearer tok"
+                and request.headers.get(MCP_SESSION_ID) == "sess-1"
+            )
 
-        assert [(request.method, str(request.url)) for request in requests] == [("POST", "http://example.com/mcp")]
-        assert json.loads(requests[0].content) == {"jsonrpc": "2.0", "id": 5, "method": "tools/list"}
-        assert requests[0].headers["Accept"] == "application/json, text/event-stream"
-        assert requests[0].headers["Authorization"] == "Bearer tok"
-        assert requests[0].headers[MCP_SESSION_ID] == "sess-1"
+        with _client_answering_once(is_expected, httpx.Response(200, json=_result(5))) as client:
+            t.post_writer(client, c2s, s2c, lambda: started.append(True))
+
         assert started == []
         assert _payloads(s2c) == [_result(5)]
 
@@ -872,19 +902,17 @@ class TestPostWriter:
         assert len(requests) == 1
         assert s2c.empty()
 
-    def test_queue_empty_timeout_continues_loop(
-        self, client: httpx.Client, requests: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
-    ):
+    def test_queue_empty_timeout_continues_loop(self, client: httpx.Client, monkeypatch: pytest.MonkeyPatch):
         """A message that arrives after an empty poll is still sent."""
         t = _new_transport()
         c2s: queue.Queue = queue.Queue()
         s2c: queue.Queue = queue.Queue()
         original_get = c2s.get
-        polls: list[float | None] = []
+        first_poll_expired = threading.Event()
 
         def get(block: bool = True, timeout: float | None = None):
-            polls.append(timeout)
-            if len(polls) == 1:
+            if not first_poll_expired.is_set():
+                first_poll_expired.set()
                 raise queue.Empty
             return original_get(block, timeout)
 
@@ -894,11 +922,11 @@ class TestPostWriter:
 
         t.post_writer(client, c2s, s2c, lambda: None)
 
-        assert len(polls) == 3
-        assert len(requests) == 1
+        assert first_poll_expired.is_set()
+        assert c2s.empty()
         assert _payloads(s2c) == [_result(5)]
 
-    def test_non_client_metadata_treated_as_none(self, client: httpx.Client, requests: list[httpx.Request]):
+    def test_non_client_metadata_treated_as_none(self):
         """Metadata that is not ClientMessageMetadata is ignored and the message is posted."""
         t = _new_transport()
         c2s: queue.Queue = queue.Queue()
@@ -906,9 +934,10 @@ class TestPostWriter:
         c2s.put(SessionMessage(_make_request_msg("tools/list", 5), metadata=ServerMessageMetadata()))
         c2s.put(None)
 
-        t.post_writer(client, c2s, s2c, lambda: None)
+        response = httpx.Response(200, json=_result(5))
+        with _client_answering_once(lambda request: request.method == "POST", response) as client:
+            t.post_writer(client, c2s, s2c, lambda: None)
 
-        assert [request.method for request in requests] == ["POST"]
         assert _payloads(s2c) == [_result(5)]
 
 
