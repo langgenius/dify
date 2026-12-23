@@ -726,9 +726,11 @@ def test_publish_refuses_a_draft_with_errors_and_lists_them(
     ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
+    endpoint_view: object = type(api).post
+    assert isinstance(endpoint_view, _EndpointView)
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
         with pytest.raises(DraftInvalid) as refused:
-            cast(_EndpointView, api.post).__handler__(api, ctx, "app-1", body=PublishPayload())
+            endpoint_view.__handler__(api, ctx, "app-1", body=PublishPayload())
 
     assert refused.value.details
     assert [hint.op for hint in refused.value.hints or []] == ["check.console_app.release"]
