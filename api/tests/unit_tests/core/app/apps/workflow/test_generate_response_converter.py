@@ -131,6 +131,7 @@ class TestWorkflowGenerateResponseConverter:
                 title="Answer",
                 index=1,
                 status=WorkflowNodeExecutionStatus.SUCCEEDED,
+                outputs={"answer": "private-output"},
                 elapsed_time=0.1,
                 created_at=1,
                 finished_at=2,
@@ -146,55 +147,59 @@ class TestWorkflowGenerateResponseConverter:
             )
 
         converted = list(WorkflowAppGenerateResponseConverter.convert_stream_simple_response(stream()))
-        assert converted[0] == "ping"
-        assert _as_dict(converted[1])["event"] == "node_started"
-        assert _as_dict(converted[2])["event"] == "node_finished"
-        assert _as_dict(converted[3])["event"] == "error"
-
-    def test_convert_stream_simple_response_handles_ping_and_nodes(self) -> None:
-        def _gen() -> Generator[WorkflowAppStreamResponse]:
-            yield WorkflowAppStreamResponse(stream_response=PingStreamResponse(task_id="task"))
-            yield WorkflowAppStreamResponse(
-                workflow_run_id="run",
-                stream_response=NodeStartStreamResponse(
-                    task_id="task",
-                    workflow_run_id="run",
-                    data=NodeStartStreamResponse.Data(
-                        id="node-exec",
-                        node_id="node",
-                        node_type="start",
-                        title="Start",
-                        index=1,
-                        created_at=1,
-                    ),
-                ),
-            )
-            yield WorkflowAppStreamResponse(
-                workflow_run_id="run",
-                stream_response=NodeFinishStreamResponse(
-                    task_id="task",
-                    workflow_run_id="run",
-                    data=NodeFinishStreamResponse.Data(
-                        id="node-exec",
-                        node_id="node",
-                        node_type="start",
-                        title="Start",
-                        index=1,
-                        status=WorkflowNodeExecutionStatus.SUCCEEDED,
-                        outputs={},
-                        created_at=1,
-                        finished_at=2,
-                        elapsed_time=1.0,
-                        error=None,
-                    ),
-                ),
-            )
-
-        chunks = list(WorkflowAppGenerateResponseConverter.convert_stream_simple_response(_gen()))
-
-        assert chunks[0] == "ping"
-        assert _as_dict(chunks[1])["event"] == "node_started"
-        assert _as_dict(chunks[2])["event"] == "node_finished"
+        assert converted == [
+            "ping",
+            {
+                "event": "node_started",
+                "task_id": "t1",
+                "workflow_run_id": "r1",
+                "data": {
+                    "id": "e1",
+                    "node_id": "n1",
+                    "node_type": "answer",
+                    "title": "Answer",
+                    "index": 1,
+                    "predecessor_node_id": None,
+                    "inputs": None,
+                    "created_at": 1,
+                    "extras": {},
+                    "iteration_id": None,
+                    "loop_id": None,
+                },
+            },
+            {
+                "event": "node_finished",
+                "task_id": "t1",
+                "workflow_run_id": "r1",
+                "data": {
+                    "id": "e1",
+                    "node_id": "n1",
+                    "node_type": "answer",
+                    "title": "Answer",
+                    "index": 1,
+                    "predecessor_node_id": None,
+                    "inputs": None,
+                    "process_data": None,
+                    "outputs": None,
+                    "status": "succeeded",
+                    "error": None,
+                    "elapsed_time": 0.1,
+                    "execution_metadata": None,
+                    "created_at": 1,
+                    "finished_at": 2,
+                    "files": [],
+                    "iteration_id": None,
+                    "loop_id": None,
+                },
+            },
+            {
+                "event": "error",
+                "workflow_run_id": "r1",
+                "code": "invalid_param",
+                "status": 400,
+                "message": "boom",
+            },
+        ]
 
     def test_convert_stream_full_response_handles_error(self) -> None:
         def _gen() -> Generator[WorkflowAppStreamResponse]:
