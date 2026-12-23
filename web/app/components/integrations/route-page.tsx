@@ -1,5 +1,3 @@
-'use client'
-
 import IntegrationsPage from '@/app/components/integrations'
 import { usePathname } from '@/next/navigation'
 import { getIntegrationRouteTargetBySlug } from './routes'

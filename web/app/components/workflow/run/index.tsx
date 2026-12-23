@@ -1,4 +1,3 @@
-'use client'
 import type { WorkflowRunDetailResponse } from '@/models/log'
 import type { WorkflowRunOwner } from '@/service/log'
 import type { NodeTracing } from '@/types/workflow'

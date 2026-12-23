@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentType, ReactNode, RefObject } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './analytics'

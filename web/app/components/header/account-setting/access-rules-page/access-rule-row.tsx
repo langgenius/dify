@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessRule } from './types'
 import { cn } from '@langgenius/dify-ui/cn'

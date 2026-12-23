@@ -1,4 +1,3 @@
-'use client'
 import { ORPCError } from '@orpc/client'
 import { useQuery } from '@tanstack/react-query'
 import { memo, useMemo } from 'react'

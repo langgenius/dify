@@ -1,4 +1,3 @@
-'use client'
 import type { UpdateFromMarketPlacePayload } from '../types'
 import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'

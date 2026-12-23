@@ -1,5 +1,3 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useEffect, useRef, useState } from 'react'

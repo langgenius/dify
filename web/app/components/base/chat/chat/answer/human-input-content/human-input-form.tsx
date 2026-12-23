@@ -1,4 +1,3 @@
-'use client'
 import type { HumanInputFieldValue } from './field-renderer'
 import type { HumanInputFormProps } from './type'
 import { Button } from '@langgenius/dify-ui/button'

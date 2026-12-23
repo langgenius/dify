@@ -1,4 +1,3 @@
-'use client'
 import type { FormActions } from '@langgenius/dify-ui/form'
 import { Button } from '@langgenius/dify-ui/button'
 import {

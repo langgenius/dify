@@ -1,5 +1,3 @@
-'use client'
-
 import type { CSSProperties, ReactNode } from 'react'
 import type { KnowledgeFsApiAccessStatus } from './api-access-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

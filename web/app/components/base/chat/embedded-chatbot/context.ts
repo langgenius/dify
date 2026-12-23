@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import type { ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { Theme } from './theme/theme'

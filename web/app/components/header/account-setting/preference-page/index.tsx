@@ -1,4 +1,3 @@
-'use client'
 import type { ThemePreference } from '@/features/theme/theme'
 import type { Locale } from '@/i18n/locale'
 import { Field } from '@langgenius/dify-ui/field'

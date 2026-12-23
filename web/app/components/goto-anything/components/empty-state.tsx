@@ -1,5 +1,3 @@
-'use client'
-
 import type { ScopeSelection } from '../command-options'
 import { useTranslation } from 'react-i18next'
 import { getErrorMessage } from '@/utils/error-message'

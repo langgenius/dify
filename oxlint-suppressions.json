@@ -4019,7 +4019,7 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 20
+      "count": 19
     },
     "typescript/no-floating-promises": {
       "count": 7
@@ -5037,7 +5037,7 @@
   },
   "web/app/components/workflow/variable-inspect/right.tsx": {
     "typescript/no-explicit-any": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-floating-promises": {
       "count": 1

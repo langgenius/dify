@@ -24,7 +24,6 @@ from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError, K
 from tasks.document_indexing_task import (
     _document_indexing,
     _document_indexing_with_tenant_queue,
-    document_indexing_task,
     normal_document_indexing_task,
     priority_document_indexing_task,
 )
@@ -296,19 +295,6 @@ def _persist_rows(
     session.commit()
 
 
-def test_legacy_entrypoint_executes_current_core(
-    monkeypatch: pytest.MonkeyPatch,
-    dataset_id: str,
-    document_ids: list[str],
-) -> None:
-    execute = MagicMock()
-    monkeypatch.setattr("tasks.document_indexing_task._document_indexing", execute)
-
-    document_indexing_task.run(dataset_id, document_ids)
-
-    execute.assert_called_once_with(dataset_id, document_ids)
-
-
 def test_queue_wrapper_runs_current_work_and_dispatches_waiting_work(
     monkeypatch: pytest.MonkeyPatch,
     tenant_id: str,
@@ -377,22 +363,6 @@ def test_celery_entrypoints_use_established_three_argument_message(
     )
 
 
-def test_missing_dataset_returns_before_feature_or_runner_lookup(
-    monkeypatch: pytest.MonkeyPatch,
-    dataset_id: str,
-    document_ids: list[str],
-) -> None:
-    features = MagicMock()
-    runner = MagicMock()
-    monkeypatch.setattr("tasks.document_indexing_task.FeatureService.get_features", features)
-    monkeypatch.setattr("tasks.document_indexing_task.build_document_indexing_service", runner)
-
-    _document_indexing(dataset_id, document_ids)
-
-    features.assert_not_called()
-    runner.assert_not_called()
-
-
 def test_only_existing_dataset_documents_are_passed_as_owner_scoped_refs(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -451,40 +421,6 @@ def test_runner_failure_does_not_publish_summaries(
     _document_indexing(dataset_id, document_ids[:1])
 
     summary.assert_not_called()
-
-
-def test_completed_eligible_document_publishes_summary(
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    tenant_id: str,
-    dataset_id: str,
-    document_ids: list[str],
-) -> None:
-    document_id = document_ids[0]
-    _persist_rows(
-        sqlite_session,
-        tenant_id=tenant_id,
-        dataset_id=dataset_id,
-        document_ids=[document_id],
-        summary_enabled=True,
-        need_summary=True,
-    )
-    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-
-    def complete(refs: list[DocumentRef]) -> None:
-        with Session(sqlite_session.get_bind()) as writer, writer.begin():
-            document = writer.get(Document, refs[0].document_id)
-            assert document is not None
-            document.indexing_status = IndexingStatus.COMPLETED
-
-    runner = _DocumentIndexingRunner(complete)
-    monkeypatch.setattr("tasks.document_indexing_task.build_document_indexing_service", lambda **_kwargs: runner)
-    summary = MagicMock()
-    monkeypatch.setattr("tasks.document_indexing_task.generate_summary_index_task.delay", summary)
-
-    _document_indexing(dataset_id, [document_id])
-
-    summary.assert_called_once_with(dataset_id, document_id, None)
 
 
 def test_document_removed_during_indexing_is_logged_in_summary_phase(

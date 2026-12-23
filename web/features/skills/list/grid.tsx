@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SkillPlaceholderActions } from './empty-state'
 import {

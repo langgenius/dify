@@ -1,4 +1,3 @@
-'use client'
 import type { Limit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'

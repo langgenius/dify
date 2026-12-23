@@ -1,5 +1,3 @@
-'use client'
-
 import type { PersonalAccessTokenResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { SavedTokenFormPayload } from './saved-token-form'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'

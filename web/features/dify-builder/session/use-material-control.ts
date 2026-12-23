@@ -1,5 +1,3 @@
-'use client'
-
 import type { DifyBuilderAttachmentPayload } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { SessionControllerContext } from './controller-types'
 import { useSetAtom, useStore } from 'jotai'

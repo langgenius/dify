@@ -1,4 +1,3 @@
-'use client'
 import { memo } from 'react'
 import HumanInputV2Form from '@/features/human-input/public/form'
 import { useParams } from '@/next/navigation'

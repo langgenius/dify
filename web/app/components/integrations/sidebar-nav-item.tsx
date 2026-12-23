@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentType } from 'react'
 import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { StepByStepTourTaskId } from '@/app/components/step-by-step-tour/types'
 import type { TemplateCreatePayload } from '@/features/app-creation/template-create-dialog'

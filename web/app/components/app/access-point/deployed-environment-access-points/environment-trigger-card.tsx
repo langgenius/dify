@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentTrigger } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import { useMutation, useQuery } from '@tanstack/react-query'

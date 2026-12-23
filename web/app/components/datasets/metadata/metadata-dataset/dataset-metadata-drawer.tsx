@@ -1,4 +1,3 @@
-'use client'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type { BuiltInMetadataItem, MetadataItemWithValueLength } from '../types'
 import {

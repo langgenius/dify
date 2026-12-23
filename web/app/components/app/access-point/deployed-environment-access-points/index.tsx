@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'

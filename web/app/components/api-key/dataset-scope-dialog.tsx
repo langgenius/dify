@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { UseInfiniteQueryResult } from '@tanstack/react-query'
 import { Button } from '@langgenius/dify-ui/button'

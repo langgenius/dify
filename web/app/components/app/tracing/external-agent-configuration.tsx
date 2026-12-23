@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalTracingConfigurationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { ConfigurableTracingProvider } from './providers'
 import { Button } from '@langgenius/dify-ui/button'

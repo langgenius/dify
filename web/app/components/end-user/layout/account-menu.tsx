@@ -1,5 +1,3 @@
-'use client'
-
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQuery } from '@tanstack/react-query'

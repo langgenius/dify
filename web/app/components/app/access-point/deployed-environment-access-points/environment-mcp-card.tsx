@@ -1,5 +1,3 @@
-'use client'
-
 import type { MCPServerFormValue } from '@/app/components/tools/mcp/mcp-server-form'
 import {
   AlertDialog,

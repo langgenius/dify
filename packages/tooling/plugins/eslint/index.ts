@@ -20,6 +20,7 @@ import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
 import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
 import noRestrictedDisable from './rules/no-restricted-disable.ts'
 import noTestImportsInProd from './rules/no-test-imports-in-prod.ts'
+import noUseClient from './rules/no-use-client.ts'
 import preferFieldset from './rules/prefer-fieldset.ts'
 import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
 import preferKeepPreviousDataForKey from './rules/prefer-keep-previous-data-for-key.ts'
@@ -58,6 +59,7 @@ const plugin: ESLint.Plugin = {
     'no-redundant-cursor-pointer': noRedundantCursorPointer,
     'no-restricted-disable': noRestrictedDisable,
     'no-test-imports-in-prod': noTestImportsInProd,
+    'no-use-client': noUseClient,
     'prefer-fieldset': preferFieldset,
     'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
     'prefer-keep-previous-data-for-key': preferKeepPreviousDataForKey,

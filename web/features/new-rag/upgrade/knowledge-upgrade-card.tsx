@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

@@ -2,6 +2,7 @@ import type { currentVarType } from '../panel'
 import type { VarInInspect } from '@/types/workflow'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useStore as useReactFlowStore } from 'reactflow'
 import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
@@ -31,6 +32,14 @@ const createVariable = (overrides: Partial<VarInInspect> = {}): VarInInspect => 
   },
   ...overrides,
 })
+
+vi.mock('@/app/components/app/configuration/config/code-generator/get-code-generator-res', () => ({
+  default: ({ onFinished }: { onFinished: (res: { modified: string }) => void }) => (
+    <button type="button" onClick={() => onFinished({ modified: 'generated code' })}>
+      accept generated code
+    </button>
+  ),
+}))
 
 const requests = vi.hoisted(() => ({ reset: vi.fn(), conversation: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
@@ -76,11 +85,19 @@ function LiveRight({
   )
 }
 
+function CanvasNodeProbe() {
+  const data = useReactFlowStore((s) => s.getNodes()[0]?.data)
+  return (
+    <output aria-label="canvas node">{`${data?.code} ${data?.selected ? 'selected' : 'unselected'}`}</output>
+  )
+}
+
 function InspectOwner(props: { initial: currentVarType; handleOpenMenu: () => void }) {
   const owner = useInspectVarsCrudCommon()
   return (
     <HooksStoreContextProvider {...owner}>
       <LiveRight {...props} />
+      <CanvasNodeProbe />
     </HooksStoreContextProvider>
   )
 }
@@ -245,6 +262,20 @@ describe('VariableInspect Right', () => {
     expect(requests.reset).toHaveBeenCalledExactlyOnceWith({
       params: { app_id: 'app-1', variable_id: 'var-1' },
     })
+  })
+
+  it('keeps the node selected when generated code is accepted', async () => {
+    const user = userEvent.setup()
+    renderRight(createCurrentNodeVar(), { nodeData: { code: 'old code', selected: false } })
+
+    await user.click(
+      screen.getByRole('button', { name: 'appGeneration.generate.optimizePromptTooltip' }),
+    )
+    const canvasNode = screen.getByRole('status', { name: 'canvas node' })
+    expect(canvasNode).toHaveTextContent('old code selected')
+    await user.click(screen.getByRole('button', { name: 'accept generated code' }))
+
+    expect(canvasNode).toHaveTextContent('generated code selected')
   })
 
   it('handles empty completion-mode and empty array LLM prompts without crashing', () => {

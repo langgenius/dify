@@ -1,5 +1,3 @@
-'use client'
-
 import type { DeliveryMethod } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { MarketplaceSearchSelection } from '../home/marketplace-search-autocomplete'
 import type { CreatorCreation, CreatorCreationAction, LoadedCreatorProfile } from './model'

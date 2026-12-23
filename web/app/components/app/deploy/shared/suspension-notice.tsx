@@ -1,5 +1,3 @@
-'use client'
-
 import type { Operator } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { Alert, AlertActions, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { buttonVariants } from '@langgenius/dify-ui/button'

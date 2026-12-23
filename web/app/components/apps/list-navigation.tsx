@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, ReactNode } from 'react'
 import type { StudioListPath } from './list-navigation-state'
 import { createContext, use, useCallback } from 'react'

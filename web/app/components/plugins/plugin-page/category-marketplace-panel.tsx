@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginsSearchParams } from '@dify/contracts/marketplace'
 import type { Plugin } from '../types'
 import type { EmbeddedMarketplaceCategory } from './category-marketplace'

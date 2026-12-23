@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPoint } from '@/models/app-access-point'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'

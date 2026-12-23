@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { AgentFileNode } from '@/features/agent-v2/agent-composer/form-state'
 import { buttonVariants } from '@langgenius/dify-ui/button'

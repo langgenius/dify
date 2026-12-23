@@ -1,5 +1,3 @@
-'use client'
-
 import type { ZendeskRuntime } from './runtime'
 import { useEffect, useSyncExternalStore } from 'react'
 import { getAppliedLocale } from './locale'

@@ -1,4 +1,3 @@
-'use client'
 import type { MCPServerFormValue } from './mcp-server-form'
 import type { MCPServerParam } from './mcp-server-param-item'
 import type { MCPServerDetail } from '@/app/components/tools/types'
