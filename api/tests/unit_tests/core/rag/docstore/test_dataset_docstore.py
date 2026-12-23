@@ -291,21 +291,27 @@ def test_add_documents_replaces_children_of_existing_segment(sqlite_session: Ses
 
 
 def test_lookups_return_the_requested_segment(sqlite_session: Session) -> None:
+    # Without a document id, the store finds segments of every document in the dataset.
     store = DatasetDocumentStore(dataset=_dataset(), user_id=USER_ID)
-    segments = [
-        _persist_segment(sqlite_session),
-        _persist_segment(sqlite_session, index_node_id="doc-2", index_node_hash="hash-2", content="Second content"),
-    ]
+    first = _persist_segment(sqlite_session)
+    second = _persist_segment(
+        sqlite_session,
+        document_id=OTHER_DOCUMENT_ID,
+        index_node_id="doc-2",
+        index_node_hash="hash-2",
+        content="Second content",
+    )
 
-    for segment, doc_id, doc_hash, content in zip(
-        segments, ["doc-1", "doc-2"], ["hash-1", "hash-2"], ["Test content", "Second content"], strict=True
+    for segment, doc_id, doc_hash, content, document_id in (
+        (first, "doc-1", "hash-1", "Test content", DOCUMENT_ID),
+        (second, "doc-2", "hash-2", "Second content", OTHER_DOCUMENT_ID),
     ):
         assert store.document_exists(doc_id, session=sqlite_session) is True
         assert store.get_document_segment(doc_id, session=sqlite_session) is segment
         assert store.get_document_hash(doc_id, session=sqlite_session) == doc_hash
         assert store.get_document(doc_id, session=sqlite_session, raise_error=False) == Document(
             page_content=content,
-            metadata={"doc_id": doc_id, "doc_hash": doc_hash, "document_id": DOCUMENT_ID, "dataset_id": DATASET_ID},
+            metadata={"doc_id": doc_id, "doc_hash": doc_hash, "document_id": document_id, "dataset_id": DATASET_ID},
         )
 
 
