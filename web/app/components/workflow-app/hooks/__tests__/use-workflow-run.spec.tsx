@@ -27,6 +27,7 @@ import Header from '@/app/components/workflow/header'
 import { TriggerType } from '@/app/components/workflow/header/test-run-menu.types'
 import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import CustomNode from '@/app/components/workflow/nodes'
+import humanInput from '@/app/components/workflow/nodes/human-input/default'
 import { useChat } from '@/app/components/workflow/panel/debug-and-preview/hooks'
 import WorkflowPreview from '@/app/components/workflow/panel/workflow-preview'
 import { useStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
@@ -50,6 +51,7 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createHumanInputFormFixture } from '@/test/fixtures/workflow-process'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
 import { useWorkflowRun } from '../use-workflow-run'
 
@@ -482,6 +484,68 @@ it.each(['handleStop', 'handleRestart'] as const)(
     expect(api.track).not.toHaveBeenCalledWith('workflow_run_failed', expect.anything())
   },
 )
+
+it('clears running markers when switching from a regenerated reply to a paused sibling', async () => {
+  const form = createHumanInputFormFixture()
+  const pending = createDeferred<NodeFinishedResponse>()
+  const retry = { task_id: 'task-2', workflow_run_id: 'run-2', message_id: 'retry' }
+  api.chatRun
+    .mockResolvedValueOnce(
+      eventStream([
+        { ...started, message_id: 'original' },
+        { ...started, event: 'human_input_required', data: form },
+        { ...paused, data: { ...paused.data, paused_nodes: [form.node_id] } },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      eventStream([
+        { ...started, ...retry, data: { ...started.data, id: retry.workflow_run_id } },
+        { ...nodeStarted, ...retry },
+        pending.promise,
+      ]),
+    )
+  const { result, stopChat } = await setupChatflow()
+  const { flow } = result.current
+  act(() => {
+    flow.addNodes(
+      createNode({
+        id: form.node_id,
+        data: { ...humanInput.defaultValue, type: BlockEnum.HumanInput },
+      }),
+    )
+    flow.addEdges(createEdge({ source: 'node-1', target: form.node_id }))
+    result.current.chat.handleSend({ query: 'hello' }, {})
+  })
+  await waitFor(() => expect(result.current.chat.isResponding).toBe(false))
+  act(() => {
+    result.current.chat.handleSend({ query: 'hello' }, {})
+  })
+  await waitFor(() =>
+    expect(flow.getNode('node-1')?.data._runningStatus).toBe(NodeRunningStatus.Running),
+  )
+  expect(flow.getEdges()[0]?.data._waitingRun).toBe(true)
+
+  act(() => result.current.chat.handleSwitchSibling('original', {}))
+  await act(async () => pending.resolve({ ...nodeFinished, ...retry }))
+  expect(result.current.chat.chatList.at(-1)).toMatchObject({
+    id: 'original',
+    workflowProcess: { status: WorkflowRunningStatus.Paused },
+    humanInputFormDataList: [form],
+  })
+  expect(api.chatRun.mock.lastCall?.[1]?.signal?.aborted).toBe(true)
+  expect(api.events.mock.lastCall?.[0].params.workflow_run_id).toBe(started.workflow_run_id)
+  expect(api.events.mock.lastCall?.[1]?.signal?.aborted).toBe(false)
+  expect(stopChat).not.toHaveBeenCalled()
+  expect(flow.getNode('node-1')?.data._runningStatus).toBeUndefined()
+  expect(flow.getEdges()[0]?.data._waitingRun).toBe(false)
+  expect(result.current.chat.isResponding).toBe(false)
+
+  act(() => result.current.chat.handleSwitchSibling('retry', {}))
+  expect(result.current.chat.chatList.at(-1)?.workflowProcess).toMatchObject({
+    status: WorkflowRunningStatus.Stopped,
+    tracing: [{ status: NodeRunningStatus.Stopped }],
+  })
+})
 
 it.each(['handleStop', 'handleRestart'] as const)(
   'does not start a cancelled Chatflow response or stop the previous task on %s during draft sync',

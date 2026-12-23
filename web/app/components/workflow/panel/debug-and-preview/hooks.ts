@@ -261,9 +261,48 @@ export const useChat = (
     [produceChatTreeNode],
   )
 
+  const clearResponseState = useCallback(
+    (response: PreviewResponse | null) => {
+      handleResponding(false)
+      setIterTimes(DEFAULT_ITER_TIMES)
+      setLoopTimes(DEFAULT_LOOP_TIMES)
+      cancelSuggestedQuestionsRef.current?.()
+      // A cancelled stream won't send the final events that normally settle the canvas and answer.
+      handleNodeCancelRunningStatus()
+      handleEdgeCancelRunningStatus()
+      if (!response) return
+      updateChatTreeNode(response.messageId, ({ workflowProcess }) => {
+        if (
+          workflowProcess?.status !== WorkflowRunningStatus.Running &&
+          workflowProcess?.status !== WorkflowRunningStatus.Paused
+        )
+          return
+        workflowProcess.status = WorkflowRunningStatus.Stopped
+        for (const trace of workflowProcess.tracing) {
+          if (
+            trace.status === NodeRunningStatus.Running ||
+            trace.status === NodeRunningStatus.Paused
+          )
+            trace.status = NodeRunningStatus.Stopped
+        }
+      })
+    },
+    [
+      handleResponding,
+      setIterTimes,
+      setLoopTimes,
+      handleNodeCancelRunningStatus,
+      handleEdgeCancelRunningStatus,
+      updateChatTreeNode,
+    ],
+  )
+
   const beginResponse = useCallback(
     (messageId: string) => {
-      responseRef.current?.controller.abort()
+      const previous = responseRef.current
+      previous?.controller.abort()
+      // Preserve a paused sibling's form when regenerating its answer.
+      if (isRespondingRef.current) clearResponseState(previous)
       const response: PreviewResponse = { controller: new AbortController(), messageId }
       responseRef.current = response
       const signal = AbortSignal.any([
@@ -272,43 +311,16 @@ export const useChat = (
       ])
       return { response, signal }
     },
-    [workflowStore],
+    [clearResponseState, workflowStore],
   )
 
   const handleStop = useCallback(() => {
     const response = responseRef.current
     responseRef.current = null
     response?.controller.abort()
-    handleResponding(false)
+    clearResponseState(response)
     if (response?.taskId) stopChat?.(response.taskId)
-    setIterTimes(DEFAULT_ITER_TIMES)
-    setLoopTimes(DEFAULT_LOOP_TIMES)
-    cancelSuggestedQuestionsRef.current?.()
-    // A cancelled stream won't send the final events that normally settle the canvas and answer.
-    handleNodeCancelRunningStatus()
-    handleEdgeCancelRunningStatus()
-    if (!response) return
-    updateChatTreeNode(response.messageId, ({ workflowProcess }) => {
-      if (
-        workflowProcess?.status !== WorkflowRunningStatus.Running &&
-        workflowProcess?.status !== WorkflowRunningStatus.Paused
-      )
-        return
-      workflowProcess.status = WorkflowRunningStatus.Stopped
-      for (const trace of workflowProcess.tracing) {
-        if (trace.status === NodeRunningStatus.Running || trace.status === NodeRunningStatus.Paused)
-          trace.status = NodeRunningStatus.Stopped
-      }
-    })
-  }, [
-    handleResponding,
-    setIterTimes,
-    setLoopTimes,
-    stopChat,
-    handleNodeCancelRunningStatus,
-    handleEdgeCancelRunningStatus,
-    updateChatTreeNode,
-  ])
+  }, [clearResponseState, stopChat])
 
   const handleRestart = useCallback(() => {
     handleStop()
