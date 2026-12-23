@@ -941,24 +941,6 @@ class PublishRosterAgentResponse(Hinted):
     )
 
 
-class RosterAgentVersionRow(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    version: int = Field(validation_alias="snapshot_version", description="The number its publish answered")
-    version_note: str | None
-    created_by: str | None
-    created_at: int | None
-
-
-class RosterAgentVersionListResponse(PaginationEnvelope[RosterAgentVersionRow]):
-    """Newest first."""
-
-
-class RestoredRosterAgentResponse(BaseModel):
-    version_id: str = Field(description="The version now in the draft; shared skills stay as they were")
-
-
 class RosterAgentSkillsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

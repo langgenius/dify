@@ -134,15 +134,7 @@ class Apps:
         self.calls.append(("get_trace", context, app_id))
         raise ValueError("Stored tracing JSON is malformed")
 
-    def set_trace(
-        self,
-        context: RequestContext,
-        app_id: str,
-        settings: AppTraceSettings,
-        *,
-        previous: AppTraceSettings | None = None,
-    ) -> None:
-        del previous
+    def set_trace(self, context: RequestContext, app_id: str, settings: AppTraceSettings) -> None:
         self.calls.append(("set_trace", context, app_id, settings))
 
 
@@ -315,15 +307,8 @@ class Creators:
 
 
 class Tracing:
-    def set_trace(
-        self,
-        context: RequestContext,
-        app_id: str,
-        settings: AppTraceSettings,
-        *,
-        previous: AppTraceSettings | None = None,
-    ) -> None:
-        del context, app_id, previous
+    def set_trace(self, context: RequestContext, app_id: str, settings: AppTraceSettings) -> None:
+        del context, app_id
         if settings.tracing_provider not in (None, "langfuse"):
             raise ValueError("Invalid tracing provider")
 

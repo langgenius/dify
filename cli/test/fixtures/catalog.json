@@ -1762,36 +1762,6 @@
       "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install",
       "summary": "Start installing marketplace plugins; finishes in the background, check describe.plugin.task"
     },
-    "install.plugin.package": {
-      "bind": { "package": "body", "workspace_id": "path" },
-      "deprecated": false,
-      "input": {
-        "type": "object",
-        "required": ["workspace_id", "package"],
-        "properties": { "package": {}, "workspace_id": {} }
-      },
-      "internal": false,
-      "kind": "object",
-      "method": "POST",
-      "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install-package",
-      "summary": "Start installing a plugin from a file",
-      "examples": []
-    },
-    "install.plugin.github": {
-      "bind": { "repo": "body", "version": "body", "package": "body", "workspace_id": "path" },
-      "deprecated": false,
-      "input": {
-        "type": "object",
-        "required": ["workspace_id", "repo", "version", "package"],
-        "properties": { "repo": {}, "version": {}, "package": {}, "workspace_id": {} }
-      },
-      "internal": false,
-      "kind": "object",
-      "method": "POST",
-      "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install-github",
-      "summary": "Start installing a plugin from a GitHub release",
-      "examples": []
-    },
     "describe.plugin.task": {
       "bind": { "task_id": "path", "workspace_id": "path" },
       "deprecated": false,
@@ -2549,36 +2519,6 @@
       "summary": "The address of a webhook step; whoever has it can start the app",
       "examples": []
     },
-    "get.roster_agent.version": {
-      "bind": { "app_id": "path", "limit": "query", "page": "query" },
-      "deprecated": false,
-      "input": {
-        "required": ["app_id"],
-        "type": "object",
-        "properties": { "app_id": {}, "limit": {}, "page": {} }
-      },
-      "internal": false,
-      "kind": "list",
-      "method": "GET",
-      "path": "/openapi/v1/apps/{app_id}/agent/versions",
-      "summary": "Published versions of a standalone Agent, newest first",
-      "examples": []
-    },
-    "restore.roster_agent.version": {
-      "bind": { "app_id": "path", "version_id": "path" },
-      "deprecated": false,
-      "input": {
-        "required": ["app_id", "version_id"],
-        "type": "object",
-        "properties": { "app_id": {}, "version_id": {} }
-      },
-      "internal": false,
-      "kind": "object",
-      "method": "POST",
-      "path": "/openapi/v1/apps/{app_id}/agent/versions/{version_id}:restore",
-      "summary": "Copy a published standalone Agent version into its draft, all but shared skills; publish to go live",
-      "examples": []
-    },
     "get.roster_agent.skill": {
       "bind": { "app_id": "path" },
       "deprecated": false,
@@ -2603,108 +2543,6 @@
       "method": "PUT",
       "path": "/openapi/v1/apps/{app_id}/agent/skills",
       "summary": "Choose the shared skills a standalone Agent's draft uses; the list you send is the whole list",
-      "examples": []
-    },
-    "describe.console_app.mcp_server": {
-      "bind": { "app_id": "path" },
-      "deprecated": false,
-      "input": { "required": ["app_id"], "type": "object", "properties": { "app_id": {} } },
-      "internal": false,
-      "kind": "object",
-      "method": "GET",
-      "path": "/openapi/v1/apps/{app_id}/mcp-server",
-      "summary": "Whether an app is also an MCP server, and how it describes itself. Its address is only shown in Dify",
-      "examples": []
-    },
-    "set.console_app.mcp_server": {
-      "bind": { "app_id": "path", "description": "body", "enabled": "body", "parameters": "body" },
-      "deprecated": false,
-      "input": {
-        "required": ["app_id", "enabled"],
-        "type": "object",
-        "properties": { "app_id": {}, "description": {}, "enabled": {}, "parameters": {} }
-      },
-      "internal": false,
-      "kind": "object",
-      "method": "PATCH",
-      "path": "/openapi/v1/apps/{app_id}/mcp-server",
-      "summary": "Turn an app's own MCP server on or off and describe it and its inputs; only the fields passed change",
-      "examples": []
-    },
-    "describe.tracing": {
-      "bind": { "app_id": "path" },
-      "deprecated": false,
-      "input": { "required": ["app_id"], "type": "object", "properties": { "app_id": {} } },
-      "internal": false,
-      "kind": "object",
-      "method": "GET",
-      "path": "/openapi/v1/apps/{app_id}/tracing",
-      "summary": "Which tracing service an app's runs go to, and whether it is on (Agents: describe.tracing.agent)",
-      "examples": []
-    },
-    "set.tracing": {
-      "bind": {
-        "app_id": "path",
-        "capture_agent": "body",
-        "capture_content": "body",
-        "enabled": "body",
-        "tracing_provider": "body"
-      },
-      "deprecated": false,
-      "input": {
-        "required": ["app_id", "enabled"],
-        "type": "object",
-        "properties": {
-          "app_id": {},
-          "capture_agent": {},
-          "capture_content": {},
-          "enabled": {},
-          "tracing_provider": {}
-        }
-      },
-      "internal": false,
-      "kind": "object",
-      "method": "PATCH",
-      "path": "/openapi/v1/apps/{app_id}/tracing",
-      "summary": "Turn an app's tracing on or off; only the fields passed change (Agents: set.tracing.agent)",
-      "examples": []
-    },
-    "describe.tracing.agent": {
-      "bind": { "app_id": "path" },
-      "deprecated": false,
-      "input": { "required": ["app_id"], "type": "object", "properties": { "app_id": {} } },
-      "internal": false,
-      "kind": "object",
-      "method": "GET",
-      "path": "/openapi/v1/apps/{app_id}/tracing/agent",
-      "summary": "Which tracing service a standalone Agent's runs go to, and whether it is on",
-      "examples": []
-    },
-    "set.tracing.agent": {
-      "bind": {
-        "app_id": "path",
-        "capture_agent": "body",
-        "capture_content": "body",
-        "enabled": "body",
-        "tracing_provider": "body"
-      },
-      "deprecated": false,
-      "input": {
-        "required": ["app_id", "enabled"],
-        "type": "object",
-        "properties": {
-          "app_id": {},
-          "capture_agent": {},
-          "capture_content": {},
-          "enabled": {},
-          "tracing_provider": {}
-        }
-      },
-      "internal": false,
-      "kind": "object",
-      "method": "PATCH",
-      "path": "/openapi/v1/apps/{app_id}/tracing/agent",
-      "summary": "Turn a standalone Agent's tracing on or off; only the fields passed change",
       "examples": []
     },
     "set.console_app.credential": {

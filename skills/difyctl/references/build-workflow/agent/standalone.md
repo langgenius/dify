@@ -1,10 +1,10 @@
-# Test, hand over and restore a standalone Agent
+# Test and hand over a standalone Agent, and go back
 
 ## Contents
 
 - [Test the draft](#test-the-draft)
 - [Hand over](#hand-over)
-- [Versions](#versions)
+- [Go back](#go-back)
 - [Shared skills](#shared-skills)
 
 ## Test the draft
@@ -29,9 +29,9 @@ Follow the hand-over steps with these differences:
 - Access: the same operations with `agent` at the end, such as `difyctl set webapp agent`.
 - Smoke test: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`.
 
-## Versions
+## Go back
 
-`difyctl get roster_agent version` lists them. `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live. The draft keeps its shared skills: check them before you publish. Your `app/` is out of date after a restore: export again. Use either a restore or an import of `before/` to go back, not both.
+Import `before/`, and publish again. The human can also restore an older version in Dify, on the Agent's page. Then export again: your `app/` is out of date.
 
 ## Shared skills
 

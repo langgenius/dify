@@ -314,26 +314,6 @@ export const zAppInfoPatch = z.object({
 })
 
 /**
- * AppMcpServerPatch
- */
-export const zAppMcpServerPatch = z.object({
-  description: z.string().min(1).max(255).nullish(),
-  enabled: z.boolean(),
-  parameters: z.record(z.string(), z.string()).nullish(),
-})
-
-/**
- * AppMcpServerResponse
- */
-export const zAppMcpServerResponse = z.object({
-  description: z.string().optional().default(''),
-  enabled: z.boolean(),
-  parameters: z
-    .union([z.record(z.string(), z.unknown()), z.array(z.unknown()), z.string()])
-    .optional(),
-})
-
-/**
  * AppMode
  */
 export const zAppMode = z.enum([
@@ -370,26 +350,6 @@ export const zAppSettingsInfo = z.object({
   icon_type: z.string().nullish(),
   max_active_requests: z.int().nullish(),
   name: z.string(),
-})
-
-/**
- * AppTracing
- */
-export const zAppTracing = z.object({
-  capture_agent: z.boolean(),
-  capture_content: z.boolean(),
-  enabled: z.boolean(),
-  tracing_provider: z.string().nullable(),
-})
-
-/**
- * AppTracingPatch
- */
-export const zAppTracingPatch = z.object({
-  capture_agent: z.boolean().optional().default(true),
-  capture_content: z.boolean().optional().default(false),
-  enabled: z.boolean(),
-  tracing_provider: z.string().optional().default(''),
 })
 
 /**
@@ -2296,7 +2256,6 @@ export const zOpenApiErrorCode = z.enum([
   'too_many_files',
   'too_many_requests',
   'tool_not_found',
-  'tracing_not_set_up',
   'transfers_busy',
   'trigger_subscription_conflict',
   'trigger_subscription_limit_exceeded',
@@ -2433,27 +2392,6 @@ export const zCheckDependenciesResult = z.object({
 })
 
 /**
- * PluginGithubPayload
- */
-export const zPluginGithubPayload = z.object({
-  package: z.string(),
-  repo: z.string(),
-  version: z.string(),
-})
-
-/**
- * PluginInstallForbiddenError
- *
- * Plugin install is not allowed here.
- */
-export const zPluginInstallForbiddenError = zErrorBody.and(
-  z.object({
-    code: z.literal('plugin_install_forbidden'),
-    status: z.literal(403),
-  }),
-)
-
-/**
  * PluginInstallPayload
  */
 export const zPluginInstallPayload = z.object({
@@ -2470,13 +2408,6 @@ export const zPluginInstallTaskStatus = z.enum(['failed', 'pending', 'running', 
  */
 export const zPluginListQuery = z.object({
   category: zPluginCategory.nullish(),
-})
-
-/**
- * PluginPackagePayload
- */
-export const zPluginPackagePayload = z.object({
-  package: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
 })
 
 /**
@@ -2661,13 +2592,6 @@ export const zRestoreResponse = z.object({
 })
 
 /**
- * RestoredRosterAgentResponse
- */
-export const zRestoredRosterAgentResponse = z.object({
-  version_id: z.string(),
-})
-
-/**
  * RevokeResponse
  */
 export const zRevokeResponse = z.object({
@@ -2725,31 +2649,6 @@ export const zRosterAgentListResponse = z.object({
  */
 export const zRosterAgentSkillsPayload = z.object({
   skill_ids: z.array(z.string()),
-})
-
-/**
- * RosterAgentVersionRow
- */
-export const zRosterAgentVersionRow = z.object({
-  created_at: z.int().nullable(),
-  created_by: z.string().nullable(),
-  id: z.string(),
-  version: z.int(),
-  version_note: z.string().nullable(),
-})
-
-/**
- * RosterAgentVersionListResponse
- *
- * Newest first.
- */
-export const zRosterAgentVersionListResponse = z.object({
-  data: z.array(zRosterAgentVersionRow),
-  has_more: z.boolean(),
-  hints: z.array(zHint).optional(),
-  limit: z.int(),
-  page: z.int(),
-  total: z.int(),
 })
 
 /**
@@ -4216,30 +4115,6 @@ export const zPutAppsByAppIdAgentSkillsPath = z.object({
  */
 export const zPutAppsByAppIdAgentSkillsResponse = zRosterAgentSkillsResponse
 
-export const zGetAppsByAppIdAgentVersionsPath = z.object({
-  app_id: z.string(),
-})
-
-export const zGetAppsByAppIdAgentVersionsQuery = z.object({
-  limit: z.int().gte(1).lte(100).optional().default(20),
-  page: z.int().gte(1).optional().default(1),
-})
-
-/**
- * Versions
- */
-export const zGetAppsByAppIdAgentVersionsResponse = zRosterAgentVersionListResponse
-
-export const zPostAppsByAppIdAgentVersionsByVersionIdRestorePath = z.object({
-  app_id: z.string(),
-  version_id: z.string(),
-})
-
-/**
- * Restored into the draft
- */
-export const zPostAppsByAppIdAgentVersionsByVersionIdRestoreResponse = zRestoredRosterAgentResponse
-
 export const zPostAppsByAppIdAgentPublishBody = zPublishRosterAgentPayload
 
 export const zPostAppsByAppIdAgentPublishPath = z.object({
@@ -4602,26 +4477,6 @@ export const zGetAppsByAppIdJobsByJobIdWaitQuery = z.object({
  */
 export const zGetAppsByAppIdJobsByJobIdWaitResponse = zJobState
 
-export const zGetAppsByAppIdMcpServerPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * MCP server
- */
-export const zGetAppsByAppIdMcpServerResponse = zAppMcpServerResponse
-
-export const zPatchAppsByAppIdMcpServerBody = zAppMcpServerPatch
-
-export const zPatchAppsByAppIdMcpServerPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * MCP server
- */
-export const zPatchAppsByAppIdMcpServerResponse = zAppMcpServerResponse
-
 export const zPutAppsByAppIdNodesByNodeIdCredentialBody = zStepCredentialPayload
 
 export const zPutAppsByAppIdNodesByNodeIdCredentialPath = z.object({
@@ -4799,46 +4654,6 @@ export const zPostAppsByAppIdTasksByTaskIdStopPath = z.object({
  * Task stopped
  */
 export const zPostAppsByAppIdTasksByTaskIdStopResponse = zTaskStopResponse
-
-export const zGetAppsByAppIdTracingPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * Tracing
- */
-export const zGetAppsByAppIdTracingResponse = zAppTracing
-
-export const zPatchAppsByAppIdTracingBody = zAppTracingPatch
-
-export const zPatchAppsByAppIdTracingPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * Tracing
- */
-export const zPatchAppsByAppIdTracingResponse = zAppTracing
-
-export const zGetAppsByAppIdTracingAgentPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * Tracing
- */
-export const zGetAppsByAppIdTracingAgentResponse = zAppTracing
-
-export const zPatchAppsByAppIdTracingAgentBody = zAppTracingPatch
-
-export const zPatchAppsByAppIdTracingAgentPath = z.object({
-  app_id: z.string(),
-})
-
-/**
- * Tracing
- */
-export const zPatchAppsByAppIdTracingAgentResponse = zAppTracing
 
 export const zGetAppsByAppIdTriggersPath = z.object({
   app_id: z.string(),
@@ -6030,28 +5845,6 @@ export const zPostWorkspacesByWorkspaceIdPluginsInstallPath = z.object({
  * Install started
  */
 export const zPostWorkspacesByWorkspaceIdPluginsInstallResponse = zPluginTaskStartResponse
-
-export const zPostWorkspacesByWorkspaceIdPluginsInstallGithubBody = zPluginGithubPayload
-
-export const zPostWorkspacesByWorkspaceIdPluginsInstallGithubPath = z.object({
-  workspace_id: z.string(),
-})
-
-/**
- * Install started
- */
-export const zPostWorkspacesByWorkspaceIdPluginsInstallGithubResponse = zPluginTaskStartResponse
-
-export const zPostWorkspacesByWorkspaceIdPluginsInstallPackageBody = zPluginPackagePayload
-
-export const zPostWorkspacesByWorkspaceIdPluginsInstallPackagePath = z.object({
-  workspace_id: z.string(),
-})
-
-/**
- * Install started
- */
-export const zPostWorkspacesByWorkspaceIdPluginsInstallPackageResponse = zPluginTaskStartResponse
 
 export const zGetWorkspacesByWorkspaceIdSkillsPath = z.object({
   workspace_id: z.string(),

@@ -8,7 +8,6 @@ from typing import Final
 import pytest
 
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACPermission
-from controllers.console.agent import roster
 from controllers.console.app import workflow as console_workflow
 from controllers.console.app import workflow_trigger
 from controllers.console.workspace import plugin, trigger_providers
@@ -26,7 +25,6 @@ from controllers.openapi.auth.spec import spec_of
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.plugins import PluginInstallApi
 from controllers.openapi.roster_agent_skills import RosterAgentSkillsApi
-from controllers.openapi.roster_agents import RosterAgentVersionRestoreApi, RosterAgentVersionsApi
 from models.account import TenantAccountRole
 
 type View = Callable[..., object]
@@ -59,12 +57,6 @@ TWINS: Final[dict[str, tuple[View, View, Roles]]] = {
     "get.console_app.trigger": (AppTriggersApi.get, workflow_trigger.AppTriggersApi.get, None),
     "set.console_app.trigger": (AppTriggerApi.patch, workflow_trigger.AppTriggerEnableApi.post, EDITOR_ROLES),
     "describe.console_app.webhook": (AppWebhookApi.get, workflow_trigger.WebhookTriggerApi.get, None),
-    "get.roster_agent.version": (RosterAgentVersionsApi.get, roster.AgentRosterVersionsApi.get, None),
-    "restore.roster_agent.version": (
-        RosterAgentVersionRestoreApi.post,
-        roster.AgentRosterVersionRestoreApi.post,
-        EDITOR_ROLES,
-    ),
 }
 
 
