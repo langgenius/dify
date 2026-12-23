@@ -61,6 +61,8 @@ from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
+_QUEUE_WORKFLOW_STARTED_ADAPTER: TypeAdapter[QueueWorkflowStartedEvent] = TypeAdapter(QueueWorkflowStartedEvent)
+
 
 class TestWorkflowResponseConverterCases:
     class TestWorkflowResponseConverterFetchFilesFromVariableValue:
@@ -576,9 +578,10 @@ class TestWorkflowResponseConverterResumptionCases:
         if next_node_already_persisted:
             snapshots.append(NodeExecutionSnapshot(execution_id="end", title="Result", index=3, start_at=started_at))
         # Resume history survives a JSON serialization boundary.
-        adapter = TypeAdapter(QueueWorkflowStartedEvent)
-        queued = adapter.validate_json(
-            adapter.dump_json(QueueWorkflowStartedEvent(node_execution_snapshots=tuple(snapshots)))
+        queued = _QUEUE_WORKFLOW_STARTED_ADAPTER.validate_json(
+            _QUEUE_WORKFLOW_STARTED_ADAPTER.dump_json(
+                QueueWorkflowStartedEvent(node_execution_snapshots=tuple(snapshots))
+            )
         )
 
         converter = _workflow_response_converter_resumption_build_converter()

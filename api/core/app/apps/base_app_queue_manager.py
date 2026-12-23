@@ -262,27 +262,28 @@ class AppQueueManager(ABC):
         return f"generate_task_stopped:{task_id}"
 
     def _check_for_sqlalchemy_models(self, data: Any):
-        if data is None or isinstance(data, (str, int, float, bool, bytes, datetime)):
-            return
-        if isinstance(data, DeclarativeMeta) or hasattr(data, "_sa_instance_state"):
-            raise TypeError(
-                "Critical Error: Passing SQLAlchemy Model instances that cause thread safety issues is not allowed."
-            )
-        if isinstance(data, Mapping):
-            for value in data.values():
-                self._check_for_sqlalchemy_models(value)
-        elif isinstance(data, (list, tuple)):
-            for item in data:
-                self._check_for_sqlalchemy_models(item)
-        elif isinstance(data, BaseModel):
-            for value in data.__dict__.values():
-                self._check_for_sqlalchemy_models(value)
-        elif is_dataclass(data) and not isinstance(data, type):
-            for getter in _dataclass_slot_getters(type(data)):
-                self._check_for_sqlalchemy_models(getter(data))
-            if hasattr(data, "__dict__"):
+        match data:
+            case None | str() | int() | float() | bool() | bytes() | datetime():
+                return
+            case _ if isinstance(data, DeclarativeMeta) or hasattr(data, "_sa_instance_state"):
+                raise TypeError(
+                    "Critical Error: Passing SQLAlchemy Model instances that cause thread safety issues is not allowed."
+                )
+            case Mapping():
+                for value in data.values():
+                    self._check_for_sqlalchemy_models(value)
+            case list() | tuple():
+                for item in data:
+                    self._check_for_sqlalchemy_models(item)
+            case BaseModel():
                 for value in data.__dict__.values():
                     self._check_for_sqlalchemy_models(value)
+            case _ if is_dataclass(data) and not isinstance(data, type):
+                for getter in _dataclass_slot_getters(type(data)):
+                    self._check_for_sqlalchemy_models(getter(data))
+                if hasattr(data, "__dict__"):
+                    for value in data.__dict__.values():
+                        self._check_for_sqlalchemy_models(value)
 
 
 @cache
