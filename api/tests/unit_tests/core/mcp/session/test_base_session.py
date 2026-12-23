@@ -177,7 +177,7 @@ def test_request_responder_respond(streams: Streams) -> None:
             r.respond(MockResult(result="error"))
         assert completed == []
 
-    assert responder.completed is True
+    assert responder.completed
     assert completed == [responder]
     assert _written(write_stream) == [{"jsonrpc": "2.0", "id": 1, "result": {"result": "ok"}}]
 

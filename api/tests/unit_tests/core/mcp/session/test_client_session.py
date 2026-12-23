@@ -24,7 +24,7 @@ pytestmark = pytest.mark.timeout(15)
 
 Streams = tuple[queue.Queue[types.SessionMessage | Exception], queue.Queue[types.SessionMessage]]
 
-INITIALIZE_RESULT = {
+INITIALIZE_RESULT: dict[str, object] = {
     "protocolVersion": types.LATEST_PROTOCOL_VERSION,
     "capabilities": {},
     "serverInfo": {"name": "mock-server", "version": "0.1.0"},
@@ -170,7 +170,7 @@ class TestInitialize:
             answered = server.submit(_answer, streams, INITIALIZE_RESULT)
             session.initialize()
             request = answered.result(timeout=5)
-            params = {"messages": [], "maxTokens": 100}
+            params: dict[str, object] = {"messages": [], "maxTokens": 100}
             streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
             streams[0].put(_message({"id": 2, "method": "roots/list"}))
             streams[0].put(_message({"method": "notifications/message", "params": {"level": "info", "data": "x"}}))
@@ -522,7 +522,7 @@ class TestServerRequests:
             )
 
         with ClientSession(*streams, sampling_callback=sample) as session:
-            params = {"messages": [], "maxTokens": 7}
+            params: dict[str, object] = {"messages": [], "maxTokens": 7}
             streams[0].put(_message({"id": 1, "method": "sampling/createMessage", "params": params}))
 
         assert calls == [
