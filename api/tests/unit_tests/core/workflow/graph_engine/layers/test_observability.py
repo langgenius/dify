@@ -322,6 +322,7 @@ def test_safe_json_dumps_masks_sensitive_segments_and_mapping_proxies() -> None:
     raw_secret = "synthetic-test-value"
     secret_variable = SecretVariable(name="api_key", value=raw_secret)
     secret_group = SegmentGroup(value=[StringSegment(value="Bearer "), secret_variable])
+    plain_group = SegmentGroup(value=[StringSegment(value="a"), StringSegment(value="b")])
 
     class _FallbackObj:
         def __str__(self) -> str:
@@ -331,7 +332,7 @@ def test_safe_json_dumps_masks_sensitive_segments_and_mapping_proxies() -> None:
         {
             "variable": secret_variable,
             "group": secret_group,
-            "nested": MappingProxyType({"token": secret_variable}),
+            "nested": MappingProxyType({"token": secret_variable, "parts": plain_group}),
             "plain": StringSegment(value="hello"),
             "fallback": _FallbackObj(),
         }
@@ -343,7 +344,7 @@ def test_safe_json_dumps_masks_sensitive_segments_and_mapping_proxies() -> None:
     assert json.loads(serialized) == {
         "variable": secret_variable.log,
         "group": f"Bearer {secret_variable.log}",
-        "nested": {"token": secret_variable.log},
+        "nested": {"token": secret_variable.log, "parts": ["a", "b"]},
         "plain": "hello",
         "fallback": "fallback-repr",
     }

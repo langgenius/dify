@@ -49,11 +49,20 @@ class WorkflowRuntimeTypeConverter:
         return value
 
 
+def _is_sensitive(segment: Segment) -> bool:
+    """Only groups containing a secret need masking. Other groups retain their list structure."""
+    if isinstance(segment, SecretVariable):
+        return True
+    if isinstance(segment, SegmentGroup):
+        return any(_is_sensitive(child) for child in segment.value)
+    return False
+
+
 class WorkflowResponseTypeConverter(WorkflowRuntimeTypeConverter):
     """Encode workflow events for streams and traces without changing values used for execution or storage."""
 
     def value_to_json_encodable_recursive(self, value: Any) -> Any:
-        if isinstance(value, (SecretVariable, SegmentGroup)):
+        if isinstance(value, Segment) and _is_sensitive(value):
             return value.log
         if isinstance(value, Mapping) and not isinstance(value, dict):
             value = dict(value)
