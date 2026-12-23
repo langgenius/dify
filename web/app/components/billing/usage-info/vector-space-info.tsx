@@ -1,4 +1,3 @@
-'use client'
 import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
 import { useTranslation } from 'react-i18next'
 import { getVectorSpaceQuota } from '../quota'

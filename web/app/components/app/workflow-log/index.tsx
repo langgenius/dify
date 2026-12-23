@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { WorkflowLogQuery } from './log-filters'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'

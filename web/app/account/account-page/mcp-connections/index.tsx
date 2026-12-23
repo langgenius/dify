@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountMcpConnectionResponse } from '@dify/contracts/api/console/account/types.gen'
 import { zGrantScope } from '@dify/contracts/api/console/mcp/zod.gen'
 import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'

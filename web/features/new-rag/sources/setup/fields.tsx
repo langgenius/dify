@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { InstalledSourceProviderOption, SourceProviderOption } from './provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from './source-draft'

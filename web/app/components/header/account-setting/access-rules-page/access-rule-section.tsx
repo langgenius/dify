@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RefObject } from 'react'
 import type { AccessRule } from './types'

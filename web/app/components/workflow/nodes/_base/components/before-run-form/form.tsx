@@ -1,4 +1,3 @@
-'use client'
 import type { InputVar } from '../../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'

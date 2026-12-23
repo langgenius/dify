@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { PluginDetail } from '../types'
 import type { PluginPageContentInset } from './content-inset'

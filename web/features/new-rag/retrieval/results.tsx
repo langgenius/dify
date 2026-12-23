@@ -1,5 +1,3 @@
-'use client'
-
 import type { AnchorHTMLAttributes, ComponentProps, PropsWithChildren, ReactNode } from 'react'
 import type { RetrievalEvidence } from './model'
 import type { MarkdownProps } from '@/app/components/base/markdown'

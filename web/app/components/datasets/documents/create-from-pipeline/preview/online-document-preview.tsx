@@ -1,4 +1,3 @@
-'use client'
 import type { NotionPage } from '@/models/common'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'

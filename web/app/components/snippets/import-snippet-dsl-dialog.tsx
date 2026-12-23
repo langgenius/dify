@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetImportResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { MouseEventHandler } from 'react'
 import {

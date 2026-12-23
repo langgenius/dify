@@ -1,4 +1,3 @@
-'use client'
 import type { TurnstileActions } from '../_components/turnstile'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'

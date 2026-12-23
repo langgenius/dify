@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import type { ResourceMaintainerPermissionOptions } from '@/utils/permission'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccountPasswordPayload } from '@dify/contracts/api/console/account/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'

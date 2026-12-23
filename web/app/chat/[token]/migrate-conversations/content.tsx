@@ -1,5 +1,3 @@
-'use client'
-
 import type { MigrationDataChoice } from '@/app/components/share/signin-confirmation'
 import { Button } from '@langgenius/dify-ui/button'
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListQuery } from './queries'

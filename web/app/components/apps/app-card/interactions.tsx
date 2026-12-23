@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { MouseEvent, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'

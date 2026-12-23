@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentConfigFileItemResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { UseMutationResult } from '@tanstack/react-query'

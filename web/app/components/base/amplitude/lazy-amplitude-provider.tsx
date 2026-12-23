@@ -1,5 +1,3 @@
-'use client'
-
 import type { IAmplitudeProps } from './AmplitudeProvider'
 import dynamic from '@/next/dynamic'
 

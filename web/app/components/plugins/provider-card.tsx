@@ -1,4 +1,3 @@
-'use client'
 import type { Plugin } from './types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { Badge } from '@langgenius/dify-ui/badge'

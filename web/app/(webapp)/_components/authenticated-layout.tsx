@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'

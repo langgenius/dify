@@ -1,5 +1,3 @@
-'use client'
-
 import type { MessageTemplateTestRequest } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { MutationKey } from '@tanstack/react-query'

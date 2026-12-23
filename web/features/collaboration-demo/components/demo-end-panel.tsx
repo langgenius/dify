@@ -1,5 +1,3 @@
-'use client'
-
 import type { DemoEndState } from '../end-state'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useAtomValue } from 'jotai'

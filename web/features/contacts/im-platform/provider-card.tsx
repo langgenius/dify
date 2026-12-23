@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComponentProps, ReactNode } from 'react'
 import type { ContactImProviderDefinition } from './types'
 import { Button } from '@langgenius/dify-ui/button'

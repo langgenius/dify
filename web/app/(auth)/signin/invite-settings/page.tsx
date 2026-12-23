@@ -1,4 +1,3 @@
-'use client'
 import type { Locale } from '@/i18n/locale'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

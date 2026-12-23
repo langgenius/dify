@@ -1,5 +1,3 @@
-'use client'
-
 import type { WorkflowEnvironmentVariableResponse } from '@dify/contracts/api/console/rag/types.gen'
 import {
   AlertDialogBody,

@@ -1,5 +1,3 @@
-'use client'
-
 import type { EndUserConnectionResponse } from '@dify/contracts/api/web/types.gen'
 import type { PropsWithChildren } from 'react'
 import type { WebAppEntryState } from '../webapp-entry'

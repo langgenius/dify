@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppMode } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'

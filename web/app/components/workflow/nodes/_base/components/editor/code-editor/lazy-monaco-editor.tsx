@@ -1,4 +1,3 @@
-'use client'
 import type { EditorProps } from '@monaco-editor/react'
 import { lazy, Suspense } from 'react'
 import { MonacoEditorSkeleton } from './monaco-editor-skeleton'

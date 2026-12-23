@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileEntity, FilePreviewKind } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {

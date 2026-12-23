@@ -1,5 +1,3 @@
-'use client'
-
 import type { BackgroundTask, DocumentProcessingTask } from '../models'
 import type { AuxiliaryTaskReadGuard } from './auxiliary-read-guard'
 import type { ProcessingTaskEvent } from './events'

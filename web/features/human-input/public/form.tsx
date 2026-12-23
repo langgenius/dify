@@ -1,4 +1,3 @@
-'use client'
 import type { HumanInputV2ErrorCategory, HumanInputV2FormTransport } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMemo, useState } from 'react'

@@ -1,4 +1,3 @@
-'use client'
 import type { Plugin, PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

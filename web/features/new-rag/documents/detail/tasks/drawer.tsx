@@ -1,4 +1,3 @@
-'use client'
 import type { BackgroundTask } from '../../models'
 import type { TaskProgressStore } from '../../tasks/progress-store'
 import { Button } from '@langgenius/dify-ui/button'

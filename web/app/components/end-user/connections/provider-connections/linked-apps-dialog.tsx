@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConsumerAppResponse } from '@dify/contracts/api/web/types.gen'
 import type { EndUserConnection } from '../model'
 import { Button } from '@langgenius/dify-ui/button'

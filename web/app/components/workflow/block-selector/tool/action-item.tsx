@@ -1,4 +1,3 @@
-'use client'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { ToolWithProvider } from '../../types'
 import type { ToolDefaultValue } from '../types'

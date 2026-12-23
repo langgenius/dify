@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { BuiltInMetadataItem, MetadataItemWithValue } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { Area, CropperProps } from 'react-easy-crop'
 import { Button } from '@langgenius/dify-ui/button'

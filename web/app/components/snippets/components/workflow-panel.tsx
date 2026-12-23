@@ -1,5 +1,3 @@
-'use client'
-
 import type { PanelProps } from '@/app/components/workflow/panel'
 import type { InputVar } from '@/models/pipeline'
 import { useQuery } from '@tanstack/react-query'

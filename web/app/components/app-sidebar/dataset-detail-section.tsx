@@ -1,5 +1,3 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
