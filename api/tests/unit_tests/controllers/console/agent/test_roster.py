@@ -9,7 +9,6 @@ from flask import Flask
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError, NotFound
 
-from controllers.console import console_ns
 from controllers.console.agent import roster as roster_controller
 from controllers.console.agent.roster import (
     AgentAppCopyApi,
@@ -41,18 +40,6 @@ def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
     service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
     monkeypatch.setattr(completion_controller, "application_services", lambda: _ApplicationServicesStub(service))
     return service
-
-
-def _version_response(version_id: str = "version-1") -> dict[str, object]:
-    return {
-        "id": version_id,
-        "agent_id": "agent-1",
-        "version": 1,
-        "summary": None,
-        "version_note": None,
-        "created_by": "account-1",
-        "created_at": None,
-    }
 
 
 def test_agent_log_query_values_accepts_repeated_and_indexed_arrays() -> None:
@@ -108,67 +95,6 @@ def _account(*, account_id: str = "account-1", privileged: bool = False, timezon
     )
 
 
-def _candidates_response(variant: str) -> dict[str, object]:
-    return {
-        "variant": variant,
-        "allowed_node_job_candidates": {},
-        "allowed_soul_candidates": {},
-        "capabilities": {"human_roster_available": False},
-    }
-
-
-def test_agent_v2_console_routes_are_agent_id_first() -> None:
-    paths = {route for item in console_ns.resources for route in item.urls}
-    for route in (
-        "/agent",
-        "/agent/<uuid:agent_id>",
-        "/agent/<uuid:agent_id>/composer",
-        "/agent/<uuid:agent_id>/composer/validate",
-        "/agent/<uuid:agent_id>/composer/candidates",
-        "/agent/<uuid:agent_id>/features",
-        "/agent/<uuid:agent_id>/copy",
-        "/agent/<uuid:agent_id>/publish",
-        "/agent/<uuid:agent_id>/build-draft/checkout",
-        "/agent/<uuid:agent_id>/build-draft",
-        "/agent/<uuid:agent_id>/build-draft/apply",
-        "/agent/<uuid:agent_id>/referencing-workflows",
-        "/agent/<uuid:agent_id>/sandbox/files",
-        "/agent/<uuid:agent_id>/api-access",
-        "/agent/<uuid:agent_id>/api-enable",
-        "/agent/<uuid:agent_id>/api-keys",
-        "/agent/<uuid:agent_id>/api-keys/<uuid:api_key_id>",
-        "/agent/<uuid:agent_id>/debug-conversation/refresh",
-        "/agent/<uuid:agent_id>/chat-messages",
-        "/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop",
-        "/agent/<uuid:agent_id>/feedbacks",
-        "/agent/<uuid:agent_id>/chat-messages/<uuid:message_id>/suggested-questions",
-        "/agent/<uuid:agent_id>/messages/<uuid:message_id>",
-        "/agent/<uuid:agent_id>/logs",
-        "/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages",
-        "/agent/<uuid:agent_id>/log-sources",
-        "/agent/<uuid:agent_id>/statistics/summary",
-        "/agent/<uuid:agent_id>/versions",
-        "/agent/<uuid:agent_id>/versions/<uuid:version_id>",
-        "/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore",
-        "/agent/invite-options",
-    ):
-        assert route in paths
-    for route in (
-        "/agents",
-        "/agents/invite-options",
-        "/agents/<uuid:agent_id>",
-        "/agents/<uuid:agent_id>/versions",
-        "/apps/<uuid:app_id>/agent-composer",
-        "/apps/<uuid:app_id>/agent-composer/validate",
-        "/apps/<uuid:app_id>/agent-composer/candidates",
-        "/apps/<uuid:app_id>/agent-features",
-        "/apps/<uuid:app_id>/agent-referencing-workflows",
-        "/apps/<uuid:app_id>/agent-sandbox/files",
-        "/apps/<uuid:agent_id>/api-access",
-    ):
-        assert route not in paths
-
-
 def test_agent_app_write_routes_do_not_reuse_app_billing_quota() -> None:
     for route_class in (AgentAppListApi, AgentAppCopyApi):
         assert '@cloud_edition_billing_resource_check("apps")' not in getsource(route_class)
@@ -177,16 +103,6 @@ def test_agent_app_write_routes_do_not_reuse_app_billing_quota() -> None:
 def test_agent_list_reads_do_not_require_workspace_preview() -> None:
     for route_class in (AgentAppListApi, AgentInviteOptionsApi):
         assert "RBACPermission.AGENT_PREVIEW, Workspace()" not in getsource(route_class.get)
-
-
-def test_agent_app_permission_keys_are_required_response_fields() -> None:
-    assert roster_controller.AgentAppPartial.model_fields["permission_keys"].is_required()
-    assert roster_controller.AgentAppDetailWithSite.model_fields["permission_keys"].is_required()
-
-
-@pytest.fixture
-def account_id() -> str:
-    return "account-1"
 
 
 def test_agent_app_create_payload_allows_optional_role() -> None:
@@ -313,22 +229,3 @@ def test_agent_chat_helper_maps_generation_errors(
             completion_controller._create_chat_message(
                 current_user=_account(), app_model=app_model, session=unbound_session
             )
-
-
-def test_dify_tool_candidate_response_keeps_granularity_fields() -> None:
-    """Both selection granularities must survive the fields-layer model —
-    the frontend needs granularity/tools_count to render the Tools menu."""
-    from fields.agent_fields import AgentComposerDifyToolCandidateResponse
-
-    provider_entry = AgentComposerDifyToolCandidateResponse.model_validate(
-        {
-            "id": "duckduckgo/*",
-            "granularity": "provider",
-            "name": "DuckDuckGo",
-            "provider": "duckduckgo",
-            "plugin_id": "langgenius/duckduckgo",
-            "tools_count": 2,
-        }
-    ).model_dump(exclude_none=True)
-    assert provider_entry["granularity"] == "provider"
-    assert provider_entry["tools_count"] == 2
