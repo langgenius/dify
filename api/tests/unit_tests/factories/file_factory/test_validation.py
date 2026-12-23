@@ -15,12 +15,16 @@ def _validate(
     file_transfer_method: FileTransferMethod = FileTransferMethod.LOCAL_FILE,
     config: FileUploadConfig,
 ) -> bool:
-    return is_file_valid_with_config(
+    """Validate one file and check that the config, which later files share, stays the same."""
+    config_before = config.model_copy(deep=True)
+    valid = is_file_valid_with_config(
         input_file_type=input_file_type,
         file_extension=file_extension,
         file_transfer_method=file_transfer_method,
         config=config,
     )
+    assert config == config_before
+    return valid
 
 
 @pytest.mark.parametrize(
