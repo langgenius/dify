@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetWorkspacesCurrentPluginAutoUpgradeFetchResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { UseQueryResult } from '@tanstack/react-query'
 import type { PluginDetail } from '../../../types'

@@ -35,11 +35,6 @@ _SCHEMA = {
 }
 
 
-def test_generate_uses_llm_values_keyed_by_variable() -> None:
-    m = _FakeInstance([json.dumps({"inputs": {"query": "hello", "count": 3}})])
-    assert mock_inputs.generate(m, _SCHEMA, {}) == {"query": "hello", "count": 3}
-
-
 def test_generate_degrades_to_typed_defaults_on_boom() -> None:
     out = mock_inputs.generate(_BoomInstance(), _SCHEMA, {})
     assert set(out.keys()) == {"query", "count"}

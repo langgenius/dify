@@ -619,7 +619,7 @@ describe('ChatInputArea', () => {
       )
     })
 
-    it('should toast the generic message when transcription fails without a response', async () => {
+    it('should toast the network reason when transcription fails without a response', async () => {
       const user = userEvent.setup({ delay: null })
       vi.mocked(transcribeAudio).mockRejectedValueOnce(new TypeError('Failed to fetch'))
       render(
@@ -636,7 +636,7 @@ describe('ChatInputArea', () => {
       await waitFor(() =>
         expect(mockNotify).toHaveBeenCalledWith({
           type: 'error',
-          message: 'common.api.actionFailed',
+          message: 'requestErrors.generic.network',
         }),
       )
     })

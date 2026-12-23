@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactElement } from 'react'
 import type { SelectItem } from './form-input-item.helpers'
 import { cn } from '@langgenius/dify-ui/cn'

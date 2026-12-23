@@ -15,7 +15,7 @@ import {
 } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { useExpandModelProviderList } from '../../atoms'
+import { useSetModelProviderListExpanded } from '../../atoms'
 import { ConfigurationMethodEnum } from '../../declarations'
 import ProviderAddedCard from '../index'
 
@@ -76,13 +76,14 @@ const pluginSummary: ModelProviderPluginSummary = {
   version: '1.0.0',
 }
 function ExternalExpandControls() {
-  const expand = useExpandModelProviderList()
+  const setAnthropicExpanded = useSetModelProviderListExpanded('langgenius/anthropic/anthropic')
+  const setOpenAIExpanded = useSetModelProviderListExpanded(providerId)
   return (
     <>
-      <button type="button" onClick={() => expand('langgenius/anthropic/anthropic')}>
+      <button type="button" onClick={() => setAnthropicExpanded(true)}>
         Expand Anthropic
       </button>
-      <button type="button" onClick={() => expand(providerId)}>
+      <button type="button" onClick={() => setOpenAIExpanded(true)}>
         Expand OpenAI
       </button>
     </>
@@ -351,6 +352,8 @@ it('loads custom model credentials only when their management surface opens', as
   ).toBeInTheDocument()
   expect(screen.getByText('custom-gpt')).toBeInTheDocument()
   expect(screen.getByText('Production key')).toBeInTheDocument()
+  // Focus on an action would open its tooltip, which takes the first Escape.
+  expect(screen.getByRole('dialog', { name: /customModelCredentials/ })).toHaveFocus()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByText('Production key')).not.toBeInTheDocument())
 })

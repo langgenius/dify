@@ -264,16 +264,19 @@ describe('MCP server configuration', () => {
   )
 
   it.each([
-    createHttpError(new Response(null, { status: 400 }), {
-      code: 'UPLOAD_ERROR',
+    {
       message: 'Remote icon upload failed',
-    }),
-    new TypeError('Failed to fetch'),
-  ])('allows submission with the default icon after upload failure: $message', async (error) => {
+      error: createHttpError(new Response(null, { status: 400 }), {
+        code: 'UPLOAD_ERROR',
+        message: 'Remote icon upload failed',
+      }),
+    },
+    { message: 'requestErrors.generic.network', error: new TypeError('Failed to fetch') },
+  ])('allows submission after the icon upload fails with $message', async ({ error, message }) => {
     request.mockRejectedValueOnce(error)
     const { user, onConfirm } = setup()
     await fillRequiredFields(user)
-    expect(await screen.findByText(error.message)).toBeInTheDocument()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     await waitFor(() => expect(submitButton()).toBeEnabled())
     await user.click(submitButton())
     expect(onConfirm).toHaveBeenCalledWith(

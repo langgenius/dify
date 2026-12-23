@@ -18,7 +18,7 @@ vi.mock('@/service/base', async (importOriginal) => ({
   request,
 }))
 
-vi.mock('next/navigation', () => ({
+vi.mock('@/next/navigation', () => ({
   useParams: () => ({}),
   usePathname: () => '/apps',
 }))

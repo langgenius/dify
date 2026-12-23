@@ -86,7 +86,8 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
     },
     {
       name: 'next',
-      message: 'Import Next APIs from the corresponding @/next module instead of next.',
+      message:
+        'Next.js has been removed. Use the Vite SPA / @/next/* compatibility modules instead.',
     },
     {
       name: 'react',
@@ -97,24 +98,9 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
   ],
   patterns: [
     {
-      group: ['next/image'],
-      message: 'Do not import next/image. Use native img tags instead.',
-    },
-    {
-      group: ['next/font', 'next/font/*'],
-      message: 'Do not import next/font. Use the project font styles instead.',
-    },
-    {
-      // next/dynamic must be imported directly for compiler-generated preload metadata.
-      group: [
-        'next/*',
-        '!next/dynamic',
-        '!next/font',
-        '!next/font/*',
-        '!next/image',
-        '!next/image/*',
-      ],
-      message: 'Import Next APIs from the corresponding @/next/* module instead of next/*.',
+      group: ['next/*'],
+      message:
+        'Next.js has been removed. Import router/script/dynamic helpers from @/next/* instead of next/*.',
     },
     {
       group: ['@base-ui/react', '@base-ui/react/*'],
@@ -319,31 +305,8 @@ const difyUiTestRestrictedProperties: RestrictedProperty[] = [
 export const restrictProperties = (...lists: readonly RestrictedProperty[][]) =>
   ['error', ...defaultRestrictedProperties, ...lists.flat()] satisfies RuleEntry
 
-/** Package-level boundary overrides for `openapi-content-mapper`, `bin/`, and `cli/src/`. */
+/** Package-level boundary overrides for `bin/` and `cli/src/`. */
 export const nodePackageBoundaryOverrides = [
-  {
-    // Integration and test `.mjs` files intentionally exercise built `dist/` artifacts
-    // under Node's built-in `node:test` runner rather than Vitest or source files.
-    files: ['packages/openapi-content-mapper/{test,integration}/**/*.mjs'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [nodeModulesRestrictedImportPattern],
-        },
-      ],
-      'node-js/no-restricted-require': [
-        'error',
-        [
-          {
-            name: nodeModulesRestrictedRequirePatterns,
-            message: nodeModulesRestrictedImportPattern.message,
-          },
-        ],
-      ],
-      'vitest/no-import-node-test': 'off',
-    },
-  },
   {
     files: ['**/bin/**/*', '**/bin.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
@@ -422,6 +385,7 @@ export const handwrittenApiPreThemeOverrides = [
         nextThemesRestrictedImport,
         { patterns: [rawHttpImports] },
       ),
+      'dify/no-handwritten-skeleton': 'error',
       'dify/no-manual-query-key-concat': 'error',
       'dify/no-module-scope-clock': 'error',
       'dify/no-mutation-policy-bypass': 'error',

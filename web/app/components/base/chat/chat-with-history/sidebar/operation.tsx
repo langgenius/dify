@@ -1,4 +1,3 @@
-'use client'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { memo, useCallback } from 'react'

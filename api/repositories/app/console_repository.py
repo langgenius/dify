@@ -181,6 +181,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    def require_app(self, *, workspace_id: str, app_id: str) -> None:
+        """Raise ConsoleAppNotFoundError unless the workspace has this app and the console shows it."""
+        with self._session_factory() as session:
+            _require_app_of_mode(session, workspace_id=workspace_id, app_id=app_id)
+
     def require_audio_app(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Require a visible App in the active workspace, releasing the read before voice lookup."""
         with self._session_factory() as session:

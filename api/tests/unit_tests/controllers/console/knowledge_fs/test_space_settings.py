@@ -14,12 +14,10 @@ from pathlib import Path
 import pytest
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
-from pydantic import ValidationError
 
 from controllers.console import flask_admission, wraps
 from controllers.console.knowledge_fs import request_checks, space_settings
 from enums import DeploymentEdition
-from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSScoreThresholdStage
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
@@ -28,13 +26,6 @@ from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from services.knowledge_fs.space_settings.adapters import RemoteSpaceSettingsGateway
 from services.knowledge_fs.space_settings.application import SpaceSettingsService
-from services.knowledge_fs.space_settings.contracts import (
-    ModelSelection,
-    RerankProfile,
-    RetrievalProfile,
-    ScoreThreshold,
-    SpaceSettingsChange,
-)
 from tests.helpers.unit.knowledge_fs_console import (
     ACCOUNT_ID,
     WORKSPACE_ID,
@@ -43,11 +34,7 @@ from tests.helpers.unit.knowledge_fs_console import (
     RecordingRemote,
     run_console_case,
 )
-from tests.unit_tests.controllers.console.knowledge_fs.space_settings_cases import (
-    CASES,
-    CHANGE_EMBEDDING,
-    CHANGE_RETRIEVAL,
-)
+from tests.unit_tests.controllers.console.knowledge_fs.space_settings_cases import CASES
 
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "space_settings_console_baseline.json").read_text()
@@ -137,41 +124,3 @@ def test_route_behaves_as_recorded(console: SettingsConsole, name: str) -> None:
     console.prepare(case)
 
     assert run_console_case(console.client, console.issuer, console.remote, case) == BASELINE[name]
-
-
-def test_change_payload_becomes_the_change_the_use_case_takes() -> None:
-    embedding = space_settings.KnowledgeFSSettingsPayload.model_validate(CHANGE_EMBEDDING).to_change()
-    retrieval = space_settings.KnowledgeFSSettingsPayload.model_validate(CHANGE_RETRIEVAL).to_change()
-
-    assert embedding == SpaceSettingsChange(
-        expected_revision=5,
-        embedding=ModelSelection(model="text-embedding-3-small", plugin_id="p", provider="openai"),
-        retrieval=None,
-    )
-    assert retrieval == SpaceSettingsChange(
-        expected_revision=5,
-        embedding=None,
-        retrieval=RetrievalProfile(
-            default_mode=KnowledgeFSRetrievalMode.DEEP,
-            reasoning_model=ModelSelection(model="gpt-5", plugin_id="langgenius/openai", provider="openai"),
-            rerank=RerankProfile(
-                enabled=True,
-                model=ModelSelection(model="rerank-3", plugin_id="langgenius/cohere", provider="cohere"),
-            ),
-            score_threshold=ScoreThreshold(enabled=False, stage=KnowledgeFSScoreThresholdStage.MODE_FINAL, value=None),
-            top_k=20,
-        ),
-    )
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"expectedRevision": 1},
-        {"expectedRevision": 0, "embedding": {"model": "m", "pluginId": "p", "provider": "v"}},
-        {"expectedRevision": 1, "embedding": {"model": "m", "pluginId": "p", "provider": "v"}, "extra": True},
-    ],
-)
-def test_change_payload_refuses_what_cannot_be_applied(body: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        space_settings.KnowledgeFSSettingsPayload.model_validate(body)

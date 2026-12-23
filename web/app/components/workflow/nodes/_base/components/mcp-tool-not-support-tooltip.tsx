@@ -1,4 +1,3 @@
-'use client'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'

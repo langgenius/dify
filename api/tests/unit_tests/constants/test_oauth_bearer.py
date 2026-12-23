@@ -18,6 +18,4 @@ def test_a_prefix_names_one_class_and_refresh_tokens_are_never_bearers(token: st
 def test_scope_sets_are_pinned_exactly() -> None:
     """`dfoa_` relies on the `Scope.FULL` umbrella; the explicit scopes are reserved for `dfoe_`."""
     assert SubjectType.ACCOUNT.scopes == frozenset({Scope.FULL})
-    assert SubjectType.EXTERNAL_SSO.scopes == frozenset(
-        {Scope.APPS_RUN, Scope.APPS_READ_PERMITTED_EXTERNAL, Scope.APPS_READ}
-    )
+    assert SubjectType.EXTERNAL_SSO.scopes == frozenset({Scope.APPS_RUN, Scope.APPS_READ})

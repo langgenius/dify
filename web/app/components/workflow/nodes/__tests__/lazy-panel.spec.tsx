@@ -1,8 +1,13 @@
-import type { ComponentType } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import type { ComponentType, ReactElement, ReactNode } from 'react'
+import { act, render as renderElement, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { lazyPanel } from '../lazy-panel'
+
+function PanelBoundary({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<p>Loading panel</p>}>{children}</Suspense>
+}
+const render = (ui: ReactElement) => renderElement(ui, { wrapper: PanelBoundary })
 
 type EditorProps = { title: string }
 function Editor({ title }: EditorProps) {
@@ -33,7 +38,7 @@ describe('lazy node panels', () => {
     expect(load).not.toHaveBeenCalled()
 
     rerender(<Panel title="Prompt" />)
-    expect(screen.getByRole('status', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.getByText('Loading panel')).toBeInTheDocument()
     await act(async () => pending.resolve({ default: Editor }))
     await user.type(screen.getByRole('textbox', { name: 'Prompt' }), 'Unsaved prompt')
 

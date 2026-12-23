@@ -3,9 +3,9 @@ import type EChartsReact from 'echarts-for-react'
 import type { EChartsReactProps } from 'echarts-for-react'
 import type { ReactElement } from 'react'
 import type { CodeTheme } from './code-highlight'
+import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
-import dynamic from 'next/dynamic'
 import {
   lazy,
   memo,
@@ -18,8 +18,10 @@ import {
   useState,
 } from 'react'
 import CopyIcon from '@/app/components/base/copy-icon'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ErrorBoundary from '@/app/components/base/markdown/error-boundary'
 import { useResolvedTheme } from '@/features/theme/hooks'
+import dynamic from '@/next/dynamic'
 import { highlightCode } from './code-highlight'
 
 const MermaidDiagram = dynamic(
@@ -560,10 +562,11 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       </div>
       <Suspense
         fallback={
-          <div
-            aria-busy="true"
-            className="animate-pulse rounded-b-[10px] bg-components-input-bg-normal"
-            style={{ minHeight: language === 'echarts' ? 350 : 96 }}
+          <LoadingPlaceholder
+            className={cn(
+              'rounded-b-[10px] bg-components-input-bg-normal',
+              language === 'echarts' ? 'h-87.5' : 'h-24',
+            )}
           />
         }
       >

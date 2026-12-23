@@ -1,6 +1,6 @@
 import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { gotoAnythingDialogHandle } from '@/app/components/goto-anything/handles'
@@ -92,6 +92,15 @@ describe('SkillDetailPage navigation', () => {
     await waitFor(() => expect(supportBoundary.openZendesk).toHaveBeenCalledTimes(2))
   })
 
+  it('returns to the skill list from the sidebar', async () => {
+    renderSkillDetailPage()
+
+    expect(await screen.findByRole('link', { name: 'navigation.mainNav.skills' })).toHaveAttribute(
+      'href',
+      '/skills',
+    )
+  })
+
   it('opens Go to Anything from the sidebar search action', async () => {
     const user = userEvent.setup()
     renderSkillDetailPage()
@@ -101,6 +110,37 @@ describe('SkillDetailPage navigation', () => {
     await user.click(await screen.findByRole('button', { name: 'app.gotoAnything.searchTitle' }))
 
     expect(screen.getByRole('dialog', { name: 'Goto Anything' })).toBeInTheDocument()
+  })
+
+  it('keeps focus in the sidebar when the skill finishes loading', async () => {
+    let resolveDetail!: () => void
+    const loaded = new Promise<void>((resolve) => {
+      resolveDetail = resolve
+    })
+    const referencesQueryFn = vi.fn(async () => ({ data: [] }))
+    mocks.skillDetailQueryOptions.mockImplementation(() => ({
+      queryFn: async () => {
+        await loaded
+        return mocks.skillDetail
+      },
+    }))
+    mocks.skillReferencesQueryOptions.mockImplementation(() => ({ queryFn: referencesQueryFn }))
+    renderSkillDetailPage()
+
+    const accountButton = await screen.findByRole('button', { name: 'account-section' })
+    act(() => accountButton.focus())
+    expect(accountButton).toHaveFocus()
+    expect(screen.queryByText('skill-1')).not.toBeInTheDocument()
+    expect(screen.queryByText('skill.skillManagement.detail.noFiles')).not.toBeInTheDocument()
+    expect(referencesQueryFn).not.toHaveBeenCalled()
+
+    await act(async () => resolveDetail())
+
+    expect(
+      await screen.findByRole('button', { name: 'common.operation.rename' }),
+    ).toBeInTheDocument()
+    expect(accountButton).toHaveFocus()
+    await waitFor(() => expect(referencesQueryFn).toHaveBeenCalledOnce())
   })
 
   it('collapses and expands the file tree sidebar', async () => {

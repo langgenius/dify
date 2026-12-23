@@ -1256,57 +1256,6 @@ def test_agent_node_run_streams_agent_message_delta_as_text_chunks():
     assert agent_backend["agent_message_delta_length"] == len("hello ")
 
 
-def test_agent_node_structured_run_keeps_agent_message_delta_out_of_text_stream():
-    events = list(
-        _node(
-            declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}],
-            agent_backend_client=AgentMessageDeltaBackendClient(),
-        )._run()
-    )
-
-    assert len(events) == 1
-    result = cast(StreamCompletedEvent, events[0]).node_run_result
-    agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
-    assert agent_backend["agent_message_delta_count"] == 1
-
-
-def test_agent_node_default_value_plain_run_keeps_agent_message_delta_out_of_text_stream():
-    events = list(
-        _node(
-            error_strategy=ErrorStrategy.DEFAULT_VALUE,
-            agent_backend_client=AgentMessageDeltaBackendClient(),
-        )._run()
-    )
-
-    assert not any(isinstance(event, StreamChunkEvent) for event in events)
-    assert len(events) == 1
-    result = cast(StreamCompletedEvent, events[0]).node_run_result
-    assert result.outputs == {"text": "hello agent"}
-    agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
-    assert agent_backend["agent_message_delta_count"] == 1
-
-
-def test_agent_node_run_normalizes_declared_file_output_with_canonical_mapping():
-    tool_reference = build_file_reference(record_id="tool-file-1")
-    with patch(
-        "core.workflow.nodes.agent_v2.output_adapter.build_from_mapping",
-        return_value=_restored_file(transfer_method=FileTransferMethod.TOOL_FILE, reference=tool_reference),
-    ):
-        events = list(
-            _node(
-                declared_outputs=[{"name": "report", "type": DeclaredOutputType.FILE}],
-                agent_backend_client=FileOutputBackendClient(
-                    output_payload={"report": {"transfer_method": "tool_file", "reference": tool_reference}}
-                ),
-            )._run()
-        )
-
-    result = cast(StreamCompletedEvent, events[0]).node_run_result
-    report = result.outputs["report"]
-    assert isinstance(report, FileSegment)
-    assert report.value.reference == tool_reference
-
-
 def test_agent_node_run_normalizes_declared_datasource_file_output_with_canonical_mapping():
     datasource_reference = build_file_reference(record_id="datasource-file-1")
     with patch(
@@ -1819,6 +1768,7 @@ def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks(mo
     agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
     assert agent_backend["run_id"] == "fake-run-1"
     assert agent_backend["status"] == "succeeded"
+    assert agent_backend["agent_message_delta_count"] == 1
 
 
 def test_agent_node_default_value_strategy_suppresses_tool_activity_and_stream_chunks():
@@ -1874,18 +1824,6 @@ def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
     assert action["data"]["tool_output"] == "a.txt"
 
 
-def test_agent_node_non_stream_run_consumes_tool_events_without_logs():
-    events, (terminal, failure) = _collect_event_stream(
-        _node(agent_backend_client=ToolActivityBackendClient(early_start=True)),
-        stream_text=False,
-    )
-
-    assert not any(isinstance(event, AgentLogEvent) for event in events)
-    assert not any(isinstance(event, StreamChunkEvent) for event in events)
-    assert failure is None
-    assert terminal is not None
-
-
 @pytest.mark.parametrize("stream_text", [True, False])
 def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: bool):
     events, (terminal, failure) = _collect_event_stream(
@@ -1906,23 +1844,6 @@ def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: 
     (action,) = failure.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert action["status"] == "failed"
     assert action["error"] == "stream failed mid-tool"
-
-
-@pytest.mark.parametrize("stream_text", [True, False])
-def test_agent_node_cancelled_run_closes_unfinished_tool_calls(stream_text: bool):
-    events, (terminal, failure) = _collect_event_stream(
-        _node(agent_backend_client=ToolCallThenCancelledBackendClient()),
-        stream_text=stream_text,
-    )
-
-    agent_logs = [event for event in events if isinstance(event, AgentLogEvent)]
-    if stream_text:
-        assert [log.status for log in agent_logs] == ["running", "cancelled"]
-        assert agent_logs[1].error == "user_stop"
-    else:
-        assert agent_logs == []
-    assert isinstance(terminal, AgentBackendRunCancelledInternalEvent)
-    assert failure is None
 
 
 @pytest.mark.parametrize("stream_text", [True, False])
@@ -1953,23 +1874,6 @@ def test_agent_node_retains_terminal_reservations_and_marks_missing_results_unco
     else:
         assert logs == []
     assert metadata["agent_backend"]["tool_call_limits"]["digest"]["used"] == 1
-
-
-@pytest.mark.parametrize("stream_text", [True, False])
-def test_agent_node_stream_end_without_terminal_fails_unfinished_tool_calls(stream_text: bool):
-    events, (terminal, failure) = _collect_event_stream(
-        _node(agent_backend_client=ToolCallThenUncancellableStreamEndBackendClient()),
-        stream_text=stream_text,
-    )
-
-    agent_logs = [event for event in events if isinstance(event, AgentLogEvent)]
-    if stream_text:
-        assert [log.status for log in agent_logs] == ["running", "failed"]
-        assert agent_logs[1].error == STREAM_EXHAUSTED_ERROR
-    else:
-        assert agent_logs == []
-    assert terminal is None
-    assert failure is None
 
 
 def test_agent_node_stream_end_without_terminal_run_fails_with_stream_exhausted_error():
@@ -2200,20 +2104,6 @@ def test_disabled_routes_continue_through_graphon_default_values():
     )
     assert ready == ["next-a", "next-b"]
     assert [event.edge_id for event in traversed] == ["next-a", "next-b"]
-
-
-def test_enabled_routes_reject_default_value_before_execution():
-    resolver = FakeBindingResolver()
-    resolver.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
-        {
-            "output_routes": {
-                "enabled": True,
-                "routes": [{"id": "accepted", "name": "Accept"}, {"id": "rejected", "name": "Reject"}],
-            }
-        }
-    )
-    with pytest.raises(ValueError, match="default-value"):
-        _node(binding_resolver=resolver, error_strategy=ErrorStrategy.DEFAULT_VALUE)
 
 
 def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts(

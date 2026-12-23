@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DocumentDetailResponse,
   SegmentBatchImportStatusResponse,
@@ -143,9 +141,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -169,9 +166,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -372,7 +368,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           <DocumentTitle
             datasetId={datasetId}
             document={documentDetail}
-            wrapperCls="mr-2"
+            wrapperCls="me-2"
             parentMode={parentMode}
           />
           <div className="flex flex-wrap items-center">

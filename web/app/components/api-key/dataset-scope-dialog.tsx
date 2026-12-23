@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogContentProps, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { UseInfiniteQueryResult } from '@tanstack/react-query'
 import { Button } from '@langgenius/dify-ui/button'
@@ -8,13 +6,13 @@ import {
   ComboboxChip,
   ComboboxChipRemove,
   ComboboxChips,
+  ComboboxChipText,
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
   ComboboxGroupLabel,
   ComboboxInput,
   ComboboxInputGroup,
-  ComboboxInputTrigger,
   ComboboxItem,
   ComboboxItemIndicator,
   ComboboxItemText,
@@ -24,6 +22,7 @@ import {
   ComboboxPositioner,
   ComboboxSeparator,
   ComboboxStatus,
+  ComboboxTrigger,
   ComboboxValue,
 } from '@langgenius/dify-ui/combobox'
 import {
@@ -345,7 +344,7 @@ function DatasetScopeContent({
               onValueChange={setSelected}
               onInputValueChange={setKeyword}
             >
-              <ComboboxInputGroup className="py-1">
+              <ComboboxInputGroup>
                 <ComboboxValue<SelectedKb, true>>
                   {(selectedValues) => {
                     const selectedKbs = selectedValues ?? []
@@ -363,7 +362,7 @@ function DatasetScopeContent({
                             }
                             aria-description={chipRemoveHint}
                           >
-                            <span className="max-w-40 truncate">{kb.name}</span>
+                            <ComboboxChipText>{kb.name}</ComboboxChipText>
                             {kb.kind === 'knowledge_space' && (
                               <span className="shrink-0 rounded-sm bg-components-badge-bg-gray-soft px-1 system-2xs-medium-uppercase text-text-tertiary">
                                 {knowledgeSpaceBadge}
@@ -376,7 +375,7 @@ function DatasetScopeContent({
                         ))}
                         <ComboboxInput
                           ref={pickerInputRef}
-                          placeholder={selectedKbs.length > 0 ? '' : searchLabel}
+                          placeholder={searchLabel}
                           aria-description={
                             selectedKbs.length > 0
                               ? `${t(($) => $['apiKeyModal.selectedKnowledgeBasesCount'], {
@@ -385,13 +384,12 @@ function DatasetScopeContent({
                                 })} ${chipFocusHint}`
                               : undefined
                           }
-                          className="min-w-12 flex-1 py-0.5"
                         />
                       </ComboboxChips>
                     )
                   }}
                 </ComboboxValue>
-                <ComboboxInputTrigger aria-label={searchLabel} />
+                <ComboboxTrigger aria-label={searchLabel} />
               </ComboboxInputGroup>
               <ComboboxPortal>
                 <ComboboxPositioner>

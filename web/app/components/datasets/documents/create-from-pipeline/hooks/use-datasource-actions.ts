@@ -3,10 +3,10 @@ import type { PipelineGenerateResponse } from '@dify/contracts/api/console/rag/t
 import type { StoreApi } from 'zustand'
 import type { DataSourceShape } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import type { Datasource } from '@/app/components/rag-pipeline/components/panel/test-run/types'
-import type { DataSourceNotionPageMap, NotionPage } from '@/models/common'
+import type { NotionPage } from '@/models/common'
 import type { CrawlResultItem, DocumentItem, CustomFile as File } from '@/models/datasets'
 import type { OnlineDriveFile } from '@/models/pipeline'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/app/components/rag-pipeline/utils/query-select'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
+import { onlineDocumentsQueryOptions } from '../data-source/online-documents/query'
 import {
   buildLocalFileDatasourceInfo,
   buildOnlineDocumentDatasourceInfo,
@@ -31,8 +32,6 @@ type DatasourceActionsParams = {
   setBatchId: (id: string) => void
   setDocuments: (docs: PipelineGenerateResponse['documents']) => void
   handleNextStep: () => void
-  PagesMapAndSelectedPagesId: DataSourceNotionPageMap
-  currentWorkspacePages: { page_id: string }[] | undefined
   clearOnlineDocumentData: () => void
   clearWebsiteCrawlData: () => void
   clearOnlineDriveData: () => void
@@ -52,14 +51,13 @@ export const useDatasourceActions = ({
   setBatchId,
   setDocuments,
   handleNextStep,
-  PagesMapAndSelectedPagesId,
-  currentWorkspacePages,
   clearOnlineDocumentData,
   clearWebsiteCrawlData,
   clearOnlineDriveData,
   setDatasource,
   canProcess = true,
 }: DatasourceActionsParams) => {
+  const queryClient = useQueryClient()
   const isPreview = useRef(false)
   const formRef = useRef<{ submit: () => void } | null>(null)
 
@@ -301,17 +299,28 @@ export const useDatasourceActions = ({
   // Select all handler
   const handleSelectAll = useCallback(
     (checked: boolean) => {
-      const { onlineDriveFileList, setOnlineDocuments, setSelectedFileIds, setSelectedPagesId } =
-        dataSourceStore.getState()
+      const {
+        currentCredentialId,
+        onlineDriveFileList,
+        setOnlineDocuments,
+        setSelectedFileIds,
+        setSelectedPagesId,
+      } = dataSourceStore.getState()
 
-      if (datasourceType === DatasourceType.onlineDocument) {
-        const allIds = currentWorkspacePages?.map((page) => page.page_id) || []
-        if (checked) {
-          const selectedPages = Array.from(allIds).map(
-            (pageId) => PagesMapAndSelectedPagesId[pageId]!,
-          )
-          setOnlineDocuments(selectedPages)
-          setSelectedPagesId(new Set(allIds))
+      if (datasourceType === DatasourceType.onlineDocument && datasource) {
+        const workspace = queryClient.getQueryData(
+          onlineDocumentsQueryOptions({
+            pipelineId,
+            nodeId: datasource.nodeId,
+            isInPipeline: false,
+            parameters: datasource.nodeData.datasource_parameters,
+            credentialId: currentCredentialId,
+          }).queryKey,
+        )?.[0]
+        if (checked && workspace) {
+          const { pages, workspace_id } = workspace
+          setOnlineDocuments(pages.map((page) => ({ ...page, workspace_id })))
+          setSelectedPagesId(new Set(pages.map((page) => page.page_id)))
         } else {
           setOnlineDocuments([])
           setSelectedPagesId(new Set())
@@ -326,7 +335,7 @@ export const useDatasourceActions = ({
         else setSelectedFileIds([])
       }
     },
-    [PagesMapAndSelectedPagesId, currentWorkspacePages, dataSourceStore, datasourceType],
+    [dataSourceStore, datasource, datasourceType, pipelineId, queryClient],
   )
 
   // Clear datasource data based on type

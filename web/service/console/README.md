@@ -16,6 +16,14 @@ transport for the Python Console API.
 - Routes/layouts own prefetching and hydration. Use the existing
   [QueryClient factory].
 
+## Requests without contracts
+
+The browser sends requests from the generated table of methods and paths in
+`@dify/contracts/api/console/routes.gen`, so pages do not download contract schemas. Documented
+errors load only after a request fails with a documented code. Types still come from
+`@dify/contracts/console`. After changing a contract by hand, such as `sso.ts`, run
+`pnpm -C packages/contracts gen-console-routes`.
+
 ## Policy ownership
 
 Shared operation defaults belong in the domain file under `policies/`. Call sites own inputs,

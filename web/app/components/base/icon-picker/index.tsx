@@ -1,5 +1,3 @@
-'use client'
-
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefCallback } from 'react'
 import type { ImageIconInputValue } from './image-input'
@@ -123,7 +121,6 @@ export function IconPickerContent({ enableImageUpload }: IconPickerContentProps)
   return (
     <DialogContent
       ref={popupRef}
-      backdropProps={{ forceRender: true }}
       initialFocus={(interaction) =>
         interaction === 'touch' ? popupRef.current : (focusTargetRef.current ?? true)
       }

@@ -19,6 +19,7 @@ import { submitHumanInputForm } from '@/service/workflow'
 import { editorAppIdAtom } from '../editor-resource/state'
 import { useWorkflowInteractions } from '../hooks/use-workflow-panel-interactions'
 import { AgentInputTruncationCanvasScope } from '../run/agent-input-truncation-canvas-scope'
+import { EmptyTracing } from '../run/empty-tracing'
 import ResultPanel from '../run/result-panel'
 import ResultText from '../run/result-text'
 import TracingPanel from '../run/tracing-panel'
@@ -406,7 +407,7 @@ const WorkflowPreview = ({ renderFailureActions, evaluationHref }: WorkflowPrevi
           )}
           {currentTab === 'TRACING' && !workflowRunningData?.tracing?.length && (
             <div className="flex h-full items-center justify-center bg-background-section-burn!">
-              <LoadingPlaceholder />
+              <EmptyTracing status={workflowRunningData?.result?.status} />
             </div>
           )}
         </div>

@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AgentSkillBindingItemResponse,
   SkillResponse,
@@ -12,13 +10,21 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLinkItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import {
   createPopoverHandle,
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
@@ -27,7 +33,6 @@ import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { toast } from '@/app/notifications'
 import {
   agentComposerSkillsAtom,
@@ -150,6 +155,21 @@ function WorkspaceSkillRow({
         </span>
       )}
     </button>
+  )
+}
+
+function WorkspaceSkillRowsSkeleton({ count }: { count: number }) {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading)}>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="flex h-8 w-full items-center gap-1 ps-3 pe-2.5">
+          <WorkspaceSkillIcon />
+          <SkeletonText className="w-1/2 system-sm-medium" />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -298,13 +318,7 @@ function WorkspaceSkillSelector({
           </InputGroup>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1" onScroll={handleListScroll}>
-          {skillsQuery.isPending && (
-            <div className="space-y-1">
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-            </div>
-          )}
+          {skillsQuery.isPending && <WorkspaceSkillRowsSkeleton count={6} />}
           {!skillsQuery.isPending && skills.length === 0 && (
             <div className="flex h-full items-center justify-center px-4 text-center system-xs-regular text-text-tertiary">
               {t(($) => $['agentDetail.configure.skills.workspaceSelector.empty'])}
@@ -323,12 +337,7 @@ function WorkspaceSkillSelector({
                 onSelect={onSelect}
               />
             ))}
-          {skillsQuery.isFetchingNextPage && (
-            <div className="space-y-1">
-              <SkeletonRectangle className="h-8 rounded-lg" />
-              <SkeletonRectangle className="h-8 rounded-lg" />
-            </div>
-          )}
+          {skillsQuery.isFetchingNextPage && <WorkspaceSkillRowsSkeleton count={2} />}
         </div>
         <Link
           href="/skills"
@@ -358,9 +367,6 @@ function WorkspaceAgentSkillItem({
   const readOnly = useAgentOrchestrateReadOnly()
   const [isRemoveHighlighted, setIsRemoveHighlighted] = useState(false)
   const displayName = skill.display_name || skill.name
-  const handleOpenInLibrary = useCallback(() => {
-    window.open(`/skills/${skill.id}`, '_blank', 'noopener,noreferrer')
-  }, [skill.id])
 
   return (
     <div
@@ -411,7 +417,7 @@ function WorkspaceAgentSkillItem({
             name: displayName,
           })}
           className={cn(
-            'pointer-events-none absolute inset-e-1 top-1/2 z-10 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-tertiary opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-state-base-hover hover:text-text-secondary data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
+            'pointer-events-none absolute inset-e-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-tertiary opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-state-base-hover hover:text-text-secondary data-popup-open:pointer-events-auto data-popup-open:bg-state-base-hover data-popup-open:text-text-secondary data-popup-open:opacity-100',
             isRemoveHighlighted && 'text-text-destructive!',
           )}
           onClick={(event) => event.stopPropagation()}
@@ -419,13 +425,16 @@ function WorkspaceAgentSkillItem({
           <span aria-hidden className="i-ri-more-fill size-4" />
         </MenuTrigger>
         <MenuContent align="end" className="w-48">
-          <MenuItem className="gap-2" onClick={handleOpenInLibrary}>
+          <MenuLinkItem
+            className="gap-2"
+            render={<Link href={`/skills/${skill.id}`} target="_blank" rel="noreferrer" />}
+          >
             <span
               aria-hidden
               className="i-ri-arrow-right-up-line size-4 shrink-0 text-text-tertiary"
             />
             <span>{t(($) => $['agentDetail.configure.skills.openInLibrary'])}</span>
-          </MenuItem>
+          </MenuLinkItem>
           {canRemove && (
             <>
               <MenuSeparator />

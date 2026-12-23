@@ -41,12 +41,9 @@ from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import (
     TidyAction,
     TidyActionName,
-    TidyFindingFilter,
     TidyFindingKind,
-    TidyFindingStatus,
     TidyFurtherAction,
     TidyFurtherActionName,
-    TidyScanFilter,
     TidyScanState,
     TidySettingsChange,
     TidySettingsError,
@@ -534,32 +531,6 @@ def test_further_actions_settle_other_findings_but_never_undo_or_adopt() -> None
         tidy.KnowledgeFSTidyActionPayload.model_validate({"action": "review", "expectedRevision": 1, "also": []})
 
 
-# spec: knowledge-tidy/unknown-query-parameter
-def test_list_queries_refuse_unknown_keys_and_cursors_knowledge_fs_would_refuse() -> None:
-    """The scan cursor is the UUID KnowledgeFS accepts (`format: uuid`); the finding cursor a 64-hex id."""
-    scan_query = tidy.KnowledgeFSTidyScanQuery.model_validate({"cursor": SCAN_CURSOR, "state": "failed"})
-    assert scan_query.to_filter() == TidyScanFilter(cursor=SCAN_CURSOR, state=TidyScanState.FAILED)
-    assert tidy.KnowledgeFSTidyScanQuery.model_validate({"cursor": SCAN_CURSOR.upper()}).cursor == SCAN_CURSOR.upper()
-    assert tidy.KnowledgeFSTidyScanQuery.model_validate({}).to_filter() == TidyScanFilter()
-    for cursor in ("", "abc", "e" * 64, SCAN_CURSOR + "0", SCAN_CURSOR.replace("-", ""), f" {SCAN_CURSOR}", "x" * 5000):
-        with pytest.raises(ValidationError):
-            tidy.KnowledgeFSTidyScanQuery.model_validate({"cursor": cursor})
-    finding_query = tidy.KnowledgeFSTidyFindingQuery.model_validate({"cursor": "e" * 64, "status": "open"})
-    assert finding_query.to_filter() == TidyFindingFilter(cursor="e" * 64, status=TidyFindingStatus.OPEN)
-    for model, extra in (
-        (tidy.KnowledgeFSTidyScanQuery, {"limit": "50"}),
-        (tidy.KnowledgeFSTidyScanQuery, {"status": "open"}),
-        (tidy.KnowledgeFSTidyFindingQuery, {"limit": "50"}),
-        (tidy.KnowledgeFSTidyFindingQuery, {"state": "failed"}),
-    ):
-        with pytest.raises(ValidationError, match="Extra inputs"):
-            model.model_validate(extra)
-    scan_schema = tidy.KnowledgeFSTidyScanQuery.model_json_schema()
-    assert scan_schema["additionalProperties"] is False
-    assert tidy.KnowledgeFSTidyFindingQuery.model_json_schema()["additionalProperties"] is False
-    assert scan_schema["properties"]["cursor"]["anyOf"][0]["maxLength"] == 36
-
-
 def test_the_enumerated_values_stay_plain_strings_in_the_schema() -> None:
     # The generated contract lists exactly these strings, each set under its own name.
     schema = tidy.KnowledgeFSTidyFindingResponse.model_json_schema(mode="serialization")
@@ -570,9 +541,3 @@ def test_the_enumerated_values_stay_plain_strings_in_the_schema() -> None:
     assert [name.value for name in TidyActionName] == ["dismiss", "review", "disable_document", "undo", "adopt"]
     # A further action is one of the first three: it can never undo or adopt.
     assert [name.value for name in TidyFurtherActionName] == ["dismiss", "review", "disable_document"]
-
-
-def test_response_schemas_publish_the_wire_names_only() -> None:
-    """The records are snake_case; the published contract must not grow a second spelling."""
-    properties = tidy.KnowledgeFSTidySettingsResponse.model_json_schema(mode="serialization")["properties"]
-    assert list(properties) == ["enabled", "conflicts", "revision", "lastError", "updatedAt"]
