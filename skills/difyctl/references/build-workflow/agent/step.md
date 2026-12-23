@@ -31,7 +31,7 @@ agent_packages:
 - `agent_task` says what to do in this run. Its outputs (`agent_declared_outputs`), routes and `continue_agent_session` are on the step too, not in `agent_job`. `soul.prompt.system_prompt` says who the Agent is.
 - In a run the Agent sees `{{#…#}}` as written, with the values listed beside the task. That is not a broken reference.
 - Later steps read its reply as `{{#writer.text#}}`.
-- To take shared skills away from it, write `workspace_skills: []` and delete their folders.
+- It can't be given a [shared skill](../agent.md#shared-skills) from here. When it needs one, ask the human: use a standalone Agent that has it, or add it in Dify. To take shared skills away, write `workspace_skills: []` and delete their folders.
 
 ## A standalone Agent in a step
 

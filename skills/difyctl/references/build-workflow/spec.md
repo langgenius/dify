@@ -18,7 +18,7 @@ The spec phase ends when the human approves `difyctl/<app-slug>/spec.md`. Don't 
 4. Walk 3 to 6 realistic cases through the graph with the human. Include edge cases: empty input, a tool failing, an answer too long.
 5. Collect resources: models, tools and plugins, knowledge bases, credentials.
    - For each step that calls an outside service or needs a model, search first: `difyctl get tool --query <service> --brief`, `difyctl get model --model-type llm`, `difyctl get dataset --query <words>`, then `difyctl get marketplace plugin --query <service>`.
-   - For know-how an Agent should follow, look for a [shared skill](agent.md#own-or-shared-skill) before you plan a new one.
+   - For a standalone Agent, look for a [shared skill](agent.md#shared-skills) before you plan a new one.
    - Show the human a short list per step, ranked by the tool rule in `build-workflow.md`: name, brief, publisher type, install count, installed and configured or not.
    - If the best option needs something from the human (an API key, an install, a knowledge base to upload), ask for it. The human enters an API key in Dify, never in the chat.
    - Record the human's choice and the options shown. Write an unknown item as open; never guess a name.

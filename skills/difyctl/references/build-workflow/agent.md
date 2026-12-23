@@ -4,7 +4,7 @@
 
 - [Where they are](#where-they-are)
 - [Settings under soul](#settings-under-soul)
-- [Own or shared skill](#own-or-shared-skill): look in the workspace before you write one.
+- [Shared skills](#shared-skills): for a standalone Agent, look there before you write a skill.
 - [`agent/step.md`](agent/step.md): an Agent as a step of a Workflow or Chatflow.
 - [`agent/standalone.md`](agent/standalone.md): test, hand over and restore a standalone Agent.
 
@@ -46,15 +46,15 @@ config_files: [{ name: prices.csv }]
 - Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. The check of a standalone Agent warns when the name does not exist; on an Agent step, its node test lists what it found under `mentioned_skill_names` and `mentioned_file_names`. When you add one, also change any prompt rule that forbids using it, such as "answer only from the file".
 - A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.
 
-## Own or shared skill
+## Shared skills
 
-The workspace keeps shared skills that any Agent can use. Dify calls this the Skill Hub.
+The workspace keeps shared skills; Dify calls this the Skill Hub. From here only a **standalone Agent** can be given one. An Agent step's own Agent uses own skills.
+
+For a standalone Agent:
 
 1. Look there first: `difyctl get skill --keyword <word> --json`. Show the human what fits.
-2. Something fits: use it, and don't copy it into `skills/`. Its `latest_published_version_id` must not be null, or the Agent runs without it and nothing says so.
+2. Something fits: add it as [`agent/standalone.md`](agent/standalone.md#shared-skills) says, and don't copy it into `skills/`. Its `latest_published_version_id` must not be null, or the Agent runs without it and nothing says so.
 3. Nothing fits: write an own skill. When other Agents need it too, offer to [create a workspace skill](../workspace-skills.md) instead.
 
-- **Standalone Agent:** add it as [`agent/standalone.md`](agent/standalone.md#shared-skills) says, not in the folder.
-- **Agent step:** its own Agent can't be given a shared skill from here. Use a standalone Agent that has it, or ask the human to add it in Dify.
 - An Agent always runs the latest published version of a shared skill. Publishing a change reaches every Agent that uses it at once: tell the human first.
 - `workspace_skills/` in the folder only shows them. An own skill can't have the name of a shared one.
