@@ -367,6 +367,11 @@ class TestStructuredOutput:
         with pytest.raises(OutputParserError, match="not valid JSON"):
             _parse_structured_output(text)
 
+    def test_parse_structured_output_rejects_key_invented_inside_a_list(self) -> None:
+        text = '{"items": [{"note": "x "y" first, then: z"}], "b": 1}'
+        with pytest.raises(OutputParserError, match="not valid JSON"):
+            _parse_structured_output(text)
+
     def test_parse_structured_output_repairs_unescaped_quote_without_new_keys(self) -> None:
         text = '{"a": "Say "hi" now", "b": "x"}'
         assert _parse_structured_output(text) == {"a": 'Say "hi" now', "b": "x"}
