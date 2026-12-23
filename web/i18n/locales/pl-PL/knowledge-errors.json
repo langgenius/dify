@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Przetwarzanie dokumentu nie powiodło się przed utworzeniem użytecznej wersji. Ponów zadanie; jeśli znów się nie powiedzie, skontaktuj się z administratorem.",
   "taskFailure.documentSourceMissing": "Plik źródłowy nie jest już dostępny. Prześlij dokument ponownie.",
   "taskFailure.embeddingDimension": "Rozmiar wektora modelu embeddingów nie pasuje już do indeksu tej bazy wiedzy Agent. Przywróć poprzedni model embeddingów lub przebuduj indeks dla nowego modelu.",
+  "taskFailure.embeddingModelChanged": "Model embeddingu zmienił się podczas przetwarzania dokumentu. Spróbuj ponownie, aby odtworzyć wektory przy użyciu bieżącego modelu.",
   "taskFailure.failedAtStage": "Niepowodzenie na etapie: {{stage}}",
   "taskFailure.internal": "Wewnętrzny błąd bazy wiedzy Agent zatrzymał to zadanie. Spróbuj ponownie; jeśli nadal się nie powiedzie, skontaktuj się z administratorem.",
   "taskFailure.invalid": "Nie udało się przetworzyć danych zadania. Sprawdź plik lub ustawienia i spróbuj ponownie.",
