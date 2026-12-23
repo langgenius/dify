@@ -90,6 +90,7 @@ from graphon.engine_events import (
     NodeRunHumanInputFormFilledEvent,
 )
 from graphon.entities import WorkflowStartReason
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
@@ -343,6 +344,7 @@ class TestHumanInputNodeData:
         ("timeout", "timeout_unit", "expected"),
         [
             (24, TimeoutUnit.HOUR, datetime(2025, 1, 2)),
+            (1, TimeoutUnit.DAY, datetime(2025, 1, 2)),
             (3, TimeoutUnit.DAY, datetime(2025, 1, 4)),
         ],
     )
@@ -425,16 +427,18 @@ class TestRecipients:
         recipients = EmailRecipients(
             include_bound_group=include_bound_group,
             items=[
-                MemberRecipient(reference_id="user-123"),
+                MemberRecipient(reference_id="test-user-123"),
                 ExternalRecipient(email="external@example.com"),
+                ExternalRecipient(email="test@example.com"),
             ],
         )
 
         assert recipients.model_dump(mode="json") == {
             "include_bound_group": include_bound_group,
             "items": [
-                {"type": "member", "reference_id": "user-123"},
+                {"type": "member", "reference_id": "test-user-123"},
                 {"type": "external", "email": "external@example.com"},
+                {"type": "external", "email": "test@example.com"},
             ],
         }
 
@@ -487,6 +491,7 @@ class TestHumanInputNodeVariableResolution:
         pause_event = next(node._run())
 
         assert isinstance(pause_event, PauseRequestedEvent)
+        assert isinstance(pause_event.reason, HitlRequired)
         assert pause_event.reason.session_id == create.spy_return.id
         # The engine-level pause reason must not carry a submission token.
         assert not hasattr(pause_event.reason, "form_token")

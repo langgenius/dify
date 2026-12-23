@@ -229,6 +229,15 @@ def _legacy_form_input_payloads() -> list[dict[str, Any]]:
             "output_variable_name": "summary",
             "default": None,
         },
+        {
+            "type": "paragraph",
+            "output_variable_name": "comment",
+            "default": {
+                "type": "variable",
+                "selector": ["node_123", "output_var"],
+                "value": "Enter your response here...",
+            },
+        },
     ]
 
 
