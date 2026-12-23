@@ -309,7 +309,6 @@ def test_discover_resources_retains_full_source_in_model_payload(monkeypatch: py
 
 
 def test_assess_capability_gap_retains_source_and_distinguishes_same_label_resource_ids() -> None:
-    from core.dify_builder.contract import ResourceOption
 
     goal = "A company endpoint returns the requested 文件 link. " * 200
     requirements = {"render_api_url": "", "artifact": "pptx"}
