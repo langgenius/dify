@@ -16,6 +16,7 @@ import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-f
 import { consoleQuery } from '@/service/console'
 import { AgentCallAuthorization } from './agent-call-authorization'
 import { AgentCallInputGap } from './agent-call-input-gap'
+import { AgentCallNotice } from './agent-call-notice'
 import { callIcon, readTextField } from './agent-call-presentation'
 import { useAgentCallStatusMessage } from './use-agent-call-status-message'
 
@@ -198,12 +199,6 @@ export function AgentCallExchange({
   const messages = getExchangeMessages(call, output, gap)
   return (
     <div className="flex flex-col gap-1">
-      {!!statusMessage && (
-        <ExchangeText
-          text={statusMessage}
-          className={call.status === 'failed' ? 'text-text-destructive' : undefined}
-        />
-      )}
       {!!input?.trim() && (
         <ExchangeText
           className={isFollowUp || recorded ? undefined : 'text-text-tertiary'}
@@ -224,13 +219,15 @@ export function AgentCallExchange({
         </div>
       ))}
       <AgentCallAuthorization call={call} />
-      {gap ? <AgentCallInputGap gap={gap} /> : <ExchangeText text={output} />}
+      {!gap && <ExchangeText text={output} />}
       {!!call.files?.length &&
         (messageSource ? (
           <AgentMessageFiles source={messageSource} call={call} />
         ) : (
           <AgentCallFiles files={call.files} compact />
         ))}
+      {gap && <AgentCallInputGap gap={gap} />}
+      {!!statusMessage?.trim() && <AgentCallNotice>{statusMessage}</AgentCallNotice>}
     </div>
   )
 }

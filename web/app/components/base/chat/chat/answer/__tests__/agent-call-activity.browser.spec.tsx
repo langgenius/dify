@@ -171,8 +171,13 @@ it('keeps the called Agent across preview candidate changes and a confirmed stop
   await screen.rerender(<AgentCallActivity calls={[stopped]} />)
   await expect.element(trigger.getByText('Stopped')).toBeVisible()
   await expect.element(trigger.getByText('📦')).toBeVisible()
-  await expect.element(page.getByText(stopped.status_message)).toBeVisible()
-  await expect.element(page.getByText(stopped.output)).toBeVisible()
+  const note = page.getByRole('note')
+  await expect.element(note).toHaveTextContent(stopped.status_message)
+  const output = page.getByText(stopped.output)
+  await expect.element(output).toBeVisible()
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    output.element().getBoundingClientRect().bottom,
+  )
 })
 
 // spec: agent-v2-conversation-runtime/keep-the-called-agent-visible
@@ -269,9 +274,14 @@ it.each([
   await renderChatOwner(<AgentRosterResponseContent item={item} />)
   await page.getByRole('button', { name: 'Thinking' }).click()
   await page.getByRole('button', { name: 'Batch check' }).click()
-  await expect.element(page.getByText(label)).toBeVisible()
-  await expect.element(page.getByText('Missing information: Which batch?')).toBeVisible()
-  await expect.element(page.getByText('Completed: Checked stock')).toBeVisible()
+  const note = page.getByRole('note')
+  await expect.element(note.getByText(label)).toBeVisible()
+  await expect.element(note.getByText('Missing information: Which batch?')).toBeVisible()
+  const completed = page.getByText('Completed: Checked stock')
+  await expect.element(completed).toBeVisible()
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    completed.element().getBoundingClientRect().bottom,
+  )
   expect(page.getByText('Artifacts', { exact: true }).elements()).toHaveLength(gap.artifacts.length)
   expect(page.getByText(/name: report.csv/).elements()).toHaveLength(gap.artifacts.length)
   await expect.element(page.getByText(output, { exact: true })).toBeVisible()

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { AgentCallNotice } from './agent-call-notice'
 import { readTextField } from './agent-call-presentation'
 
 function artifactText(value: unknown): string {
@@ -35,18 +36,14 @@ export function AgentCallInputGap({ gap }: { gap: object }) {
   }
 
   return (
-    <div className="flex flex-col gap-1 system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
-      <p className="system-xs-medium">{reasonLabel()}</p>
-      {!!missing?.trim() && (
-        <p>{t(($) => $['agentDetail.configure.answer.call.missingInput'], { value: missing })}</p>
-      )}
+    <>
       {!!completed?.trim() && (
-        <p>
+        <p className="system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
           {t(($) => $['agentDetail.configure.answer.call.completedWork'], { value: completed })}
         </p>
       )}
       {!!artifacts && (
-        <p>
+        <p className="system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
           <span className="system-xs-medium">
             {t(($) => $['agentDetail.configure.answer.call.artifacts'])}
           </span>
@@ -54,6 +51,12 @@ export function AgentCallInputGap({ gap }: { gap: object }) {
           {artifacts}
         </p>
       )}
-    </div>
+      <AgentCallNotice>
+        <p>{reasonLabel()}</p>
+        {!!missing?.trim() && (
+          <p>{t(($) => $['agentDetail.configure.answer.call.missingInput'], { value: missing })}</p>
+        )}
+      </AgentCallNotice>
+    </>
   )
 }

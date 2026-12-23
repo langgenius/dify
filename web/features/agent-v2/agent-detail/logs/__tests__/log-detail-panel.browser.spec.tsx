@@ -469,7 +469,11 @@ it('explains an unstarted call with the readable target name in Agent logs', asy
   )
   await screen.getByRole('button', { name: /Thinking/ }).click()
   await screen.getByRole('button', { name: /Delivery analyst.*Not executed/ }).click()
-  await expect.element(screen.getByText('Delivery analyst was deleted.')).toBeVisible()
+  const note = screen.getByRole('note')
+  await expect.element(note).toHaveTextContent('Delivery analyst was deleted.')
+  expect(note.element().getBoundingClientRect().top).toBeGreaterThan(
+    screen.getByText('Check delivery').element().getBoundingClientRect().bottom,
+  )
 })
 
 // spec: agent-v2-conversation-runtime/inspect-calls-across-turns
