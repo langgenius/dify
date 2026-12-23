@@ -43,6 +43,9 @@ class _HttpPost(Protocol):
     def __call__(self, url: str, *, data: dict[str, str]) -> httpx.Response: ...
 
     @overload
+    def __call__(self, url: str, *, data: dict[str, str], headers: dict[str, str]) -> httpx.Response: ...
+
+    @overload
     def __call__(self, url: str, *, json: dict[str, str | list[str]], headers: dict[str, str]) -> httpx.Response: ...
 
 
