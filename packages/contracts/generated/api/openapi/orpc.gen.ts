@@ -7,6 +7,7 @@ import {
   zExpiredError,
   zInvalidInputError,
   zPaidPlanRequiredError,
+  zPluginInstallForbiddenError,
   zWorkflowNotActiveError,
 } from './zod.gen.ts'
 import {
@@ -415,6 +416,12 @@ import {
   zPostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsPath,
   zPostWorkspacesByWorkspaceIdModelProvidersByProviderModelsCredentialsResponse,
   zPostWorkspacesByWorkspaceIdPluginsInstallBody,
+  zPostWorkspacesByWorkspaceIdPluginsInstallGithubBody,
+  zPostWorkspacesByWorkspaceIdPluginsInstallGithubPath,
+  zPostWorkspacesByWorkspaceIdPluginsInstallGithubResponse,
+  zPostWorkspacesByWorkspaceIdPluginsInstallPackageBody,
+  zPostWorkspacesByWorkspaceIdPluginsInstallPackagePath,
+  zPostWorkspacesByWorkspaceIdPluginsInstallPackageResponse,
   zPostWorkspacesByWorkspaceIdPluginsInstallPath,
   zPostWorkspacesByWorkspaceIdPluginsInstallResponse,
   zPostWorkspacesByWorkspaceIdSkillsBySkillIdPublishBody,
@@ -3762,6 +3769,54 @@ export const install = {
   post: post49,
 }
 
+export const post50 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesByWorkspaceIdPluginsInstallGithub',
+    path: '/workspaces/{workspace_id}/plugins:install-github',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPostWorkspacesByWorkspaceIdPluginsInstallGithubBody,
+      params: zPostWorkspacesByWorkspaceIdPluginsInstallGithubPath,
+    }),
+  )
+  .output(zPostWorkspacesByWorkspaceIdPluginsInstallGithubResponse)
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_install_forbidden: { status: 403, data: zPluginInstallForbiddenError },
+  })
+
+export const installGithub = {
+  post: post50,
+}
+
+export const post51 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postWorkspacesByWorkspaceIdPluginsInstallPackage',
+    path: '/workspaces/{workspace_id}/plugins:install-package',
+    tags: ['openapi'],
+  })
+  .input(
+    z.object({
+      body: zPostWorkspacesByWorkspaceIdPluginsInstallPackageBody,
+      params: zPostWorkspacesByWorkspaceIdPluginsInstallPackagePath,
+    }),
+  )
+  .output(zPostWorkspacesByWorkspaceIdPluginsInstallPackageResponse)
+  .errors({
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+    plugin_install_forbidden: { status: 403, data: zPluginInstallForbiddenError },
+  })
+
+export const installPackage = {
+  post: post51,
+}
+
 export const get65 = oc
   .route({
     inputStructure: 'detailed',
@@ -3782,6 +3837,8 @@ export const plugins2 = {
   get: get65,
   byPluginId,
   install,
+  installGithub,
+  installPackage,
 }
 
 /**
@@ -3791,7 +3848,7 @@ export const plugins2 = {
  * Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
  * so an edit made in the same second as the export is not detected.
  */
-export const post50 = oc
+export const post52 = oc
   .route({
     description:
       "Creates a draft (201) or overwrites it (200), relaying archive and service errors.\nImport never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,\nso an edit made in the same second as the export is not detected.",
@@ -3811,7 +3868,7 @@ export const post50 = oc
   .output(zPostWorkspacesByWorkspaceIdSkillsImportsResponse)
 
 export const imports2 = {
-  post: post50,
+  post: post52,
 }
 
 export const get66 = oc
@@ -3854,7 +3911,7 @@ export const versions2 = {
   get: get67,
 }
 
-export const post51 = oc
+export const post53 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3871,7 +3928,7 @@ export const post51 = oc
   .output(zPostWorkspacesByWorkspaceIdSkillsBySkillIdPublishResponse)
 
 export const publish3 = {
-  post: post51,
+  post: post53,
 }
 
 export const get68 = oc
@@ -3959,7 +4016,7 @@ export const byCredentialId3 = {
   patch: patch19,
 }
 
-export const post52 = oc
+export const post54 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3977,7 +4034,7 @@ export const post52 = oc
   .output(zPostWorkspacesByWorkspaceIdToolProvidersByProviderCredentialsResponse)
 
 export const credentials3 = {
-  post: post52,
+  post: post54,
   byCredentialId: byCredentialId3,
 }
 
@@ -4041,7 +4098,7 @@ export const tools2 = {
   get: get72,
 }
 
-export const post53 = oc
+export const post55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4059,7 +4116,7 @@ export const post53 = oc
   .output(zPostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse)
 
 export const apiKeySubscriptions = {
-  post: post53,
+  post: post55,
 }
 
 export const delete16 = oc
@@ -4142,7 +4199,7 @@ export const get74 = oc
   )
   .output(zGetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse)
 
-export const post54 = oc
+export const post56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4161,7 +4218,7 @@ export const post54 = oc
 
 export const subscriptions = {
   get: get74,
-  post: post54,
+  post: post56,
   bySubscriptionId,
 }
 
@@ -4285,7 +4342,7 @@ export const byWorkflowToolId = {
  * the tool. Answers 400 for a duplicate name or app id, an unknown app,
  * or an app without a published workflow.
  */
-export const post55 = oc
+export const post57 = oc
   .route({
     description:
       '`workflow_app_id` names a workflow app whose published workflow backs\nthe tool. Answers 400 for a duplicate name or app id, an unknown app,\nor an app without a published workflow.',
@@ -4306,11 +4363,11 @@ export const post55 = oc
   .output(zPostWorkspacesByWorkspaceIdWorkflowToolsResponse)
 
 export const workflowTools = {
-  post: post55,
+  post: post57,
   byWorkflowToolId,
 }
 
-export const post56 = oc
+export const post58 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4322,7 +4379,7 @@ export const post56 = oc
   .output(zPostWorkspacesByWorkspaceIdSwitchResponse)
 
 export const switch_ = {
-  post: post56,
+  post: post58,
 }
 
 export const get78 = oc

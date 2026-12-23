@@ -638,6 +638,22 @@ class PluginInstallPayload(BaseModel):
     )
 
 
+class PluginPackagePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    package: Annotated[
+        UploadPart, UploadLimits(max_files=lambda: 1, max_bytes=lambda: dify_config.PLUGIN_MAX_PACKAGE_SIZE)
+    ] = Field(description="The plugin's .difypkg file")
+
+
+class PluginGithubPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str = Field(description="A public repository, as owner/name")
+    version: str = Field(description="The release's tag, such as 0.1.0")
+    package: str = Field(description="The name of the .difypkg file attached to that release")
+
+
 class PluginTaskStartResponse(Hinted):
     task_id: str
     all_installed: bool

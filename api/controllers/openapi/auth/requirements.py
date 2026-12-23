@@ -19,6 +19,7 @@ from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 
 from configs import dify_config
 from constants.oauth_bearer import Scope, TokenType
+from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.rbac import (
     AgentBehindApp,
     PlainApp,
@@ -66,6 +67,7 @@ from services.app.run_access import (
     OutsideAppAccessRefusedError,
 )
 from services.entities.feature_entities import LicenseStatus
+from services.errors.billing import BillingError
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
 from services.knowledge_agent.errors import AgentAccessDisabledError, KnowledgeBasesBlockedError
@@ -406,6 +408,20 @@ class CheckPluginInstallSetting(Requirement):
                 permissions.install, f"Plugin install setting {permissions.install!r} is not known to this server."
             )
         )
+
+
+class CheckPluginPackagePlan(Requirement):
+    """The console's `local_plugin_package_paid_plan_required`: on Cloud, only a paid workspace installs a plugin
+    that is not from the marketplace. Inert outside Cloud."""
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        try:
+            allowed = FeatureService.can_install_local_plugin_package(load_workspace(ctx).id)
+        except BillingError as error:
+            raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from error
+        if not allowed:
+            raise PaidPlanRequiredError()
 
 
 class CheckKnowledgeBaseOpenToAgents(Requirement):

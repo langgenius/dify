@@ -1757,6 +1757,17 @@ export type PluginDependencyPackage = {
 
 export type PluginDependencyType = 'github' | 'marketplace' | 'package'
 
+export type PluginGithubPayload = {
+  package: string
+  repo: string
+  version: string
+}
+
+export type PluginInstallForbiddenError = ErrorBody & {
+  code: 'plugin_install_forbidden'
+  status: 403
+}
+
 export type PluginInstallPayload = {
   identifiers: Array<string>
 }
@@ -1770,6 +1781,10 @@ export type PluginListQuery = {
 export type PluginListResponse = {
   data: Array<PluginRow>
   hints?: Array<Hint>
+}
+
+export type PluginPackagePayload = {
+  package: Blob | File
 }
 
 export type PluginParameterAutoGenerate = {
@@ -6658,6 +6673,56 @@ export type PostWorkspacesByWorkspaceIdPluginsInstallResponses = {
 
 export type PostWorkspacesByWorkspaceIdPluginsInstallResponse =
   PostWorkspacesByWorkspaceIdPluginsInstallResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallResponses]
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallGithubData = {
+  body: PluginGithubPayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/plugins:install-github'
+}
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallGithubErrors = {
+  403: PaidPlanRequiredError | PluginInstallForbiddenError | ErrorBody
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallGithubError =
+  PostWorkspacesByWorkspaceIdPluginsInstallGithubErrors[keyof PostWorkspacesByWorkspaceIdPluginsInstallGithubErrors]
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallGithubResponses = {
+  200: PluginTaskStartResponse
+}
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallGithubResponse =
+  PostWorkspacesByWorkspaceIdPluginsInstallGithubResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallGithubResponses]
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallPackageData = {
+  body: PluginPackagePayload
+  path: {
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/plugins:install-package'
+}
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallPackageErrors = {
+  403: PaidPlanRequiredError | PluginInstallForbiddenError | ErrorBody
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallPackageError =
+  PostWorkspacesByWorkspaceIdPluginsInstallPackageErrors[keyof PostWorkspacesByWorkspaceIdPluginsInstallPackageErrors]
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallPackageResponses = {
+  200: PluginTaskStartResponse
+}
+
+export type PostWorkspacesByWorkspaceIdPluginsInstallPackageResponse =
+  PostWorkspacesByWorkspaceIdPluginsInstallPackageResponses[keyof PostWorkspacesByWorkspaceIdPluginsInstallPackageResponses]
 
 export type GetWorkspacesByWorkspaceIdSkillsData = {
   body?: never

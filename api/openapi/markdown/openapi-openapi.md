@@ -3096,6 +3096,50 @@ accepted.
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
+### [POST] /workspaces/{workspace_id}/plugins:install-github
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [PluginGithubPayload](#plugingithubpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Install started | **application/json**: [PluginTaskStartResponse](#plugintaskstartresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[PluginInstallForbiddenError](#plugininstallforbiddenerror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
+### [POST] /workspaces/{workspace_id}/plugins:install-package
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| workspace_id | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **multipart/form-data**: [PluginPackagePayload](#pluginpackagepayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Install started | **application/json**: [PluginTaskStartResponse](#plugintaskstartresponse)<br> |
+| 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[PluginInstallForbiddenError](#plugininstallforbiddenerror)<br>[ErrorBody](#errorbody)<br> |
+| 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
+| default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
+
 ### [GET] /workspaces/{workspace_id}/skills
 #### Parameters
 
@@ -5628,6 +5672,22 @@ Form input definition.
 | ---- | ---- | ----------- | -------- |
 | PluginDependencyType | string, <br>**Available values:** "github", "marketplace", "package" |  |  |
 
+#### PluginGithubPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| package | string | The name of the .difypkg file attached to that release | Yes |
+| repo | string | A public repository, as owner/name | Yes |
+| version | string | The release's tag, such as 0.1.0 | Yes |
+
+#### PluginInstallForbiddenError
+
+Plugin install is not allowed here.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PluginInstallForbiddenError |  | Plugin install is not allowed here. |  |
+
 #### PluginInstallPayload
 
 | Name | Type | Description | Required |
@@ -5652,6 +5712,12 @@ Form input definition.
 | ---- | ---- | ----------- | -------- |
 | data | [ [PluginRow](#pluginrow) ] |  | Yes |
 | hints | [ [Hint](#hint) ] | Next steps the caller can take | No |
+
+#### PluginPackagePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| package | binary | The plugin's .difypkg file | Yes |
 
 #### PluginParameterAutoGenerate
 

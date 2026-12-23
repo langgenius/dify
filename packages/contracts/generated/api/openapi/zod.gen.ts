@@ -2356,6 +2356,27 @@ export const zCheckDependenciesResult = z.object({
 })
 
 /**
+ * PluginGithubPayload
+ */
+export const zPluginGithubPayload = z.object({
+  package: z.string(),
+  repo: z.string(),
+  version: z.string(),
+})
+
+/**
+ * PluginInstallForbiddenError
+ *
+ * Plugin install is not allowed here.
+ */
+export const zPluginInstallForbiddenError = zErrorBody.and(
+  z.object({
+    code: z.literal('plugin_install_forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * PluginInstallPayload
  */
 export const zPluginInstallPayload = z.object({
@@ -2372,6 +2393,13 @@ export const zPluginInstallTaskStatus = z.enum(['failed', 'pending', 'running', 
  */
 export const zPluginListQuery = z.object({
   category: zPluginCategory.nullish(),
+})
+
+/**
+ * PluginPackagePayload
+ */
+export const zPluginPackagePayload = z.object({
+  package: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
 })
 
 /**
@@ -5663,6 +5691,28 @@ export const zPostWorkspacesByWorkspaceIdPluginsInstallPath = z.object({
  * Install started
  */
 export const zPostWorkspacesByWorkspaceIdPluginsInstallResponse = zPluginTaskStartResponse
+
+export const zPostWorkspacesByWorkspaceIdPluginsInstallGithubBody = zPluginGithubPayload
+
+export const zPostWorkspacesByWorkspaceIdPluginsInstallGithubPath = z.object({
+  workspace_id: z.string(),
+})
+
+/**
+ * Install started
+ */
+export const zPostWorkspacesByWorkspaceIdPluginsInstallGithubResponse = zPluginTaskStartResponse
+
+export const zPostWorkspacesByWorkspaceIdPluginsInstallPackageBody = zPluginPackagePayload
+
+export const zPostWorkspacesByWorkspaceIdPluginsInstallPackagePath = z.object({
+  workspace_id: z.string(),
+})
+
+/**
+ * Install started
+ */
+export const zPostWorkspacesByWorkspaceIdPluginsInstallPackageResponse = zPluginTaskStartResponse
 
 export const zGetWorkspacesByWorkspaceIdSkillsPath = z.object({
   workspace_id: z.string(),

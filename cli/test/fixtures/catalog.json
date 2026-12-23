@@ -2289,6 +2289,53 @@
       "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install",
       "summary": "Start installing marketplace plugins; finishes in the background, check describe.plugin.task"
     },
+    "install.plugin.package": {
+      "bind": {
+        "package": "body",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "format": "binary"
+          },
+          "workspace_id": {}
+        },
+        "required": ["workspace_id", "package"]
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install-package",
+      "summary": "Start installing a plugin from a file"
+    },
+    "install.plugin.github": {
+      "bind": {
+        "repo": "body",
+        "version": "body",
+        "package": "body",
+        "workspace_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "type": "object",
+        "properties": {
+          "repo": {},
+          "version": {},
+          "package": {},
+          "workspace_id": {}
+        },
+        "required": ["workspace_id", "repo", "version", "package"]
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/workspaces/{workspace_id}/plugins:install-github",
+      "summary": "Start installing a plugin from a GitHub release"
+    },
     "describe.plugin.task": {
       "bind": {
         "task_id": "path",
