@@ -52,9 +52,6 @@ export const generatedLintIgnores = [
 
 /** Generated and vendored files excluded from Oxfmt formatting. */
 export const generatedFormatIgnores = [
-  // Preserve the retained Enterprise OpenAPI snapshots verbatim.
-  'packages/contracts/generated/enterprise/openapi.gen.json',
-  'packages/contracts/generated/enterprise-app-deploy/openapi.gen.json',
   ...generatedBuildIgnores,
   ...generatedModuleIgnores,
   'oxlint-suppressions.json',
@@ -80,6 +77,4 @@ export const codeLintIgnores = [
   ...generatedLintIgnores,
   '**/*.d.{ts,cts,mts}',
   'packages/contracts/**',
-  // Its content mapper composes the console OpenAPI from the Python API; `type-check:contracts` covers it.
-  'packages/openapi-content-mapper/examples/repository/**',
 ]

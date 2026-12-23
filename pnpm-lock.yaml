@@ -294,9 +294,6 @@ catalogs:
     '@orpc/server':
       specifier: 1.17.3
       version: 1.17.3
-    '@orpc/standard-server':
-      specifier: 1.17.3
-      version: 1.17.3
     '@orpc/tanstack-query':
       specifier: 1.17.3
       version: 1.17.3
@@ -498,9 +495,6 @@ catalogs:
     embla-carousel-react:
       specifier: 8.6.0
       version: 8.6.0
-    es-module-lexer:
-      specifier: 3.0.5
-      version: 3.0.5
     es-toolkit:
       specifier: 1.54.0
       version: 1.54.0
@@ -588,9 +582,6 @@ catalogs:
     immer:
       specifier: 11.2.14
       version: 11.2.14
-    import-meta-resolve:
-      specifier: 4.2.0
-      version: 4.2.0
     jotai:
       specifier: 3.1.0
       version: 3.1.0
@@ -789,9 +780,6 @@ catalogs:
     wrangler:
       specifier: 4.173.1
       version: 4.173.1
-    yaml:
-      specifier: 2.9.1
-      version: 2.9.1
     zod:
       specifier: 4.6.7
       version: 4.6.7
@@ -1373,46 +1361,6 @@ importers:
         specifier: 'catalog:'
         version: 1.11.1(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(@typescript/typescript6@6.0.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.66.0)(publint@0.3.25)(yaml@2.9.1)
 
-  packages/openapi-content-mapper:
-    dependencies:
-      '@orpc/client':
-        specifier: 'catalog:'
-        version: 1.17.3
-      '@orpc/contract':
-        specifier: 'catalog:'
-        version: 1.17.3
-      '@orpc/standard-server':
-        specifier: 'catalog:'
-        version: 1.17.3
-      '@orpc/tanstack-query':
-        specifier: 'catalog:'
-        version: 1.17.3(patch_hash=e6cf43130bfc20a4f989341a62e950db74ba29deec171729c1dfaa100f6a4e90)(@orpc/client@1.17.3)(@tanstack/query-core@5.108.7)
-      es-module-lexer:
-        specifier: 'catalog:'
-        version: 3.0.5
-      import-meta-resolve:
-        specifier: 'catalog:'
-        version: 4.2.0
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
-    devDependencies:
-      '@dify/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@tanstack/query-core':
-        specifier: 'catalog:'
-        version: 5.108.7
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.5
-      vite:
-        specifier: 'catalog:'
-        version: '@voidzero-dev/vite-plus-core@8.4.4001(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(@typescript/typescript6@6.0.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(yaml@2.9.1)'
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.11.1(@arethetypeswrong/core@0.18.5)(@types/node@24.19.5)(@typescript/typescript6@6.0.2)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(@typescript/typescript6@6.0.2))(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(playwright@1.66.0)(publint@0.3.25)(yaml@2.9.1)
-
   packages/tooling:
     dependencies:
       '@eslint-react/eslint-plugin':
@@ -1532,9 +1480,6 @@ importers:
       '@daypicker/react':
         specifier: 'catalog:'
         version: 10.0.3(@types/react@19.3.3)(react@19.3.1)
-      '@dify/openapi-content-mapper':
-        specifier: workspace:*
-        version: link:../packages/openapi-content-mapper
       '@floating-ui/react':
         specifier: 'catalog:'
         version: 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -5967,9 +5912,6 @@ packages:
 
   es-module-lexer@2.3.2:
     resolution: {integrity: sha512-poHGpORABojJJucnV9KbOavETW8lBVnphkW77ER5/BQ5Fz7oXSoCNek7IH3vR5nRjdsEz926ibFYX8KtLQmdyw==}
-
-  es-module-lexer@3.0.5:
-    resolution: {integrity: sha512-RNq2lKJw53c7z9QRHeiKeA6Ez0oikOqiBGdmxQhKDxEiOX1g5QJR4IoFVwicn8uCZcRWNrXC3NZaJihgK7aEbg==}
 
   es-object-atoms@1.1.2:
     resolution: {integrity: sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw==}
@@ -12497,8 +12439,6 @@ snapshots:
 
   es-module-lexer@2.3.2: {}
 
-  es-module-lexer@3.0.5: {}
-
   es-object-atoms@1.1.2:
     dependencies:
       es-errors: 1.3.0
@@ -15798,7 +15738,6 @@ time:
   '@orpc/openapi-client@1.17.3': '2026-12-01T01:48:43.493Z'
   '@orpc/openapi@1.17.3': '2026-12-01T01:48:59.733Z'
   '@orpc/server@1.17.3': '2026-12-01T01:48:42.869Z'
-  '@orpc/standard-server@1.17.3': '2026-12-01T01:47:46.154Z'
   '@orpc/tanstack-query@1.17.3': '2026-12-01T01:49:28.287Z'
   '@orpc/zod@1.17.3': '2026-12-01T01:49:19.460Z'
   '@pierre/highlights@0.7.0': '2026-12-08T00:12:50.158Z'
@@ -15869,7 +15808,6 @@ time:
   embla-carousel-autoplay@8.6.0: '2025-04-04T17:37:46.303Z'
   embla-carousel-fade@8.6.0: '2025-04-04T17:37:50.278Z'
   embla-carousel-react@8.6.0: '2025-04-04T17:37:53.976Z'
-  es-module-lexer@3.0.5: '2026-11-16T07:30:02.232Z'
   es-toolkit@1.54.0: '2026-12-11T06:26:14.805Z'
   eslint-config-flat-gitignore@2.4.0: '2026-08-27T07:24:43.063Z'
   eslint-markdown@0.25.0: '2026-12-10T15:51:11.863Z'
@@ -15899,7 +15837,6 @@ time:
   i18next@27.2.12: '2026-12-11T08:19:12.083Z'
   iconify-import-svg@0.2.0: '2026-04-20T06:18:25.132Z'
   immer@11.2.14: '2026-11-29T21:25:59.478Z'
-  import-meta-resolve@4.2.0: '2025-08-29T18:46:15.488Z'
   jotai-scope@0.12.3: '2026-12-01T23:23:51.724Z'
   jotai-tanstack-query@0.11.0: '2025-08-01T02:55:49.826Z'
   jotai@3.1.0: '2026-12-01T12:44:51.042Z'
@@ -15965,7 +15902,6 @@ time:
   vitest-canvas-mock@1.2.0: '2026-09-05T05:25:27.538Z'
   vitest@5.1.2: '2026-11-25T11:52:10.118Z'
   wrangler@4.173.1: '2026-12-10T18:44:37.758Z'
-  yaml@2.9.1: '2026-09-11T20:30:10.905Z'
   zod@4.6.7: '2026-10-12T16:29:37.778Z'
   zundo@2.3.0: '2024-11-17T16:35:11.372Z'
   zustand@5.1.0: '2026-11-06T14:07:48.019Z'
