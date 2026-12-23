@@ -1,10 +1,11 @@
 from collections.abc import Mapping
 from typing import Any, Literal, NamedTuple, Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
+from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting
@@ -83,6 +84,19 @@ class KnowledgeConfiguration(BaseModel):
     retrieval_model: RetrievalSetting
     # add summary index setting
     summary_index_setting: SummaryIndexSettingDict | None = None
+
+    @model_validator(mode="after")
+    def normalize_economy_reranker(self) -> Self:
+        """A published economy configuration without a model must not enable model reranking."""
+        retrieval = self.retrieval_model
+        if (
+            self.indexing_technique == IndexTechniqueType.ECONOMY
+            and retrieval.reranking_enable is True
+            and (retrieval.reranking_mode or RerankMode.RERANKING_MODEL) == RerankMode.RERANKING_MODEL
+            and retrieval.reranking_model is None
+        ):
+            self.retrieval_model = retrieval.model_copy(update={"reranking_enable": False})
+        return self
 
     @field_validator("embedding_model_provider", "embedding_model", mode="before")
     @classmethod
