@@ -9,7 +9,7 @@ from http import HTTPStatus
 from typing import Final
 
 from flask_restx import Resource
-from werkzeug.exceptions import Conflict, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, NotFound
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
@@ -29,6 +29,7 @@ from services.app_tracing_config_service import (
     AppTracingConfigInvalidConfigurationError,
     AppTracingConfigInvalidProviderError,
     AppTracingConfigNotFoundError,
+    AppTracingConfigProcessingError,
     AppTracingConfigProviderUnavailableError,
 )
 
@@ -45,11 +46,12 @@ def _tracing_errors() -> Generator[None]:
         yield
     except (ConsoleAppNotFoundError, AppTracingConfigAppNotFoundError) as error:
         raise NotFound("App not found") from error
+    except (AppTracingConfigInvalidProviderError, AppTracingConfigProviderUnavailableError) as error:
+        raise BadRequest(str(error)) from error
     except (
         AppTracingConfigNotFoundError,
         AppTracingConfigInvalidConfigurationError,
-        AppTracingConfigInvalidProviderError,
-        AppTracingConfigProviderUnavailableError,
+        AppTracingConfigProcessingError,
     ) as error:
         raise TracingNotSetUp() from error
     except AppTracingConfigConflictError as error:
@@ -64,8 +66,9 @@ def _tracing(ctx: RequestContext, app_id: str) -> AppTracing:
 def _set_tracing(ctx: RequestContext, app_id: str, change: AppTracingPatch) -> AppTracing:
     console = application_services().apps.console
     with _tracing_errors():
-        settings = replace(console.get_trace(ctx, app_id), **change.model_dump(exclude_unset=True))
-        console.set_trace(ctx, app_id, settings)
+        previous = console.get_trace(ctx, app_id)
+        settings = replace(previous, **change.model_dump(exclude_unset=True))
+        console.set_trace(ctx, app_id, settings, previous=previous)
     return AppTracing.model_validate(settings)
 
 

@@ -4302,7 +4302,7 @@ mode is a closed enum of listable app types.
 | ---- | ---- | ----------- | -------- |
 | description | string | What the tool does; an agent reads it to decide when to call it | No |
 | enabled | boolean |  | Yes |
-| parameters | object | What each input means, by input name | No |
+| parameters | object<br>[ object ]<br>string | What each input means, by input name; an older server may hold another shape | No |
 
 #### AppMode
 
@@ -6224,7 +6224,7 @@ configured value equals the given string literal.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| version_id | string | The version the draft now is a copy of | Yes |
+| version_id | string | The version now in the draft; shared skills stay as they were | Yes |
 
 #### RevokeResponse
 
@@ -6306,7 +6306,7 @@ Newest first.
 | created_at | integer |  | Yes |
 | created_by | string |  | Yes |
 | id | string |  | Yes |
-| version | integer |  | Yes |
+| version | integer | The number its publish answered | Yes |
 | version_note | string |  | Yes |
 
 #### RunListQuery
@@ -7075,7 +7075,8 @@ Page of published versions, newest first; there is no total, `hints` carries the
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | access_mode | [WebAppAccessMode](#webappaccessmode) | private lets in only the people and groups picked for the app | Yes |
-| member_ids | [ string ] | Only with private: everyone let in one by one, by id from get.workspace.member. Left out, the list stays. The groups always stay | No |
+| group_ids | [ string ] | With private: every group let in, by id. One left out loses access | No |
+| member_ids | [ string ] | With private: every person let in by name, by id. One left out loses access | No |
 
 #### WebAppAccessResult
 

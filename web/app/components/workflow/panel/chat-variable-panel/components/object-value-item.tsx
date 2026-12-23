@@ -129,7 +129,7 @@ const ObjectValueItem = ({ index, list, onChange }: Props) => {
           type={list[index].type === ChatVarType.Number ? 'number' : 'text'}
         />
         {list.length > 1 && !isFocus && (
-          <div className="absolute inset-e-1 top-0.5 z-10">
+          <div className="absolute inset-e-1 top-0.5">
             <IconButton
               aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
               size="md"

@@ -23,7 +23,6 @@ import { useThemePreference } from '@/features/theme/hooks'
 import { themeOptions } from '@/features/theme/theme'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 
 const languageItems = languages
@@ -37,23 +36,19 @@ export default function PreferencePage() {
     select: (data) => data.profile,
   })
   const { t } = useTranslation(['common', 'accountSettings'])
-  const router = useRouter()
   const { preference, setPreference } = useThemePreference()
   const updateProfile = useMutation(
     consoleQuery.account.profile.patch.mutationOptions({
       onSuccess: async (_data, variables) => {
         const language = variables.body.interface_language
         if (!language) return
-        await setLocaleOnClient(language).then(
-          () => router.refresh(),
-          (error: unknown) => {
-            toast.error(
-              error instanceof Error
-                ? error.message
-                : t(($) => $['api.actionFailed'], { ns: 'common' }),
-            )
-          },
-        )
+        await setLocaleOnClient(language).catch((error: unknown) => {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : t(($) => $['api.actionFailed'], { ns: 'common' }),
+          )
+        })
       },
     }),
   )

@@ -273,7 +273,7 @@ class RosterAgentVersionRestoreApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Copy a published version of a standalone Agent into its draft; publish again to make it live",
+        summary="Copy a published standalone Agent version into its draft, all but shared skills; publish to go live",
         examples=(
             Example(title="Restore an older version", input={"app_id": "<app_id>", "version_id": "<version_id>"}),
         ),

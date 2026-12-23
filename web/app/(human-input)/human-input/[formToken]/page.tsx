@@ -1,17 +1,15 @@
-import { ConsoleHydrationBoundary } from '@/app/(console)/hydration-boundary'
+import PageUnavailable from '@/app/components/base/page-unavailable'
 import { ENABLE_HITL_IM } from '@/config'
 import ConsoleHumanInputForm from '@/features/human-input/console/form'
-import { notFound } from '@/next/navigation'
+import { useParams } from '@/next/navigation'
 
-export default async function Page({ params }: { params: Promise<{ formToken: string }> }) {
-  if (!ENABLE_HITL_IM) notFound()
-  const { formToken } = await params
+export default function Page() {
+  const { formToken = '' } = useParams<{ formToken: string }>()
+  if (!ENABLE_HITL_IM) return <PageUnavailable />
 
   return (
-    <ConsoleHydrationBoundary>
-      <main className="h-dvh min-w-75 bg-chatbot-bg px-[max(env(safe-area-inset-left),env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-        <ConsoleHumanInputForm key={formToken} formToken={formToken} />
-      </main>
-    </ConsoleHydrationBoundary>
+    <main className="h-dvh min-w-75 bg-chatbot-bg px-[max(env(safe-area-inset-left),env(safe-area-inset-right))] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <ConsoleHumanInputForm key={formToken} formToken={formToken} />
+    </main>
   )
 }

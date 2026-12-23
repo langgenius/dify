@@ -1,9 +1,10 @@
 """Application boundary for publishing a Console app as an MCP server."""
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from machinery.context import RequestContext
 
@@ -15,6 +16,18 @@ class AppMCPServerStatus(StrEnum):
     NORMAL = "normal"
     ACTIVE = "active"
     INACTIVE = "inactive"
+
+
+DESCRIPTION_MAX_LENGTH: Final = 255
+
+
+def read_parameters(saved: str) -> dict[str, Any] | list[Any] | str:
+    """The saved parameters, or the text itself where an older server holds something that is not JSON."""
+    try:
+        value = json.loads(saved)
+    except json.JSONDecodeError:
+        return saved
+    return value if isinstance(value, dict | list | str) else saved
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,11 +62,11 @@ class AppMCPServerDraft:
 
 @dataclass(frozen=True, slots=True)
 class AppMCPServerUpdate:
-    """Server edits; a None status leaves the persisted status untouched."""
+    """Server edits; a None field leaves the persisted one untouched."""
 
     name: str
-    description: str
-    parameters: dict[str, Any]
+    description: str | None
+    parameters: dict[str, Any] | None
     status: AppMCPServerStatus | None
 
 
@@ -73,7 +86,7 @@ class AppMCPServerStore(Protocol):
     def update_server(
         self, *, workspace_id: str, app_id: str, server_id: str, update: AppMCPServerUpdate
     ) -> AppMCPServerRecord:
-        """Apply edits, skipping status when None.
+        """Apply edits, skipping each field that is None.
 
         Raise `AppMCPServerNotFoundError` if the ID is absent from this scope.
         """
@@ -103,9 +116,16 @@ class AppMCPServerAlreadyExistsError(AppMCPServerError):
         super().__init__("MCP server already exists for this app")
 
 
+class AppMCPServerDescriptionTooLongError(AppMCPServerError):
+    def __init__(self) -> None:
+        super().__init__(
+            f"The app's own description is over {DESCRIPTION_MAX_LENGTH} characters. Give the MCP server a shorter one."
+        )
+
+
 class AppMCPServerService:
     """Owns the publishing rules: a server mirrors its app's name, inherits the app description
-    unless given one, starts ACTIVE, and keeps its status unless a new one is requested."""
+    unless given one, starts ACTIVE unless told otherwise, and keeps its status unless a new one is requested."""
 
     def __init__(self, *, servers: AppMCPServerStore) -> None:
         self._servers = servers
@@ -115,18 +135,22 @@ class AppMCPServerService:
         return self._servers.find_server(workspace_id=context.active_workspace_id, app_id=app_id)
 
     def create(
-        self, context: RequestContext, app_id: str, *, description: str | None, parameters: dict[str, Any]
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        description: str | None,
+        parameters: dict[str, Any],
+        status: AppMCPServerStatus = AppMCPServerStatus.ACTIVE,
     ) -> AppMCPServerRecord:
         workspace_id = context.active_workspace_id
         app = self._require_app(workspace_id, app_id)
         if self._servers.find_server(workspace_id=workspace_id, app_id=app_id) is not None:
             raise AppMCPServerAlreadyExistsError
-        draft = AppMCPServerDraft(
-            name=app.name,
-            description=description or app.description,
-            parameters=parameters,
-            status=AppMCPServerStatus.ACTIVE,
-        )
+        described = description or app.description
+        if len(described) > DESCRIPTION_MAX_LENGTH:
+            raise AppMCPServerDescriptionTooLongError
+        draft = AppMCPServerDraft(name=app.name, description=described, parameters=parameters, status=status)
         return self._servers.insert_server(workspace_id=workspace_id, app_id=app_id, draft=draft)
 
     def update(
@@ -145,6 +169,25 @@ class AppMCPServerService:
             name=app.name, description=description or app.description, parameters=parameters, status=status
         )
         return self._servers.update_server(workspace_id=workspace_id, app_id=app_id, server_id=server_id, update=update)
+
+    def switch(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        enabled: bool,
+        description: str | None,
+        parameters: dict[str, Any] | None,
+    ) -> AppMCPServerRecord:
+        """Turn the app's server on or off, making it first if there is none. A None field keeps what is saved."""
+        status = AppMCPServerStatus.ACTIVE if enabled else AppMCPServerStatus.INACTIVE
+        saved = self.get(context, app_id)
+        if saved is None:
+            return self.create(context, app_id, description=description, parameters=parameters or {}, status=status)
+        workspace_id = context.active_workspace_id
+        app = self._require_app(workspace_id, app_id)
+        update = AppMCPServerUpdate(name=app.name, description=description, parameters=parameters, status=status)
+        return self._servers.update_server(workspace_id=workspace_id, app_id=app_id, server_id=saved.id, update=update)
 
     def refresh(self, context: RequestContext, app_id: str) -> AppMCPServerRecord:
         workspace_id = context.active_workspace_id

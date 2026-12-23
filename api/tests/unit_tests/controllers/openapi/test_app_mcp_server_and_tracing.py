@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 import pytest
-from werkzeug.exceptions import Conflict
+from werkzeug.exceptions import BadRequest, Conflict
 
 from controllers.openapi import app_mcp_server, app_tracing
 from controllers.openapi._errors import TracingNotSetUp
@@ -20,13 +20,16 @@ from services.app.mcp_server_service import (
     AppMCPServerDraft,
     AppMCPServerRecord,
     AppMCPServerService,
+    AppMCPServerStatus,
     AppMCPServerUpdate,
     PublishedApp,
 )
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigConflictError,
+    AppTracingConfigInvalidProviderError,
     AppTracingConfigNotFoundError,
+    AppTracingConfigProcessingError,
 )
 from tests.unit_tests.controllers.openapi.conftest import openapi_handler
 
@@ -38,10 +41,12 @@ _CODE = "the-address-code"
 @dataclass
 class _ServerStore:
     saved: AppMCPServerRecord | None = None
+    app_description: str = "The app's own words"
+    was_active: bool = False
 
     def find_app(self, *, workspace_id: str, app_id: str) -> PublishedApp:
         assert (workspace_id, app_id) == ("workspace-1", "app-1")
-        return PublishedApp(name="Travel desk", description="The app's own words")
+        return PublishedApp(name="Travel desk", description=self.app_description)
 
     def find_server(self, *, workspace_id: str, app_id: str) -> AppMCPServerRecord | None:
         assert (workspace_id, app_id) == ("workspace-1", "app-1")
@@ -49,6 +54,7 @@ class _ServerStore:
 
     def insert_server(self, *, workspace_id: str, app_id: str, draft: AppMCPServerDraft) -> AppMCPServerRecord:
         assert (workspace_id, app_id) == ("workspace-1", "app-1")
+        self.was_active = draft.status is AppMCPServerStatus.ACTIVE
         self.saved = AppMCPServerRecord(
             id="server-1",
             name=draft.name,
@@ -68,8 +74,8 @@ class _ServerStore:
         assert self.saved is not None
         self.saved = replace(
             self.saved,
-            description=update.description,
-            parameters=json.dumps(update.parameters),
+            description=self.saved.description if update.description is None else update.description,
+            parameters=self.saved.parameters if update.parameters is None else json.dumps(update.parameters),
             status=update.status or self.saved.status,
         )
         return self.saved
@@ -87,8 +93,10 @@ class _Console:
         assert (context, app_id) == (_CONTEXT, "app-1")
         return self.settings
 
-    def set_trace(self, context: RequestContext, app_id: str, settings: AppTraceSettings) -> None:
-        assert (context, app_id) == (_CONTEXT, "app-1")
+    def set_trace(
+        self, context: RequestContext, app_id: str, settings: AppTraceSettings, *, previous: AppTraceSettings
+    ) -> None:
+        assert (context, app_id, previous) == (_CONTEXT, "app-1", self.settings)
         if self.error is not None:
             raise self.error
         self.settings = settings
@@ -101,8 +109,12 @@ class _Apps:
 
 @dataclass
 class _Services:
-    app_mcp_servers: AppMCPServerService = field(default_factory=lambda: AppMCPServerService(servers=_ServerStore()))
+    servers: _ServerStore = field(default_factory=_ServerStore)
     apps: _Apps = field(default_factory=_Apps)
+
+    @property
+    def app_mcp_servers(self) -> AppMCPServerService:
+        return AppMCPServerService(servers=self.servers)
 
 
 @pytest.fixture(autouse=True)
@@ -141,6 +153,31 @@ def test_a_server_without_a_description_uses_the_apps() -> None:
     assert _set_server(AppMcpServerPatch(enabled=True)).description == "The app's own words"
 
 
+def test_a_server_first_made_switched_off_is_never_on(services: _Services) -> None:
+    made = _set_server(AppMcpServerPatch(enabled=False, description="Later"))
+
+    assert made == AppMcpServerResponse(enabled=False, description="Later")
+    assert not services.servers.was_active
+
+
+@pytest.mark.parametrize(("saved", "shown"), [("not json", "not json"), ("[1]", [1]), ("7", "7")])
+def test_a_server_with_old_parameters_can_be_turned_off(services: _Services, saved: str, shown: object) -> None:
+    _set_server(AppMcpServerPatch(enabled=True))
+    assert services.servers.saved is not None
+    services.servers.saved = replace(services.servers.saved, parameters=saved)
+
+    assert _set_server(AppMcpServerPatch(enabled=False)).parameters == shown
+    assert services.servers.saved.parameters == saved
+
+
+def test_an_app_description_too_long_for_a_server_asks_for_a_shorter_one(services: _Services) -> None:
+    services.servers.app_description = "x" * 256
+
+    with pytest.raises(BadRequest, match="shorter"):
+        _set_server(AppMcpServerPatch(enabled=True))
+    assert _set_server(AppMcpServerPatch(enabled=True, description="Short")).enabled
+
+
 def test_no_answer_holds_the_address() -> None:
     assert _CODE not in _set_server(AppMcpServerPatch(enabled=True)).model_dump_json()
 
@@ -163,7 +200,12 @@ def test_tracing_changes_only_what_is_sent(services: _Services, api: AppTracingA
 @_VIEWS
 @pytest.mark.parametrize(
     ("raised", "answered"),
-    [(AppTracingConfigNotFoundError(), TracingNotSetUp), (AppTracingConfigConflictError(), Conflict)],
+    [
+        (AppTracingConfigNotFoundError(), TracingNotSetUp),
+        (AppTracingConfigProcessingError(), TracingNotSetUp),
+        (AppTracingConfigInvalidProviderError("gone"), BadRequest),
+        (AppTracingConfigConflictError(), Conflict),
+    ],
 )
 def test_tracing_that_cannot_be_turned_on_says_why(
     services: _Services, api: AppTracingApi | AgentTracingApi, raised: Exception, answered: type[Exception]

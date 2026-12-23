@@ -29,7 +29,7 @@ from graphon.enums import BuiltinNodeTypes
 from models import AppMode
 from models.workflow import Workflow
 from services.errors.app import WorkflowHashNotEqualError
-from services.workflow.graph_check import GRAPH_MODES
+from services.workflow.graph_check import GRAPH_MODES, shape_issues
 from services.workflow.step_accounts import with_account
 from services.workflow.tool_credentials import ToolCredentialSource
 from services.workflow_service import WorkflowService
@@ -47,7 +47,9 @@ _SUBSCRIPTION_GUARDS: Final = (
 
 
 def _step(draft: Workflow, node_id: str, *, step_type: str, wanted: str) -> dict[str, Any]:
-    data = next((node["data"] for node in draft.graph_dict.get("nodes", []) if node["id"] == node_id), None)
+    if issues := shape_issues(draft.graph_dict):
+        raise BadRequest(issues[0].message)
+    data = next((node["data"] for node in draft.graph_dict["nodes"] if node["id"] == node_id), None)
     if data is None:
         raise NodeNotFound()
     if data.get("type") != step_type:
@@ -69,6 +71,8 @@ def _save(ctx: Context, draft: Workflow, node_id: str, data: dict[str, Any]) -> 
             conversation_variables=[],
             session=ctx.session,
             graph_only=True,
+            # An Agent step's task may be newer in its binding than in this graph.
+            sync_agent_bindings=False,
         )
     except WorkflowHashNotEqualError as error:
         raise DraftChanged() from error

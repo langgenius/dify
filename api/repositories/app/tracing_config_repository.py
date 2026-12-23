@@ -133,10 +133,18 @@ class SQLAlchemyAppTracingConfigRepository(AppTracingConfigStore, TracingPolicyQ
 
     @override
     def set_trace(
-        self, *, workspace_id: str, app_id: str, settings: AppTraceSettings, expected: AppTracingConfigRecord | None
+        self,
+        *,
+        workspace_id: str,
+        app_id: str,
+        settings: AppTraceSettings,
+        expected: AppTracingConfigRecord | None,
+        previous: AppTraceSettings | None = None,
     ) -> None:
         with self._session_factory.begin() as session:
             app = self._require_app(session, workspace_id, app_id, lock=True)
+            if previous is not None and self._settings(app) != previous:
+                raise AppTracingConfigConflictError
             if settings.enabled:
                 if settings.tracing_provider is None or expected is None:
                     raise AppTracingConfigNotFoundError

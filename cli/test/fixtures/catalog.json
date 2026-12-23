@@ -1766,6 +1766,7 @@
       "bind": {
         "access_mode": "body",
         "app_id": "path",
+        "group_ids": "body",
         "member_ids": "body"
       },
       "deprecated": false,
@@ -1780,6 +1781,22 @@
           "app_id": {
             "type": "string"
           },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With private: every group let in, by id. One left out loses access",
+            "title": "Group Ids"
+          },
           "member_ids": {
             "anyOf": [
               {
@@ -1793,7 +1810,7 @@
               }
             ],
             "default": null,
-            "description": "Only with private: everyone let in one by one, by id from get.workspace.member. Left out, the list stays. The groups always stay",
+            "description": "With private: every person let in by name, by id. One left out loses access",
             "title": "Member Ids"
           }
         },
@@ -2235,6 +2252,7 @@
       "bind": {
         "access_mode": "body",
         "app_id": "path",
+        "group_ids": "body",
         "member_ids": "body"
       },
       "deprecated": false,
@@ -2249,6 +2267,22 @@
           "app_id": {
             "type": "string"
           },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With private: every group let in, by id. One left out loses access",
+            "title": "Group Ids"
+          },
           "member_ids": {
             "anyOf": [
               {
@@ -2262,7 +2296,7 @@
               }
             ],
             "default": null,
-            "description": "Only with private: everyone let in one by one, by id from get.workspace.member. Left out, the list stays. The groups always stay",
+            "description": "With private: every person let in by name, by id. One left out loses access",
             "title": "Member Ids"
           }
         },
@@ -4072,7 +4106,7 @@
       "kind": "object",
       "method": "POST",
       "path": "/openapi/v1/apps/{app_id}/agent/versions/{version_id}:restore",
-      "summary": "Copy a published version of a standalone Agent into its draft; publish again to make it live"
+      "summary": "Copy a published standalone Agent version into its draft, all but shared skills; publish to go live"
     },
     "get.roster_agent.skill": {
       "bind": {
@@ -4159,6 +4193,8 @@
           "description": {
             "anyOf": [
               {
+                "maxLength": 255,
+                "minLength": 1,
                 "type": "string"
               },
               {

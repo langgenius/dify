@@ -188,7 +188,14 @@ class CreatorsPlatform(Protocol):
 
 
 class AppTracingSettings(Protocol):
-    def set_trace(self, context: RequestContext, app_id: str, settings: AppTraceSettings) -> None: ...
+    def set_trace(
+        self,
+        context: RequestContext,
+        app_id: str,
+        settings: AppTraceSettings,
+        *,
+        previous: AppTraceSettings | None = None,
+    ) -> None: ...
 
 
 class AppLifecycle(Protocol):
@@ -556,6 +563,13 @@ class ConsoleAppService:
     def get_trace(self, context: RequestContext, app_id: str) -> AppTraceSettings:
         return self._apps.get_trace(context, app_id)
 
-    def set_trace(self, context: RequestContext, app_id: str, settings: AppTraceSettings) -> None:
+    def set_trace(
+        self,
+        context: RequestContext,
+        app_id: str,
+        settings: AppTraceSettings,
+        *,
+        previous: AppTraceSettings | None = None,
+    ) -> None:
         self._apps.get_reference(context, app_id)
-        self._tracing.set_trace(context, app_id, settings)
+        self._tracing.set_trace(context, app_id, settings, previous=previous)

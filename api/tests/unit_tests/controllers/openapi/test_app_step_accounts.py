@@ -24,6 +24,7 @@ from core.tools.entities.api_entities import ToolProviderCredentialApiEntity
 from events.app_event import app_draft_workflow_was_synced
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowType
+from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.trigger.api_entities import TriggerProviderSubscriptionApiEntity
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
@@ -183,4 +184,22 @@ def test_an_edit_made_meanwhile_is_not_overwritten(ctx: Context, monkeypatch: py
     monkeypatch.setattr(Workflow, "unique_hash", property(lambda _workflow: str(uuid.uuid4())))
 
     with pytest.raises(DraftChanged):
+        _credential(ctx, "search", "key-1")
+
+
+def test_a_choice_leaves_the_agent_steps_alone(ctx: Context, monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(**_kwargs: object) -> set[str]:
+        raise AssertionError("this graph may hold an older task than the Agent step's own")
+
+    monkeypatch.setattr(WorkflowAgentPublishService, "sync_agent_bindings_for_draft", refuse)
+
+    assert _credential(ctx, "search", "key-1").account == "Team key"
+
+
+def test_a_draft_with_two_steps_of_one_id_is_refused(ctx: Context) -> None:
+    draft = _saved(ctx)
+    draft.graph = json.dumps({"nodes": [*_nodes(), {"id": "search", "data": {"type": "llm"}}], "edges": []})
+    ctx.session.commit()
+
+    with pytest.raises(BadRequest, match="more than one node"):
         _credential(ctx, "search", "key-1")

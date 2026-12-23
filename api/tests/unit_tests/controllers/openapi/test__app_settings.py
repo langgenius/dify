@@ -223,38 +223,18 @@ _ALLOWED = AllowedSubjects(
 )
 
 
-@pytest.mark.parametrize(
-    ("member_ids", "saved"), [(None, ["member-1"]), (["member-2"], ["member-2"]), ([], [])], ids=["kept", "new", "none"]
-)
-def test_picking_people_keeps_the_groups_the_app_lets_in(
-    sqlite_session: Session,
-    use_access_settings: Callable[..., _Store],
-    member_ids: list[str] | None,
-    saved: list[str],
+@pytest.mark.parametrize("member_ids", [["member-2"], []], ids=["new", "none"])
+def test_a_private_save_needs_no_right_to_read_and_saves_just_what_is_sent(
+    sqlite_session: Session, use_access_settings: Callable[..., _Store], member_ids: list[str]
 ) -> None:
     store = use_access_settings()
-    store.private_to = _ALLOWED
+    body = WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE, member_ids=member_ids, group_ids=["group-1"])
 
-    _app_settings.update_webapp_access(
-        _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE, member_ids=member_ids)
-    )
+    _app_settings.update_webapp_access(_context(sqlite_session), body)
 
-    assert store.changes == [
-        ("app-1", WebAppAccessChange(mode=WebAppAccessMode.PRIVATE, group_ids=["group-1"], member_ids=saved))
-    ]
-
-
-def test_people_are_not_saved_when_the_groups_cannot_be_read(
-    sqlite_session: Session, use_access_settings: Callable[..., _Store]
-) -> None:
-    store = use_access_settings()
-
-    with pytest.raises(WebAppAccessUnavailable):
-        _app_settings.update_webapp_access(
-            _context(sqlite_session), WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE, member_ids=["member-2"])
-        )
-
-    assert store.changes == []
+    [(app_id, change)] = store.changes
+    assert (app_id, change.mode) == ("app-1", WebAppAccessMode.PRIVATE)
+    assert (list(change.group_ids), list(change.member_ids)) == (["group-1"], member_ids)
 
 
 def test_a_private_app_shows_whom_it_lets_in(
@@ -271,9 +251,17 @@ def test_a_private_app_shows_whom_it_lets_in(
     }
 
 
-def test_people_go_with_private_only() -> None:
+@pytest.mark.parametrize(
+    ("mode", "lists"),
+    [
+        (WebAppAccessMode.PRIVATE_ALL, {"member_ids": ["member-1"]}),
+        (WebAppAccessMode.PRIVATE, {"member_ids": ["member-1"]}),
+        (WebAppAccessMode.PRIVATE, {}),
+    ],
+)
+def test_both_lists_go_with_private_and_only_with_it(mode: WebAppAccessMode, lists: dict[str, list[str]]) -> None:
     with pytest.raises(ValidationError, match="private"):
-        WebAppAccessPayload(access_mode=WebAppAccessMode.PRIVATE_ALL, member_ids=["member-1"])
+        WebAppAccessPayload.model_validate({"access_mode": mode, **lists})
 
 
 @pytest.mark.parametrize(

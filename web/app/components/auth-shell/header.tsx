@@ -8,12 +8,10 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ThemeSelector } from '@/features/theme/theme-selector'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
-import { useRouter } from '@/next/navigation'
 import LocaleMenu from './locale-menu'
 
 const Header = ({ className, compact = false }: { className?: string; compact?: boolean }) => {
   const locale = useLocale()
-  const router = useRouter()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
 
   return (
@@ -32,10 +30,7 @@ const Header = ({ className, compact = false }: { className?: string; compact?: 
           compact={compact}
           value={locale}
           items={languages.filter((item) => item.supported)}
-          onChange={async (value) => {
-            await setLocaleOnClient(value)
-            router.refresh()
-          }}
+          onChange={(value) => void setLocaleOnClient(value)}
         />
         <div className="flex shrink-0 items-center gap-1">
           {!compact && <Separator decorative orientation="vertical" className="mx-0 ms-2 h-4" />}
