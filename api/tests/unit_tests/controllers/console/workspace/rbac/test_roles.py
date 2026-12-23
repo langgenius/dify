@@ -112,7 +112,10 @@ def test_role_query_aliases_and_context_are_forwarded(app: Flask, domain: RBACDo
     domain.transport.response = {"data": []}
     with app.test_request_context("/?page=2&limit=25&reverse=true&include_owner=1&language=ZH"):
         result = inspect.unwrap(roles.RBACRolesApi.get)(roles.RBACRolesApi(), CONTEXT)
-    assert result == {"data": [], "pagination": None}
+    assert result == {
+        "data": [],
+        "pagination": {"total_count": 25, "per_page": 25, "current_page": 2, "total_pages": 1},
+    }
     sent = domain.transport.only_request
     assert (sent.tenant_id, sent.account_id) == ("tenant", "actor")
     assert sent.params == {

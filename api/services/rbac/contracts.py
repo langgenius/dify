@@ -22,7 +22,7 @@ class Pagination(_RBACModel):
 
 class Paginated[T](_RBACModel):
     data: list[T] = Field(default_factory=list)
-    pagination: Pagination | None = None
+    pagination: Pagination
 
 
 class MembersInRole(_RBACModel):
@@ -202,7 +202,7 @@ class AgentAccessMatrix(_RBACModel):
 
 class WorkspaceAccessMatrix(_RBACModel):
     items: list[AccessMatrixItem] = Field(default_factory=list)
-    pagination: Pagination | None = None
+    pagination: Pagination
 
 
 class RoleBindingsResponse(_RBACModel):
@@ -315,7 +315,7 @@ class ResourceUserAccessPolicies(_RBACModel):
 
 class ResourceUserAccessPoliciesResponse(_RBACModel):
     data: list[ResourceUserAccessPolicies] = Field(default_factory=list)
-    pagination: Pagination | None = None
+    pagination: Pagination
 
 
 class ReplaceUserAccessPolicies(_RBACModel):
