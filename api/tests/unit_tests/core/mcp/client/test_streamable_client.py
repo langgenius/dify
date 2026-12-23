@@ -927,14 +927,14 @@ class TestPostWriter:
         assert _payloads(s2c) == [_result(5)]
 
     def test_non_client_metadata_treated_as_none(self):
-        """Metadata that is not ClientMessageMetadata is ignored and the message is posted."""
+        """Metadata that is not ClientMessageMetadata is ignored, also when a streamed reply looks for its callback."""
         t = _new_transport()
         c2s: queue.Queue = queue.Queue()
         s2c: queue.Queue = queue.Queue()
         c2s.put(SessionMessage(_make_request_msg("tools/list", 5), metadata=ServerMessageMetadata()))
         c2s.put(None)
 
-        response = httpx.Response(200, json=_result(5))
+        response = httpx.Response(200, headers=SSE_HEADERS, content=_sse(_result(5)))
         with _client_answering_once(lambda request: request.method == "POST", response) as client:
             t.post_writer(client, c2s, s2c, lambda: None)
 
