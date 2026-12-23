@@ -263,6 +263,10 @@ def test_get_prompt_returns_raw_text_for_each_visible_version(
 
     service = _service(sqlite_session)
     assert service.get_prompt(**target) == {"prompt": prompt}
+    if kind == AgentConfigVersionKind.SNAPSHOT:
+        assert service.get_prompt(
+            tenant_id=TENANT, agent_id=AGENT, config_version_id=version.id, config_version_kind=kind
+        ) == {"prompt": prompt}
     assert "prompt" not in service.manifest(**target)
 
 

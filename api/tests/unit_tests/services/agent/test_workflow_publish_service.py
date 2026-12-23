@@ -546,6 +546,47 @@ def test_inline_binding_reuses_existing_node_owned_agent(sqlite_session: Session
     assert stored.node_job_config.workflow_prompt == "Summarize"
 
 
+def test_resolve_existing_inline_binding_agent_returns_valid_agent_or_none(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+) -> None:
+    binding = WorkflowAgentNodeBinding(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_id="workflow-1",
+        workflow_version=Workflow.VERSION_DRAFT,
+        node_id="node-1",
+        binding_type=WorkflowAgentBindingType.INLINE_AGENT,
+        agent_id="agent-1",
+        current_snapshot_id="snapshot-1",
+        node_job_config={},
+        created_by="account-1",
+    )
+    resolved = _inline_agent(agent_id="agent-1", workflow_id="workflow-1", node_id="node-1")
+    resolver = Mock(return_value=resolved)
+    monkeypatch.setattr(WorkflowAgentPublishService, "_resolve_inline_agent_graph_binding", resolver)
+
+    assert (
+        WorkflowAgentPublishService._resolve_existing_inline_binding_agent(
+            session=unbound_session,
+            draft_workflow=_workflow(),
+            node_id="node-1",
+            existing_binding=binding,
+        )
+        is resolved
+    )
+
+    resolver.side_effect = ValueError("stale")
+    assert (
+        WorkflowAgentPublishService._resolve_existing_inline_binding_agent(
+            session=unbound_session,
+            draft_workflow=_workflow(),
+            node_id="node-1",
+            existing_binding=binding,
+        )
+        is None
+    )
+
+
 def test_resolve_roster_binding_rejects_unpublished_agent(sqlite_session: Session) -> None:
     sqlite_session.add(
         Agent(
