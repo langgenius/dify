@@ -146,6 +146,7 @@ def test_fixed_intent_preserves_semantic_positive_mixed_and_arbitrary_exclusions
     record_source_intent(context, result.get("knowledge_source_intent"))
     assert _knowledge_discovery_required(context) is (state == "required")
     assert len(model.calls) == 1
+    assert "mixed, conditional" in model.calls[0][0][0].content
 
 
 @pytest.mark.parametrize("mutation", ["goal", "logical_task", "answer", "forged", "legacy"])

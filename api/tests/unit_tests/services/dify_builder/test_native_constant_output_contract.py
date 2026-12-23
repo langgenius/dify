@@ -205,6 +205,7 @@ def test_user_ids_are_escaped_and_authored_literals_and_targets_are_not_promoted
     assert node_id not in system
     assert "private-label" not in system
     assert "private-literal" not in system
+    assert "public workflow output" in system
 
 
 @pytest.mark.parametrize("bound", ["nodes", "edges", "plan", "output"])

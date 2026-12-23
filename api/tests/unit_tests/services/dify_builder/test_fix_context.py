@@ -284,7 +284,7 @@ def _diagnosis_prompt(
     return prompts[0]
 
 
-@pytest.mark.parametrize("unbound", ["ambiguous-row", "wrong-row", "duplicate-current"])
+@pytest.mark.parametrize("unbound", ["ambiguous-row", "wrong-row", "duplicate-current", "not-code"])
 def test_diagnosis_does_not_expand_unbound_or_mismatched_source(monkeypatch: pytest.MonkeyPatch, unbound: str) -> None:
     source = "SOURCE_MUST_NOT_EXPAND\n" * 100
     graph: Graph = {
@@ -297,8 +297,10 @@ def test_diagnosis_does_not_expand_unbound_or_mismatched_source(monkeypatch: pyt
         outputs.append(deepcopy(outputs[0]))
     elif unbound == "wrong-row":
         outputs[0].node_id = "other"
-    else:
+    elif unbound == "duplicate-current":
         graph["nodes"].append(deepcopy(graph["nodes"][0]))
+    else:
+        graph["nodes"][0]["data"]["type"] = "tool"
     prompt = _diagnosis_prompt(monkeypatch, graph, outputs, evidence)
     assert "SOURCE_MUST_NOT_EXPAND" not in prompt
     assert "CURRENT CULPRIT SOURCE CONTEXT" not in prompt
