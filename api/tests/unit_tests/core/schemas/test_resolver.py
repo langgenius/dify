@@ -3,6 +3,7 @@ import datetime
 import json
 import logging
 import time
+import timeit
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -48,6 +49,31 @@ def _wrap(schema: dict[str, object], layers: int) -> dict[str, object]:
     for _ in range(layers):
         schema = {"type": "object", "properties": {"nested": schema}}
     return schema
+
+
+SMALL_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {"name": {"type": "string"}, "age": {"type": "number"}},
+}
+MEDIUM_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {
+        f"field_{i}": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "value": {"type": "number"},
+                "items": {"type": "array", "items": {"type": "string"}},
+            },
+        }
+        for i in range(20)
+    },
+}
+LARGE_SCHEMA = _wrap({"type": "object", "properties": dict[str, object]()}, layers=50)
+EXTERNAL_REF_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "properties": {"external": {"$ref": "https://example.com/schema.json"}, "data": {"type": "string"}},
+}
 
 
 class _UncopyableInt(int):
@@ -409,32 +435,16 @@ class TestUtilityFunctions:
         [
             {"type": "string"},
             {"type": "object", "properties": {"name": {"type": "string"}}},
-            {"type": "object", "properties": {"name": {"type": "string"}, "age": {"type": "number"}}},
+            SMALL_SCHEMA,
             [{"type": "string"}, {"type": "number"}],
             [{"type": "string"}, {"type": "number"}, {"type": "object", "properties": {"name": {"type": "string"}}}],
-            {
-                "type": "object",
-                "properties": {
-                    f"field_{i}": {
-                        "type": "object",
-                        "properties": {
-                            "name": {"type": "string"},
-                            "value": {"type": "number"},
-                            "items": {"type": "array", "items": {"type": "string"}},
-                        },
-                    }
-                    for i in range(20)
-                },
-            },
-            _wrap({"type": "object"}, layers=50),
+            MEDIUM_SCHEMA,
+            LARGE_SCHEMA,
             # References to other places
             {"$ref": "https://example.com/schema.json"},
             {"$ref": "not-a-url"},
             {"type": "object", "properties": {"external": {"$ref": "https://example.com/external.json"}}},
-            {
-                "type": "object",
-                "properties": {"external": {"$ref": "https://example.com/schema.json"}, "data": {"type": "string"}},
-            },
+            EXTERNAL_REF_SCHEMA,
             {"$ref": "https://example.com/schema.json", "default": "https://dify.ai/schemas/info"},
             # "$ref" only as text
             {"description": "This mentions $ref but is not a reference"},
@@ -461,9 +471,21 @@ class TestUtilityFunctions:
         assert _has_dify_refs_hybrid(schema) is False
         assert _has_dify_refs_recursive(schema) is False
 
+    @pytest.mark.parametrize(
+        "schema",
+        [SMALL_SCHEMA, MEDIUM_SCHEMA, LARGE_SCHEMA, EXTERNAL_REF_SCHEMA],
+        ids=["small", "medium", "large", "external-ref"],
+    )
+    def test_hybrid_detection_is_not_much_slower_than_recursive(self, schema: SchemaType) -> None:
+        hybrid = timeit.timeit(lambda: _has_dify_refs_hybrid(schema), number=10) / 10
+        recursive = timeit.timeit(lambda: _has_dify_refs_recursive(schema), number=10) / 10
+
+        # JSON serialization has a fixed cost that dominates small schemas, hence the extra 0.2 ms.
+        assert hybrid < recursive * 5 + 2e-4
+
     def test_has_dify_refs_performance(self) -> None:
         """Test that _has_dify_refs takes less than 10 ms on average for a large schema without refs"""
-        large_schema = _wrap({"type": "object"}, layers=100)
+        large_schema = _wrap({"type": "object", "properties": dict[str, object]()}, layers=100)
 
         start = time.perf_counter()
         results = [_has_dify_refs(large_schema) for _ in range(50)]
