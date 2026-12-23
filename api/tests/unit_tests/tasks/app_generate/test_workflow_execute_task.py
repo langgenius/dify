@@ -23,6 +23,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants import UUID_NIL
+from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.advanced_chat.generate_task_pipeline import (
@@ -536,32 +537,75 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
     assert generator.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
 
 
-def test_workflow_execution_task_forwards_knowledge_retrieval(
+def test_workflow_execution_task_runs_the_generator_with_the_payload(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all([_make_app(), _make_workflow(), _make_account()])
     exec_params = AppExecutionParams(
         app_id="app-id",
         workflow_id="workflow-id",
         tenant_id="tenant-id",
         app_mode=AppMode.WORKFLOW,
-        user={"TYPE": "account", "user_id": "user-id"},
-        args={"inputs": {}},
+        user={"TYPE": "account", "user_id": "account-id"},
+        args={"inputs": {"foo": "bar"}},
         invoke_from=InvokeFrom.EXPLORE,
         streaming=False,
+        call_depth=2,
+        root_node_id="root-node-id",
         workflow_run_id="workflow-run-id",
     )
-    runner = create_autospec(_AppRunner, spec_set=True)
-    monkeypatch.setattr(workflow_execute_task_module, "_AppRunner", runner)
+
+    def generate(
+        generator: WorkflowAppGenerator,
+        *,
+        app_model: App,
+        workflow: Workflow,
+        user: Account,
+        args: Mapping[str, object],
+        connection_context: ConnectionExecutionContext | None,
+        invoke_from: InvokeFrom,
+        streaming: bool,
+        call_depth: int,
+        root_node_id: str | None,
+        workflow_run_id: str,
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        return {
+            "knowledge_retrieval": generator._knowledge_retrieval,
+            "app_id": app_model.id,
+            "workflow_id": workflow.id,
+            "user_id": user.id,
+            "args": args,
+            "connection_context": connection_context,
+            "invoke_from": invoke_from,
+            "streaming": streaming,
+            "call_depth": call_depth,
+            "root_node_id": root_node_id,
+            "workflow_run_id": workflow_run_id,
+        }
+
+    monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr(workflow_execute_task_module, "db", _DatabaseStub(engine=sqlite_engine))
 
     result = workflow_execute_task_module.workflow_based_app_execution_task.run(exec_params.model_dump_json())
 
-    assert result is runner.return_value.run.return_value
-    assert runner.call_args.kwargs["exec_params"] == exec_params
-    assert runner.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
-    runner.return_value.run.assert_called_once_with()
+    assert result == {
+        "knowledge_retrieval": knowledge_retrieval,
+        "app_id": "app-id",
+        "workflow_id": "workflow-id",
+        "user_id": "account-id",
+        "args": {"inputs": {"foo": "bar"}},
+        "connection_context": None,
+        "invoke_from": InvokeFrom.EXPLORE,
+        "streaming": False,
+        "call_depth": 2,
+        "root_node_id": "root-node-id",
+        "workflow_run_id": "workflow-run-id",
+    }
 
 
 def test_resume_execution_task_forwards_knowledge_retrieval(
@@ -1899,7 +1943,7 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     sqlite_session_factory: sessionmaker[Session],
     response_publisher: _ResponsePublisher,
 ) -> None:
-    from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
+    from context.connection_execution import ExecutionConnectionSelection
     from services.end_user_connections.errors import ConnectionIdentityError
 
     _persist_resumption_models(sqlite_session_factory, workflow_run_id="run-id")
