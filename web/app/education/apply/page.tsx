@@ -1,14 +1,11 @@
-import { redirect } from '@/next/navigation'
+import { Navigate } from 'react-router'
+import { useSearchParams } from '@/next/navigation'
 import EducationApplyRoute from './application-entry'
 
-export default async function Page({
-  searchParams,
-}: {
-  searchParams: Promise<{ token?: string | string[] }>
-}) {
-  const { token } = await searchParams
+export default function Page() {
+  const token = useSearchParams().get('token')
 
-  if (typeof token !== 'string' || token.length === 0) redirect('/education/verify')
+  if (!token) return <Navigate to="/education/verify" replace />
 
   return <EducationApplyRoute token={token} />
 }

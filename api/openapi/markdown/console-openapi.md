@@ -19584,10 +19584,15 @@ Recover the current account's active exports and undismissed results in its acti
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/rbac/access-policies/{policy_id}/copy
+**Copy a permission set**
+
+A built-in's name and description are saved in `language`, or English if omitted.
+
 #### Parameters
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| language | query | Localized policy label language | No | string, <br>**Available values:** "en", "ja", "zh" |
 | policy_id | path |  | Yes | string (uuid) |
 
 #### Responses

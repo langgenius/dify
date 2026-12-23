@@ -57,7 +57,6 @@ it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
     )
     const { NavigationProvider } = createTestNavigation({
       url: `/app/${TEST_APP_ID}/workflow`,
-      segments: ['workflow'],
     })
     const screen = await render(
       <NavigationProvider>

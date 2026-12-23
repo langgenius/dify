@@ -15,10 +15,10 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import { useCallback, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import dynamic from '@/next/dynamic'
 import { getFileExtension, hasFileDataPreview } from '@/utils/file-icon'
 import { AgentFileTree } from '../files/tree'
 

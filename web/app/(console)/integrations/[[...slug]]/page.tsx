@@ -1,33 +1,31 @@
-import type { IntegrationRouteSearchParams } from '@/app/components/integrations/routes'
+import { useSuspenseQuery } from '@tanstack/react-query'
+import { Navigate } from 'react-router'
 import {
   buildIntegrationPath,
   getIntegrationRouteTargetBySlug,
 } from '@/app/components/integrations/routes'
-import { notFound, redirect } from '@/next/navigation'
-import { consoleClient } from '@/service/console'
+import { useParams, useSearchParams } from '@/next/navigation'
+import { consoleQuery } from '@/service/console'
+import { searchParamsToRecord } from '@/utils/url-path'
+import ConsoleNotFound from '../../not-found'
 
-type IntegrationsRoutePageProps = {
-  params: Promise<{
-    slug?: string[]
-  }>
-  searchParams?: Promise<IntegrationRouteSearchParams>
+/** The malware scanners section only exists in workspaces that have the feature turned on. */
+function FileScanSectionGuard() {
+  const { data: features } = useSuspenseQuery(consoleQuery.features.get.queryOptions())
+
+  return features.enable_file_scan ? null : (
+    <Navigate to={buildIntegrationPath('provider')} replace />
+  )
 }
 
-const IntegrationsRoutePage = async ({ params, searchParams }: IntegrationsRoutePageProps) => {
-  const { slug } = await params
-  const target = getIntegrationRouteTargetBySlug(slug, await searchParams)
+export default function IntegrationsRoutePage() {
+  const { slug } = useParams<{ slug?: string[] }>()
+  const searchParams = useSearchParams()
+  const target = getIntegrationRouteTargetBySlug(slug, searchParamsToRecord(searchParams))
 
-  if (target.type === 'redirect') redirect(target.destination)
+  if (target.type === 'redirect') return <Navigate to={target.destination} replace />
 
-  if (target.type === 'not-found') notFound()
+  if (target.type === 'not-found') return <ConsoleNotFound />
 
-  // The malware scanners section only exists in workspaces that have the feature turned on.
-  if (target.section === 'file-scan') {
-    const features = await consoleClient.features.get()
-    if (!features.enable_file_scan) redirect(buildIntegrationPath('provider'))
-  }
-
-  return null
+  return target.section === 'file-scan' ? <FileScanSectionGuard /> : null
 }
-
-export default IntegrationsRoutePage
