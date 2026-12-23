@@ -249,6 +249,37 @@ class TestMcpToolCases:
         assert sent["name"] == "1"
 
     @staticmethod
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_mcp_tool_invoke_passes_object_argument_built_from_local_reference(sqlite_session: Session) -> None:
+        """An object argument declared through a local $ref reaches the server as an object, not a string."""
+        tool = _build_mcp_tool()
+        schema: dict[str, Any] = {
+            "type": "object",
+            "properties": {"request": {"$ref": "#/$defs/SearchRequest"}},
+            "required": ["request"],
+            "$defs": {
+                "DateRange": {
+                    "type": "object",
+                    "properties": {"start": {"type": "string"}, "end": {"type": "string"}},
+                },
+                "SearchRequest": {
+                    "type": "object",
+                    "properties": {"customer_id": {"type": "string"}, "period": {"$ref": "#/$defs/DateRange"}},
+                },
+            },
+        }
+        tool.entity.parameters = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+        result = CallToolResult(content=[TextContent(type="text", text="ok")])
+        request = {"customer_id": "c-42", "period": {"start": "2026-12-01", "end": "2026-12-23"}}
+
+        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result) as invoke_remote:
+            list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={"request": request}))
+
+        sent = invoke_remote.call_args.args[0]
+        assert isinstance(sent["request"], dict)
+        assert sent["request"] == request
+
+    @staticmethod
     def test_inject_forwarded_identity_stamps_custom_header() -> None:
         """The minted SSO token must be placed in X-Dify-SSO-Token; the
         workspace-scoped Authorization header and any other custom headers must
