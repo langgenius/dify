@@ -2,11 +2,13 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
+import { Navigate } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import EvaluationPlanGuard from '@/app/components/billing/evaluation-plan-guard'
 import Evaluation from '@/app/components/evaluation'
 import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import SnippetLayout from './components/snippet-layout'
 import { useSnippetDetailStore } from './store'
 import { buildSnippetDetailPayload } from './utils/snippet-detail-payload'
@@ -16,7 +18,7 @@ type SnippetEvaluationPageProps = {
 }
 
 const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
-  const { data, isLoading } = useQuery(
+  const { data, error } = useQuery(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.get.queryOptions({
       input: { params: { snippet_id: snippetId } },
       enabled: !!snippetId,
@@ -51,7 +53,12 @@ const SnippetEvaluationPage = ({ snippetId }: SnippetEvaluationPageProps) => {
     })
   }, [setNavigationState, snippet, snippetId])
 
-  if (isLoading || !snippet) {
+  if (!snippet) {
+    if (error) {
+      if (isNotFoundError(error)) return <Navigate to="/snippets" replace />
+      throw error
+    }
+
     return (
       <div className="flex h-full items-center justify-center bg-background-body">
         <LoadingPlaceholder />

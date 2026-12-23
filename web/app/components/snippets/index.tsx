@@ -2,12 +2,14 @@
 
 import { useAtomValue } from 'jotai'
 import { useMemo } from 'react'
+import { Navigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
+import { isNotFoundError } from '@/service/http-error'
 import SnippetLayout from './components/snippet-layout'
 import SnippetMain from './components/snippet-main'
 import { useSnippetInit } from './hooks/use-snippet-init'
@@ -28,7 +30,7 @@ const SnippetPageLoading = ({ snippetId }: SnippetPageProps) => {
 
 const SnippetPage = () => {
   const { snippetId } = useAtomValue(snippetIdentityAtom)
-  const { data, isLoading } = useSnippetInit(snippetId)
+  const { data, error, isLoading } = useSnippetInit(snippetId)
   const publishedNodesData = useMemo(() => {
     if (!data) return []
 
@@ -49,6 +51,11 @@ const SnippetPage = () => {
 
     return initialEdges(data.draft.graph.edges, data.draft.graph.nodes)
   }, [data])
+
+  if (error) {
+    if (isNotFoundError(error)) return <Navigate to="/snippets" replace />
+    throw error
+  }
 
   if (!data || isLoading) {
     return <SnippetPageLoading snippetId={snippetId} />

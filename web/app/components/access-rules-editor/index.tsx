@@ -211,7 +211,7 @@ function AccessRulesEditor({
           <h2 className="system-sm-semibold text-text-secondary">
             {t(($) => $['accessRule.allowedMembers'], { ns: 'permission' })}
           </h2>
-          <Badge>{totalCount ?? 0}</Badge>
+          {totalCount !== undefined && <Badge>{totalCount}</Badge>}
         </div>
         {onAddAccessSubject ? (
           <AddAccessSubjectMenu
