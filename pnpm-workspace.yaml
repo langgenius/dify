@@ -102,7 +102,6 @@ catalog:
   agentation: 3.1.2
   ajv: 8.20.0
   axe-core: 4.14.1
-  bowser: 2.15.1
   c12: 4.0.0-rc.4
   cf: 1.1.0
   chokidar: 6.0.1

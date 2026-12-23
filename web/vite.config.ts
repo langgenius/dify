@@ -235,7 +235,6 @@ export default defineConfig(({ mode }) => {
               '@lexical/react/LexicalExtensionComposer',
               '@sentry/react',
               'agentation',
-              'bowser',
               'dayjs/plugin/relativeTime',
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',
