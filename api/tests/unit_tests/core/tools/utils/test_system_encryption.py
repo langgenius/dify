@@ -219,13 +219,23 @@ class TestGlobalEncrypter:
             assert decrypt_system_params(encrypted) == params, f"Failed for case: {name}"
 
 
-@pytest.mark.parametrize("raw_params", ["null", '"not_a_dict"'], ids=["none", "string"])
-def test_encrypt_wraps_invalid_params(raw_params: str) -> None:
+@pytest.mark.parametrize(
+    ("raw_params", "message"),
+    [
+        pytest.param("null", "^Encryption failed: 'NoneType' object is not iterable$", id="none"),
+        pytest.param(
+            '"not_a_dict"',
+            "^Encryption failed: dictionary update sequence element #0 has length 1; 2 is required$",
+            id="string",
+        ),
+    ],
+)
+def test_encrypt_wraps_invalid_params(raw_params: str, message: str) -> None:
     params = json.loads(raw_params)
 
-    with pytest.raises(EncryptionError, match="^Encryption failed: "):
+    with pytest.raises(EncryptionError, match=message):
         SystemEncrypter("test_secret").encrypt_params(params)
-    with pytest.raises(EncryptionError, match="^Encryption failed: "):
+    with pytest.raises(EncryptionError, match=message):
         encrypt_system_params(params)
 
 
