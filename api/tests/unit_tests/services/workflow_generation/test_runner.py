@@ -20,7 +20,7 @@ import pytest
 from jinja2 import Template
 
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
-from core.workflow.generator.types import GraphDict, WorkflowGenerateResultDict
+from core.workflow.generator.types import GraphDict, WorkflowGenerateResultDict, WorkflowGenerationModeRequest
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.reasoning import split_reasoning
@@ -40,16 +40,22 @@ def _llm_result(text: str) -> MagicMock:
     return result
 
 
-def _node(node_id: str, node_type: str, **data: Any) -> dict[str, Any]:
+def _node(node_id: str, node_type: str, **data: object) -> dict[str, Any]:
     return {"id": node_id, "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": node_type, **data}}
 
 
-def _prompt_node(node_id: str, text: str, **data: Any) -> dict[str, Any]:
+def _prompt_node(node_id: str, text: str, **data: object) -> dict[str, Any]:
     return _node(node_id, "llm", title="LLM", prompt_template=[{"role": "user", "text": text}], **data)
 
 
 def _prompt_text(node: dict[str, Any]) -> str:
     return node["data"]["prompt_template"][0]["text"]
+
+
+def _draft_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> GraphDict:
+    """Partial draft graph that keeps the given node objects."""
+    graph: Any = {"nodes": nodes, "edges": edges}
+    return graph
 
 
 def _data(graph: GraphDict, node_id: str) -> dict[str, Any]:
@@ -76,7 +82,7 @@ def _url_variable() -> dict[str, Any]:
     }
 
 
-def _plan(nodes: list[dict[str, Any]], edges: list[dict[str, Any]] | None = None, **fields: Any) -> dict[str, Any]:
+def _plan(nodes: list[dict[str, Any]], edges: list[dict[str, Any]] | None = None, **fields: object) -> dict[str, Any]:
     """Planner answer for ``nodes``; without ``edges`` the top-level nodes form a chain."""
     if edges is None:
         ids = [node["id"] for node in nodes if "parentId" not in node]
@@ -106,7 +112,7 @@ def _graph_model(
     edges: list[dict[str, Any]] | None = None,
     *,
     barrier_parties: int = 0,
-    **plan_fields: Any,
+    **plan_fields: object,
 ) -> "_ParallelBuilderModel":
     """Model that plans ``nodes`` and answers each builder call with that node's data."""
     configs = {node["id"]: node["data"] for node in nodes}
@@ -114,7 +120,14 @@ def _graph_model(
 
 
 def _generate(
-    model: Any, *, mode: Any = "workflow", instruction: str = "x", **options: Any
+    model: object,
+    *,
+    mode: WorkflowGenerationModeRequest = "workflow",
+    instruction: str = "x",
+    tool_catalogue_text: str = "",
+    tool_catalogue_entries: list[ToolCatalogueEntry] | None = None,
+    installed_tools: set[tuple[str, str]] | None = None,
+    current_graph: dict[str, Any] | None = None,
 ) -> WorkflowGenerateResultDict:
     return WorkflowGenerator.generate_workflow_graph(
         model_instance=model,
@@ -124,11 +137,14 @@ def _generate(
         model_mode="chat",
         mode=mode,
         instruction=instruction,
-        **options,
+        tool_catalogue_text=tool_catalogue_text,
+        tool_catalogue_entries=tool_catalogue_entries,
+        installed_tools=installed_tools,
+        current_graph=current_graph,
     )
 
 
-def _stream(model: Any, *, mode: Any = "workflow") -> list[tuple[str, dict[str, Any]]]:
+def _stream(model: object, *, mode: WorkflowGenerationModeRequest = "workflow") -> list[tuple[str, dict[str, Any]]]:
     return list(
         WorkflowGenerator.generate_workflow_graph_stream(
             model_instance=model,
@@ -164,7 +180,7 @@ def _tool_entry(provider: str, tool: str, *, label: str = "", description: str =
 class TestDynamicToolRouting:
     @staticmethod
     def _resolve(
-        model: Any,
+        model: object,
         entries: list[ToolCatalogueEntry],
         *,
         instruction: str = "Use an external capability",
@@ -948,7 +964,7 @@ class TestPlanDeclaredNodeOutputs:
     # structured output (schema fields, referenced through structured_output).
     _DECLARED = {"node2": ["slides_json"], "node3": ["headline"]}
 
-    def _model(self, **options: Any) -> _ParallelBuilderModel:
+    def _model(self, *, barrier_parties: int = 0, **plan_fields: object) -> _ParallelBuilderModel:
         topic = {**_url_variable(), "variable": "topic", "label": "Topic"}
         return _graph_model(
             [
@@ -980,7 +996,8 @@ class TestPlanDeclaredNodeOutputs:
             ],
             start_inputs=[{"variable": "topic", "label": "Topic", "type": "text-input"}],
             node_outputs=self._DECLARED,
-            **options,
+            barrier_parties=barrier_parties,
+            **plan_fields,
         )
 
     @staticmethod
@@ -1801,7 +1818,7 @@ class TestWorkflowGeneratorVariableReferences:
         start = _node("node1", "start", title="Start", variables=[], options=["sys", "query"])
         consumer = _node("node2", consumer_data["type"], title="Consumer")
         consumer["data"].update(deepcopy(consumer_data))
-        graph = cast(GraphDict, {"nodes": [start, consumer], "edges": []})
+        graph = _draft_graph([start, consumer], [])
 
         result = WorkflowGenerator._postprocess_graph(graph=graph, mode=mode)
 
@@ -1816,33 +1833,30 @@ class TestWorkflowGeneratorVariableReferences:
 
     def test_repairs_llm_that_uses_only_one_of_two_incoming_retrieval_results(self):
         selector = ["node1", "query"]
-        graph = cast(
-            GraphDict,
-            {
-                "nodes": [
-                    _node("node1", "start", title="Start", variables=[{"variable": "query", "type": "paragraph"}]),
-                    _node("node2", "knowledge-retrieval", title="Knowledge A", query_variable_selector=selector),
-                    _node("node3", "knowledge-retrieval", title="Knowledge B", query_variable_selector=selector),
-                    _prompt_node(
-                        "node4",
-                        "Answer using all retrieved knowledge.",
-                        context={"enabled": True, "variable_selector": ["node2", "result"]},
-                    ),
-                    _node(
-                        "node5",
-                        "end",
-                        title="End",
-                        outputs=[{"variable": "answer", "value_selector": ["node4", "text"]}],
-                    ),
-                ],
-                "edges": [
-                    {"source": "node1", "target": "node2"},
-                    {"source": "node1", "target": "node3"},
-                    {"source": "node2", "target": "node4"},
-                    {"source": "node3", "target": "node4"},
-                    {"source": "node4", "target": "node5"},
-                ],
-            },
+        graph = _draft_graph(
+            [
+                _node("node1", "start", title="Start", variables=[{"variable": "query", "type": "paragraph"}]),
+                _node("node2", "knowledge-retrieval", title="Knowledge A", query_variable_selector=selector),
+                _node("node3", "knowledge-retrieval", title="Knowledge B", query_variable_selector=selector),
+                _prompt_node(
+                    "node4",
+                    "Answer using all retrieved knowledge.",
+                    context={"enabled": True, "variable_selector": ["node2", "result"]},
+                ),
+                _node(
+                    "node5",
+                    "end",
+                    title="End",
+                    outputs=[{"variable": "answer", "value_selector": ["node4", "text"]}],
+                ),
+            ],
+            [
+                {"source": "node1", "target": "node2"},
+                {"source": "node1", "target": "node3"},
+                {"source": "node2", "target": "node4"},
+                {"source": "node3", "target": "node4"},
+                {"source": "node4", "target": "node5"},
+            ],
         )
 
         result = WorkflowGenerator._postprocess_graph(graph=graph, mode="workflow")
@@ -1936,10 +1950,10 @@ class TestWorkflowGeneratorStructuredErrors:
     """
 
     @staticmethod
-    def _codes(*nodes: dict[str, Any], **options: Any) -> list[str]:
+    def _codes(*nodes: dict[str, Any], installed_tools: set[tuple[str, str]] | None = None) -> list[str]:
         """Error codes of a generated start -> ``nodes`` -> end chain."""
         model = _graph_model([_node("node1", "start", title="Start"), *nodes, _node("node3", "end", title="End")])
-        return [error["code"] for error in _generate(model, **options)["errors"]]
+        return [error["code"] for error in _generate(model, installed_tools=installed_tools)["errors"]]
 
     def test_validator_rejects_dangling_parent_id(self):
         # That would silently render a free-floating node in the canvas at run
@@ -2368,22 +2382,19 @@ class TestKnownCodeToolOutputContract:
             for branch, value in (("valid", "true"), ("invalid", "false"))
         ]
         outputs = [{"variable": variable, "value_selector": ["node2", variable]} for variable in variables]
-        return cast(
-            GraphDict,
-            {
-                "nodes": [
-                    _node("node1", "start", title="Start", variables=[]),
-                    producer,
-                    _node("node3", "if-else", title="Validate", cases=cases),
-                    _node("node4", "end", title="End", outputs=outputs),
-                ],
-                "edges": [
-                    {"source": "node1", "target": "node2"},
-                    {"source": "node2", "target": "node3"},
-                    {"source": "node3", "sourceHandle": "valid", "target": "node4"},
-                    {"source": "node3", "sourceHandle": "invalid", "target": "node4"},
-                ],
-            },
+        return _draft_graph(
+            [
+                _node("node1", "start", title="Start", variables=[]),
+                producer,
+                _node("node3", "if-else", title="Validate", cases=cases),
+                _node("node4", "end", title="End", outputs=outputs),
+            ],
+            [
+                {"source": "node1", "target": "node2"},
+                {"source": "node2", "target": "node3"},
+                {"source": "node3", "sourceHandle": "valid", "target": "node4"},
+                {"source": "node3", "sourceHandle": "invalid", "target": "node4"},
+            ],
         )
 
     @staticmethod
@@ -2622,7 +2633,7 @@ class TestLlmNodeDeclaresTheEngineOutputs:
             _node("node3", "end", title="End", outputs=[{"variable": "out", "value_selector": selector}]),
         ]
         edges = [{"source": "node1", "target": "node2"}, {"source": "node2", "target": "node3"}]
-        return cast(GraphDict, {"nodes": nodes, "edges": edges})
+        return _draft_graph(nodes, edges)
 
     def test_a_structured_output_shaped_tag_on_a_code_node_is_not_rewritten(self):
         """The damage the ``llm`` gate prevents is the REWRITE, not the report:
@@ -2650,8 +2661,9 @@ class TestLlmNodeDeclaresTheEngineOutputs:
     )
     def test_a_structured_output_selector_on_a_drifted_llm_is_repaired_like_the_placeholder(self, selector):
         graph = self._graph_referencing(selector, enabled=None)
+        nodes: Any = graph["nodes"]
 
-        assert _reconcile(cast(list[dict[str, Any]], graph["nodes"])) == []
+        assert _reconcile(nodes) == []
         assert _data(graph, "node3")["outputs"][0]["value_selector"] == ["node2", "text"]
 
     def test_a_dotted_reference_to_the_start_node_is_never_injected_as_an_input(self):
@@ -2903,7 +2915,7 @@ class TestPostprocessGraphNormalizers:
             {"value": "{{#node1.output_filename#}}", "key": "filename"},
         ]
         http = _node("node4", "http-request", title="Call PPT API", body={"type": "json", "data": deepcopy(items)})
-        graph = cast(GraphDict, {"nodes": [_node("node1", "start", title="Start", variables=[]), http], "edges": []})
+        graph = _draft_graph([_node("node1", "start", title="Start", variables=[]), http], [])
 
         out = WorkflowGenerator._postprocess_graph(graph=graph, mode="workflow")
 
@@ -2924,7 +2936,7 @@ class TestValidateStructureBranchHandlesAndHttpBodies:
     @staticmethod
     def _errors(node: dict[str, Any], edges: list[dict[str, Any]], code: str) -> list[dict[str, Any]]:
         nodes = [_node("node1", "start", variables=[]), node, _node("node6", "end", outputs=[])]
-        graph = cast(GraphDict, {"nodes": nodes, "edges": edges})
+        graph = _draft_graph(nodes, edges)
         errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
         return [dict(error) for error in errors if error["code"] == code]
 
@@ -3006,22 +3018,19 @@ class TestNativeHttpStatusComparisonValidation:
             "value": value,
         }
         cases = [{"case_id": "true", "logical_operator": "and", "conditions": [condition]}]
-        return cast(
-            GraphDict,
-            {
-                "nodes": [
-                    _node("start", "start", variables=[]),
-                    {**_node("http", "http-request"), "data": deepcopy(producer_data)},
-                    _node("check-status", "if-else", title="Check status", cases=cases),
-                    _node("end", "end", outputs=[]),
-                ],
-                "edges": [
-                    {"source": "start", "target": "http"},
-                    {"source": "http", "target": "check-status"},
-                    {"source": "check-status", "target": "end", "sourceHandle": "true"},
-                    {"source": "check-status", "target": "end", "sourceHandle": "false"},
-                ],
-            },
+        return _draft_graph(
+            [
+                _node("start", "start", variables=[]),
+                {**_node("http", "http-request"), "data": deepcopy(producer_data)},
+                _node("check-status", "if-else", title="Check status", cases=cases),
+                _node("end", "end", outputs=[]),
+            ],
+            [
+                {"source": "start", "target": "http"},
+                {"source": "http", "target": "check-status"},
+                {"source": "check-status", "target": "end", "sourceHandle": "true"},
+                {"source": "check-status", "target": "end", "sourceHandle": "false"},
+            ],
         )
 
     @pytest.mark.parametrize(
@@ -3128,9 +3137,7 @@ class TestAJsonSchemaArrayIsNotAValueSelector:
         ]
         edges = [{"source": "node1", "target": "node3"}, {"source": "node3", "target": "node9"}]
 
-        errors = WorkflowGenerator._validate_structure(
-            graph=cast(GraphDict, {"nodes": nodes, "edges": edges}), mode="workflow"
-        )
+        errors = WorkflowGenerator._validate_structure(graph=_draft_graph(nodes, edges), mode="workflow")
 
         assert errors == []
 
