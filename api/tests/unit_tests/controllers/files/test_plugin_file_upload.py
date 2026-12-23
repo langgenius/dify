@@ -31,10 +31,10 @@ class DummyFile:
         self.stream = io.BytesIO(content)
 
 
-def _fake_request(args: dict[str, str], *, file: DummyFile) -> types.SimpleNamespace:
+def _fake_request(args: dict[str, object], *, file: DummyFile | None = None) -> types.SimpleNamespace:
     return types.SimpleNamespace(
         args=types.SimpleNamespace(to_dict=lambda **_kwargs: args),
-        files={"file": file},
+        files={"file": file} if file is not None else {},
     )
 
 
