@@ -121,7 +121,7 @@ class TestHandleMCPRequest:
                 and app_model is self.app
                 and user is self.end_user
                 and args == {"query": "test question", "inputs": {}}
-                and invoke_from == InvokeFrom.SERVICE_API
+                and invoke_from == InvokeFrom.MCP
                 and not streaming
             )
             return {"answer": "test answer" if expected else "unexpected generation request"}
