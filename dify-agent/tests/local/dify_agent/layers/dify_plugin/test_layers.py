@@ -557,3 +557,50 @@ async def test_native_plugin_tool_keeps_json_output_that_differs_from_the_text()
         result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "get_item", {})
 
     assert result.output == 'summary{"a": 1}'
+
+
+@pytest.mark.anyio
+async def test_native_plugin_tool_casts_date_parameters_like_api():
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["data"]["tool_parameters"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "calendar",
+                "provider": "calendar",
+                "tool_name": "list_events",
+                "name": "list_events",
+                "credential_type": "unauthorized",
+                "parameters": [
+                    {"name": "day", "type": "date", "form": "llm"},
+                    {"name": "range", "type": "date-range", "form": "llm"},
+                ],
+                "parameters_json_schema": {
+                    "type": "object",
+                    "properties": {"day": {"type": "string"}, "range": {"type": "object"}},
+                },
+            }
+        ]
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, plugin_daemon_api_key="daemon-secret"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(
+            deps,
+            tools_layer.Toolset("tools"),
+            "list_events",
+            {"day": "2024-02-29", "range": {"start": "2024-02-01", "end": "2024-02-29"}},
+        )
+
+    assert result.output == "ok"
+    assert sent == [{"day": "2024-02-29", "range": {"start": "2024-02-01", "end": "2024-02-29"}}]

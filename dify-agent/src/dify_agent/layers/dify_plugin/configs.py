@@ -66,12 +66,17 @@ class DifyPluginToolParameterType(StrEnum):
     SYSTEM_FILES = "system-files"
     ARRAY = "array"
     OBJECT = "object"
+    DATE = "date"
+    DATE_RANGE = "date-range"
 
     def as_normal_type(self) -> str:
+        if self is DifyPluginToolParameterType.DATE_RANGE:
+            return "object"
         if self in {
             DifyPluginToolParameterType.SECRET_INPUT,
             DifyPluginToolParameterType.SELECT,
             DifyPluginToolParameterType.CHECKBOX,
+            DifyPluginToolParameterType.DATE,
         }:
             return "string"
         return self.value

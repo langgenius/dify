@@ -43,6 +43,7 @@ from dify_agent.layers.dify_plugin.configs import (
     DifyPluginToolParameterType,
     DifyPluginToolsLayerConfig,
 )
+from dify_agent.layers.dify_plugin.date_parameters import cast_date_range_value, cast_date_value
 from dify_agent.layers.dify_plugin.tool_client import (
     DifyPluginDaemonToolClient,
     DifyPluginToolClientError,
@@ -350,6 +351,10 @@ async def _cast_tool_parameter_value(
             | DifyPluginToolParameterType.DYNAMIC_SELECT
         ):
             return "" if value is None else value if isinstance(value, str) else str(value)
+        case DifyPluginToolParameterType.DATE:
+            return cast_date_value(value)
+        case DifyPluginToolParameterType.DATE_RANGE:
+            return cast_date_range_value(value)
         case DifyPluginToolParameterType.BOOLEAN:
             if value is None:
                 return False
