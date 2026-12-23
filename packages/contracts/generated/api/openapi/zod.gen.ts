@@ -353,6 +353,41 @@ export const zAppSettingsInfo = z.object({
 })
 
 /**
+ * AppTriggerPatch
+ */
+export const zAppTriggerPatch = z.object({
+  enabled: z.boolean(),
+})
+
+/**
+ * AppTriggerRow
+ */
+export const zAppTriggerRow = z.object({
+  id: z.string(),
+  node_id: z.string().nullable(),
+  provider: z.string().nullable(),
+  status: z.string(),
+  title: z.string(),
+  type: z.string(),
+})
+
+/**
+ * AppTriggerListResponse
+ */
+export const zAppTriggerListResponse = z.object({
+  data: z.array(zAppTriggerRow),
+})
+
+/**
+ * AppWebhookResponse
+ */
+export const zAppWebhookResponse = z.object({
+  node_id: z.string(),
+  test_url: z.string(),
+  url: z.string(),
+})
+
+/**
  * BinaryFileResponse
  */
 export const zBinaryFileResponse = z.custom<Blob | File>(
@@ -2144,6 +2179,7 @@ export const zOpenApiErrorCode = z.enum([
   'app_in_use',
   'app_mode_mismatch',
   'app_not_published',
+  'app_trigger_not_found',
   'app_unavailable',
   'bad_gateway',
   'bad_request',
@@ -2237,6 +2273,7 @@ export const zOpenApiErrorCode = z.enum([
   'webapp_access_requires_ee',
   'webapp_access_unavailable',
   'webapp_public_access_disabled',
+  'webhook_not_found',
 ])
 
 /**
@@ -2584,6 +2621,13 @@ export const zRestoreResponse = z.object({
 })
 
 /**
+ * RestoredRosterAgentResponse
+ */
+export const zRestoredRosterAgentResponse = z.object({
+  version_id: z.string(),
+})
+
+/**
  * RevokeResponse
  */
 export const zRevokeResponse = z.object({
@@ -2629,6 +2673,38 @@ export const zRosterAgentDescribeResponse = z.object({
  */
 export const zRosterAgentListResponse = z.object({
   data: z.array(zRosterAgentRow),
+  has_more: z.boolean(),
+  hints: z.array(zHint).optional(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
+ * RosterAgentSkillsPayload
+ */
+export const zRosterAgentSkillsPayload = z.object({
+  skill_ids: z.array(z.string()),
+})
+
+/**
+ * RosterAgentVersionRow
+ */
+export const zRosterAgentVersionRow = z.object({
+  created_at: z.int().nullable(),
+  created_by: z.string().nullable(),
+  id: z.string(),
+  version: z.int(),
+  version_note: z.string().nullable(),
+})
+
+/**
+ * RosterAgentVersionListResponse
+ *
+ * Newest first.
+ */
+export const zRosterAgentVersionListResponse = z.object({
+  data: z.array(zRosterAgentVersionRow),
   has_more: z.boolean(),
   hints: z.array(zHint).optional(),
   limit: z.int(),
@@ -2811,6 +2887,13 @@ export const zSkillRow = z.object({
   name: z.string(),
   tags: z.array(z.string()),
   updated_at: z.int(),
+})
+
+/**
+ * RosterAgentSkillsResponse
+ */
+export const zRosterAgentSkillsResponse = z.object({
+  data: z.array(zSkillRow),
 })
 
 /**
@@ -4019,6 +4102,50 @@ export const zPostAppsByAppIdAgentPackageImportPath = z.object({
  */
 export const zPostAppsByAppIdAgentPackageImportResponse = zAppPackageImportResponse
 
+export const zGetAppsByAppIdAgentSkillsPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Skills
+ */
+export const zGetAppsByAppIdAgentSkillsResponse = zRosterAgentSkillsResponse
+
+export const zPutAppsByAppIdAgentSkillsBody = zRosterAgentSkillsPayload
+
+export const zPutAppsByAppIdAgentSkillsPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Skills
+ */
+export const zPutAppsByAppIdAgentSkillsResponse = zRosterAgentSkillsResponse
+
+export const zGetAppsByAppIdAgentVersionsPath = z.object({
+  app_id: z.string(),
+})
+
+export const zGetAppsByAppIdAgentVersionsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).optional().default(1),
+})
+
+/**
+ * Versions
+ */
+export const zGetAppsByAppIdAgentVersionsResponse = zRosterAgentVersionListResponse
+
+export const zPostAppsByAppIdAgentVersionsByVersionIdRestorePath = z.object({
+  app_id: z.string(),
+  version_id: z.string(),
+})
+
+/**
+ * Restored into the draft
+ */
+export const zPostAppsByAppIdAgentVersionsByVersionIdRestoreResponse = zRestoredRosterAgentResponse
+
 export const zPostAppsByAppIdAgentPublishBody = zPublishRosterAgentPayload
 
 export const zPostAppsByAppIdAgentPublishPath = z.object({
@@ -4532,6 +4659,27 @@ export const zPostAppsByAppIdTasksByTaskIdStopPath = z.object({
  */
 export const zPostAppsByAppIdTasksByTaskIdStopResponse = zTaskStopResponse
 
+export const zGetAppsByAppIdTriggersPath = z.object({
+  app_id: z.string(),
+})
+
+/**
+ * Triggers
+ */
+export const zGetAppsByAppIdTriggersResponse = zAppTriggerListResponse
+
+export const zPatchAppsByAppIdTriggersByTriggerIdBody = zAppTriggerPatch
+
+export const zPatchAppsByAppIdTriggersByTriggerIdPath = z.object({
+  app_id: z.string(),
+  trigger_id: z.string(),
+})
+
+/**
+ * Trigger
+ */
+export const zPatchAppsByAppIdTriggersByTriggerIdResponse = zAppTriggerRow
+
 export const zGetAppsByAppIdVersionsPath = z.object({
   app_id: z.string(),
 })
@@ -4734,6 +4882,16 @@ export const zPostAppsByAppIdWebappResetPath = z.object({
  * New URL token
  */
 export const zPostAppsByAppIdWebappResetResponse = zWebAppToken
+
+export const zGetAppsByAppIdWebhooksByNodeIdPath = z.object({
+  app_id: z.string(),
+  node_id: z.string(),
+})
+
+/**
+ * Webhook
+ */
+export const zGetAppsByAppIdWebhooksByNodeIdResponse = zAppWebhookResponse
 
 export const zPostAppsByAppIdWorkflowRunBody = zWorkflowRunPayload
 

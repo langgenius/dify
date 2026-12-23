@@ -152,6 +152,8 @@ class OpenApiErrorCode(StrEnum):
     ONE_SHOT_CALL_UNFINISHED = "one_shot_call_unfinished"
     ONE_SHOT_CALL_OUTDATED = "one_shot_call_outdated"
     ONE_SHOT_CALL_FILES_DIFFER = "one_shot_call_files_differ"
+    APP_TRIGGER_NOT_FOUND = "app_trigger_not_found"
+    WEBHOOK_NOT_FOUND = "webhook_not_found"
     TRIGGER_SUBSCRIPTION_NOT_FOUND = "trigger_subscription_not_found"
     TRIGGER_SUBSCRIPTION_CONFLICT = "trigger_subscription_conflict"
     TRIGGER_SUBSCRIPTION_LIMIT_EXCEEDED = "trigger_subscription_limit_exceeded"
@@ -463,6 +465,20 @@ class AgentPreviewUnavailable(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.AGENT_PREVIEW_UNAVAILABLE
     description = "Testing an Agent's draft is not available in this edition."
     hint = "Publish the draft with publish.roster_agent and run that version with run.roster_agent."
+
+
+class AppTriggerNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.APP_TRIGGER_NOT_FOUND
+    description = "No published trigger with this id in this app."
+    hint = "Publish the app first, then find the id with get.console_app.trigger."
+
+
+class WebhookNotFound(OpenApiError):  # noqa: N818
+    code = 404
+    error_code = OpenApiErrorCode.WEBHOOK_NOT_FOUND
+    description = "This step has no webhook address."
+    hint = "Check that the step id is a webhook step in the saved draft."
 
 
 class RunNotFound(OpenApiError):  # noqa: N818

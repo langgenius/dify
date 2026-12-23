@@ -352,6 +352,29 @@ export type AppSettingsInfo = {
   name: string
 }
 
+export type AppTriggerListResponse = {
+  data: Array<AppTriggerRow>
+}
+
+export type AppTriggerPatch = {
+  enabled: boolean
+}
+
+export type AppTriggerRow = {
+  id: string
+  node_id: string | null
+  provider: string | null
+  status: string
+  title: string
+  type: string
+}
+
+export type AppWebhookResponse = {
+  node_id: string
+  test_url: string
+  url: string
+}
+
 export type BinaryFileResponse = Blob | File
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
@@ -1604,6 +1627,7 @@ export type OpenApiErrorCode =
   | 'app_in_use'
   | 'app_mode_mismatch'
   | 'app_not_published'
+  | 'app_trigger_not_found'
   | 'app_unavailable'
   | 'bad_gateway'
   | 'bad_request'
@@ -1697,6 +1721,7 @@ export type OpenApiErrorCode =
   | 'webapp_access_requires_ee'
   | 'webapp_access_unavailable'
   | 'webapp_public_access_disabled'
+  | 'webhook_not_found'
 
 export type OpenApiFormSubmitPayload = {
   action: string
@@ -1908,6 +1933,10 @@ export type RestoreResponse = {
   result: 'success'
 }
 
+export type RestoredRosterAgentResponse = {
+  version_id: string
+}
+
 export type RevokeResponse = {
   status: string
 }
@@ -1948,6 +1977,31 @@ export type RosterAgentRow = {
   role: string
   service_api_enabled: boolean
   updated_at: string
+}
+
+export type RosterAgentSkillsPayload = {
+  skill_ids: Array<string>
+}
+
+export type RosterAgentSkillsResponse = {
+  data: Array<SkillRow>
+}
+
+export type RosterAgentVersionListResponse = {
+  data: Array<RosterAgentVersionRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type RosterAgentVersionRow = {
+  created_at: number | null
+  created_by: string | null
+  id: string
+  version: number
+  version_note: string | null
 }
 
 export type RunListQuery = {
@@ -3118,6 +3172,105 @@ export type PostAppsByAppIdAgentPackageImportResponses = {
 export type PostAppsByAppIdAgentPackageImportResponse =
   PostAppsByAppIdAgentPackageImportResponses[keyof PostAppsByAppIdAgentPackageImportResponses]
 
+export type GetAppsByAppIdAgentSkillsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/skills'
+}
+
+export type GetAppsByAppIdAgentSkillsErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentSkillsError =
+  GetAppsByAppIdAgentSkillsErrors[keyof GetAppsByAppIdAgentSkillsErrors]
+
+export type GetAppsByAppIdAgentSkillsResponses = {
+  200: RosterAgentSkillsResponse
+}
+
+export type GetAppsByAppIdAgentSkillsResponse =
+  GetAppsByAppIdAgentSkillsResponses[keyof GetAppsByAppIdAgentSkillsResponses]
+
+export type PutAppsByAppIdAgentSkillsData = {
+  body: RosterAgentSkillsPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/skills'
+}
+
+export type PutAppsByAppIdAgentSkillsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutAppsByAppIdAgentSkillsError =
+  PutAppsByAppIdAgentSkillsErrors[keyof PutAppsByAppIdAgentSkillsErrors]
+
+export type PutAppsByAppIdAgentSkillsResponses = {
+  200: RosterAgentSkillsResponse
+}
+
+export type PutAppsByAppIdAgentSkillsResponse =
+  PutAppsByAppIdAgentSkillsResponses[keyof PutAppsByAppIdAgentSkillsResponses]
+
+export type GetAppsByAppIdAgentVersionsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/apps/{app_id}/agent/versions'
+}
+
+export type GetAppsByAppIdAgentVersionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdAgentVersionsError =
+  GetAppsByAppIdAgentVersionsErrors[keyof GetAppsByAppIdAgentVersionsErrors]
+
+export type GetAppsByAppIdAgentVersionsResponses = {
+  200: RosterAgentVersionListResponse
+}
+
+export type GetAppsByAppIdAgentVersionsResponse =
+  GetAppsByAppIdAgentVersionsResponses[keyof GetAppsByAppIdAgentVersionsResponses]
+
+export type PostAppsByAppIdAgentVersionsByVersionIdRestoreData = {
+  body?: never
+  path: {
+    app_id: string
+    version_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/agent/versions/{version_id}:restore'
+}
+
+export type PostAppsByAppIdAgentVersionsByVersionIdRestoreErrors = {
+  403: PaidPlanRequiredError | ErrorBody
+  default: ErrorBody
+}
+
+export type PostAppsByAppIdAgentVersionsByVersionIdRestoreError =
+  PostAppsByAppIdAgentVersionsByVersionIdRestoreErrors[keyof PostAppsByAppIdAgentVersionsByVersionIdRestoreErrors]
+
+export type PostAppsByAppIdAgentVersionsByVersionIdRestoreResponses = {
+  200: RestoredRosterAgentResponse
+}
+
+export type PostAppsByAppIdAgentVersionsByVersionIdRestoreResponse =
+  PostAppsByAppIdAgentVersionsByVersionIdRestoreResponses[keyof PostAppsByAppIdAgentVersionsByVersionIdRestoreResponses]
+
 export type PostAppsByAppIdAgentPublishData = {
   body: PublishRosterAgentPayload
   path: {
@@ -4278,6 +4431,54 @@ export type PostAppsByAppIdTasksByTaskIdStopResponses = {
 export type PostAppsByAppIdTasksByTaskIdStopResponse =
   PostAppsByAppIdTasksByTaskIdStopResponses[keyof PostAppsByAppIdTasksByTaskIdStopResponses]
 
+export type GetAppsByAppIdTriggersData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers'
+}
+
+export type GetAppsByAppIdTriggersErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdTriggersError =
+  GetAppsByAppIdTriggersErrors[keyof GetAppsByAppIdTriggersErrors]
+
+export type GetAppsByAppIdTriggersResponses = {
+  200: AppTriggerListResponse
+}
+
+export type GetAppsByAppIdTriggersResponse =
+  GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
+
+export type PatchAppsByAppIdTriggersByTriggerIdData = {
+  body: AppTriggerPatch
+  path: {
+    app_id: string
+    trigger_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/triggers/{trigger_id}'
+}
+
+export type PatchAppsByAppIdTriggersByTriggerIdErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PatchAppsByAppIdTriggersByTriggerIdError =
+  PatchAppsByAppIdTriggersByTriggerIdErrors[keyof PatchAppsByAppIdTriggersByTriggerIdErrors]
+
+export type PatchAppsByAppIdTriggersByTriggerIdResponses = {
+  200: AppTriggerRow
+}
+
+export type PatchAppsByAppIdTriggersByTriggerIdResponse =
+  PatchAppsByAppIdTriggersByTriggerIdResponses[keyof PatchAppsByAppIdTriggersByTriggerIdResponses]
+
 export type GetAppsByAppIdVersionsData = {
   body?: never
   path: {
@@ -4751,6 +4952,30 @@ export type PostAppsByAppIdWebappResetResponses = {
 
 export type PostAppsByAppIdWebappResetResponse =
   PostAppsByAppIdWebappResetResponses[keyof PostAppsByAppIdWebappResetResponses]
+
+export type GetAppsByAppIdWebhooksByNodeIdData = {
+  body?: never
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webhooks/{node_id}'
+}
+
+export type GetAppsByAppIdWebhooksByNodeIdErrors = {
+  default: ErrorBody
+}
+
+export type GetAppsByAppIdWebhooksByNodeIdError =
+  GetAppsByAppIdWebhooksByNodeIdErrors[keyof GetAppsByAppIdWebhooksByNodeIdErrors]
+
+export type GetAppsByAppIdWebhooksByNodeIdResponses = {
+  200: AppWebhookResponse
+}
+
+export type GetAppsByAppIdWebhooksByNodeIdResponse =
+  GetAppsByAppIdWebhooksByNodeIdResponses[keyof GetAppsByAppIdWebhooksByNodeIdResponses]
 
 export type PostAppsByAppIdWorkflowRunData = {
   body: WorkflowRunPayload

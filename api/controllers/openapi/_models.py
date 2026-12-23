@@ -950,6 +950,59 @@ class PublishRosterAgentResponse(Hinted):
     )
 
 
+class RosterAgentVersionRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    version: int
+    version_note: str | None
+    created_by: str | None
+    created_at: int | None
+
+
+class RosterAgentVersionListResponse(PaginationEnvelope[RosterAgentVersionRow]):
+    """Newest first."""
+
+
+class RestoredRosterAgentResponse(BaseModel):
+    version_id: str = Field(description="The version the draft now is a copy of")
+
+
+class RosterAgentSkillsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skill_ids: list[str] = Field(
+        description="Every shared skill the Agent uses, by id from get.skill; one left out is taken away"
+    )
+
+
+class AppTriggerRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    type: str = Field(validation_alias="trigger_type")
+    title: str
+    node_id: str | None
+    provider: str | None = Field(validation_alias="provider_name")
+    status: str = Field(description="Only an `enabled` trigger starts the app")
+
+
+class AppTriggerListResponse(BaseModel):
+    data: list[AppTriggerRow]
+
+
+class AppTriggerPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
+class AppWebhookResponse(BaseModel):
+    node_id: str
+    url: str = Field(description="Starts the published app")
+    test_url: str = Field(description="Starts a test of the draft while someone listens on the canvas")
+
+
 class PublishResponse(BaseModel):
     version_id: str
     created_at: int
@@ -1606,6 +1659,10 @@ class SkillRow(BaseModel):
 
 class SkillListResponse(PaginationEnvelope[SkillRow]):
     pass
+
+
+class RosterAgentSkillsResponse(BaseModel):
+    data: list[SkillRow]
 
 
 class SkillVersionRow(BaseModel):

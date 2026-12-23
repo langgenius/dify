@@ -1688,7 +1688,9 @@
       "input": {
         "type": "object",
         "properties": {
-          "for_workflow": { "type": "boolean" },
+          "for_workflow": {
+            "type": "boolean"
+          },
           "limit": {},
           "page": {},
           "query": {},
@@ -3889,6 +3891,187 @@
       "method": "GET",
       "path": "/openapi/v1/workspaces/{workspace_id}/datasets/{dataset_id}/documents",
       "summary": "Documents in a knowledge base"
+    },
+    "get.console_app.trigger": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/triggers",
+      "summary": "A workflow app's published triggers, and whether each is on"
+    },
+    "set.console_app.trigger": {
+      "bind": {
+        "app_id": "path",
+        "enabled": "body",
+        "trigger_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "trigger_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "trigger_id", "enabled"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PATCH",
+      "path": "/openapi/v1/apps/{app_id}/triggers/{trigger_id}",
+      "summary": "Turn one published trigger of a workflow app on or off"
+    },
+    "describe.console_app.webhook": {
+      "bind": {
+        "app_id": "path",
+        "node_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "node_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "node_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/webhooks/{node_id}",
+      "summary": "The address of a webhook step; whoever has it can start the app"
+    },
+    "get.roster_agent.version": {
+      "bind": {
+        "app_id": "path",
+        "limit": "query",
+        "page": "query"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "list",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/agent/versions",
+      "summary": "Published versions of a standalone Agent, newest first"
+    },
+    "restore.roster_agent.version": {
+      "bind": {
+        "app_id": "path",
+        "version_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "version_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id", "version_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "POST",
+      "path": "/openapi/v1/apps/{app_id}/agent/versions/{version_id}:restore",
+      "summary": "Copy a published version of a standalone Agent into its draft; publish again to make it live"
+    },
+    "get.roster_agent.skill": {
+      "bind": {
+        "app_id": "path"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": ["app_id"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "GET",
+      "path": "/openapi/v1/apps/{app_id}/agent/skills",
+      "summary": "The shared skills a standalone Agent uses"
+    },
+    "set.roster_agent.skill": {
+      "bind": {
+        "app_id": "path",
+        "skill_ids": "body"
+      },
+      "deprecated": false,
+      "input": {
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "skill_ids": {
+            "description": "Every shared skill the Agent uses, by id from get.skill; one left out is taken away",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skill Ids",
+            "type": "array"
+          }
+        },
+        "required": ["app_id", "skill_ids"],
+        "type": "object"
+      },
+      "internal": false,
+      "kind": "object",
+      "method": "PUT",
+      "path": "/openapi/v1/apps/{app_id}/agent/skills",
+      "summary": "Choose the shared skills a standalone Agent's draft uses; the list you send is the whole list"
     }
   }
 }

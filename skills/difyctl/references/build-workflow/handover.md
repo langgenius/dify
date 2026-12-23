@@ -46,6 +46,8 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
 
    Then, if the human chose to turn the Service API off in step 5, turn it off now with `--enabled=false`.
 
+   A workflow that a trigger starts can't be run from here. Check that `difyctl get console_app trigger --app-id <app_id>` says `enabled` for each one. For a webhook step, give the human the `url` from `difyctl describe console_app webhook --app-id <app_id> --node-id <step id>`; whoever has it can start the app. To stop or start a trigger: `difyctl set console_app trigger --app-id <app_id> --trigger-id <id> --enabled=false`.
+
 7. Close. Mark `plan.md` as published with the `version_id`, the date and the url. Delete `tmp/`, and anything you wrote outside the workspace. Keep `spec.md`, `plan.md` and `app/` for the next change. Delete `before/` only when the human says the change is good: it is the way back. Give the human a short summary that lists every change from the spec and plan, and when the human approved it.
 
 ## Standalone Agent
@@ -58,6 +60,6 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
   difyctl publish roster_agent --app-id <app_id> --version-note "<what changed>" --json
   ```
 
-- Step 4: there is no version list. The publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2.
+- Step 4: the publish answer has the new version, and `difyctl describe roster_agent --app-id <app_id>` says `draft_is_live: true`. An Agent's first publish is version 2. `difyctl get roster_agent version` lists the versions; `difyctl restore roster_agent version` copies one into the draft, and you publish again to make it live.
 - Step 5: use `difyctl describe webapp agent`, `difyctl set webapp agent`, `difyctl set service_api agent` and `difyctl set webapp_access agent` with the same flags.
 - Step 6: `difyctl run roster_agent --app-id <app_id> --query "<message>" --json`. To continue the conversation, pass its `conversation_id`.

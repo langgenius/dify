@@ -139,7 +139,7 @@ def _rejection(error: SkillManagementServiceError) -> OpenApiError:
 
 
 @contextmanager
-def _relaying_service_errors(*, hints: Mapping[type[OpenApiError], HintsFor] = _NO_HINTS) -> Generator[None]:
+def relaying_service_errors(*, hints: Mapping[type[OpenApiError], HintsFor] = _NO_HINTS) -> Generator[None]:
     try:
         yield
     except SkillManagementServiceError as error:
@@ -207,7 +207,7 @@ class SkillListApi(Resource):
         returns=(HTTPStatus.OK, SkillListResponse, "Skills"),
     )
     def get(self, ctx: RequestContext, workspace_id: str, *, query: SkillListQuery):
-        with _relaying_service_errors():
+        with relaying_service_errors():
             result = SkillManagementService().list_skills(
                 tenant_id=ctx.active_workspace_id,
                 keyword=query.keyword,
@@ -238,7 +238,7 @@ class SkillDescribeApi(Resource):
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
         service = SkillManagementService()
-        with _relaying_service_errors():
+        with relaying_service_errors():
             record = service.get_skill(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
             versions = service.list_versions(tenant_id=ctx.active_workspace_id, skill_id=skill_id)["data"]
         latest = next((version for version in versions if version["is_latest"]), None)
@@ -266,7 +266,7 @@ class SkillVersionListApi(Resource):
     )
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, query: SkillVersionListQuery):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
-        with _relaying_service_errors():
+        with relaying_service_errors():
             records = SkillManagementService().list_versions(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
         rows = [SkillVersionRow.model_validate(record) for record in records["data"]]
         return SkillVersionListResponse.page_of(rows, query=query)
@@ -291,7 +291,7 @@ class SkillExportApi(Resource):
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, query: SkillExportQuery):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
         service = SkillManagementService()
-        with _relaying_service_errors():
+        with relaying_service_errors():
             if query.version_id is None:
                 archive = service.export_draft_archive(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
             else:
@@ -324,7 +324,7 @@ class SkillPublishApi(Resource):
     )
     def post(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, body: SkillPublishPayload):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
-        with _relaying_service_errors():
+        with relaying_service_errors():
             record = SkillManagementService().publish_skill(
                 tenant_id=ctx.active_workspace_id,
                 user_id=ctx.account_id,
@@ -374,7 +374,7 @@ class SkillImportApi(Resource):
             SkillNameConflict: partial(_name_conflict_hints, workspace_id=workspace)
         }
         service = SkillManagementService()
-        with _relaying_service_errors(hints=name_conflict_hints):
+        with relaying_service_errors(hints=name_conflict_hints):
             if body.skill_id is None:
                 status = HTTPStatus.CREATED
                 record = service.import_skill(

@@ -75,7 +75,7 @@ config_files: [{ name: prices.csv }]
 - **Skill:** a folder `skills/<name>/` with a `SKILL.md` whose frontmatter has `name` and `description`, plus `{ name: <name> }` in `config_skills`. You need both; to remove it, take it out of both and out of the prompt.
 - **File:** the file in `files/`, plus `{ name: <file name> }` in `config_files`. You need both; remove it the same way.
 - Name a skill or file in the prompt as `[§skill:<name>§]` or `[§file:<name>§]`, so the Agent knows when to use it. The check of a standalone Agent warns when the name does not exist; on an Agent step, check it yourself.
-- **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills. To take them away from an Agent step, write `workspace_skills: []` and delete their folders.
+- **Shared skills** in `workspace_skills/` are read only here. Change them as workspace skills. Choose which ones a standalone Agent uses with `difyctl set roster_agent skill --app-id <app_id>`; send every `skill_ids` it should keep, from `difyctl get roster_agent skill`. To take them away from an Agent step, write `workspace_skills: []` and delete their folders.
 - A command-line tool can need a person's approval in Dify. Changing its command takes the approval away.
 
 ## Testing
