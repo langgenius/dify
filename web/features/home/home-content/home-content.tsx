@@ -11,8 +11,8 @@ import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import TryApp from '@/app/components/explore/try-app'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import {
   getStepByStepTourPermissionVariant,
   trackStepByStepTourEvent,
@@ -317,7 +317,7 @@ export function HomeContent() {
               <ul
                 // Safari drops list semantics from grid lists after preflight removes markers.
                 role="list"
-                className={cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)}
+                className={cn('content-start gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}
               >
                 {searchFilteredList.map((app) => (
                   <TemplateCard

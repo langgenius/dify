@@ -67,11 +67,6 @@ const ConditionList = ({
 
     return false
   }, [conditions.length, isSubVariable])
-  const conditionItemClassName = useMemo(() => {
-    if (!isSubVariable) return ''
-    if (conditions.length < 2) return ''
-    return logicalOperator === LogicalOperator.and ? 'pl-[51px]' : 'pl-[42px]'
-  }, [conditions.length, isSubVariable, logicalOperator])
 
   return (
     <div className={cn('relative', conditions.length > 1 && !isSubVariable && 'ps-15')}>
@@ -98,7 +93,11 @@ const ConditionList = ({
       {conditions.map((condition) => (
         <ConditionItem
           key={condition.id}
-          className={conditionItemClassName}
+          className={cn(
+            isSubVariable &&
+              conditions.length > 1 &&
+              (logicalOperator === LogicalOperator.and ? 'ps-[51px]' : 'ps-[42px]'),
+          )}
           disabled={disabled}
           conditionId={isSubVariable ? conditionId! : condition.id}
           condition={condition}

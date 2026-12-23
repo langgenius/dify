@@ -5,7 +5,6 @@ import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
 import { memo, useEffect } from 'react'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -13,6 +12,7 @@ import TextGenerationApp from '@/app/components/share/text-generation'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { toInstalledAppAccessMode, toInstalledAppMeta, toInstalledAppParameters } from './runtime'
@@ -26,7 +26,7 @@ const InstalledAppFrame = ({ children, embedded }: { children: ReactNode; embedd
 )
 
 const installedAppSurfaceClassName =
-  'rounded-tr-none rounded-bl-none border-t-4 border-l-4 border-components-chat-input-border'
+  'rounded-se-none rounded-es-none border-t-4 border-s-4 border-components-chat-input-border'
 
 const InstalledTextGenerationSurface = ({
   children,

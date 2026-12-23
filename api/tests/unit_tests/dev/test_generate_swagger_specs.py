@@ -272,39 +272,6 @@ def generated_specs(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
     return _load_generate_swagger_specs_module().generate_specs(tmp_path_factory.mktemp("specs"))
 
 
-@pytest.mark.timeout(150)  # Two cold, coverage-instrumented CLI exports each have a 60-second limit.
-def test_console_stdout_export_contains_both_surfaces_without_spec_files(tmp_path: Path) -> None:
-    script = Path(__file__).resolve().parents[3] / "dev" / "export_console_openapi.py"
-    result = subprocess.run(
-        [sys.executable, str(script)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
-    )
-    documents = json.loads(result.stdout)
-    assert set(documents) == {"console", "fast"}
-    for document in documents.values():
-        assert document["openapi"].startswith("3.")
-        assert document["paths"]
-        for item in document["paths"].values():
-            for operation in item.values():
-                if not isinstance(operation, dict) or "responses" not in operation:
-                    continue
-                origin = operation["x-source-location"]
-                source_line = Path(origin["file"]).read_text().splitlines()[origin["line"] - 1].lstrip()
-                assert source_line.startswith(("def ", "async def "))
-    datasets = documents["console"]["paths"]["/datasets"]["get"]["x-source-location"]
-    assert datasets["file"].endswith("/controllers/console/datasets/datasets.py")
-    cached_script = script.with_name("cached_console_openapi.py")
-    try:
-        cached = subprocess.run(
-            [sys.executable, str(cached_script)], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=60
-        )
-        assert json.loads(cached.stdout) == documents
-    finally:
-        subprocess.run(
-            [sys.executable, str(cached_script), "--stop"], cwd=tmp_path, capture_output=True, check=True, timeout=10
-        )
-    assert not list(tmp_path.rglob("*.json"))
-
-
 def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) -> None:
     assert [path.name for path in generated_specs] == [
         "console-openapi.json",
@@ -337,11 +304,6 @@ def test_generate_specs_writes_all_openapi_files(generated_specs: list[Path]) ->
         param["name"] == "X-Knowledge-FS-Signature" and param["in"] == "header" and param["required"]
         for param in binding["parameters"]
     )
-
-
-def test_console_only_export_matches_the_full_export() -> None:
-    module = _load_generate_swagger_specs_module()
-    assert module.export_console_spec() == module.export_specs()["console-openapi.json"]
 
 
 def test_generate_specs_match_live_openapi_payloads(tmp_path: Path) -> None:

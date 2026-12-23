@@ -17,7 +17,7 @@ export function setSkillFileDragPreview(
 
   const preview = document.createElement('div')
   preview.className =
-    'fixed -left-[9999px] top-0 z-50 flex h-6 max-w-48 items-center rounded-md border-[0.5px] border-components-panel-border bg-components-tooltip-bg px-1 system-xs-regular text-text-secondary shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]'
+    'fixed -left-[9999px] top-0 flex h-6 max-w-48 items-center rounded-md border-[0.5px] border-components-panel-border bg-components-tooltip-bg px-1 system-xs-regular text-text-secondary shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]'
 
   if (count > 1) {
     const countLabel = document.createElement('span')

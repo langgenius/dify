@@ -130,13 +130,13 @@ def test_hosted_customizable_schema_uncertainty_never_chooses_available_fallback
     from core.entities.provider_configuration import ProviderConfiguration
     from core.entities.provider_entities import (
         ModelSettings,
-        ProviderQuotaType,
         QuotaConfiguration,
         QuotaUnit,
         RestrictModel,
         SystemConfiguration,
     )
     from core.model_manager import ModelInstance, ModelManager
+    from enums.provider import ProviderQuotaType
     from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
     from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
     from models.provider import ProviderType

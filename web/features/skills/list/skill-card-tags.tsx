@@ -6,12 +6,14 @@ import { consoleQuery } from '@/service/console'
 
 type SkillCardTagsProps = {
   skillId: string
+  skillName: string
   tags: string[]
   onOpenTagManagement?: () => void
 }
 
 export const SkillCardTags = ({
   skillId,
+  skillName,
   tags,
   onOpenTagManagement = () => {},
 }: SkillCardTagsProps) => {
@@ -30,15 +32,13 @@ export const SkillCardTags = ({
   }, [tagList, tags])
 
   return (
-    <div className="group/tag-area relative w-full min-w-0 overflow-hidden">
-      <TagSelector
-        type="skill"
-        targetId={skillId}
-        value={selectedTags}
-        canBindOrUnbindTags
-        className="focus-visible:-outline-offset-2"
-        onOpenTagManagement={onOpenTagManagement}
-      />
-    </div>
+    <TagSelector
+      type="skill"
+      targetId={skillId}
+      contextLabel={skillName}
+      value={selectedTags}
+      canBindOrUnbindTags
+      onOpenTagManagement={onOpenTagManagement}
+    />
   )
 }

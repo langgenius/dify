@@ -462,9 +462,9 @@ describe('saves whose editor reopens from the refreshed data', () => {
     ],
     [
       'web app access save',
-      () => consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions,
+      () => consoleQuery.apps.byAppId.webappAccess.put.mutationOptions,
       consoleQuery.agent.byAgentId.get.key(),
-      { body: {} },
+      { params: { app_id: 'app-1' }, body: {} },
     ],
     [
       'batch document metadata edit',

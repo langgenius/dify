@@ -219,4 +219,17 @@ describe('DatasetDetailSection', () => {
 
     expect(screen.queryByText('evaluation.title')).not.toBeInTheDocument()
   })
+
+  it('fills the sidebar with placeholders until the dataset is loaded', async () => {
+    mockDataset = undefined
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}))
+
+    const { container } = render(<DatasetDetailSection expand />)
+
+    expect(container.querySelectorAll('[data-nav-skeleton]')).toHaveLength(5)
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    // The request starts asynchronously; keep the pending response in place until then.
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    fetchMock.mockRestore()
+  })
 })

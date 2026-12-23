@@ -21,12 +21,24 @@ import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
-import AppIcon from '@/app/components/base/app-icon'
-import { CardStatus } from '@/app/components/base/card-status'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import {
+  ResourceCard,
+  ResourceCardActions,
+  ResourceCardButton,
+  ResourceCardDescription,
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardGrid,
+  ResourceCardLink,
+  ResourceCardStatus,
+  ResourceCardTags,
+} from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
 import { DeleteAgentForm } from '@/features/agent-v2/delete-agent-form'
@@ -35,7 +47,7 @@ import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
+import { AgentCardHeader } from './agent-card-header'
 import { AgentRosterSkeleton } from './agent-roster-skeleton'
 import { AgentRosterTags } from './agent-roster-tags'
 import { AgentWorkflowReferencesMenu } from './agent-workflow-references-menu'
@@ -68,7 +80,6 @@ type DeleteAgentDialogPayload = Pick<AgentAppPartial, 'id' | 'name'> & {
   adjacentFocusTargets: HTMLElement[]
 }
 
-const AGENT_ROSTER_GRID_CLASS_NAME = cn('gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
 const emptyPlaceholderCardIds = Array.from(
   { length: 16 },
   (_, index) => `agent-roster-placeholder-card-${index}`,
@@ -89,8 +100,8 @@ function AgentRosterPlaceholderState({
     <div className="relative min-h-[calc(100vh-142px)] overflow-hidden">
       <div
         className={cn(
-          'pointer-events-none absolute inset-0 grid-rows-4',
-          AGENT_ROSTER_GRID_CLASS_NAME,
+          'pointer-events-none absolute inset-0 grid-rows-4 gap-2.5',
+          RESOURCE_CARD_GRID_CLASS_NAME,
         )}
       >
         {emptyPlaceholderCardIds.map((id) => (
@@ -179,7 +190,7 @@ function AgentCardActionMenuItems({
   )
 }
 
-function AgentRosterItem({
+function AgentRosterCard({
   agent,
   duplicateDialog,
   editDialog,
@@ -196,9 +207,6 @@ function AgentRosterItem({
   const { t: tApp } = useTranslation(['app'])
   const { formatTime } = useTimestamp()
   const itemRef = useRef<HTMLLIElement>(null)
-  const nameId = useId()
-  const descriptionId = useId()
-  const draftStatusId = useId()
   const { exportAppDsl, isExporting } = useExportAppDsl()
   const capabilities = getAgentACLCapabilities(agent.permission_keys)
   const isPreviewOnly = agent.permission_keys?.length === 1 && capabilities.canPreview
@@ -220,12 +228,6 @@ function AgentRosterItem({
   const publishedReferences = agent.published_references ?? []
   const hasPublishedReferences = publishedReferences.length > 0
   const isDraft = agent.active_config_is_published !== true
-  const accessibleDescriptionIds = [
-    isDraft ? draftStatusId : '',
-    agent.description ? descriptionId : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
 
   const handleExport = () => {
     if (!agent.app_id) {
@@ -246,67 +248,34 @@ function AgentRosterItem({
 
   const cardContent = (
     <>
-      <div className="flex items-center gap-3 ps-3.5 pe-4 pt-3.5 pb-2">
-        <span aria-hidden className="shrink-0">
-          <AppIcon size="xl" shape="circle" icon={agent} />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-          <h2 id={nameId} className="truncate system-md-semibold text-text-secondary">
-            {agent.name}
-          </h2>
-          <p className="truncate system-xs-regular text-text-tertiary">{agent.role}</p>
-        </div>
-      </div>
-      <div className="px-4 py-1 system-xs-regular text-text-tertiary">
-        <div id={descriptionId} className="line-clamp-2 min-h-8">
-          {agent.description}
-        </div>
-      </div>
-      {isDraft && (
-        <CardStatus id={draftStatusId}>
-          {t(($) => $['roster.usageStatus.draft'], { ns: 'agentRoster' })}
-        </CardStatus>
-      )}
+      <AgentCardHeader icon={agent} name={agent.name} role={agent.role} />
+      <ResourceCardDescription>{agent.description}</ResourceCardDescription>
     </>
   )
-  const cardClassName = 'flex h-full min-w-0 flex-col rounded-xl pb-9 outline-hidden'
 
   return (
-    <li
+    <ResourceCard
       ref={itemRef}
-      aria-labelledby={nameId}
-      aria-describedby={defaultSection ? undefined : accessibleDescriptionIds || undefined}
-      className={cn(
-        "group relative isolate col-span-1 h-43 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid has-[>button:focus-visible]:after:outline-2 has-[>button:focus-visible]:after:-outline-offset-2 has-[>button:focus-visible]:after:outline-state-accent-solid has-[>button:focus-visible]:after:outline-solid motion-reduce:transition-none",
-        isPreviewOnly
-          ? 'opacity-60'
-          : 'hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 [@media(hover:none)]:bg-components-card-bg-alt',
-      )}
+      media="avatar"
+      interactive={!isPreviewOnly || hasActions}
+      className={isPreviewOnly ? 'opacity-60' : undefined}
     >
       <ContextMenu>
         <ContextMenuTrigger
           render={
             defaultSection ? (
-              <Link
-                href={`/agents/${agent.id}/${defaultSection}`}
-                aria-labelledby={nameId}
-                aria-describedby={accessibleDescriptionIds || undefined}
-                className={cn(cardClassName, 'touch-manipulation')}
-              >
+              <ResourceCardLink render={<Link href={`/agents/${agent.id}/${defaultSection}`} />}>
                 {cardContent}
-              </Link>
+              </ResourceCardLink>
             ) : isPreviewOnly ? (
-              <button
-                type="button"
-                aria-labelledby={nameId}
-                aria-describedby={accessibleDescriptionIds || undefined}
-                className={cn(cardClassName, 'w-full cursor-not-allowed text-start')}
+              <ResourceCardButton
+                className="cursor-not-allowed"
                 onClick={showPreviewOnlyAccessWarning}
               >
                 {cardContent}
-              </button>
+              </ResourceCardButton>
             ) : (
-              <div className={cardClassName}>{cardContent}</div>
+              <div className="size-full">{cardContent}</div>
             )
           }
         />
@@ -323,48 +292,44 @@ function AgentRosterItem({
           </ContextMenuContent>
         )}
       </ContextMenu>
-      {hasActions && (
-        <div className="pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] [@media(hover:none)]:opacity-100">
-          <div className="pointer-events-none flex items-center overflow-hidden rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto">
-            <Menu modal={false}>
-              <MenuTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => $['roster.moreActions'], {
-                      ns: 'agentRoster',
-                      name: agent.name,
-                    })}
-                    size="lg"
-                    className="data-popup-open:bg-state-base-hover"
-                  >
-                    <span aria-hidden className="i-ri-more-fill size-4.5" />
-                  </IconButton>
-                }
-              />
-              <MenuContent align="end" className="w-max min-w-40">
-                <AgentCardActionMenuItems
-                  kind="menu"
-                  isExporting={isExporting}
-                  onEdit={
-                    capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined
-                  }
-                  onDuplicate={
-                    canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined
-                  }
-                  onExport={capabilities.canImportExportDSL ? handleExport : undefined}
-                  onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
-                />
-              </MenuContent>
-            </Menu>
-          </div>
-        </div>
+      {isDraft && (
+        <ResourceCardStatus>
+          {t(($) => $['roster.usageStatus.draft'], { ns: 'agentRoster' })}
+        </ResourceCardStatus>
       )}
-      <div
-        className={cn(
-          'absolute inset-x-3 bottom-9',
-          !capabilities.canEdit && 'pointer-events-none',
-        )}
-      >
+      {hasActions && (
+        <ResourceCardActions>
+          <Menu modal={false}>
+            <MenuTrigger
+              render={
+                <IconButton
+                  aria-label={t(($) => $['roster.moreActions'], {
+                    ns: 'agentRoster',
+                    name: agent.name,
+                  })}
+                  size="lg"
+                  className="data-popup-open:bg-state-base-hover"
+                >
+                  <span aria-hidden className="i-ri-more-fill size-4.5" />
+                </IconButton>
+              }
+            />
+            <MenuContent align="end" className="w-max min-w-40">
+              <AgentCardActionMenuItems
+                kind="menu"
+                isExporting={isExporting}
+                onEdit={capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined}
+                onDuplicate={
+                  canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined
+                }
+                onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+                onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
+              />
+            </MenuContent>
+          </Menu>
+        </ResourceCardActions>
+      )}
+      <ResourceCardTags>
         <AgentRosterTags
           id={agent.id}
           name={agent.name}
@@ -372,39 +337,35 @@ function AgentRosterItem({
           canEdit={capabilities.canEdit}
           onOpenTagManagement={onOpenTagManagement}
         />
-      </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex min-w-0 items-center ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {hasPublishedReferences ? (
-            <AgentWorkflowReferencesMenu
-              agentName={agent.name}
-              publishedReferences={publishedReferences}
-              referenceCount={referenceCount}
+      </ResourceCardTags>
+      <ResourceCardFooter>
+        {hasPublishedReferences ? (
+          <AgentWorkflowReferencesMenu
+            agentName={agent.name}
+            publishedReferences={publishedReferences}
+            referenceCount={referenceCount}
+          />
+        ) : (
+          <div className="flex h-4 shrink-0 items-center gap-1">
+            <span
+              aria-hidden
+              className="i-custom-vender-agent-v2-plan size-3 shrink-0 text-text-tertiary"
             />
-          ) : (
-            <div className="flex h-4 shrink-0 items-center gap-1">
-              <span
-                aria-hidden
-                className="i-custom-vender-agent-v2-plan size-3 shrink-0 text-text-tertiary"
-              />
-              <span className="sr-only">
-                {t(($) => $['roster.references.trigger'], { ns: 'agentRoster', name: agent.name })}
-                :{' '}
-              </span>
-              <span className="system-xs-regular text-text-tertiary">{referenceCount}</span>
-            </div>
-          )}
-          {updatedAt && (
-            <>
-              <span aria-hidden className="shrink-0 text-text-quaternary">
-                ·
-              </span>
-              <span className="min-w-0 truncate">{updatedAt}</span>
-            </>
-          )}
-        </div>
-      </div>
-    </li>
+            <span className="sr-only">
+              {t(($) => $['roster.references.trigger'], { ns: 'agentRoster', name: agent.name })}
+              :{' '}
+            </span>
+            <span className="system-xs-regular text-text-tertiary">{referenceCount}</span>
+          </div>
+        )}
+        {updatedAt && (
+          <>
+            <ResourceCardFooterSeparator />
+            <ResourceCardFooterText>{updatedAt}</ResourceCardFooterText>
+          </>
+        )}
+      </ResourceCardFooter>
+    </ResourceCard>
   )
 }
 
@@ -441,7 +402,7 @@ export function AgentRosterList({
         tabIndex={-1}
         className="min-w-0 grow px-2 pt-2 pb-8 outline-hidden sm:px-8"
       >
-        {state.status === 'pending' && <AgentRosterSkeleton showTagPlaceholder />}
+        {state.status === 'pending' && <AgentRosterSkeleton />}
         {state.status === 'error' && (
           <AgentRosterPlaceholderState
             action={{ label: tCommon(($) => $['operation.retry']), onClick: state.onRetry }}
@@ -465,14 +426,9 @@ export function AgentRosterList({
             />
           ))}
         {state.status === 'ready' && state.agents.length > 0 && (
-          <ul
-            // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-            role="list"
-            aria-label={t(($) => $['roster.listLabel'])}
-            className={AGENT_ROSTER_GRID_CLASS_NAME}
-          >
+          <ResourceCardGrid aria-label={t(($) => $['roster.listLabel'])}>
             {state.agents.map((agent) => (
-              <AgentRosterItem
+              <AgentRosterCard
                 key={agent.id}
                 agent={agent}
                 duplicateDialog={duplicateDialog}
@@ -482,15 +438,13 @@ export function AgentRosterList({
                   deleteDialog.openWithPayload({
                     id: agent.id,
                     name: agent.name,
-                    adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                      sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                    ),
+                    adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                     fallbackFocus: { current: null },
                   })
                 }}
               />
             ))}
-          </ul>
+          </ResourceCardGrid>
         )}
         {state.status === 'ready' && state.footer.status === 'error' && (
           <div

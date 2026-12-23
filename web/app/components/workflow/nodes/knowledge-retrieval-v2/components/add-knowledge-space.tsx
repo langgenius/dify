@@ -116,7 +116,7 @@ const AddKnowledgeSpace = ({ modal, onChange, selectedSpaces }: Props) => {
           if (!open) close()
         }}
       >
-        <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+        <DialogContent className="w-100">
           <DialogHeader>
             <DialogTitle>
               {t(($) => $['nodes.knowledgeRetrievalV2.selectTitle'], { ns: 'workflow' })}

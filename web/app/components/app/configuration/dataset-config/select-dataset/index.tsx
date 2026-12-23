@@ -106,7 +106,7 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
 
   return (
     <Dialog modal={modal} open={isShow} onOpenChange={handleOpenChange}>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+      <DialogContent className="w-100">
         <DialogHeader>
           <DialogTitle>
             {t(($) => $['feature.dataSet.selectTitle'], { ns: 'appDebug' })}

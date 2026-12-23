@@ -140,6 +140,30 @@ export const zWorkflowOnlineUsersPayload = z.object({
 })
 
 /**
+ * AppInUseError
+ *
+ * The app is deployed, or being deployed, to one or more environments. Undeploy it from every environment before deleting the app.
+ */
+export const zAppInUseError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_in_use'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * AppDeployUnavailableError
+ *
+ * Cannot verify the deployment status of this resource right now. Please try again later.
+ */
+export const zAppDeployUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_deploy_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * WorkflowRunCountResponse
  */
 export const zWorkflowRunCountResponse = z.object({
@@ -1301,6 +1325,30 @@ export const zWorkflowTriggerListResponse = z.object({
 })
 
 /**
+ * WebappPublicAccessDisabledError
+ *
+ * Public web app access is disabled on this server.
+ */
+export const zWebappPublicAccessDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('webapp_public_access_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * WebappAccessUnavailableError
+ *
+ * The app access service is unavailable. Please try again later.
+ */
+export const zWebappAccessUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('webapp_access_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * WorkflowLogExportTaskResponse
  */
 export const zWorkflowLogExportTaskResponse = z.object({
@@ -1906,6 +1954,15 @@ export const zAppIconPayload = z.object({
  * WebAppAccessMode
  */
 export const zWebAppAccessMode = z.enum(['private', 'private_all', 'public', 'sso_verified'])
+
+/**
+ * WebAppAccessUpdatePayload
+ */
+export const zWebAppAccessUpdatePayload = z.object({
+  access_mode: zWebAppAccessMode,
+  group_ids: z.array(z.string()).optional(),
+  member_ids: z.array(z.string()).optional(),
+})
 
 /**
  * DeletedTool
@@ -2695,6 +2752,33 @@ export const zTraceRunStatusResponse = z.object({
   ]),
   trace_id: z.string().nullish(),
   trace_url: z.string().nullish(),
+})
+
+/**
+ * WebAppAllowedGroupResponse
+ */
+export const zWebAppAllowedGroupResponse = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.int(),
+})
+
+/**
+ * WebAppAllowedMemberResponse
+ */
+export const zWebAppAllowedMemberResponse = z.object({
+  avatar: z.string(),
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * WebAppAllowedSubjectsResponse
+ */
+export const zWebAppAllowedSubjectsResponse = z.object({
+  groups: z.array(zWebAppAllowedGroupResponse),
+  members: z.array(zWebAppAllowedMemberResponse),
 })
 
 /**
@@ -8934,6 +9018,26 @@ export const zGetAppsByAppIdTriggersPath = z.object({
  * Success
  */
 export const zGetAppsByAppIdTriggersResponse = zWorkflowTriggerListResponse
+
+export const zPutAppsByAppIdWebappAccessBody = zWebAppAccessUpdatePayload
+
+export const zPutAppsByAppIdWebappAccessPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Web app access updated
+ */
+export const zPutAppsByAppIdWebappAccessResponse = zSimpleResultResponse
+
+export const zGetAppsByAppIdWebappAccessSubjectsPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Allowed groups and members
+ */
+export const zGetAppsByAppIdWebappAccessSubjectsResponse = zWebAppAllowedSubjectsResponse
 
 export const zGetAppsByAppIdWorkflowAppLogsPath = z.object({
   app_id: z.uuid(),
