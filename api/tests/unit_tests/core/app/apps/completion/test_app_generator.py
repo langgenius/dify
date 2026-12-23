@@ -547,6 +547,7 @@ class TestCompletionAppGenerator:
         published = [
             (type(call.args[0]), str(call.args[0]), call.args[1]) for call in queue_manager.publish_error.call_args_list
         ]
-        assert published == (
-            [] if published_message is None else [(type(error), published_message, PublishFrom.APPLICATION_MANAGER)]
-        )
+        expected: list[tuple[type[Exception], str, PublishFrom]] = []
+        if published_message is not None:
+            expected.append((type(error), published_message, PublishFrom.APPLICATION_MANAGER))
+        assert published == expected

@@ -107,14 +107,16 @@ class TestCompletionAppConfigManager:
             "more_like_this": {"enabled": True},
         }
 
-        filtered = CompletionAppConfigManager.config_validate(
-            "tenant",
-            deepcopy(configured)
-            | {"sensitive_word_avoidance": {"enabled": False, "type": "", "config": {}}, "extra": "drop"},
-            unbound_session,
-        )
+        raw_config: dict[str, object] = {
+            **deepcopy(configured),
+            "sensitive_word_avoidance": {"enabled": False, "type": "", "config": {}},
+            "extra": "drop",
+        }
 
-        assert filtered == configured | {
+        filtered = CompletionAppConfigManager.config_validate("tenant", raw_config, unbound_session)
+
+        expected: dict[str, object] = {
+            **configured,
             "external_data_tools": [],
             "prompt_type": "simple",
             "chat_prompt_config": {},
@@ -126,6 +128,7 @@ class TestCompletionAppConfigManager:
             },
             "sensitive_word_avoidance": {"enabled": False},
         }
+        assert filtered == expected
 
 
 @pytest.mark.parametrize("annotation_reply", [_DISABLED_ANNOTATION_REPLY, _ENABLED_ANNOTATION_REPLY])

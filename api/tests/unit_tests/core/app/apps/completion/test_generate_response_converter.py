@@ -131,9 +131,9 @@ class TestCompletionAppGenerateResponseConverter:
             for created_at, stream_response in enumerate(
                 (
                     PingStreamResponse(task_id="t"),
-                    MessageStreamResponse(task_id="t", id="1", answer="ok"),
                     MessageEndStreamResponse(task_id="t", id="end", metadata=metadata),
                     ErrorStreamResponse(task_id="t", err=ValueError("bad")),
+                    MessageStreamResponse(task_id="t", id="1", answer="ok"),
                 ),
                 start=1,
             ):
@@ -144,21 +144,12 @@ class TestCompletionAppGenerateResponseConverter:
         converter = CompletionAppGenerateResponseConverter
         convert = converter.convert_stream_simple_response if simple else converter.convert_stream_full_response
 
-        assert list(convert(stream())) == [
+        expected: list[object] = [
             "ping",
-            {
-                "event": "message",
-                "message_id": "m",
-                "created_at": 2,
-                "task_id": "t",
-                "id": "1",
-                "answer": "ok",
-                "from_variable_selector": [],
-            },
             {
                 "event": "message_end",
                 "message_id": "m",
-                "created_at": 3,
+                "created_at": 2,
                 "task_id": "t",
                 "id": "end",
                 "metadata": simple_metadata if simple else metadata,
@@ -167,9 +158,20 @@ class TestCompletionAppGenerateResponseConverter:
             {
                 "event": "error",
                 "message_id": "m",
-                "created_at": 4,
+                "created_at": 3,
                 "code": "invalid_param",
                 "status": 400,
                 "message": "bad",
             },
+            # An error does not end the stream: later events are still converted.
+            {
+                "event": "message",
+                "message_id": "m",
+                "created_at": 4,
+                "task_id": "t",
+                "id": "1",
+                "answer": "ok",
+                "from_variable_selector": [],
+            },
         ]
+        assert list(convert(stream())) == expected

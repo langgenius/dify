@@ -348,7 +348,7 @@ class TestCompletionAppRunner:
         runner.moderation_for_inputs = CallRecorder(  # type: ignore[method-assign]
             result=(None, app_generate_entity.inputs, "query")
         )
-        filled_inputs = {"qvar": "query_from_input", "tool": "tool-result"}
+        filled_inputs = {"qvar": "query_from_tool", "tool": "tool-result"}
         fill_in_inputs = CallRecorder(result=filled_inputs)
         runner.fill_in_inputs_from_external_data_tools = fill_in_inputs  # type: ignore[method-assign]
         runner.recalc_llm_max_tokens = CallRecorder()  # type: ignore[method-assign]
@@ -377,7 +377,7 @@ class TestCompletionAppRunner:
         ]
         assert len(knowledge_retrieval.requests) == 1
         request, _ = knowledge_retrieval.requests[0]
-        assert request.query == "query_from_input"
+        assert request.query == "query_from_tool"
         assert request.tenant_id == TENANT_ID
         assert request.dataset_ids == [dataset.id]
         assert [call.kwargs["image_detail_config"] for call in organize_prompt_messages.calls] == [
