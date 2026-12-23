@@ -8,7 +8,16 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import TypeAdapter, ValidationError
 
-from libs.uuid_utils import UUIDStr, _create_uuidv7_bytes, uuid_value, uuidv7, uuidv7_boundary, uuidv7_timestamp
+from libs.uuid_utils import (
+    UUIDStr,
+    _create_uuidv7_bytes,
+    canonical_uuid_strings,
+    filter_uuid_strings,
+    uuid_value,
+    uuidv7,
+    uuidv7_boundary,
+    uuidv7_timestamp,
+)
 
 
 @pytest.mark.parametrize("value", ["ABCD1234-1234-5678-ABCD-1234567890AB", "abcd123412345678abcd1234567890ab"])
@@ -23,6 +32,14 @@ def test_uuid_string_normalization_and_schema_are_preserved(value: str) -> None:
 def test_uuid_string_rejects_missing_and_malformed_revisions(value: object) -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(UUIDStr).validate_python(value)
+
+
+def test_canonical_uuid_strings_drop_invalid_references_and_collapse_equivalent_ids() -> None:
+    first, second = uuid.uuid4(), uuid.uuid4()
+    raw = ["absent", first.hex, "", first.urn, "not-a-uuid", str(second).upper(), "  "]
+    assert canonical_uuid_strings(raw) == [str(first), str(second)]
+    assert canonical_uuid_strings(["", "absent", " "]) == []
+    assert filter_uuid_strings(raw) == [first.hex, first.urn, str(second).upper()]
 
 
 def test_legacy_uuid_helpers_share_the_same_validation_owner() -> None:
