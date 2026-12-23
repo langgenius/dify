@@ -45,6 +45,21 @@ HISTORIES_PROMPT = """Here is the chat histories between human and assistant, in
 
 """
 CHAT_QUERY_PROMPT = "\n\nHuman: {{#query#}}\n\nAssistant: "
+CHAT_PROMPT_RULES: dict[str, str | list[str] | None] = {
+    "human_prefix": "Human",
+    "assistant_prefix": "Assistant",
+    "context_prompt": CONTEXT_PROMPT,
+    "histories_prompt": HISTORIES_PROMPT,
+    "system_prompt_orders": ["context_prompt", "pre_prompt", "histories_prompt"],
+    "query_prompt": CHAT_QUERY_PROMPT,
+    "stops": ["\nHuman:", "</histories>"],
+}
+COMPLETION_PROMPT_RULES: dict[str, str | list[str] | None] = {
+    "context_prompt": CONTEXT_PROMPT,
+    "system_prompt_orders": ["context_prompt", "pre_prompt"],
+    "query_prompt": "{{#query#}}",
+    "stops": None,
+}
 
 
 @pytest.mark.parametrize(
@@ -138,6 +153,8 @@ def test_get_prompt_template(
     assert prompt_template["prompt_template"].template == expected_template
     assert prompt_template["custom_variable_keys"] == expected_custom_keys
     assert prompt_template["special_variable_keys"] == expected_special_keys
+    expected_rules = COMPLETION_PROMPT_RULES if app_mode == AppMode.COMPLETION else CHAT_PROMPT_RULES
+    assert prompt_template["prompt_rules"] == expected_rules
 
 
 def test__get_chat_model_prompt_messages(mocker: MockerFixture) -> None:
@@ -210,6 +227,12 @@ def test__get_completion_model_prompt_messages(mocker: MockerFixture) -> None:
         )
     ]
     assert stops == ["\nHuman:", "</histories>"]
+
+    # The rules are cached for the whole process, so building a prompt must not change them.
+    prompt_template = prompt_transform.get_prompt_template(
+        app_mode=AppMode.CHAT, pre_prompt=pre_prompt, has_context=True, query_in_prompt=True, with_memory_prompt=True
+    )
+    assert prompt_template["prompt_rules"] == CHAT_PROMPT_RULES
 
 
 def test_get_prompt_dispatches_chat_and_completion() -> None:
@@ -285,6 +308,59 @@ def test_chat_model_prompt_messages_uses_prompt_when_query_empty() -> None:
     )
 
     assert prompt_messages == [UserPromptMessage(content="prompt-text\n")]
+
+
+@pytest.mark.parametrize(
+    ("image_detail_config", "expected_detail"),
+    [
+        (None, ImagePromptMessageContent.DETAIL.LOW),
+        (ImagePromptMessageContent.DETAIL.HIGH, ImagePromptMessageContent.DETAIL.HIGH),
+    ],
+    ids=["default-detail", "high-detail"],
+)
+def test_chat_model_prompt_messages_keeps_files_when_query_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    image_detail_config: ImagePromptMessageContent.DETAIL | None,
+    expected_detail: ImagePromptMessageContent.DETAIL,
+) -> None:
+    apply_config_overrides(monkeypatch, MULTIMODAL_SEND_FORMAT="url")
+    file, context_file = [
+        File(
+            type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.REMOTE_URL,
+            remote_url=url,
+            extension=".jpg",
+            mime_type="image/jpg",
+        )
+        for url in ("https://example.com/b.jpg", "https://example.com/a.jpg")
+    ]
+
+    prompt_messages, _ = SimplePromptTransform()._get_chat_model_prompt_messages(
+        app_mode=AppMode.CHAT,
+        pre_prompt="prompt-text",
+        inputs={},
+        query="",
+        files=[file],
+        context=None,
+        memory=None,
+        model_config=make_model_config(provider="openai", model="gpt-4", mode="chat"),
+        image_detail_config=image_detail_config,
+        context_files=[context_file],
+    )
+
+    assert prompt_messages == [
+        UserPromptMessage(
+            content=[
+                ImagePromptMessageContent(
+                    url="https://example.com/b.jpg", format="jpg", mime_type="image/jpg", detail=expected_detail
+                ),
+                ImagePromptMessageContent(
+                    url="https://example.com/a.jpg", format="jpg", mime_type="image/jpg", detail=expected_detail
+                ),
+                TextPromptMessageContent(data="prompt-text\n"),
+            ]
+        )
+    ]
 
 
 def test_completion_model_prompt_messages_empty_stops_becomes_none(mocker: MockerFixture) -> None:
