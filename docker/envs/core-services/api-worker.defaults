@@ -451,6 +451,9 @@ ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
 # NOTION_CLIENT_ID=
 # MAIL_TYPE=resend
 # MAIL_DEFAULT_SEND_FROM=
+# Comma-separated allowlist of locales enabled for built-in localized emails (for example: en-US,zh-Hans,ja-JP).
+# Empty enables all bundled locales; locales outside a non-empty allowlist fall back to en-US.
+# EMAIL_ENABLED_LOCALES=
 # RESEND_API_URL=https://api.resend.com
 # SMTP_SERVER=
 # SMTP_PORT=465
