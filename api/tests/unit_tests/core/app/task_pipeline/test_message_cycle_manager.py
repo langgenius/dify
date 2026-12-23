@@ -80,7 +80,7 @@ def _app_config(app_mode: AppMode, features: AppAdditionalFeatures | None) -> Ea
 def _entity(
     *,
     is_new_conversation: bool = True,
-    extras: dict[str, object] | None = None,
+    auto_generate_name: bool | None = None,
     features: AppAdditionalFeatures | None = None,
 ) -> ChatAppGenerateEntity:
     return ChatAppGenerateEntity(
@@ -93,7 +93,7 @@ def _entity(
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         is_new_conversation=is_new_conversation,
-        extras=extras or {},
+        extras={} if auto_generate_name is None else {"auto_generate_conversation_name": auto_generate_name},
     )
 
 
@@ -195,9 +195,9 @@ class TestMessageResponses:
 
 
 class TestScheduleConversationName:
-    @pytest.mark.parametrize("extras", [{}, {"auto_generate_conversation_name": True}])
-    def test_first_message_schedules_naming_once(self, app: Flask, extras: dict[str, object]) -> None:
-        entity = _entity(extras=extras)
+    @pytest.mark.parametrize("auto_generate_name", [None, True])
+    def test_first_message_schedules_naming_once(self, app: Flask, auto_generate_name: bool | None) -> None:
+        entity = _entity(auto_generate_name=auto_generate_name)
         manager = _manager(entity)
 
         timer = manager.generate_conversation_name(conversation_id="conv-1", query="hello", message_id="message-1")
@@ -220,7 +220,7 @@ class TestScheduleConversationName:
         assert manager.generate_conversation_name(conversation_id="conv-1", query="again") is None
 
     def test_disabled_naming_still_ends_the_new_conversation(self) -> None:
-        entity = _entity(extras={"auto_generate_conversation_name": False})
+        entity = _entity(auto_generate_name=False)
 
         assert _manager(entity).generate_conversation_name(conversation_id="conv-1", query="hello") is None
         assert entity.is_new_conversation is False
@@ -246,15 +246,16 @@ class _TitleCache:
     def __init__(self) -> None:
         self.entries: dict[str, tuple[bytes, int]] = {}
 
-    def __call__(self, command: str, key: str, *args: object, **_options: object) -> bytes | bool | None:
-        match command, args:
-            case "GET", ():
-                entry = self.entries.get(key)
-                return entry[0] if entry is not None else None
-            case "SETEX", (int() as seconds, str() as value):
-                self.entries[key] = (value.encode(), seconds)
-                return True
-        raise AssertionError(f"Unexpected Redis command: {command} {key} {args}")
+    def __call__(
+        self, command: str, key: str, seconds: int | None = None, value: str | None = None, *, keys: Sequence[str] = ()
+    ) -> bytes | bool | None:
+        if command == "GET" and list(keys) == [key]:
+            entry = self.entries.get(key)
+            return entry[0] if entry is not None else None
+        if command == "SETEX" and seconds is not None and value is not None:
+            self.entries[key] = (value.encode(), seconds)
+            return True
+        raise AssertionError(f"Unexpected Redis command: {command} {key} {seconds} {value}")
 
 
 @dataclass(frozen=True)

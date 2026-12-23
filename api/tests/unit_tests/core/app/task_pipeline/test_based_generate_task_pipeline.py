@@ -378,21 +378,30 @@ class TestOutputModeration:
         code_based_extension.init()
 
     @staticmethod
-    def _rule(outputs_config: dict[str, object]) -> SensitiveWordAvoidanceEntity:
+    def _rule(*, blocked_answer: str | None) -> SensitiveWordAvoidanceEntity:
+        """Check answers and replace a rejected one; None leaves answers unchecked."""
         return SensitiveWordAvoidanceEntity(
             type="keywords",
-            config={"keywords": "secret", "inputs_config": {"enabled": True}, "outputs_config": outputs_config},
+            config={
+                "keywords": "secret",
+                "inputs_config": {"enabled": True},
+                "outputs_config": (
+                    {"enabled": False}
+                    if blocked_answer is None
+                    else {"enabled": True, "preset_response": blocked_answer}
+                ),
+            },
         )
 
     @pytest.mark.parametrize("configured", [False, True])
     def test_streams_are_not_buffered_without_an_output_check(self, configured: bool) -> None:
-        pipeline = _pipeline(self._rule({"enabled": False}) if configured else None)
+        pipeline = _pipeline(self._rule(blocked_answer=None) if configured else None)
 
         assert pipeline.output_moderation_handler is None
         assert pipeline.handle_output_moderation_when_task_finished("a secret") is None
 
     def test_enabled_rule_is_bound_to_the_app(self) -> None:
-        rule = self._rule({"enabled": True, "preset_response": "Blocked."})
+        rule = self._rule(blocked_answer="Blocked.")
 
         assert _pipeline(rule).output_moderation_handler == OutputModeration(
             tenant_id="tenant-1", app_id="app-1", rule=ModerationRule(type="keywords", config=rule.config)
@@ -400,7 +409,7 @@ class TestOutputModeration:
 
     @pytest.mark.parametrize(("completion", "expected"), [("a secret", "Blocked."), ("all clear", None)])
     def test_finished_answer_is_checked_once(self, completion: str, expected: str | None) -> None:
-        pipeline = _pipeline(self._rule({"enabled": True, "preset_response": "Blocked."}))
+        pipeline = _pipeline(self._rule(blocked_answer="Blocked."))
 
         assert pipeline.handle_output_moderation_when_task_finished(completion) == expected
         assert pipeline.output_moderation_handler is None
