@@ -21,7 +21,7 @@ class _OfflineEmbeddingModel:
         self._tokens_per_character = tokens_per_character
 
     def get_text_embedding_num_tokens(self, texts: list[str]) -> list[int]:
-        assert texts == ["a", "bb", "ccc"], "all documents must be counted in one request"
+        assert texts == ["bb", "a", "ccc"], "all documents must be counted in one request, in their order"
         return [len(text) * self._tokens_per_character for text in texts]
 
 
@@ -42,10 +42,10 @@ class _OfflineModelManager:
 @pytest.mark.parametrize(
     ("tenant_id", "provider", "model", "expected"),
     [
-        ("tenant-1", "provider", "model", [1, 2, 3]),
-        ("other-tenant", "provider", "model", [10, 20, 30]),
-        ("tenant-1", "other-provider", "model", [100, 200, 300]),
-        ("tenant-1", "provider", "other-model", [1000, 2000, 3000]),
+        ("tenant-1", "provider", "model", [2, 1, 3]),
+        ("other-tenant", "provider", "model", [20, 10, 30]),
+        ("tenant-1", "other-provider", "model", [200, 100, 300]),
+        ("tenant-1", "provider", "other-model", [2000, 1000, 3000]),
     ],
 )
 def test_high_quality_counts_each_document_once(tenant_id: str, provider: str, model: str, expected: list[int]) -> None:
@@ -56,8 +56,8 @@ def test_high_quality_counts_each_document_once(tenant_id: str, provider: str, m
         embedding_model=model,
     )
     documents = [
-        Document(page_content="a", metadata={}),
         Document(page_content="bb", metadata={}),
+        Document(page_content="a", metadata={}),
         Document(page_content="ccc", metadata={}),
     ]
 
