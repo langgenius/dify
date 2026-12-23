@@ -198,8 +198,9 @@ const NotionPageSelector = ({
 
   const handleSelectPages = useCallback(
     (newSelectedPagesId: Set<string>) => {
-      const selectedPages = Array.from(newSelectedPagesId).map(
-        (pageId) => pagesMapAndSelectedPagesId[0][pageId]!,
+      // A refresh may have removed a page that is still selected.
+      const selectedPages = Array.from(newSelectedPagesId).flatMap(
+        (pageId) => pagesMapAndSelectedPagesId[0][pageId] ?? [],
       )
 
       onSelect(selectedPages)

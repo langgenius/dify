@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { AgentRosterConfigurationPanel } from '../roster-panel'
 
@@ -23,7 +24,9 @@ vi.mock('../configuration', () => ({
 it('explains a failed request and opens the configuration after a retry', async () => {
   const user = userEvent.setup()
   getComposer
-    .mockRejectedValueOnce(new Error('offline'))
+    .mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), { message: 'Denied' }),
+    )
     .mockResolvedValueOnce({ agent: { name: 'Researcher' }, agent_soul: {} })
   renderWithConsoleQuery(<AgentRosterConfigurationPanel agentId="agent-1" nodeId="node-1" open />)
 

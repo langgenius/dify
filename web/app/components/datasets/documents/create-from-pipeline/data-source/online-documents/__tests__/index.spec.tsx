@@ -17,12 +17,17 @@ import OnlineDocuments from '../index'
 import { onlineDocumentsQueryOptions } from '../query'
 
 const runNode = vi.hoisted(() => vi.fn())
+const getCredentials = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-virtual')
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'auth.plugin.datasource.byProviderId.get': getCredentials,
+    }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'rag.pipelines.byPipelineId.workflows.draft.datasource.nodes.byNodeId.run.post': (
         input: unknown,
@@ -95,7 +100,13 @@ const credentials: DatasourceCredentialResponse[] = [
     credential: {},
   },
 ]
-function setup({ cached = true, credential = 'credential-1', single = false, draft = false } = {}) {
+function setup({
+  cached = true,
+  credential = 'credential-1',
+  single = false,
+  draft = false,
+  seedCredentials = true,
+} = {}) {
   const store = createDataSourceStore()
   store.setState({ currentCredentialId: credential })
   const queryClient = createConsoleQueryClient()
@@ -110,12 +121,13 @@ function setup({ cached = true, credential = 'credential-1', single = false, dra
       }).queryKey,
       documents,
     )
-  queryClient.setQueryData(
-    consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
-      input: { params: { provider_id: 'plugin-123/notion' } },
-    }).queryKey,
-    { result: credential ? credentials : [] },
-  )
+  if (seedCredentials)
+    queryClient.setQueryData(
+      consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
+        input: { params: { provider_id: 'plugin-123/notion' } },
+      }).queryKey,
+      { result: credential ? credentials : [] },
+    )
   const onCredentialChange = vi.fn((id: string) => store.getState().setCurrentCredentialId(id))
   render(
     <DataSourceContext value={store}>
@@ -151,6 +163,7 @@ function nextRun() {
 beforeEach(() => {
   vi.clearAllMocks()
   runNode.mockReturnValue(new Promise(() => {}))
+  getCredentials.mockImplementation(() => new Promise(() => {}))
 })
 
 it.each([true, false])(
@@ -279,4 +292,27 @@ it('explains a request that never reached the node', async () => {
   )
   setup({ cached: false })
   expect(await screen.findByRole('alert')).toHaveTextContent('Plugin daemon is down')
+})
+
+it('keeps the listed pages below the error when reading them again fails', async () => {
+  const run = nextRun()
+  setup()
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
+  await act(async () => run.resolve({ event: 'datasource_error', error: 'Credential expired' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Credential expired')
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
+})
+
+it('tells a failed credential request from having no credential', async () => {
+  const user = userEvent.setup()
+  getCredentials
+    .mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 500 }), { message: 'Credentials unavailable' }),
+    )
+    .mockResolvedValueOnce({ result: [] })
+  setup({ cached: false, credential: '', seedCredentials: false })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Credentials unavailable')
+  expect(screen.queryByText(/^datasetPipeline\.configurationTip/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+  expect(await screen.findByText(/^datasetPipeline\.configurationTip/)).toBeInTheDocument()
 })

@@ -11,7 +11,7 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { Suspense, useDeferredValue, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -53,6 +53,7 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
     query: getDefaultPeriodQuery(),
   }))
   const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>('all')
+  const queryClient = useQueryClient()
   const logSourcesQuery = useQuery(
     consoleQuery.agent.byAgentId.logSources.get.queryOptions({
       input: {
@@ -79,7 +80,10 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
   ]
 
   return (
-    <AgentDetailSectionSurface label={t(($) => $['agentDetail.sections.monitoring'])}>
+    <AgentDetailSectionSurface
+      label={t(($) => $['agentDetail.sections.monitoring'])}
+      busy={isRefreshing}
+    >
       <ScrollArea className="min-h-0 flex-1 overflow-hidden">
         <ScrollAreaViewport>
           <ScrollAreaContent className="pb-3">
@@ -113,9 +117,19 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
                 <AgentTracingConfiguration agentId={agentId} />
               </div>
             </header>
-            <div className="px-6 pt-2" aria-busy={isRefreshing || undefined}>
+            <div className="px-6 pt-2">
               <ErrorBoundary
                 key={agentId}
+                // Suspense throws a cached failure again; without it, coming back asks again.
+                onError={() =>
+                  queryClient.removeQueries({
+                    queryKey: consoleQuery.agent.byAgentId.statistics.summary.get.key({
+                      input: { params: { agent_id: agentId } },
+                      type: 'query',
+                    }),
+                    predicate: ({ state }) => state.status === 'error' && state.data === undefined,
+                  })
+                }
                 resetKeys={[shownPeriod.query.start, shownPeriod.query.end, shownSource]}
                 fallback={(_, retry) => (
                   <AgentMonitoringState>
@@ -130,7 +144,7 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
               >
                 <Suspense
                   fallback={
-                    <div aria-busy>
+                    <div role="status" aria-label={tCommon(($) => $.loading)}>
                       <AgentMonitoringCharts metrics={getAgentMonitoringMetrics()} isLoading />
                     </div>
                   }

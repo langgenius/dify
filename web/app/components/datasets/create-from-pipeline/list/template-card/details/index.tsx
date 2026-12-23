@@ -10,6 +10,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { selectPipelineTemplate } from '@/app/components/rag-pipeline/utils/query-select'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { consoleQuery } from '@/service/console'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import ChunkStructureCard from './chunk-structure-card'
 import { useChunkStructureConfig } from './hooks'
@@ -35,6 +36,7 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
     consoleQuery.rag.pipeline.templates.byTemplateId.get.queryOptions({
       input: { params: { template_id: id }, query: { type } },
       select: selectPipelineTemplate,
+      retry: retryUnlessRefused,
       meta: { errorToast: false },
     }),
   )

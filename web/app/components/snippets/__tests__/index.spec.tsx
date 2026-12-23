@@ -176,8 +176,11 @@ describe('SnippetPage', () => {
     'offers another try when the %s request fails',
     async (request) => {
       const user = userEvent.setup()
+      // The error boundary reports the error, whose response happy-dom cannot print.
+      vi.spyOn(console, 'error').mockImplementation(() => {})
       requests[request].mockRejectedValueOnce(
-        createHttpError(new Response(null, { status: 500 }), { message: 'Unavailable' }),
+        // Not retried, unlike a server error.
+        createHttpError(new Response(null, { status: 403 }), { message: 'Denied' }),
       )
       renderRoute()
 

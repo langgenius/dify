@@ -155,6 +155,16 @@ describe('DeploymentConfiguration query freshness', () => {
     await expect.element(deploy).toBeEnabled()
     await expect.element(field).toHaveFocus()
     await expect.element(field).toHaveValue('eu-west-1')
+
+    precheckWorkflowDeployment.mockImplementationOnce(() => {
+      throw notDeployable('workflow tool dependencies form a cycle')
+    })
+    await queryClient.refetchQueries()
+    await expect
+      .element(page.getByRole('alert').getByText('workflow tool dependencies form a cycle'))
+      .toBeVisible()
+    await expect.element(deploy).toBeDisabled()
+    await expect.element(field).toHaveValue('eu-west-1')
   })
 
   it('shows the backend message when precheck fails', async () => {

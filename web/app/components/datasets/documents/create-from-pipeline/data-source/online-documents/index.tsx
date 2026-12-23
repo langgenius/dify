@@ -1,6 +1,7 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { DataSourceNotionPageMap, DataSourceNotionWorkspace } from '@/models/common'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useCallback, useMemo } from 'react'
@@ -56,11 +57,13 @@ const OnlineDocuments = ({
     })),
   )
 
-  const { data: dataSourceAuth, isPending: isLoadingCredentials } = useQuery(
+  const credentialsQuery = useQuery(
     consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
       input: { params: { provider_id: `${nodeData.plugin_id}/${nodeData.provider_name}` } },
+      meta: { errorToast: false },
     }),
   )
+  const credentials = credentialsQuery.data?.result
 
   const dataSourceStore = useDataSourceStore()
 
@@ -74,9 +77,10 @@ const OnlineDocuments = ({
     }),
   )
   const documents = documentsQuery.data
+  const failedQuery = [credentialsQuery, documentsQuery].find((query) => query.isError)
   const errorMessage = useRequestErrorMessage(
-    documentsQuery.error,
-    documentsQuery.error instanceof DatasourceNodeError ? documentsQuery.error.message : undefined,
+    failedQuery?.error,
+    failedQuery?.error instanceof DatasourceNodeError ? failedQuery.error.message : undefined,
   )
   const pagesMap = useMemo(() => getPagesMap(documents), [documents])
 
@@ -91,7 +95,9 @@ const OnlineDocuments = ({
   const handleSelectPages = useCallback(
     (newSelectedPagesId: Set<string>) => {
       const { setSelectedPagesId, setOnlineDocuments } = dataSourceStore.getState()
-      const selectedPages = Array.from(newSelectedPagesId).map((pageId) => pagesMap[pageId]!)
+      const selectedPages = Array.from(newSelectedPagesId).flatMap(
+        (pageId) => pagesMap[pageId] ?? [],
+      )
       setSelectedPagesId(new Set(Array.from(newSelectedPagesId)))
       setOnlineDocuments(selectedPages)
     },
@@ -110,9 +116,6 @@ const OnlineDocuments = ({
     setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
-  const credentials = dataSourceAuth?.result ?? []
-  const isDisconnected = !currentCredentialId && !isLoadingCredentials && !credentials.length
-
   return (
     <div className="flex flex-col gap-y-2">
       <Header
@@ -122,7 +125,7 @@ const OnlineDocuments = ({
         pluginName={nodeData.datasource_label}
         currentCredentialId={currentCredentialId}
         onCredentialChange={onCredentialChange}
-        credentials={credentials}
+        credentials={credentials ?? []}
       />
       <div className="rounded-xl border border-components-panel-border bg-background-default-subtle">
         <div className="flex items-center gap-x-2 rounded-t-xl border-b border-b-divider-regular bg-components-panel-bg p-1 ps-3">
@@ -132,6 +135,28 @@ const OnlineDocuments = ({
           <SearchInput value={searchValue} onChange={handleSearchValueChange} />
         </div>
         <div className="overflow-hidden rounded-b-xl">
+          {failedQuery && (
+            <div
+              className={cn(
+                'flex items-center gap-3 px-4',
+                // Pages that are already listed stay below the error.
+                documents?.length
+                  ? 'justify-between border-b border-divider-subtle py-2'
+                  : 'h-74 flex-col justify-center text-center',
+              )}
+            >
+              <p role="alert" className="system-sm-regular text-text-secondary">
+                {errorMessage}
+              </p>
+              <Button
+                size="sm"
+                loading={failedQuery.isFetching}
+                onClick={() => void failedQuery.refetch()}
+              >
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </div>
+          )}
           {documents?.length ? (
             <PageSelector
               key={`${currentCredentialId}:${supportBatchUpload ? 'multiple' : 'single'}`}
@@ -146,35 +171,24 @@ const OnlineDocuments = ({
               isMultipleChoice={supportBatchUpload}
             />
           ) : (
-            <div className="flex h-74 flex-col items-center justify-center gap-3">
-              {isDisconnected ? (
-                <Button size="sm" onClick={handleSetting}>
-                  {t(($) => $.configurationTip, {
-                    ns: 'datasetPipeline',
-                    pluginName: nodeData.datasource_label,
-                  })}
-                </Button>
-              ) : documentsQuery.isError ? (
-                <>
-                  <p role="alert" className="px-4 text-center text-text-secondary">
-                    {errorMessage}
-                  </p>
-                  <Button
-                    size="sm"
-                    loading={documentsQuery.isFetching}
-                    onClick={() => void documentsQuery.refetch()}
-                  >
-                    {t(($) => $['operation.retry'], { ns: 'common' })}
+            !failedQuery && (
+              <div className="flex h-74 items-center justify-center">
+                {credentials?.length === 0 && !currentCredentialId ? (
+                  <Button size="sm" onClick={handleSetting}>
+                    {t(($) => $.configurationTip, {
+                      ns: 'datasetPipeline',
+                      pluginName: nodeData.datasource_label,
+                    })}
                   </Button>
-                </>
-              ) : documents ? (
-                <p className="text-[13px] text-text-tertiary">
-                  {t(($) => $.noData, { ns: 'common' })}
-                </p>
-              ) : (
-                <LoadingPlaceholder className="h-full" />
-              )}
-            </div>
+                ) : documents ? (
+                  <p className="text-[13px] text-text-tertiary">
+                    {t(($) => $.noData, { ns: 'common' })}
+                  </p>
+                ) : (
+                  <LoadingPlaceholder className="h-full" />
+                )}
+              </div>
+            )
           )}
         </div>
       </div>

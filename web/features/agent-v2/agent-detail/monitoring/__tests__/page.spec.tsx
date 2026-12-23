@@ -259,6 +259,27 @@ describe('AgentMonitoringPage', () => {
     expect(dataButtons()[0]).toBeEnabled()
   })
 
+  it('asks again when a time range that failed before is selected again', async () => {
+    const user = userEvent.setup()
+    mocks.statisticsQueryFn
+      .mockResolvedValueOnce(statisticsResponse)
+      .mockRejectedValueOnce(new Error('Statistics unavailable'))
+    renderPage()
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    const selectRange = async (name: RegExp) => {
+      await user.click(screen.getByRole('combobox', { name: /timeRangeLabel/ }))
+      await user.click(await screen.findByRole('option', { name }))
+    }
+
+    await selectRange(/last7days/i)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await selectRange(/today/i)
+    expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    await selectRange(/last7days/i)
+    await waitFor(() => expect(mocks.statisticsQueryFn).toHaveBeenCalledTimes(3))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('announces a loading failure and recovers after retry', async () => {
     const user = userEvent.setup()
     mocks.statisticsQueryFn

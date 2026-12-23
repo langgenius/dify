@@ -8,6 +8,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { AgentComposerProvider } from '@/features/agent-v2/agent-composer/provider'
 import { consoleQuery } from '@/service/console'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import { AgentConfigurationPanel } from './configuration'
 import { useAgentEditorModel } from './model'
@@ -31,6 +32,7 @@ export function AgentRosterConfigurationPanel(props: AgentRosterConfigurationPan
               },
             }
           : skipToken,
+      retry: retryUnlessRefused,
       meta: { errorToast: false },
     }),
   )

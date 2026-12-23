@@ -43,6 +43,25 @@ const rule: TSESLint.RuleModule<'handwrittenSkeleton', []> = {
     defaultOptions: [],
   },
   create(context) {
+    const reported = new Set<TSESTree.Node>()
+
+    /** Constants of this file used in the class name, which would otherwise hide the class. */
+    function getConstantValues(className: TSESTree.JSXAttribute) {
+      return context.sourceCode
+        .getScope(className)
+        .references.flatMap(({ identifier, resolved }) => {
+          const isInClassName =
+            identifier.range[0] >= className.range[0] && identifier.range[1] <= className.range[1]
+          const definition = resolved?.defs[0]
+          return isInClassName &&
+            definition?.type === 'Variable' &&
+            definition.parent.kind === 'const' &&
+            definition.node.init
+            ? [definition.node.init]
+            : []
+        })
+    }
+
     return {
       JSXOpeningElement(node) {
         if (node.name.type !== 'JSXIdentifier' || !/^[a-z]/u.test(node.name.name)) return
@@ -53,9 +72,13 @@ const rule: TSESLint.RuleModule<'handwrittenSkeleton', []> = {
         if (!className) return
 
         const strings: CollectedClassString[] = []
-        collectClassStrings(className.value, new Set(), [], strings)
+        const seen = new Set<TSESTree.Node>()
+        for (const value of [className.value, ...getConstantValues(className)])
+          collectClassStrings(value, seen, [], strings)
         const placeholder = findPlaceholderToken(strings.flatMap(toClassTokens))
-        if (!placeholder) return
+        // A constant used by several elements is one place to fix.
+        if (!placeholder || reported.has(placeholder.node)) return
+        reported.add(placeholder.node)
         context.report({
           node: placeholder.node,
           messageId: 'handwrittenSkeleton',

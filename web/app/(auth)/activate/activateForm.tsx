@@ -60,7 +60,7 @@ const ActivateForm = () => {
 
   return (
     <>
-      {!isInvalid && isError && (
+      {!isInvalid && !checkRes && isError && (
         <div className="flex flex-col items-center gap-3">
           <p role="alert" className="text-center system-sm-regular text-text-tertiary">
             {errorMessage}
@@ -70,7 +70,7 @@ const ActivateForm = () => {
           </Button>
         </div>
       )}
-      {!isInvalid && !isError && !checkRes && <LoadingPlaceholder />}
+      {!isInvalid && !checkRes && !isError && <LoadingPlaceholder />}
       {isInvalid && (
         <div className="flex flex-col">
           <div className="mx-auto w-full">

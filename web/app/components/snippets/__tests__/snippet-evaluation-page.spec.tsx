@@ -105,6 +105,7 @@ describe('SnippetEvaluationPage', () => {
   })
 
   it('hands other failures to the page error boundary', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     mockGetSnippet.mockRejectedValue(
       createHttpError(new Response(null, { status: 500 }), { message: 'Unavailable' }),
     )

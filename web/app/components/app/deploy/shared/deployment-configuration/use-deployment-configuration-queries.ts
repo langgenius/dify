@@ -44,21 +44,24 @@ export function useDeploymentConfigurationQueries({
     })
   const deploymentOptionsQuery = useQuery(deploymentOptionsQueryOptions)
 
-  // Checking again in the background keeps the form and what is filled in; only deploying waits.
-  const deploymentOptions = precheckPassed ? deploymentOptionsQuery.data : undefined
+  // Checking again in the background keeps the form and what is filled in. Deploying waits for the
+  // check, and stays off when it fails.
   const canDeploy =
-    Boolean(deploymentOptions) && !precheckQuery.isFetching && !deploymentOptionsQuery.isFetching
+    precheckPassed &&
+    precheckQuery.isSuccess &&
+    !precheckQuery.isFetching &&
+    deploymentOptionsQuery.isSuccess &&
+    !deploymentOptionsQuery.isFetching
 
   return {
     canDeploy,
-    deploymentOptions,
-    deploymentOptionsError:
-      precheckPassed && !deploymentOptions ? deploymentOptionsQuery.error : null,
+    deploymentOptions: precheckPassed ? deploymentOptionsQuery.data : undefined,
+    deploymentOptionsError: precheckPassed ? deploymentOptionsQuery.error : null,
     isLoadingDeploymentOptions: precheckPassed && deploymentOptionsQuery.isLoading,
     isPrecheckBlocked: Boolean(precheck?.unsupported_nodes.length),
     isPrechecking: precheckQuery.isLoading,
     precheck,
-    precheckError: precheck ? null : precheckQuery.error,
+    precheckError: precheckQuery.error,
   }
 }
 
