@@ -77,6 +77,30 @@ jobs:
         if: inputs.run-python-style
         run: uv run --directory api --dev lint-imports
 
+      - name: Run Deptry Dependency Check
+        if: inputs.run-python-style
+        run: |
+          uv run --directory api --dev deptry .
+          uv run --directory api --dev deptry . \
+            --exclude '^\.venv' \
+            --exclude '^providers/' \
+            --exclude '^migrations/versions/' \
+            --exclude '^tests/e2e_tests/external_agents/official_sdk_(server|gateway_smoke)\.py$' \
+            --ignore DEP002,DEP004 \
+            --per-rule-ignores 'DEP003=elasticsearch|elastic_transport|qdrant_client|weaviate'
+
+      # Every other job installs the default groups. This loads the API and its workers from
+      # [project].dependencies alone, in an environment of its own.
+      - name: Check Minimal Install Loads
+        if: inputs.run-python-style
+        working-directory: api
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/minimal-venv
+        run: |
+          uv sync --locked --no-default-groups --no-dev
+          uv run --no-sync python -m dev.check_minimal_install celery_entrypoint
+          uv run --no-sync python -m dev.check_minimal_install external_agent_celery_entrypoint
+
       - name: Run Response Contract Linter
         if: inputs.run-python-style
         run: uv run --project api --dev python api/dev/lint_response_contracts.py --fail-on-mismatch
@@ -96,6 +120,10 @@ jobs:
       - name: Run No New Session Mock Guard
         if: inputs.run-python-style
         run: uv run --project api python scripts/check_no_new_session_mock.py --base-rev "${{ inputs.base-rev }}"
+
+      - name: Run No New Global DB Session Guard
+        if: inputs.run-python-style
+        run: uv run --project api python scripts/check_no_new_global_db_session.py --base-rev "${{ inputs.base-rev }}"
 
       - name: Run No Spec Mock Guard
         if: inputs.run-python-style

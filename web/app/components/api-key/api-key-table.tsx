@@ -1,6 +1,7 @@
 import type { ApiKeyItem } from '@dify/contracts/api/console/apps/types.gen'
 import type { EnvironmentApiKey } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
+import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
@@ -41,27 +42,32 @@ export function ApiKeyTable({
 
   return (
     <div className="mx-6 min-h-0 min-w-0 overflow-auto border-y border-divider-subtle">
-      <table className="w-full min-w-180 table-fixed system-sm-regular text-text-secondary">
+      <table
+        className={cn(
+          'w-full table-fixed system-sm-regular text-text-secondary',
+          showScope ? 'min-w-180' : 'min-w-140',
+        )}
+      >
         <caption className="sr-only">
           {t(($) => $['apiKeyModal.apiSecretKey'], { ns: 'appApi' })}
         </caption>
         <thead className="sticky top-0 bg-components-panel-bg system-xs-semibold-uppercase text-text-tertiary">
           <tr className="border-b border-divider-regular">
-            <th className="w-60 px-3 py-2" scope="col">
+            <th className="px-3 py-2" scope="col">
               {t(($) => $['apiKeyModal.secretKey'], { ns: 'appApi' })}
             </th>
             {showScope && (
-              <th className="w-28 px-3 py-2" scope="col">
+              <th className="w-40 px-3 py-2" scope="col">
                 {t(($) => $['apiKeyModal.scope'], { ns: 'appApi' })}
               </th>
             )}
-            <th className="w-40 px-3 py-2" scope="col">
+            <th className="w-45 px-3 py-2" scope="col">
               {t(($) => $['apiKeyModal.created'], { ns: 'appApi' })}
             </th>
-            <th className="w-40 px-3 py-2" scope="col">
+            <th className="w-45 px-3 py-2" scope="col">
               {t(($) => $['apiKeyModal.lastUsed'], { ns: 'appApi' })}
             </th>
-            <th className="w-28 px-3 py-2" scope="col">
+            <th className={cn('px-3 py-2', allowCopy ? 'w-20' : 'w-14')} scope="col">
               <span className="sr-only">
                 {t(($) => $['apiKeyModal.actions'], { ns: 'appApi' })}
               </span>

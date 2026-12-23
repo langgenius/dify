@@ -883,7 +883,12 @@ def _read_candidate_soul(
     session: Session, *, tenant_id: str, binding: WorkflowAgentNodeBinding
 ) -> AgentSoulConfig | None:
     """Return the binding's tenant-owned snapshot Soul or None when missing or malformed."""
-    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id)
+    agent = find_composer_agent(
+        session,
+        tenant_id=tenant_id,
+        agent_id=binding.agent_id,
+        allow_disabled=binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT,
+    )
     if agent is None:
         return None
     snapshot = find_agent_snapshot(
@@ -1261,7 +1266,13 @@ def read_workflow_composer_state(
             effective_declared_outputs=_composer_outputs(node_job),
         )
 
-    agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=snapshot_id is None)
+    agent = find_composer_agent(
+        session,
+        tenant_id=tenant_id,
+        agent_id=binding.agent_id,
+        for_update=snapshot_id is None,
+        allow_disabled=binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT,
+    )
     # A retained draft reference identifies a node to repair, never a grant
     # to load an archived or unpublished Agent's current or historical Soul.
     if (
@@ -1270,7 +1281,7 @@ def read_workflow_composer_state(
         and (
             agent.agent_kind != AgentKind.DIFY_AGENT
             or agent.scope != AgentScope.ROSTER
-            or agent.status != AgentStatus.ACTIVE
+            or agent.status == AgentStatus.ARCHIVED
             or not agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
         )
     ):

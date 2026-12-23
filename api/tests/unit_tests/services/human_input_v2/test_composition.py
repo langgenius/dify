@@ -28,6 +28,7 @@ from graphon.runtime import InitParams, RuntimeState, VariablePool
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputForm
+from models.model import App, AppMode
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from tasks.app_generate.workflow_execute_task import resume_app_execution
@@ -64,6 +65,14 @@ def container_workflow(
             [
                 tenant,
                 account,
+                App(
+                    id=workflow.app_id,
+                    tenant_id=str(workflow.tenant_id),
+                    name="Approval App",
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                ),
                 TenantAccountJoin(
                     tenant_id=workflow.tenant_id, account_id=workflow.account_id, role=TenantAccountRole.NORMAL
                 ),

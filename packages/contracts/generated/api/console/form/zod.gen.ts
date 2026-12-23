@@ -54,6 +54,18 @@ export const zInvalidInputError = zErrorResponse.and(
 )
 
 /**
+ * HumanInputAppDisabledError
+ *
+ * This app is currently unavailable. Please try again later.
+ */
+export const zHumanInputAppDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('human_input_app_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * WorkflowNotActiveError
  */
 export const zWorkflowNotActiveError = zErrorResponse.and(
@@ -232,6 +244,7 @@ export const zResolvedForm = z.object({
  * Frozen form definition and effective expiration in UTC epoch seconds.
  */
 export const zConsoleHumanInputV2FormDefinitionResponse = z.object({
+  app_disabled: z.boolean().optional().default(false),
   expiration_time: z.int(),
   resolved_form: zResolvedForm,
 })

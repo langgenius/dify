@@ -349,6 +349,7 @@ export const get10Errors = {
 }
 
 export const postErrors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   audio_too_large: { status: 413, data: zAudioTooLargeError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
@@ -364,12 +365,14 @@ export const postErrors = {
 }
 
 export const post2Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   not_chat_app: { status: 400, data: zNotChatAppError },
   trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
   trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
 }
 
 export const post3Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -383,6 +386,7 @@ export const post3Errors = {
 }
 
 export const post4Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -406,6 +410,7 @@ export const get12Errors = {
 }
 
 export const post5Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
@@ -419,6 +424,7 @@ export const post5Errors = {
 
 export const get13Errors = {
   agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+  app_not_found: { status: 404, data: zAppNotFoundError },
   app_suggested_questions_after_answer_disabled: {
     status: 403,
     data: zAppSuggestedQuestionsAfterAnswerDisabledError,
@@ -440,6 +446,7 @@ export const get14Errors = {
 }
 
 export const post6Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
   file_too_large: { status: 413, data: zFileTooLargeError },
   remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
@@ -461,6 +468,7 @@ export const get15Errors = {
 }
 
 export const post7Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -472,6 +480,7 @@ export const post7Errors = {
 }
 
 export const post8Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -485,6 +494,7 @@ export const post8Errors = {
 }
 
 export const post9Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
   not_workflow_app: { status: 400, data: zNotWorkflowAppError },
   trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
   trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },

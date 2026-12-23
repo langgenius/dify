@@ -90,6 +90,16 @@ export type AgentInviteOptionsResponse = {
   total: number
 }
 
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
+}
+
 export type AgentAppUpdatePayload = {
   description?: string | null
   icon?: string | null
@@ -1664,6 +1674,7 @@ export type AgentReferencingWorkflowResponse = {
   app_id: string
   app_mode: string
   app_name: string
+  app_status: AppStatus
   app_updated_at?: number | null
   node_ids?: Array<string>
   workflow_id: string
@@ -1746,7 +1757,10 @@ export type AgentAppPublishedReferenceResponse = {
   app_icon_type?: string | null
   app_id: string
   app_name: string
+  app_status: AppStatus
 }
+
+export type AgentStatus = 'active' | 'archived' | 'disabled'
 
 export type AppAgentModeResponse = {
   enabled: boolean
@@ -1923,6 +1937,7 @@ export type AgentPublishedReferenceResponse = {
   app_id: string
   app_mode: string
   app_name: string
+  app_status: AppStatus
   app_updated_at?: number | null
   node_ids?: Array<string>
   workflow_id: string
@@ -1932,8 +1947,6 @@ export type AgentPublishedReferenceResponse = {
 export type AgentScope = 'roster' | 'workflow_only'
 
 export type AgentSource = 'agent_app' | 'imported' | 'roster' | 'system' | 'workflow'
-
-export type AgentStatus = 'active' | 'archived' | 'disabled'
 
 export type AgentSoulAppFeaturesConfig = {
   file_upload?: AgentFileUploadFeatureConfig
@@ -2416,6 +2429,8 @@ export type KnowledgeFsCitation = {
   space_name: string
   start_offset?: number | null
 }
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type AgentAverageResponseTimeStatisticResponse = {
   date: string
@@ -3378,6 +3393,8 @@ export type DeleteAgentByAgentIdData = {
 export type DeleteAgentByAgentIdErrors = {
   403: ErrorResponse
   404: AgentNotFoundError | ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 

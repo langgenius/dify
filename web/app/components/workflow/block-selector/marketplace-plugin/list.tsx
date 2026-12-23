@@ -2,7 +2,7 @@
 import type { Plugin, PluginCategoryEnum } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useImperativeHandle, useMemo, useRef } from 'react'
+import { useEffect, useImperativeHandle, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import Link from '@/next/link'
@@ -49,16 +49,6 @@ function List({
     wrapElemRef,
     nextToStickyELemRef,
   })
-  const stickyClassName = useMemo(() => {
-    switch (scrollPosition) {
-      case ScrollPosition.aboveTheWrap:
-        return 'top-0 h-9 pt-3 pb-2 shadow-xs bg-components-panel-bg-blur'
-      case ScrollPosition.showing:
-        return 'bottom-0 pt-3 pb-1'
-      case ScrollPosition.belowTheWrap:
-        return 'bottom-0 items-center border-t border-divider-subtle bg-components-panel-bg-blur'
-    }
-  }, [scrollPosition])
 
   useImperativeHandle(ref, () => ({
     handleScroll,
@@ -98,7 +88,11 @@ function List({
         <div
           className={cn(
             'sticky z-10 flex h-8 justify-between px-4 py-1 system-sm-medium text-text-primary',
-            stickyClassName,
+            scrollPosition === ScrollPosition.aboveTheWrap &&
+              'top-0 h-9 bg-components-panel-bg-blur pt-3 pb-2 shadow-xs',
+            scrollPosition === ScrollPosition.showing && 'bottom-0 pt-3 pb-1',
+            scrollPosition === ScrollPosition.belowTheWrap &&
+              'bottom-0 items-center border-t border-divider-subtle bg-components-panel-bg-blur',
             !disableMaxWidth && maxWidthClassName,
           )}
         >

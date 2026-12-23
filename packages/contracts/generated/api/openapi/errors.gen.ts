@@ -53,6 +53,14 @@ const zExpiredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zHumanInputAppDisabledError = /* @__PURE__ */ (() =>
+  zErrorBody.and(
+    z.object({
+      code: z.literal('human_input_app_disabled'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zInternalServerError = /* @__PURE__ */ (() =>
   zErrorBody.and(
     z.object({
@@ -96,6 +104,7 @@ const zWorkflowNotActiveError = /* @__PURE__ */ (() =>
 export const post10Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   invalid_input: { status: 400, data: zInvalidInputError },
   workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
 }
@@ -111,3 +120,5 @@ export const post18Errors = {
   paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
   service_api_disabled: { status: 403, data: zServiceApiDisabledError },
 }
+
+export const put7Errors = { paid_plan_required: { status: 403, data: zPaidPlanRequiredError } }

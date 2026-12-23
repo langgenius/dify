@@ -18,13 +18,13 @@ export type ErrorResponse = {
   status: number
 }
 
-export type WorkspaceActivationPayload = {
+export type CreateWorkspacePayload = {
   name: string
 }
 
-export type WorkspaceActivationResponse = {
-  first_workspace_created_at: number | null
-  workspace_id: string
+export type WorkspaceTenantResultResponse = {
+  result: string
+  tenant: TenantInfoResponse
 }
 
 export type AccountNotFoundError = ErrorResponse & {
@@ -40,6 +40,20 @@ export type LimitExceededError = ErrorResponse & {
 export type NotAllowedCreateWorkspaceError = ErrorResponse & {
   code: 'not_allowed_create_workspace'
   status: 400
+}
+
+export type ActiveWorkspaceAlreadyExistsError = ErrorResponse & {
+  code: 'active_workspace_already_exists'
+  status: 409
+}
+
+export type WorkspaceActivationPayload = {
+  name: string
+}
+
+export type WorkspaceActivationResponse = {
+  first_workspace_created_at: number | null
+  workspace_id: string
 }
 
 export type AgentProviderResponse = {
@@ -447,6 +461,10 @@ export type ListLatestImSyncRunResultsResponse = {
   total: number
 }
 
+export type WorkspaceMemberContactCountResponse = {
+  total: number
+}
+
 export type NodeDataMigrationPayload = {
   nodes: Array<NodeDataMigrationInput>
 }
@@ -512,7 +530,7 @@ export type LogExportLimitReachedError = ErrorResponse & {
 }
 
 export type WorkspaceMemberListResponse = {
-  accounts: Array<AccountWithRoleResponse>
+  accounts: Array<WorkspaceMemberListItemResponse>
   pending_total?: number | null
   total?: number | null
 }
@@ -1558,6 +1576,7 @@ export type ToolProviderApiEntityResponse = {
   type: ToolProviderType
   updated_at?: number
   workflow_app_id?: string | null
+  workflow_app_status?: AppStatus | null
 }
 
 export type BuiltinProviderOAuthClientSchemaResponse = {
@@ -1658,6 +1677,7 @@ export type WorkflowToolDetailResponse = {
   synced: boolean
   tool: ToolApiEntity
   workflow_app_id: string
+  workflow_app_status: AppStatus
   workflow_tool_id: string
 }
 
@@ -1836,11 +1856,6 @@ export type WorkspaceCustomConfigPayload = {
   replace_webapp_logo?: string | null
 }
 
-export type WorkspaceTenantResultResponse = {
-  result: string
-  tenant: TenantInfoResponse
-}
-
 export type WorkspaceLogoUploadResponse = {
   id: string
 }
@@ -1901,9 +1916,26 @@ export type TenantListItemResponse = {
   current: boolean
   id: string
   last_opened_at?: number | null
+  member_status?: TenantAccountJoinStatus
   name?: string | null
   plan?: CloudPlan | null
   status?: string | null
+}
+
+export type TenantInfoResponse = {
+  created_at?: number | null
+  custom_config?: WorkspaceCustomConfigResponse | null
+  id: string
+  in_trial?: boolean | null
+  name?: string | null
+  next_credit_reset_date?: number | null
+  plan?: CloudPlan | null
+  role?: string | null
+  status?: string | null
+  trial_credits?: number | null
+  trial_credits_exhausted_at?: number | null
+  trial_credits_used?: number | null
+  trial_end_reason?: string | null
 }
 
 export type AgentProviderEntityWithPlugin = {
@@ -2323,6 +2355,21 @@ export type LogExportProgressResponse = {
 
 export type LogExportStatus = 'canceled' | 'failed' | 'pending' | 'processing' | 'ready'
 
+export type WorkspaceMemberListItemResponse = {
+  avatar?: string | null
+  readonly avatar_url: string | null
+  created_at?: number | null
+  email: string
+  id: string
+  last_active_at?: number | null
+  last_login_at?: number | null
+  member_status: TenantAccountJoinStatus
+  name: string
+  role: string
+  roles?: Array<MemberRoleSummaryResponse>
+  status: string
+}
+
 export type MemberInviteSuccessResponse = {
   email: string
   status: 'success'
@@ -2415,6 +2462,7 @@ export type CredentialConfiguration = {
 
 export type ModelLoadBalancingResponse = {
   configs: Array<ModelLoadBalancingConfigResponse>
+  effective_enabled: boolean
   enabled: boolean
 }
 
@@ -2914,6 +2962,8 @@ export type ToolProviderType =
   | 'plugin'
   | 'workflow'
 
+export type AppStatus = 'disabled' | 'normal'
+
 export type IdentityMode = 'idp_token' | 'off'
 
 export type WorkflowToolParameterConfiguration = {
@@ -2970,27 +3020,13 @@ export type TriggerProviderSubscriptionApiEntity = {
   workflows_in_use: number
 }
 
-export type TenantInfoResponse = {
-  created_at?: number | null
-  custom_config?: WorkspaceCustomConfigResponse | null
-  id: string
-  in_trial?: boolean | null
-  name?: string | null
-  next_credit_reset_date?: number | null
-  plan?: CloudPlan | null
-  role?: string | null
-  status?: string | null
-  trial_credits?: number | null
-  trial_credits_exhausted_at?: number | null
-  trial_credits_used?: number | null
-  trial_end_reason?: string | null
-}
-
 export type PendingWorkspaceInvitationResponse = {
   email: string
   expires_at: string
   role: TenantAccountRole
 }
+
+export type TenantAccountJoinStatus = 'active' | 'disabled'
 
 export type AgentStrategyProviderIdentity = {
   author: string
@@ -3416,6 +3452,7 @@ export type NetworkAccessGroupAppResponse = {
   id: string
   mode: string
   name: string
+  status: AppStatus
 }
 
 export type TenantPluginAutoUpgradeStrategySetting = 'disabled' | 'fix_only' | 'latest'
@@ -4351,7 +4388,7 @@ export type DeleteImBindingResponseWritable = {
 }
 
 export type WorkspaceMemberListResponseWritable = {
-  accounts: Array<AccountWithRoleResponseWritable>
+  accounts: Array<WorkspaceMemberListItemResponseWritable>
   pending_total?: number | null
   total?: number | null
 }
@@ -4412,6 +4449,20 @@ export type ImProviderCredentialsUpdateInputWritable =
   | ({
       provider: 'we_com'
     } & WeComCredentialsUpdateInputWritable)
+
+export type WorkspaceMemberListItemResponseWritable = {
+  avatar?: string | null
+  created_at?: number | null
+  email: string
+  id: string
+  last_active_at?: number | null
+  last_login_at?: number | null
+  member_status: TenantAccountJoinStatus
+  name: string
+  role: string
+  roles?: Array<MemberRoleSummaryResponse>
+  status: string
+}
 
 export type ResendCredentialsWritable = {
   api_key: RequiredSecret
@@ -4537,6 +4588,27 @@ export type GetWorkspacesResponses = {
 }
 
 export type GetWorkspacesResponse = GetWorkspacesResponses[keyof GetWorkspacesResponses]
+
+export type PostWorkspacesData = {
+  body: CreateWorkspacePayload
+  path?: never
+  query?: never
+  url: '/workspaces'
+}
+
+export type PostWorkspacesErrors = {
+  400: AccountNotFoundError | LimitExceededError | NotAllowedCreateWorkspaceError | ErrorResponse
+  409: ActiveWorkspaceAlreadyExistsError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesError = PostWorkspacesErrors[keyof PostWorkspacesErrors]
+
+export type PostWorkspacesResponses = {
+  201: WorkspaceTenantResultResponse
+}
+
+export type PostWorkspacesResponse = PostWorkspacesResponses[keyof PostWorkspacesResponses]
 
 export type PostWorkspacesActivateData = {
   body: WorkspaceActivationPayload
@@ -6050,6 +6122,27 @@ export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses = {
 export type GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses[keyof GetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponses]
 
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/human-input/v2/member-contacts/count'
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountError =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountErrors]
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses = {
+  200: WorkspaceMemberContactCountResponse
+}
+
+export type GetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses[keyof GetWorkspacesCurrentHumanInputV2MemberContactsCountResponses]
+
 export type PostWorkspacesCurrentHumanInputV2NodeDataMigrationData = {
   body: NodeDataMigrationPayload
   path?: never
@@ -6309,7 +6402,9 @@ export type DeleteWorkspacesCurrentMembersByMemberIdData = {
   path: {
     member_id: string
   }
-  query?: never
+  query?: {
+    keep_as_platform_contact?: boolean
+  }
   url: '/workspaces/current/members/{member_id}'
 }
 
@@ -6673,6 +6768,7 @@ export type PostWorkspacesCurrentModelProvidersByProviderModelsData = {
 }
 
 export type PostWorkspacesCurrentModelProvidersByProviderModelsErrors = {
+  403: PaidPlanRequiredError | ErrorResponse
   default: ErrorResponse
 }
 

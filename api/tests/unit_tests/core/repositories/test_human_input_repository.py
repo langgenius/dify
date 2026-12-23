@@ -61,6 +61,7 @@ from models.human_input import (
     RecipientType,
     StandaloneWebAppRecipientPayload,
 )
+from models.model import App, AppMode
 from services.errors.human_input import FormAlreadyHandledError
 
 """Unit tests for HumanInputFormRepositoryImpl private helpers."""
@@ -146,6 +147,17 @@ def _human_input_form_repository_impl_persist_form(
     form: HumanInputForm,
     recipients: list[HumanInputFormRecipient] | None = None,
 ) -> None:
+    if session.get(App, form.app_id) is None:
+        session.add(
+            App(
+                id=form.app_id,
+                tenant_id=form.tenant_id,
+                name="Test App",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            )
+        )
     session.add(form)
     session.add_all(recipients or [])
     session.commit()
@@ -528,6 +540,17 @@ def _human_input_repository_persist_form(
         expiration_time=naive_utc_now() + timedelta(hours=1),
         status=status,
     )
+    if session.get(App, "app") is None:
+        session.add(
+            App(
+                id="app",
+                tenant_id=tenant_id,
+                name="Test App",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            )
+        )
     session.add(form)
     session.commit()
     return form

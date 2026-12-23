@@ -45,6 +45,7 @@ from models.account import Account
 from models.enums import AppStatus, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from repositories.app.availability import app_allows_use
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
@@ -256,7 +257,7 @@ class _AppRunner:
         """
         exec_params = self._exec_params
         if (
-            app.status != AppStatus.NORMAL
+            not app_allows_use(session, app)
             or app.tenant_id != exec_params.tenant_id
             or app.id != exec_params.app_id
             or workflow.tenant_id != app.tenant_id
@@ -665,6 +666,7 @@ def _resume_app_execution(
     knowledge_retrieval: KnowledgeRetriever,
     reconcile_only: bool = False,
 ) -> None:
+    """Restore the saved run and its original workflow entry before claiming the pause."""
     workflow_run_id = payload["workflow_run_id"]
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
@@ -683,14 +685,13 @@ def _resume_app_execution(
 
     try:
         resumption_context = WorkflowResumptionContext.loads(pause_entity.get_state().decode())
+        graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
+        response_stream_filter = resumption_context.get_response_stream_filter()
     except Exception:
         logger.exception("Failed to load resumption context for workflow run %s", workflow_run_id)
         raise
 
     generate_entity = resumption_context.get_generate_entity()
-
-    graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
-    response_stream_filter = resumption_context.get_response_stream_filter()
 
     conversation = None
     message = None
@@ -706,8 +707,13 @@ def _resume_app_execution(
             return
 
         app_model = session.get(App, workflow_run.app_id)
-        if app_model is None or app_model.tenant_id != workflow_run.tenant_id or app_model.status != AppStatus.NORMAL:
-            # Leave the pause intact; restoring availability must not start execution by itself.
+        # Quota disablement is enforced before Human Input submission enters a terminal state;
+        # once accepted, async resumption continues even if the App is disabled before delivery.
+        if (
+            app_model is None
+            or app_model.tenant_id != workflow_run.tenant_id
+            or app_model.status not in (AppStatus.NORMAL, AppStatus.DISABLED)
+        ):
             logger.info("App %s unavailable during resume", workflow_run.app_id)
             return
 
@@ -832,6 +838,9 @@ def _resume_app_execution(
             return
         workflow_run.task_id = task_id
     generate_entity.task_id = task_id
+
+    if isinstance(generate_entity, WorkflowAppGenerateEntity) and generate_entity.root_node_id is None:
+        generate_entity.root_node_id = resumption_context.legacy_workflow_root_node_id(workflow_run.graph_dict)
 
     # The resumed attempt reuses the paused run's task ID, so cancellation
     # signals armed against that ID before or during the pause would abort it

@@ -123,7 +123,6 @@ export function IconPickerContent({ enableImageUpload }: IconPickerContentProps)
   return (
     <DialogContent
       ref={popupRef}
-      backdropProps={{ forceRender: true }}
       initialFocus={(interaction) =>
         interaction === 'touch' ? popupRef.current : (focusTargetRef.current ?? true)
       }

@@ -1322,6 +1322,18 @@ export const zHumanInputActionResponse = z.object({
 })
 
 /**
+ * HumanInputAppDisabledError
+ *
+ * This app is currently unavailable. Please try again later.
+ */
+export const zHumanInputAppDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('human_input_app_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * HumanInputChallengeExpiredError
  */
 export const zHumanInputChallengeExpiredError = zErrorResponse.and(
@@ -2573,6 +2585,7 @@ export const zFormInputConfig = z.discriminatedUnion('type', [
  * Response body containing a resolved human-input form definition.
  */
 export const zFormDefinitionResponse = z.object({
+  app_disabled: z.boolean().optional().default(false),
   expiration_time: z.int(),
   form_content: z.string().nullish(),
   inputs: z.array(zFormInputConfig).optional(),
@@ -3188,6 +3201,7 @@ export const zWebAppSiteResponse = z.object({
  * HumanInputFormDefinitionResponse
  */
 export const zHumanInputFormDefinitionResponse = z.object({
+  app_disabled: z.boolean().optional().default(false),
   expiration_time: z.int(),
   form_content: z.string(),
   inputs: z.array(zFormInputConfig),

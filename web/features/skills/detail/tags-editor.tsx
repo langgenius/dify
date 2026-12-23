@@ -1,24 +1,25 @@
 'use client'
 
 import type { SkillDetailResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { SelectOpenChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { SkillDraftMutationCoordinator } from './mutations'
 import type { TagComboboxItem } from '@/features/tag-management/tag-option'
 import { cn } from '@langgenius/dify-ui/cn'
-import {
-  Combobox,
-  ComboboxPopup,
-  ComboboxPortal,
-  ComboboxPositioner,
-  ComboboxTrigger,
-  createComboboxItems,
-} from '@langgenius/dify-ui/combobox'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import {
+  Select,
+  SelectFilterProvider,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+} from '@langgenius/dify-ui/select'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
-import { isCreateTagOption } from '@/features/tag-management/tag-option'
+import { filterTagOption, isCreateTagOption } from '@/features/tag-management/tag-option'
 import { TagSearchContentView } from '@/features/tag-management/tag-search-content'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
@@ -94,15 +95,12 @@ export function SkillTagsEditor({
     return options
   }, [draftTags, normalizedTagSearch, tags, tagsQuery.data?.data])
   const tagOptionById = useMemo(() => new Map(tagOptions.map((tag) => [tag.id, tag])), [tagOptions])
-  const tagItems = useMemo(
-    () =>
-      createComboboxItems(tagOptions, {
-        getValue: (tag) => tag.id,
-        getLabel: (tag) => tag.name,
-      }),
+  const selectItems = useMemo(
+    () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
     [tagOptions],
   )
   const draftTagIds = useMemo(() => visibleTags.map(getSkillTagOptionId), [visibleTags])
+  const addTagLabel = t(($) => $['skillManagement.detail.addTag'])
 
   const saveTags = (nextTags: string[]) => {
     if (!detail || isSavingTags) return
@@ -139,8 +137,11 @@ export function SkillTagsEditor({
       })
   }
 
-  const handleOpenChange = (open: boolean) => {
-    if (isSavingTags) return
+  const handleOpenChange = (open: boolean, eventDetails?: SelectOpenChangeEventDetails) => {
+    if (isSavingTags) {
+      eventDetails?.cancel()
+      return
+    }
 
     if (open) {
       setDraftTags(tags)
@@ -150,7 +151,6 @@ export function SkillTagsEditor({
     }
 
     setAddOpen(false)
-    setTagSearch('')
     if (!draftTags) return
 
     const draftTagSet = new Set(draftTags)
@@ -166,7 +166,7 @@ export function SkillTagsEditor({
       className="group/tag relative flex max-w-full min-w-4.5 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary"
     >
       <span className="min-w-0 truncate">{tag}</span>
-      {!readonly && (
+      {!readonly ? (
         <button
           type="button"
           disabled={addOpen || isSavingTags}
@@ -176,7 +176,7 @@ export function SkillTagsEditor({
         >
           <span aria-hidden className="i-ri-close-line size-3" />
         </button>
-      )}
+      ) : null}
     </span>
   )
 
@@ -184,71 +184,78 @@ export function SkillTagsEditor({
     <>
       <div className="mt-3 flex flex-wrap items-center gap-1">
         {visibleTags.map(renderTagBadge)}
-        {!readonly && (
-          <Combobox<string, true, TagComboboxItem>
-            items={tagItems}
-            multiple
-            open={addOpen}
-            onOpenChange={handleOpenChange}
-            value={draftTagIds}
-            onValueChange={(nextTagIds) => {
-              const createOptionId = nextTagIds.find((tagId) => {
-                const tag = tagOptionById.get(tagId)
-                return tag ? isCreateTagOption(tag) : false
-              })
-              const createOption = createOptionId ? tagOptionById.get(createOptionId) : undefined
-              if (createOption && isCreateTagOption(createOption)) {
-                setDraftTags((currentTags) => [...(currentTags ?? tags), createOption.name])
-                setTagSearch('')
-                return
-              }
-
-              setDraftTags(
-                nextTagIds.flatMap((tagId) => {
-                  const tag = tagOptionById.get(tagId)
-                  return tag && !isCreateTagOption(tag) ? [tag.name] : []
-                }),
-              )
-            }}
-            inputValue={tagSearch}
-            onInputValueChange={setTagSearch}
-            filter={(tag, query) =>
-              tag.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())
-            }
+        {!readonly ? (
+          <SelectFilterProvider
+            filter={filterTagOption}
+            value={tagSearch}
+            onValueChange={setTagSearch}
           >
-            <ComboboxTrigger
-              disabled={!detail || isSavingTags}
-              aria-label={t(($) => $['skillManagement.detail.addTag'])}
-              className={cn(
-                'flex h-4.5 min-w-4.5 items-center justify-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm text-start whitespace-nowrap text-text-tertiary transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled data-disabled:text-components-input-text-filled-disabled data-disabled:hover:bg-components-input-bg-disabled data-placeholder:text-components-input-text-placeholder data-disabled:data-placeholder:text-components-input-text-disabled data-popup-open:bg-state-base-hover motion-reduce:transition-none',
-                visibleTags.length === 0 && 'border-dashed px-1.25',
-              )}
+            <Select<string, true>
+              items={selectItems}
+              multiple
+              open={addOpen}
+              onOpenChange={handleOpenChange}
+              value={draftTagIds}
+              onValueChange={(nextTagIds, eventDetails) => {
+                const createOptionId = nextTagIds.find((tagId) => {
+                  const tag = tagOptionById.get(tagId)
+                  return tag ? isCreateTagOption(tag) : false
+                })
+                const createOption = createOptionId ? tagOptionById.get(createOptionId) : undefined
+                if (createOption && isCreateTagOption(createOption)) {
+                  eventDetails.cancel()
+                  setDraftTags((currentTags) => [...(currentTags ?? tags), createOption.name])
+                  setTagSearch('')
+                  return
+                }
+
+                setDraftTags(
+                  nextTagIds.flatMap((tagId) => {
+                    const tag = tagOptionById.get(tagId)
+                    return tag && !isCreateTagOption(tag) ? [tag.name] : []
+                  }),
+                )
+              }}
             >
-              <span className="flex items-center justify-center gap-0.5 system-2xs-medium-uppercase">
-                <span aria-hidden className="i-ri-add-line size-3 shrink-0" />
-                {visibleTags.length === 0 && t(($) => $['skillManagement.detail.addTag'])}
-              </span>
-            </ComboboxTrigger>
-            <ComboboxPortal>
-              <ComboboxPositioner>
-                <ComboboxPopup className="w-(--anchor-width) min-w-60 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-0 shadow-lg backdrop-blur-[5px]">
-                  <TagSearchContentView
-                    type="skill"
-                    canBindOrUnbindTags
-                    canManageTags
-                    onOpenTagManagement={() => tagManagementHandle.open(null)}
-                    onClose={() => handleOpenChange(false)}
-                  />
-                </ComboboxPopup>
-              </ComboboxPositioner>
-            </ComboboxPortal>
-          </Combobox>
-        )}
-        {readonly && tags.length === 0 && (
+              <SelectTrigger
+                disabled={!detail || isSavingTags}
+                aria-label={addTagLabel}
+                className={cn(
+                  'h-4.5 w-auto min-w-4.5 justify-center gap-0.5 rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm p-0 text-start whitespace-nowrap text-text-tertiary transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled data-disabled:text-components-input-text-filled-disabled data-disabled:hover:bg-components-input-bg-disabled data-placeholder:text-text-tertiary data-disabled:data-placeholder:text-components-input-text-disabled data-popup-open:bg-state-base-hover motion-reduce:transition-none',
+                  visibleTags.length === 0 && 'border-dashed px-1.25',
+                )}
+              >
+                <span className="flex items-center justify-center gap-0.5 system-2xs-medium-uppercase">
+                  <span aria-hidden className="i-ri-add-line size-3 shrink-0" />
+                  {visibleTags.length === 0 ? addTagLabel : null}
+                </span>
+              </SelectTrigger>
+              <SelectPortal>
+                <SelectPositioner>
+                  <SelectPopup
+                    aria-label={addTagLabel}
+                    className="w-[min(max(var(--anchor-width),15rem),var(--available-width))]"
+                  >
+                    <TagSearchContentView
+                      type="skill"
+                      items={tagOptions}
+                      listLabel={addTagLabel}
+                      canBindOrUnbindTags
+                      canManageTags
+                      onOpenTagManagement={() => tagManagementHandle.open(null)}
+                      onClose={() => handleOpenChange(false)}
+                    />
+                  </SelectPopup>
+                </SelectPositioner>
+              </SelectPortal>
+            </Select>
+          </SelectFilterProvider>
+        ) : null}
+        {readonly && tags.length === 0 ? (
           <span className="system-2xs-medium-uppercase text-text-quaternary">
             {tCommon(($) => $['tag.noTag'])}
           </span>
-        )}
+        ) : null}
       </div>
       <Dialog handle={tagManagementHandle}>
         <TagManagementDialogContent type="skill" />

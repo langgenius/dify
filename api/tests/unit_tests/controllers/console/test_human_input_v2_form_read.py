@@ -31,6 +31,7 @@ from extensions.ext_login import DifyLoginManager
 from graphon.variables.segments import StringSegment
 from libs.external_api import ExternalApi
 from models.account import Account, AccountStatus, TenantAccountJoin, TenantAccountRole
+from models.enums import AppStatus
 from models.human_input_v2 import (
     ContactSubjectType,
     HumanInputContactIdentity,
@@ -38,6 +39,7 @@ from models.human_input_v2 import (
     HumanInputForm,
     HumanInputPlatformContactWorkspaceEntry,
 )
+from models.model import App, AppMode
 from repositories.human_input_v2.delivery_repository import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, Recipient, RecipientCreateParams
@@ -93,6 +95,7 @@ def console_form(
     tenant = make_tenant(tenant_id=str(uuid4()))
     active_tenant = make_tenant(tenant_id=str(uuid4()))
     account = make_account(account_id=str(uuid4()), tenant=active_tenant)
+    app_id = str(uuid4())
     identity = HumanInputContactIdentity(subject_type=ContactSubjectType.ACCOUNT, account_id=account.id)
     with sqlite_session_factory.begin() as session:
         session.add_all(
@@ -100,12 +103,20 @@ def console_form(
                 tenant,
                 active_tenant,
                 account,
+                App(
+                    id=app_id,
+                    tenant_id=tenant.id,
+                    name="Console Approval App",
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                ),
                 identity,
                 TenantAccountJoin(tenant_id=tenant.id, account_id=account.id, role=TenantAccountRole.NORMAL),
                 TenantAccountJoin(tenant_id=active_tenant.id, account_id=account.id, role=TenantAccountRole.NORMAL),
             ]
         )
-        form = SQLAlchemyFormRepository(session, TenantId(tenant.id), str(uuid4())).create_form(
+        form = SQLAlchemyFormRepository(session, TenantId(tenant.id), app_id).create_form(
             FormCreateParams(
                 workflow_run_id=None,
                 node_execution_id=None,
@@ -173,7 +184,9 @@ def test_reads_frozen_form_from_its_workspace_without_mutating_it(console_form: 
             "legacy_form_content": "Review: {{#$output.note#}}",
         },
         "expiration_time": 1893459600,
+        "app_disabled": False,
     }
+    assert response.headers.get("Cache-Control") == "no-store"
     with console_form.sessions() as session:
         form = session.get(HumanInputForm, console_form.form.id)
         assert form is not None
@@ -395,3 +408,42 @@ def test_submitted_form_is_reported_only_to_its_recipient(console_form: ConsoleF
     assert console_form.actor is not None
     console_form.actor = make_account(account_id=str(uuid4()), tenant=console_form.actor.current_tenant)
     assert console_form.client.get(_PATH).status_code == 404
+
+
+def test_console_v2_form_allows_viewing_with_app_disabled_blocks_submit_and_allows_retry_after_restoration(
+    console_form: ConsoleForm,
+) -> None:
+    from services.human_input_service import HUMAN_INPUT_APP_DISABLED_MESSAGE
+
+    with console_form.sessions.begin() as session:
+        session.get_one(App, console_form.form.app_id).status = AppStatus.DISABLED
+
+    get_response = console_form.client.get(_PATH)
+    assert get_response.status_code == 200
+    assert get_response.headers.get("Cache-Control") == "no-store"
+    assert get_response.json is not None
+    assert get_response.json["app_disabled"] is True
+
+    post_response = console_form.client.post(_PATH, json={"inputs": {"note": "Approved"}, "action": "approve"})
+    assert post_response.status_code == 403
+    assert post_response.headers.get("Cache-Control") == "no-store"
+    assert post_response.json is not None
+    assert post_response.json["code"] == "human_input_app_disabled"
+    assert post_response.json["message"] == HUMAN_INPUT_APP_DISABLED_MESSAGE
+    with console_form.sessions() as session:
+        assert session.get_one(HumanInputForm, console_form.form.id).status == HumanInputFormStatus.WAITING
+
+    with console_form.sessions.begin() as session:
+        session.get_one(App, console_form.form.app_id).status = AppStatus.NORMAL
+
+    restored_get = console_form.client.get(_PATH)
+    assert restored_get.status_code == 200
+    assert restored_get.json is not None
+    assert restored_get.json["app_disabled"] is False
+    with console_form.sessions() as session:
+        assert session.get_one(HumanInputForm, console_form.form.id).status == HumanInputFormStatus.WAITING
+
+    retry_response = console_form.client.post(_PATH, json={"inputs": {"note": "Approved"}, "action": "approve"})
+    assert retry_response.status_code == 200
+    with console_form.sessions() as session:
+        assert session.get_one(HumanInputForm, console_form.form.id).status == HumanInputFormStatus.SUBMITTED

@@ -568,8 +568,8 @@ def test_workflow_tool_lists_and_detail_return_workflow_app_status(harness: _App
     normal_app_id, normal_wf_id, normal_tool_id = str(uuid4()), str(uuid4()), str(uuid4())
     disabled_app_id, disabled_wf_id, disabled_tool_id = str(uuid4()), str(uuid4()), str(uuid4())
     graph = {
-        "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}],
-        "edges": [],
+        "nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": list[object]()}}],
+        "edges": list[object](),
     }
     with harness.sessions.begin() as session:
         normal_app = App(

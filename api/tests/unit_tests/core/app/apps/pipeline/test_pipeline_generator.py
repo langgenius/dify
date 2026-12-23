@@ -1450,6 +1450,8 @@ def test_generate_published_pipeline_allows_new_documents_when_vector_space_unde
         args=_build_args(),
         invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
         streaming=False,
+        call_depth=0,
+        workflow_thread_pool_id=None,
     )
 
     load_environment.assert_called_once_with(TENANT_ID, include_vector_space=True)
@@ -1501,6 +1503,8 @@ def test_generate_published_pipeline_rejects_batch_when_vector_space_at_or_over_
             args=_build_args(),
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
             streaming=False,
+            call_depth=0,
+            workflow_thread_pool_id=None,
         )
 
     assert sqlite_session.scalars(select(Document)).all() == []
@@ -1549,6 +1553,8 @@ def test_generate_published_pipeline_rejects_sandbox_when_vector_space_usage_unk
             args=_build_args(),
             invoke_from=InvokeFrom.PUBLISHED_PIPELINE,
             streaming=False,
+            call_depth=0,
+            workflow_thread_pool_id=None,
         )
 
     assert sqlite_session.scalars(select(Document)).all() == []

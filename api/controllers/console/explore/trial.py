@@ -544,6 +544,8 @@ def _trial_generation_errors() -> Generator[None]:
     """Translate generation failures while leaving admission errors to get_trial_app."""
     try:
         yield
+    except (TrialAppUsageLimitExceededError, TrialAppUnavailableError, AppDefinitionUnavailableError):
+        raise
     except TrialAppNotWorkflowError as error:
         raise NotWorkflowAppError() from error
     except TrialAppNotChatError as error:
@@ -571,7 +573,7 @@ def _trial_generation_errors() -> Generator[None]:
         raise CompletionRequestError(error.description) from error
     except (AppInvokeQuotaExceededError, InvokeRateLimitError) as error:
         raise InvokeRateLimitHttpError(error.description) from error
-    except (ValueError, TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+    except ValueError:
         raise
     except Exception as error:
         logger.exception("Trial generation failed")

@@ -573,7 +573,7 @@ class TestRbacPermissionRequired:
             ),
             patch("controllers.common.rbac.locators.agent_binding", return_value=None) as mock_binding,
             patch("controllers.common.rbac.locators.PlainApp.owner_id", return_value=None) as mock_owner,
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=True) as mock_check,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check", return_value=True) as mock_check,
         ):
             assert protected_view(app_id="app-123") == "ok"
 
@@ -601,7 +601,7 @@ class TestRbacPermissionRequired:
                 return_value=(current_user, "tenant-2"),
             ),
             patch("controllers.common.rbac.locators.DatasetId.owner_id") as mock_owner,
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=True) as mock_check,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check", return_value=True) as mock_check,
         ):
             assert protected_view() == "ok"
 
@@ -626,7 +626,7 @@ class TestRbacPermissionRequired:
                 "controllers.common.wraps.current_account_with_tenant",
                 return_value=(current_user, "tenant-3"),
             ),
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check", return_value=True) as mock_check,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check", return_value=True) as mock_check,
         ):
             assert protected_view() == "ok"
 
@@ -653,7 +653,7 @@ class TestRbacPermissionRequired:
             ),
             patch("controllers.common.rbac.locators.agent_binding", return_value=None),
             patch("controllers.common.rbac.locators.PlainApp.owner_id", return_value="account-4") as mock_owner,
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check") as mock_check,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check") as mock_check,
         ):
             assert protected_view(app_id="app-123") == "ok"
 
@@ -674,7 +674,7 @@ class TestRbacPermissionRequired:
                 return_value=(current_user, "tenant-5"),
             ),
             patch("controllers.common.rbac.locators.DatasetId.owner_id", return_value="account-5") as mock_owner,
-            patch("controllers.common.rbac.checks.RBACService.CheckAccess.check") as mock_check,
+            patch("services.rbac.resource_access.RBACService.CheckAccess.check") as mock_check,
         ):
             assert protected_view(dataset_id="dataset-123") == "ok"
 

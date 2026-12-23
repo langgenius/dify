@@ -15,7 +15,11 @@ from uuid import UUID
 
 from configs import dify_config
 from constants.oauth_bearer import TokenType
-from constants.personal_access_token import PersonalAccessTokenPolicy
+from constants.personal_access_token import (
+    PersonalAccessTokenPolicy,
+    PersonalAccessTokenResourceUnavailableReason,
+    PersonalAccessTokenWorkspaceUnavailableReason,
+)
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from machinery.context import AccountRequestContext, RequestContext
@@ -98,13 +102,15 @@ def workspace_discovery_ids(scopes: PersonalAccessTokenScopes, resource_workspac
 
 @dataclass(frozen=True, slots=True)
 class PersonalAccessTokenResourceView:
+    """Projected PAT resource grant; ``reason`` is ``None`` iff ``available`` is ``True``."""
+
     resource_type: str
     resource_id: str
     workspace_id: str
     display_name: str
     workspace_name: str
     available: bool
-    reason: str | None
+    reason: PersonalAccessTokenResourceUnavailableReason | None
     maintainer: str | None = None
     api_enabled: bool = True
     parent_app_id: str | None = None
@@ -115,10 +121,12 @@ class PersonalAccessTokenResourceView:
 
 @dataclass(frozen=True, slots=True)
 class PersonalAccessTokenWorkspaceView:
+    """Projected PAT workspace grant; ``reason`` is ``None`` iff ``available`` is ``True``."""
+
     workspace_id: str
     display_name: str
     available: bool
-    reason: str | None
+    reason: PersonalAccessTokenWorkspaceUnavailableReason | None
     role: str | None = None
 
 
@@ -496,7 +504,13 @@ class PersonalAccessTokenService:
                     continue
                 if resource.workspace_id != deployments.current_workspace_id:
                     # Switching the Console workspace does not revoke a saved grant.
-                    projected.append(replace(resource, available=False, reason="workspace_not_current"))
+                    projected.append(
+                        replace(
+                            resource,
+                            available=False,
+                            reason=PersonalAccessTokenResourceUnavailableReason.WORKSPACE_NOT_CURRENT,
+                        )
+                    )
                     continue
                 live = current.get(resource.resource_id)
                 if live is not None and live.workspace_id == resource.workspace_id:
@@ -508,7 +522,13 @@ class PersonalAccessTokenService:
                         )
                     )
                 else:
-                    projected.append(replace(resource, available=False, reason="access_removed"))
+                    projected.append(
+                        replace(
+                            resource,
+                            available=False,
+                            reason=PersonalAccessTokenResourceUnavailableReason.ACCESS_REMOVED,
+                        )
+                    )
             details = replace(details, resources=tuple(projected))
         unchecked = tuple(
             r for r in details.resources if r.available and (r.resource_type, r.resource_id) not in decisions
@@ -520,7 +540,7 @@ class PersonalAccessTokenService:
             else replace(
                 resource,
                 available=False,
-                reason="access_removed",
+                reason=PersonalAccessTokenResourceUnavailableReason.ACCESS_REMOVED,
                 display_name=resource.display_name_snapshot,
                 workspace_name=resource.workspace_name_snapshot,
             )
@@ -530,17 +550,23 @@ class PersonalAccessTokenService:
 
     @staticmethod
     def _with_access_summary(details: PersonalAccessTokenDetails) -> PersonalAccessTokenDetails:
+        """Compute summary counts from projected grants without counting cross-workspace deployment checks.
+
+        Preconditions: ``details`` holds projected resource and workspace views.
+        Postconditions: ``unavailable_count`` and ``has_access_issue`` include every unavailable
+        grant whose ``reason`` is not ``WORKSPACE_NOT_CURRENT`` without mutating grants.
+        """
         resources = details.resources
         token = replace(
             details.token,
             has_access_issue=any(
-                not item.available and item.reason != "workspace_not_current"
+                not item.available and item.reason != PersonalAccessTokenResourceUnavailableReason.WORKSPACE_NOT_CURRENT
                 for item in (*resources, *details.workspaces)
             ),
             resource_count=len(resources),
             workspace_count=len(details.workspaces),
             unavailable_count=sum(
-                not item.available and item.reason != "workspace_not_current"
+                not item.available and item.reason != PersonalAccessTokenResourceUnavailableReason.WORKSPACE_NOT_CURRENT
                 for item in (*resources, *details.workspaces)
             ),
         )

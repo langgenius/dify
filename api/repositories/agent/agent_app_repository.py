@@ -103,9 +103,10 @@ from repositories.agent.composer_candidate_repository import (
     merge_composer_call_agents,
     record_candidate_receipt,
 )
-from repositories.agent.console_visibility import find_console_agent
+from repositories.agent.console_visibility import find_console_agent, read_console_agent_projection
 from repositories.agent_call_publication import require_valid_call_agents
 from repositories.app.audio import speech_enabled, speech_source
+from repositories.app.availability import find_disabled_workflow_tool_provider_ids
 from repositories.app.console_repository import (
     ConsoleAppRepository,
     StageTargetEvaluationCleanup,
@@ -582,7 +583,7 @@ class AgentAppRepository:
                         account_id=account_id,
                         draft_type=AgentConfigDraftType.DEBUG_BUILD,
                     )
-                    if agent and backing_app_id
+                    if agent and backing_app_id and agent.status == AgentStatus.ACTIVE
                     else None
                 )
                 items.append(
@@ -872,9 +873,12 @@ class AgentAppRepository:
         """Resolve shared, private Build, or immutable config and commit explicit draft preparation."""
         tenant_id = context.active_workspace_id
         account_id = context.account_id
-        if version_id:
-            return AgentConfigSelection(tenant_id, agent_id, account_id, version_id, ConfigSelectionKind.SNAPSHOT)
         try:
+            # Verify the owning Agent's quota availability on every path (including explicit
+            # snapshots and personal debug_build drafts) before exposing or mutating its config.
+            agent = resolved_agent or require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
+            if version_id:
+                return AgentConfigSelection(tenant_id, agent_id, account_id, version_id, ConfigSelectionKind.SNAPSHOT)
             if build:
                 draft = find_agent_draft(
                     session,
@@ -886,7 +890,6 @@ class AgentAppRepository:
                 if draft is None:
                     raise AgentConfigVersionMissingError
                 return AgentConfigSelection(tenant_id, agent_id, account_id, draft.id, ConfigSelectionKind.BUILD_DRAFT)
-            agent = resolved_agent or require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
             if for_write:
                 draft = get_or_create_agent_draft(
                     session=session,
@@ -928,12 +931,24 @@ class AgentAppRepository:
         metadata or draft state.
         """
         with self._session_factory() as session:
-            agent = session.scalar(
-                select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id).with_for_update(read=True)
+            agent = read_console_agent_projection(
+                session,
+                select(Agent).with_for_update(read=True),
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                include_archived=True,
             )
             if agent is None:
                 raise AgentComposerAgentMissingError
             return read_composer_state(session, agent=agent)
+
+    @staticmethod
+    def _workflow_tool_provider_ids(soul: AgentSoulConfig) -> set[str]:
+        return {
+            provider_id
+            for item in soul.tools.dify_tools
+            if item.provider_type.value == "workflow" and (provider_id := item.provider_id or item.provider)
+        }
 
     def save_composer(
         self,
@@ -954,21 +969,23 @@ class AgentAppRepository:
         """
         try:
             with self._session_factory.begin() as session, session.no_autoflush:
-                agent = session.scalar(
-                    select(Agent)
-                    .where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
+                agent = read_console_agent_projection(
+                    session,
+                    select(Agent).with_for_update().execution_options(populate_existing=True),
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    include_archived=True,
                 )
                 if agent is None:
                     raise AgentComposerAgentMissingError
                 scope = agent_composer_scope(agent_id)
                 current = read_composer_state(session, agent=agent)
+                current_soul = AgentSoulConfig.model_validate(current.agent_soul)
                 resolved_soul, delegation_changed = merge_composer_call_agents(
                     session,
                     tenant_id=tenant_id,
                     parent_agent_id=agent.id,
-                    current=AgentSoulConfig.model_validate(current.agent_soul),
+                    current=current_soul,
                     proposed=soul,
                 )
                 check_composer_revision(
@@ -978,6 +995,15 @@ class AgentAppRepository:
                     expected=expected_config_revision,
                     require_expected=delegation_changed,
                 )
+                new_workflow_tool_ids = self._workflow_tool_provider_ids(
+                    resolved_soul
+                ) - self._workflow_tool_provider_ids(current_soul)
+                if new_workflow_tool_ids and find_disabled_workflow_tool_provider_ids(
+                    session,
+                    tenant_id=tenant_id,
+                    provider_ids=tuple(new_workflow_tool_ids),
+                ):
+                    raise ValueError("Cannot add a disabled workflow tool.")
                 draft = save_agent_draft(
                     session=session,
                     tenant_id=tenant_id,
@@ -1025,11 +1051,12 @@ class AgentAppRepository:
         """
         try:
             with self._session_factory.begin() as session, session.no_autoflush:
-                agent = session.scalar(
-                    select(Agent)
-                    .where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
+                agent = read_console_agent_projection(
+                    session,
+                    select(Agent).with_for_update().execution_options(populate_existing=True),
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    include_archived=True,
                 )
                 if agent is None:
                     raise AgentComposerAgentMissingError
@@ -1720,10 +1747,12 @@ class AgentAppRepository:
                 access=replace(access, enabled=bool(enabled and access.access_ready)), changed=changed
             )
 
-    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str) -> str:
-        """Resolve a roster Agent's configuration owner without materializing inline Apps."""
+    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str, include_disabled: bool = False) -> str:
+        """Resolve the scoped App for tracing or deletion. Only deletion admits disabled Agents."""
         with self._session_factory() as session:
-            app_id = find_roster_agent_app_id(session, tenant_id=tenant_id, agent_id=agent_id)
+            app_id = find_roster_agent_app_id(
+                session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+            )
             if app_id is None:
                 raise AgentAppNotFoundError
             return app_id

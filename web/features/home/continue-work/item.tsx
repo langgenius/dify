@@ -80,7 +80,7 @@ export function ContinueWorkItem({ app }: ContinueWorkItemProps) {
         <AppIcon size="large" icon={app} />
         <AppTypeIcon
           type={app.mode}
-          wrapperClassName="absolute -right-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-3"
+          wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-3"
           className="size-3"
         />
       </div>

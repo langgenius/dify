@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from cryptography.fernet import Fernet
 from flask import Blueprint
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,7 @@ from dify_app import DifyApp
 from extensions import ext_blueprints
 from extensions.ext_key_provider import KeyProviderManager
 from graphon.enums import WorkflowExecutionStatus
+from libs.credential_cipher import BoundCredentialCipher, CredentialKeyUnavailableError
 from libs.datetime_utils import naive_utc_now
 from libs.key_providers.base import BaseKeyProvider
 from models.account import Account, AccountStatus, TenantAccountJoin
@@ -55,7 +57,11 @@ from repositories.human_input_v2.recipient_repository import ContactRecipientSub
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
+    DeploymentIMChannelWriter,
+    WorkspaceIMChannelWriter,
+)
+from services import deployment_credential_composition
 from services.human_input_v2.form_service import AccountInitiator, CreatedForm
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
 from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
@@ -93,7 +99,14 @@ def binding_scope() -> str:
 
 
 @pytest.fixture
-def approval(context: Context, monkeypatch: pytest.MonkeyPatch, binding_scope: str) -> tuple[str, IMChannelId]:
+def deployment_owned() -> bool:
+    return False
+
+
+@pytest.fixture
+def approval(
+    context: Context, monkeypatch: pytest.MonkeyPatch, binding_scope: str, deployment_owned: bool
+) -> tuple[str, IMChannelId]:
     from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
 
     key_provider = create_autospec(BaseKeyProvider, instance=True)
@@ -132,9 +145,28 @@ def approval(context: Context, monkeypatch: pytest.MonkeyPatch, binding_scope: s
         signing_secret=_SIGNING_SECRET,
         bot_token="xoxb-test",
     )
-    cipher = TenantBoundCredentialCipher(key_provider, str(created.form.tenant_id))
+    cipher: BoundCredentialCipher
+    if deployment_owned:
+        fernet = Fernet(Fernet.generate_key())
+
+        class DeploymentCipher:
+            def encrypt(self, plaintext: str) -> bytes:
+                return fernet.encrypt(plaintext.encode())
+
+            def decrypt(self, ciphertext: bytes) -> str:
+                return fernet.decrypt(ciphertext).decode()
+
+        cipher = DeploymentCipher()
+        monkeypatch.setattr(deployment_credential_composition, "build_deployment_credential_cipher", lambda **_: cipher)
+    else:
+        cipher = TenantBoundCredentialCipher(key_provider, str(created.form.tenant_id))
     with context.sessions.begin() as session:
-        WorkspaceIMChannelWriter(session, created.form.tenant_id, initiator.account_id).create(
+        writer = (
+            DeploymentIMChannelWriter(session)
+            if deployment_owned
+            else WorkspaceIMChannelWriter(session, created.form.tenant_id, initiator.account_id)
+        )
+        writer.create(
             IMChannel(
                 id=channel_id,
                 created_at=now,
@@ -208,13 +240,16 @@ def callback_app(
     return app, published
 
 
-def _request_body(*, user_id: str = _USER, token: str = _TOKEN) -> bytes:
+def _request_body(*, user_id: str = _USER, token: str = _TOKEN, action_ts: str | None = None) -> bytes:
     fixture = Path(__file__).parents[2] / "core/human_input_v2/im_provider/fixtures/slack_block_actions_webhook.json"
     callback = json.loads(fixture.read_text().replace("说明📝", "note").replace("选择🌐", "decision"))
     callback["user"]["id"] = user_id
     metadata = json.dumps({"action_id": "approve", "correlation_token": token, "version": 1})
     callback["actions"][0]["action_id"] = "approve"
     callback["actions"][0]["value"] = metadata
+    if action_ts is not None:
+        callback["actions"][0]["action_ts"] = action_ts
+        callback["trigger_id"] = f"trigger-{action_ts}"
     callback["message"]["blocks"][-1]["elements"][0]["action_id"] = "approve"
     callback["message"]["blocks"][-1]["elements"][0]["value"] = metadata
     return urlencode({"payload": json.dumps(callback)}).encode()
@@ -264,6 +299,7 @@ def test_url_verification_returns_provider_response_without_persisting_or_publis
         assert session.scalar(sa.select(sa.func.count()).select_from(IMMessageEvent)) == 0
 
 
+@pytest.mark.parametrize("deployment_owned", [False, True])
 def test_signed_callback_is_committed_before_ack_then_submitted_by_worker(
     context: Context,
     approval: tuple[str, IMChannelId],
@@ -299,6 +335,26 @@ def test_signed_callback_is_committed_before_ack_then_submitted_by_worker(
     with context.sessions() as session:
         assert session.get_one(IMMessageEvent, published[0]).processed_at is not None
     assert resumed == [context.execution.workflow_run_id]
+
+
+@pytest.mark.parametrize("deployment_owned", [True])
+def test_deployment_callback_without_provisioned_key_does_not_admit_event(
+    context: Context, callback_app: tuple[DifyApp, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable_key(**_kwargs: object) -> BoundCredentialCipher:
+        raise CredentialKeyUnavailableError("Deployment key is missing")
+
+    monkeypatch.setattr(deployment_credential_composition, "build_deployment_credential_cipher", unavailable_key)
+    app, published = callback_app
+    body = _request_body()
+
+    response = app.test_client().post(_PATH, data=body, headers=_headers(body))
+
+    assert response.status_code == 503
+    assert response.data == b""
+    assert published == []
+    with context.sessions() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(IMMessageEvent)) == 0
 
 
 def test_additive_callback_roundtrip_preserves_the_persisted_payload(
@@ -929,3 +985,85 @@ def test_verification_storage_failure_propagates_without_recording_rejection(
     with context.sessions() as session:
         assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
         assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
+
+
+def test_im_card_rejects_disabled_app_sends_text_notice_keeps_card_and_allows_retry_after_restoration(
+    context: Context,
+    callback_app: tuple[DifyApp, list[str]],
+    approval: tuple[str, IMChannelId],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    import services.human_input_v2.im_webhook_runtime as im_webhook_runtime_module
+    from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, ProviderUserId
+    from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
+    from models.enums import AppStatus
+    from models.model import App
+    from services.human_input_service import HUMAN_INPUT_APP_DISABLED_MESSAGE
+    from services.human_input_v2.im_card_service import HumanInputIMCardService
+    from tasks.app_generate.workflow_execute_task import resume_app_execution
+
+    form_id, _channel_id = approval
+    app, published = callback_app
+
+    resumed: list[str] = []
+    monkeypatch.setattr(
+        resume_app_execution,
+        "apply_async",
+        lambda *, kwargs: resumed.append(kwargs["payload"]["workflow_run_id"]),
+    )
+    card_updates: list[str] = []
+    monkeypatch.setattr(
+        HumanInputIMCardService,
+        "enqueue_updates",
+        lambda _self, form: card_updates.append(form.id),
+    )
+
+    sent_notices: list[tuple[ProviderUserId, str]] = []
+    real_build_adapter = im_webhook_runtime_module.build_im_channel_adapter
+
+    def _send_text(provider_user_id: ProviderUserId, body: str, _subject: str | None = None) -> MessageAccepted:
+        sent_notices.append((provider_user_id, body))
+        return MessageAccepted(MessageLocator("notice-1"))
+
+    with context.sessions.begin() as session:
+        session.get_one(App, context.execution.app_id).status = AppStatus.DISABLED
+
+    first_body = _request_body(action_ts="1775000000.000100")
+    first_response = app.test_client().post(_PATH, data=first_body, headers=_headers(first_body))
+    assert first_response.status_code == 200
+    assert len(published) == 1
+
+    fake_adapter = MagicMock()
+    fake_adapter.messaging.send_text.side_effect = _send_text
+    monkeypatch.setattr(
+        im_webhook_runtime_module, "build_im_channel_adapter", lambda _channel, _scope, **_kwargs: fake_adapter
+    )
+    with app.app_context():
+        process_im_message_inbox_record.run(published[0])
+    monkeypatch.setattr(im_webhook_runtime_module, "build_im_channel_adapter", real_build_adapter)
+
+    assert sent_notices == [(ProviderUserId(_USER), HUMAN_INPUT_APP_DISABLED_MESSAGE)]
+    assert resumed == []
+    assert card_updates == []
+    with context.sessions() as session:
+        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.WAITING
+
+    # Restoring the App alone must not resume; clicking the same card again succeeds once.
+    with context.sessions.begin() as session:
+        session.get_one(App, context.execution.app_id).status = AppStatus.NORMAL
+    assert resumed == []
+
+    second_body = _request_body(action_ts="1775000001.000200")
+    second_response = app.test_client().post(_PATH, data=second_body, headers=_headers(second_body))
+    assert second_response.status_code == 200
+    assert len(published) == 2
+
+    with app.app_context():
+        process_im_message_inbox_record.run(published[1])
+
+    assert resumed == [context.execution.workflow_run_id]
+    assert card_updates == [form_id]
+    with context.sessions() as session:
+        assert session.get_one(HumanInputForm, form_id).status == HumanInputFormStatus.SUBMITTED

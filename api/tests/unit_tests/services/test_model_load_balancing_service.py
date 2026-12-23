@@ -310,6 +310,29 @@ def test_get_configs_inserts_inherit_and_filters_tenant_provider_and_source(
     assert persisted.tenant_id == "tenant-1"
 
 
+def test_reading_by_a_short_provider_name_saves_one_inherit_entry_under_the_full_name(
+    monkeypatch: pytest.MonkeyPatch, service: ServiceFixture, sqlite_session: Session
+) -> None:
+    svc, _, configuration = service
+    configuration.provider.provider = "langgenius/openai/openai"
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
+    )
+    monkeypatch.setattr(
+        "services.model_load_balancing_service.LBModelManager.get_config_in_cooldown_and_ttl",
+        lambda **_kwargs: (False, 0),
+    )
+
+    for _ in range(2):
+        svc.get_load_balancing_configs(
+            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, config_from="predefined-model", session=sqlite_session
+        )
+
+    saved = sqlite_session.scalars(select(LoadBalancingModelConfig)).all()
+    assert [(entry.name, entry.provider_name) for entry in saved] == [("__inherit__", "langgenius/openai/openai")]
+
+
 def test_get_configs_returns_empty_for_noncustom_provider(
     monkeypatch: pytest.MonkeyPatch,
     service: ServiceFixture,

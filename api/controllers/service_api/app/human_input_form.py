@@ -49,6 +49,7 @@ from models.model import App, EndUser
 from repositories.human_input_v2.form_repository import Form as V2Form
 from services.human_input_service import (
     Form,
+    FormAppDisabledError,
     FormExpiredError,
     FormNotFoundError,
     FormSubmittedError,
@@ -189,6 +190,8 @@ def _raise_form_error(error: HumanInputFormError) -> NoReturn:
             raise InvalidFormDataError(description) from error
         case HumanInputFormErrorCode.WORKFLOW_NOT_ACTIVE:
             raise BadRequest("The workflow is not paused with an active checkpoint.") from error
+        case HumanInputFormErrorCode.APP_DISABLED:
+            raise FormAppDisabledError() from error
 
 
 @service_api_ns.route("/form/human_input/<string:form_token>")
@@ -258,7 +261,7 @@ class WorkflowHumanInputFormApi(Resource):
         inputs = service.resolve_form_inputs(form)
         return _jsonify_form_definition(form, inputs=inputs)
 
-    @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
+    @error_responses(FormAppDisabledError, FormExpiredError, FormSubmittedError, InvalidFormDataError)
     @service_api_ns.doc(
         summary="Submit Human Input Form",
         description=(

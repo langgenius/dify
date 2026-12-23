@@ -1836,6 +1836,7 @@ export type PostTrialAppsByAppIdAudioToTextErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   default: ErrorResponse
@@ -1874,6 +1875,7 @@ export type PostTrialAppsByAppIdChatMessagesErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
   default: ErrorResponse
 }
@@ -1903,6 +1905,7 @@ export type PostTrialAppsByAppIdChatMessagesByTaskIdStopData = {
 export type PostTrialAppsByAppIdChatMessagesByTaskIdStopErrors = {
   400: NotChatAppError | ErrorResponse
   403: TrialAppFeatureDisabledError | TrialAppNotAllowedError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1939,6 +1942,7 @@ export type PostTrialAppsByAppIdCompletionMessagesErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
   default: ErrorResponse
 }
@@ -2036,6 +2040,7 @@ export type PostTrialAppsByAppIdFilesUploadErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   413: FileTooLargeError | ErrorResponse
   415: UnsupportedFileTypeError | ErrorResponse
   default: ErrorResponse
@@ -2076,7 +2081,7 @@ export type GetTrialAppsByAppIdMessagesByMessageIdSuggestedQuestionsErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
-  404: AgentVersionNotFoundError | ErrorResponse
+  404: AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2136,7 +2141,7 @@ export type PostTrialAppsByAppIdRemoteFilesUploadErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
-  404: RemoteFileNotFoundError | ErrorResponse
+  404: AppNotFoundError | RemoteFileNotFoundError | ErrorResponse
   413: FileTooLargeError | ErrorResponse
   415: UnsupportedFileTypeError | ErrorResponse
   502: RemoteFileInvalidResponseError | RemoteFileUnavailableError | ErrorResponse
@@ -2200,6 +2205,7 @@ export type PostTrialAppsByAppIdTextToAudioErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -2261,6 +2267,7 @@ export type PostTrialAppsByAppIdWorkflowsRunErrors = {
     | TrialAppLimitExceededError
     | TrialAppNotAllowedError
     | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   429: RateLimitError | ErrorResponse
   default: ErrorResponse
 }
@@ -2290,6 +2297,7 @@ export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopData = {
 export type PostTrialAppsByAppIdWorkflowsTasksByTaskIdStopErrors = {
   400: NotWorkflowAppError | ErrorResponse
   403: TrialAppFeatureDisabledError | TrialAppNotAllowedError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
   default: ErrorResponse
 }
 

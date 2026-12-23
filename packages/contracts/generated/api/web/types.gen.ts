@@ -840,6 +840,7 @@ export type FormAccessRequestResponse = {
 }
 
 export type FormDefinitionResponse = {
+  app_disabled?: boolean
   expiration_time: number
   form_content?: string | null
   inputs?: Array<FormInputConfig>
@@ -890,6 +891,11 @@ export type HumanInputActionResponse = {
   title: string
 }
 
+export type HumanInputAppDisabledError = ErrorResponse & {
+  code: 'human_input_app_disabled'
+  status: 403
+}
+
 export type HumanInputChallengeExpiredError = ErrorResponse & {
   code: 'human_input_challenge_expired'
   status: 400
@@ -929,6 +935,7 @@ export type HumanInputFormDefinition = {
 }
 
 export type HumanInputFormDefinitionResponse = {
+  app_disabled?: boolean
   expiration_time: number
   form_content: string
   inputs: Array<FormInputConfig>
@@ -3243,6 +3250,7 @@ export type PostFormHumanInputV2PublicByFormTokenErrors = {
     | HumanInputInvalidOtpError
     | InvalidInputError
     | ErrorResponse
+  403: HumanInputAppDisabledError | ErrorResponse
   404: HumanInputFormNotFoundError | ErrorResponse
   409: WorkflowNotActiveError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
@@ -3271,6 +3279,7 @@ export type PostFormHumanInputV2PublicByFormTokenAccessRequestData = {
 }
 
 export type PostFormHumanInputV2PublicByFormTokenAccessRequestErrors = {
+  403: HumanInputAppDisabledError | ErrorResponse
   404: HumanInputFormNotFoundError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   422: ErrorResponse
@@ -3299,7 +3308,7 @@ export type PostFormHumanInputV2PublicByFormTokenUploadTokenData = {
 }
 
 export type PostFormHumanInputV2PublicByFormTokenUploadTokenErrors = {
-  403: InvalidUploadTokenError | ErrorResponse
+  403: HumanInputAppDisabledError | InvalidUploadTokenError | ErrorResponse
   404: HumanInputFormNotFoundError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   default: ErrorResponse
@@ -3354,6 +3363,7 @@ export type PostFormHumanInputV2ByFormTokenData = {
 export type PostFormHumanInputV2ByFormTokenErrors = {
   400: InvalidInputError | ErrorResponse
   401: ErrorResponse
+  403: HumanInputAppDisabledError | ErrorResponse
   404: ErrorResponse
   409: AlreadySubmittedError | WorkflowNotActiveError | ErrorResponse
   410: ExpiredError | ErrorResponse
@@ -3409,6 +3419,7 @@ export type PostFormHumanInputByFormTokenData = {
 
 export type PostFormHumanInputByFormTokenErrors = {
   400: InvalidFormDataError | ErrorResponse
+  403: HumanInputAppDisabledError | ErrorResponse
   404: ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   429: WebFormRateLimitExceededError | ErrorResponse
@@ -3435,6 +3446,7 @@ export type PostFormHumanInputByFormTokenUploadTokenData = {
 }
 
 export type PostFormHumanInputByFormTokenUploadTokenErrors = {
+  403: HumanInputAppDisabledError | ErrorResponse
   404: ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   429: WebFormRateLimitExceededError | ErrorResponse
@@ -3473,7 +3485,7 @@ export type PostHumanInputFormsFilesErrors = {
     | TooManyFilesError
     | ErrorResponse
   401: UploadTokenRequiredError | ErrorResponse
-  403: InvalidUploadTokenError | ErrorResponse
+  403: HumanInputAppDisabledError | InvalidUploadTokenError | ErrorResponse
   404: RemoteFileNotFoundError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   413: FileTooLargeError | ErrorResponse
@@ -3517,7 +3529,7 @@ export type PostHumanInputV2FilesErrors = {
     | TooManyFilesError
     | ErrorResponse
   401: UploadTokenRequiredError | ErrorResponse
-  403: InvalidUploadTokenError | ErrorResponse
+  403: HumanInputAppDisabledError | InvalidUploadTokenError | ErrorResponse
   404: HumanInputFormNotFoundError | RemoteFileNotFoundError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   413: FileTooLargeError | ErrorResponse
@@ -3558,7 +3570,7 @@ export type PostHumanInputV2FilesRemoteErrors = {
     | TooManyFilesError
     | ErrorResponse
   401: UploadTokenRequiredError | ErrorResponse
-  403: InvalidUploadTokenError | ErrorResponse
+  403: HumanInputAppDisabledError | InvalidUploadTokenError | ErrorResponse
   404: HumanInputFormNotFoundError | RemoteFileNotFoundError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   413: FileTooLargeError | ErrorResponse

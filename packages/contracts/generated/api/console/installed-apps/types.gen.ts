@@ -743,6 +743,7 @@ export type InstalledAppInfoResponse = {
   id: string
   mode: AppMode
   name: string
+  status: AppStatus
   use_icon_as_answer_icon: boolean
 }
 
@@ -844,6 +845,8 @@ export type AppMode =
   | 'completion'
   | 'rag-pipeline'
   | 'workflow'
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type ConnectionCredentialStatus = 'connected' | 'invalid' | 'reconnect_required'
 
@@ -1112,6 +1115,7 @@ export type InstalledAppInfoResponseWritable = {
   id: string
   mode: AppMode
   name: string
+  status: AppStatus
   use_icon_as_answer_icon: boolean
 }
 

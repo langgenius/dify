@@ -100,6 +100,14 @@ from graphon.variables.variables import Variable
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from libs.helper import escape_like_pattern
 from models import Account
+from models.agent import (
+    AgentConfigDraft,
+    AgentConfigDraftType,
+    AgentConfigSnapshot,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
+from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
@@ -111,6 +119,12 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
+from repositories.app.availability import (
+    DependencyAvailabilityStatus,
+    find_disabled_workflow_tool_provider_ids,
+    load_roster_agent_availability,
+    load_workflow_tool_availability,
+)
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
@@ -121,8 +135,8 @@ from repositories.workflow.version_repository import (
 )
 from services.agent_call_publication import PublicationCheckResult, incomplete_publication_check
 from services.app.access import AppRunAccessFilter
+from services.app.initial_access import start_like_source
 from services.app_quota_service import AppQuotaService
-from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import (
     IsDraftWorkflowError,
     TriggerNodeLimitExceededError,
@@ -558,6 +572,21 @@ class WorkflowService:
 
             # validate graph structure
             self.validate_graph_structure(graph=graph)
+
+            previous_workflow_tool_bindings = (
+                self._workflow_tool_node_bindings(workflow.graph_dict) if workflow is not None else set()
+            )
+            new_workflow_tool_provider_ids = {
+                provider_id
+                for node_id, provider_id in self._workflow_tool_node_bindings(graph)
+                if (node_id, provider_id) not in previous_workflow_tool_bindings
+            }
+            if new_workflow_tool_provider_ids and find_disabled_workflow_tool_provider_ids(
+                session,
+                tenant_id=app_model.tenant_id,
+                provider_ids=tuple(new_workflow_tool_provider_ids),
+            ):
+                raise ValueError("Cannot add a disabled workflow tool.")
 
             # create draft workflow if not found
             if not workflow:
@@ -2346,9 +2375,234 @@ class WorkflowService:
             # opening another database transaction before calling Enterprise.
             identity = inspect(new_app).identity
             assert identity is not None
-            EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, str(identity[0]))
+            start_like_source(source_app_id, str(identity[0]))
 
         return new_app
+
+    @staticmethod
+    def _legacy_agent_workflow_tool_provider_ids(data: Mapping[str, Any]) -> set[str]:
+        """Extract Workflow-as-Tool provider IDs embedded in legacy Workflow Agent v1 node parameters."""
+        agent_parameters = data.get("agent_parameters")
+        if not isinstance(agent_parameters, Mapping):
+            return set()
+        provider_ids: set[str] = set()
+        for param_entry in agent_parameters.values():
+            if isinstance(param_entry, Mapping):
+                tools_value = param_entry.get("value")
+                if isinstance(tools_value, Sequence) and not isinstance(tools_value, (str, bytes)):
+                    for tool in tools_value:
+                        if isinstance(tool, Mapping):
+                            provider_type = tool.get("type") or tool.get("provider_type")
+                            provider_id = tool.get("provider_id") or tool.get("provider_name")
+                            if provider_type == "workflow" and isinstance(provider_id, str) and provider_id:
+                                provider_ids.add(provider_id)
+        return provider_ids
+
+    @classmethod
+    def _workflow_tool_node_bindings(cls, graph: Mapping[str, Any] | None) -> set[tuple[str, str]]:
+        """Extract (node_id, provider_id) pairs for Workflow-as-Tool nodes and legacy Agent v1 tools in a graph."""
+        if not isinstance(graph, Mapping):
+            return set()
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, Sequence) or isinstance(nodes, (str, bytes)):
+            return set()
+        bindings: set[tuple[str, str]] = set()
+        for node in nodes:
+            if isinstance(node, Mapping):
+                node_id = node.get("id")
+                data = node.get("data")
+                if isinstance(node_id, str) and node_id and isinstance(data, Mapping):
+                    node_type = data.get("type")
+                    if node_type == BuiltinNodeTypes.TOOL and data.get("provider_type") == "workflow":
+                        provider_id = data.get("provider_id")
+                        if isinstance(provider_id, str) and provider_id:
+                            bindings.add((node_id, provider_id))
+                    elif node_type == BuiltinNodeTypes.AGENT:
+                        bindings.update(
+                            (node_id, provider_id) for provider_id in cls._legacy_agent_workflow_tool_provider_ids(data)
+                        )
+        return bindings
+
+    @staticmethod
+    def _inline_agent_workflow_tool_bindings(
+        session: Session,
+        *,
+        tenant_id: str,
+        inline_bindings: Sequence[WorkflowAgentNodeBinding],
+    ) -> set[tuple[str, str]]:
+        """Batch-load Workflow-as-Tool provider IDs from inline Agent v2 drafts or current snapshots.
+
+        Preconditions: ``session`` is an open SQLAlchemy session and every binding in
+        ``inline_bindings`` belongs to ``tenant_id``.
+        Postconditions: returns ``(node_id, provider_id)`` pairs without mutating rows or sessions.
+        """
+        agent_ids = tuple(sorted({binding.agent_id for binding in inline_bindings if binding.agent_id}))
+        snapshot_ids = tuple(
+            sorted({binding.current_snapshot_id for binding in inline_bindings if binding.current_snapshot_id})
+        )
+        if not agent_ids and not snapshot_ids:
+            return set()
+
+        snapshots_by_id = (
+            {
+                snapshot.id: snapshot
+                for snapshot in session.scalars(
+                    select(AgentConfigSnapshot).where(
+                        AgentConfigSnapshot.tenant_id == tenant_id,
+                        AgentConfigSnapshot.id.in_(snapshot_ids),
+                    )
+                ).all()
+            }
+            if snapshot_ids
+            else {}
+        )
+        drafts_by_agent_id = (
+            {
+                draft.agent_id: draft
+                for draft in session.scalars(
+                    select(AgentConfigDraft).where(
+                        AgentConfigDraft.tenant_id == tenant_id,
+                        AgentConfigDraft.agent_id.in_(agent_ids),
+                        AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
+                        AgentConfigDraft.account_id.is_(None),
+                    )
+                ).all()
+            }
+            if agent_ids
+            else {}
+        )
+
+        bindings: set[tuple[str, str]] = set()
+        for binding in inline_bindings:
+            draft = drafts_by_agent_id.get(binding.agent_id) if binding.agent_id else None
+            snapshot = snapshots_by_id.get(binding.current_snapshot_id) if binding.current_snapshot_id else None
+            soul_payload: dict[str, Any] | None = None
+            if draft is not None and draft.base_snapshot_id == binding.current_snapshot_id:
+                soul_payload = draft.config_snapshot_dict
+            elif snapshot is not None:
+                soul_payload = snapshot.config_snapshot_dict
+            elif draft is not None:
+                soul_payload = draft.config_snapshot_dict
+            if soul_payload is not None:
+                soul = AgentSoulConfig.model_validate(soul_payload)
+                for item in soul.tools.dify_tools:
+                    provider_id = item.provider_id or item.provider
+                    if item.provider_type.value == "workflow" and provider_id:
+                        bindings.add((binding.node_id, provider_id))
+        return bindings
+
+    @staticmethod
+    def _roster_agent_node_bindings(graph: Mapping[str, Any] | None) -> tuple[set[str], dict[str, str]]:
+        """Extract all graph node IDs and fallback node_id -> roster agent_id mappings."""
+        if not isinstance(graph, Mapping):
+            return set(), {}
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, Sequence) or isinstance(nodes, (str, bytes)):
+            return set(), {}
+        node_ids: set[str] = set()
+        roster_bindings: dict[str, str] = {}
+        for node in nodes:
+            if not isinstance(node, Mapping):
+                continue
+            node_id = node.get("id")
+            if not isinstance(node_id, str) or not node_id:
+                continue
+            node_ids.add(node_id)
+            data = node.get("data")
+            if not isinstance(data, Mapping) or data.get("type") != BuiltinNodeTypes.AGENT:
+                continue
+            binding = data.get("agent_binding")
+            if not isinstance(binding, Mapping):
+                continue
+            if binding.get("binding_type") != WorkflowAgentBindingType.ROSTER_AGENT.value:
+                continue
+            agent_id = binding.get("agent_id")
+            if isinstance(agent_id, str) and agent_id:
+                roster_bindings[node_id] = agent_id
+        return node_ids, roster_bindings
+
+    @classmethod
+    def get_draft_workflow_dependencies(
+        cls,
+        *,
+        workflow: Workflow,
+        session: Session,
+    ) -> list[dict[str, str | None]]:
+        """Return live availability status for all Workflow-as-Tool and Roster Agent dependencies in a draft."""
+        graph = workflow.graph_dict
+        workflow_tool_bindings = cls._workflow_tool_node_bindings(graph)
+        graph_node_ids, fallback_roster_by_node = cls._roster_agent_node_bindings(graph)
+
+        db_bindings = session.scalars(
+            select(WorkflowAgentNodeBinding).where(
+                WorkflowAgentNodeBinding.tenant_id == workflow.tenant_id,
+                WorkflowAgentNodeBinding.workflow_id == workflow.id,
+                WorkflowAgentNodeBinding.workflow_version == Workflow.VERSION_DRAFT,
+            )
+        ).all()
+        db_bound_node_ids: set[str] = set()
+        roster_agent_bindings: set[tuple[str, str]] = set()
+        inline_agent_bindings: list[WorkflowAgentNodeBinding] = []
+        for binding in db_bindings:
+            if binding.node_id in graph_node_ids:
+                db_bound_node_ids.add(binding.node_id)
+                if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and binding.agent_id:
+                    roster_agent_bindings.add((binding.node_id, binding.agent_id))
+                elif binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id:
+                    inline_agent_bindings.append(binding)
+        for node_id, agent_id in fallback_roster_by_node.items():
+            if node_id not in db_bound_node_ids:
+                roster_agent_bindings.add((node_id, agent_id))
+
+        if inline_agent_bindings:
+            workflow_tool_bindings |= cls._inline_agent_workflow_tool_bindings(
+                session,
+                tenant_id=workflow.tenant_id,
+                inline_bindings=inline_agent_bindings,
+            )
+
+        tool_availability = load_workflow_tool_availability(
+            session,
+            tenant_id=workflow.tenant_id,
+            provider_ids=tuple(provider_id for _, provider_id in workflow_tool_bindings),
+        )
+        agent_availability = load_roster_agent_availability(
+            session,
+            tenant_id=workflow.tenant_id,
+            agent_ids=tuple(agent_id for _, agent_id in roster_agent_bindings),
+        )
+
+        items: list[dict[str, str | None]] = []
+        for node_id, provider_id in sorted(workflow_tool_bindings):
+            record = tool_availability.get(provider_id)
+            status: DependencyAvailabilityStatus = (
+                record.status if record is not None else DependencyAvailabilityStatus.MISSING
+            )
+            items.append(
+                {
+                    "node_id": node_id,
+                    "dependency_type": "workflow_tool",
+                    "dependency_id": provider_id,
+                    "app_id": record.app_id if record is not None else None,
+                    "name": record.name if record is not None else None,
+                    "status": status,
+                }
+            )
+        for node_id, agent_id in sorted(roster_agent_bindings):
+            record = agent_availability.get(agent_id)
+            status = record.status if record is not None else DependencyAvailabilityStatus.MISSING
+            items.append(
+                {
+                    "node_id": node_id,
+                    "dependency_type": "roster_agent",
+                    "dependency_id": agent_id,
+                    "app_id": record.app_id if record is not None else None,
+                    "name": record.name if record is not None else None,
+                    "status": status,
+                }
+            )
+        items.sort(key=lambda item: (item["node_id"] or "", item["dependency_type"] or "", item["dependency_id"] or ""))
+        return items
 
     def validate_graph_structure(self, graph: Mapping[str, Any]):
         """

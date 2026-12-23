@@ -1412,6 +1412,18 @@ export const zHumanInputActionResponse = z.object({
 })
 
 /**
+ * HumanInputAppDisabledError
+ *
+ * This app is currently unavailable. Please try again later.
+ */
+export const zHumanInputAppDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('human_input_app_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
  * HumanInputFileListResponse
  */
 export const zHumanInputFileListResponse = z.object({

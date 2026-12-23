@@ -1,7 +1,7 @@
 import dataclasses
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import cast
 from unittest.mock import MagicMock
@@ -34,11 +34,14 @@ from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInput
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
+from models.enums import AppStatus
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
 from services.human_input_service import (
+    HUMAN_INPUT_APP_DISABLED_MESSAGE,
     Form,
+    FormAppDisabledError,
     FormExpiredError,
     FormSubmittedError,
     HumanInputService,
@@ -148,7 +151,28 @@ def form_repository(
                 access_token=record.access_token,
             )
             with sqlite_session_factory.begin() as session:
+                if session.get(App, record.app_id) is None:
+                    session.add(
+                        App(
+                            id=record.app_id,
+                            tenant_id=record.tenant_id,
+                            name="Test App",
+                            mode=AppMode.WORKFLOW,
+                            enable_site=True,
+                            enable_api=True,
+                        )
+                    )
                 session.add_all([form, delivery, recipient])
+        from repositories.app.availability import app_availability_status as real_app_availability_status
+
+        monkeypatch.setattr(
+            "services.human_input_service.app_availability_status",
+            lambda tenant_id, app_id, *, sessions=sqlite_session_factory: real_app_availability_status(
+                tenant_id,
+                app_id,
+                sessions=sqlite_session_factory if sessions is not sqlite_session_factory else sessions,
+            ),
+        )
         repository = HumanInputFormSubmissionRepository()
         mocker.spy(repository, "get_by_token")
         mocker.spy(repository, "mark_submitted")
@@ -977,3 +1001,119 @@ def test_submit_form_by_token_rejects_cross_tenant_file_list(
         )
 
     cast(MagicMock, repo.mark_submitted).assert_not_called()
+
+
+def test_submit_form_by_token_rejects_disabled_app_and_allows_retry_after_restoration(
+    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
+    sample_form_record: HumanInputFormRecord,
+    sqlite_session_factory: sessionmaker[Session],
+    mocker: MockerFixture,
+) -> None:
+    repo = form_repository(sample_form_record)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, sample_form_record.app_id).status = AppStatus.DISABLED
+
+    service = HumanInputService(sqlite_session_factory, form_repository=repo)
+    enqueue_resume = mocker.patch.object(service, "enqueue_resume")
+
+    with pytest.raises(FormAppDisabledError) as exc_info:
+        service.submit_form_by_token(
+            recipient_type=RecipientType.STANDALONE_WEB_APP,
+            form_token="token",
+            selected_action_id="submit",
+            form_data={},
+        )
+
+    assert exc_info.value.code == 403
+    assert exc_info.value.error_code == "human_input_app_disabled"
+    assert exc_info.value.description == HUMAN_INPUT_APP_DISABLED_MESSAGE
+    assert ("Cache-Control", "no-store") in exc_info.value.get_headers()
+    enqueue_resume.assert_not_called()
+    with sqlite_session_factory() as session:
+        persisted = session.get_one(HumanInputForm, sample_form_record.form_id)
+        assert persisted.status == HumanInputFormStatus.WAITING
+        assert persisted.submitted_at is None
+
+    # Restoring the App alone must not consume the form or trigger resume.
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, sample_form_record.app_id).status = AppStatus.NORMAL
+    enqueue_resume.assert_not_called()
+    with sqlite_session_factory() as session:
+        assert session.get_one(HumanInputForm, sample_form_record.form_id).status == HumanInputFormStatus.WAITING
+
+    # Manual retry with the same valid token succeeds once.
+    service.submit_form_by_token(
+        recipient_type=RecipientType.STANDALONE_WEB_APP,
+        form_token="token",
+        selected_action_id="submit",
+        form_data={},
+    )
+    enqueue_resume.assert_called_once_with(sample_form_record.workflow_run_id)
+    with pytest.raises(FormSubmittedError):
+        service.submit_form_by_token(
+            recipient_type=RecipientType.STANDALONE_WEB_APP,
+            form_token="token",
+            selected_action_id="submit",
+            form_data={},
+        )
+
+
+def test_submit_form_by_token_rejects_disabled_app_at_repository_commit_race(
+    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
+    sample_form_record: HumanInputFormRecord,
+    sqlite_session_factory: sessionmaker[Session],
+    mocker: MockerFixture,
+) -> None:
+    repo = form_repository(sample_form_record)
+    service = HumanInputService(sqlite_session_factory, form_repository=repo)
+    enqueue_resume = mocker.patch.object(service, "enqueue_resume")
+
+    original_validate = service._validate_submission
+
+    def disable_app_during_validation(
+        form: Form, selected_action_id: str, form_data: Mapping[str, object]
+    ) -> dict[str, JsonValue]:
+        result = original_validate(form, selected_action_id, form_data)
+        with sqlite_session_factory.begin() as session:
+            session.get_one(App, sample_form_record.app_id).status = AppStatus.DISABLED
+        return result
+
+    mocker.patch.object(service, "_validate_submission", side_effect=disable_app_during_validation)
+
+    with pytest.raises(FormAppDisabledError):
+        service.submit_form_by_token(
+            recipient_type=RecipientType.STANDALONE_WEB_APP,
+            form_token="token",
+            selected_action_id="submit",
+            form_data={},
+        )
+
+    enqueue_resume.assert_not_called()
+    with sqlite_session_factory() as session:
+        persisted = session.get_one(HumanInputForm, sample_form_record.form_id)
+        assert persisted.status == HumanInputFormStatus.WAITING
+        assert persisted.submitted_at is None
+
+
+def test_submit_form_by_token_prefers_expired_over_disabled_app(
+    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
+    sample_form_record: HumanInputFormRecord,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    expired_record = dataclasses.replace(
+        sample_form_record,
+        expiration_time=naive_utc_now() - timedelta(minutes=1),
+    )
+    repo = form_repository(expired_record)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, expired_record.app_id).status = AppStatus.DISABLED
+
+    service = HumanInputService(sqlite_session_factory, form_repository=repo)
+
+    with pytest.raises(FormExpiredError):
+        service.submit_form_by_token(
+            recipient_type=RecipientType.STANDALONE_WEB_APP,
+            form_token="token",
+            selected_action_id="submit",
+            form_data={},
+        )

@@ -1365,6 +1365,11 @@ export type HumanInputActionResponse = {
   title: string
 }
 
+export type HumanInputAppDisabledError = ErrorResponse & {
+  code: 'human_input_app_disabled'
+  status: 403
+}
+
 export type HumanInputContent = {
   form_definition?: HumanInputFormDefinition | null
   form_submission_data?: HumanInputFormSubmissionData | null
@@ -6953,7 +6958,7 @@ export type PostFormHumanInputByFormTokenData = {
 export type PostFormHumanInputByFormTokenErrors = {
   400: InvalidFormDataError | ErrorResponse
   401: ErrorResponse
-  403: ErrorResponse
+  403: HumanInputAppDisabledError | ErrorResponse
   404: ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   default: ErrorResponse

@@ -26,7 +26,7 @@ from controllers.console.error import (
 )
 from controllers.console.workspace.error import AccountNotInitializedError
 from domain.app_quota import ResourceKind
-from libs.exception import AppQuotaDisabledDetails, QuotaDisabledResourceDetails
+from libs.exception import AgentQuotaDisabledDetails, AppQuotaDisabledDetails
 from libs.external_api import ExternalApi
 from libs.helper import build_icon_url
 from machinery.errors import ActiveWorkspaceRequiredError
@@ -77,13 +77,14 @@ def _handle_console_resource_lookup_error(error: ConsoleResourceLookupError):
     if isinstance(error, ConsoleResourceQuotaDisabledError):
         if error.resource_type == ResourceKind.ROSTER_AGENT:
             agent_details = (
-                QuotaDisabledResourceDetails(
+                AgentQuotaDisabledDetails(
                     id=error.resource.id,
                     name=error.resource.name,
                     icon_type=error.resource.icon_type,
                     icon=error.resource.icon,
                     icon_background=error.resource.icon_background,
                     icon_url=build_icon_url(error.resource.icon_type, error.resource.icon),
+                    can_export=error.resource.can_export,
                 )
                 if error.resource is not None
                 else None
@@ -250,6 +251,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         ops_trace,
         site,
         statistic,
+        webapp_access,
         workflow,
         workflow_app_log,
         workflow_comment,
@@ -393,6 +395,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         ops_trace,
         site,
         statistic,
+        webapp_access,
         workflow,
         workflow_app_log,
         workflow_comment,
@@ -517,6 +520,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     ops_trace,
     site,
     statistic,
+    webapp_access,
     workflow,
     workflow_app_log,
     workflow_comment,
@@ -699,6 +703,7 @@ __all__ = [
     "tool_providers",
     "trial",
     "trigger_providers",
+    "webapp_access",
     "website",
     "workflow",
     "workflow_app_log",

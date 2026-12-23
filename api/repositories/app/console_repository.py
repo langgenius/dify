@@ -172,6 +172,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    def require_app(self, *, workspace_id: str, app_id: str) -> None:
+        """Raise ConsoleAppNotFoundError unless the workspace has this app and the console shows it."""
+        with self._session_factory() as session:
+            _require_app_of_mode(session, workspace_id=workspace_id, app_id=app_id)
+
     def require_audio_app(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Require a visible App in the active workspace, releasing the read before voice lookup."""
         with self._session_factory() as session:
@@ -710,9 +715,9 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                 self.unstar_app(app=app, account_id=context.account_id, session=session)
 
     @override
-    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference:
+    def get_reference(self, context: RequestContext, app_id: str, *, include_disabled: bool = False) -> AppReference:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id, include_disabled=for_export)
+            app = require_console_app(session, context, app_id, include_disabled=include_disabled)
             return AppReference(
                 id=app.id, name=app.name, mode=app.mode, bound_agent_id=app.bound_agent_id_with_session(session=session)
             )
@@ -859,10 +864,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """Build Studio app list ordering with available apps placed before disabled ones.
 
         Preconditions: ``sort_by`` is a validated Studio list sort key.
-        Postconditions: returns ``(availability_order, sort_order)`` where ``AppStatus.NORMAL``
-        ranks before non-normal statuses and ties within each status group follow ``sort_by``.
+        Postconditions: returns ``(availability_order, sort_order)`` where available apps
+        (including active Roster Agents) rank before quota-disabled ones and ties within
+        each availability group follow ``sort_by``.
         """
-        availability_order = sa.case((App.status == AppStatus.NORMAL, 0), else_=1)
+        availability_order = sa.case((available_app(), 0), else_=1)
         sort_order = {
             "last_modified": App.updated_at.desc(),
             "recently_created": App.created_at.desc(),

@@ -210,6 +210,14 @@ const zForbiddenError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zHumanInputAppDisabledError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('human_input_app_disabled'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zHumanInputFormExpiredError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -805,6 +813,7 @@ export const get23Errors = {
 }
 
 export const post34Errors = {
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   invalid_form_data: { status: 400, data: zInvalidFormDataError },

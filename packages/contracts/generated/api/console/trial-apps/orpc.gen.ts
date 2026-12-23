@@ -392,6 +392,7 @@ export const post = oc
   )
   .output(zPostTrialAppsByAppIdAudioToTextResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     audio_too_large: { status: 413, data: zAudioTooLargeError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
@@ -421,6 +422,7 @@ export const post2 = oc
   .input(z.object({ params: zPostTrialAppsByAppIdChatMessagesByTaskIdStopPath }))
   .output(zPostTrialAppsByAppIdChatMessagesByTaskIdStopResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     not_chat_app: { status: 400, data: zNotChatAppError },
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
     trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },
@@ -450,6 +452,7 @@ export const post3 = oc
   )
   .output(zPostTrialAppsByAppIdChatMessagesResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -483,6 +486,7 @@ export const post4 = oc
   )
   .output(zPostTrialAppsByAppIdCompletionMessagesResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -565,6 +569,7 @@ export const post5 = oc
   )
   .output(zPostTrialAppsByAppIdFilesUploadResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
     file_too_large: { status: 413, data: zFileTooLargeError },
     filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
@@ -596,6 +601,7 @@ export const get13 = oc
   .output(zGetTrialAppsByAppIdMessagesByMessageIdSuggestedQuestionsResponse)
   .errors({
     agent_version_not_found_error: { status: 404, data: zAgentVersionNotFoundError },
+    app_not_found: { status: 404, data: zAppNotFoundError },
     app_suggested_questions_after_answer_disabled: {
       status: 403,
       data: zAppSuggestedQuestionsAfterAnswerDisabledError,
@@ -667,6 +673,7 @@ export const post6 = oc
   )
   .output(zPostTrialAppsByAppIdRemoteFilesUploadResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
     file_too_large: { status: 413, data: zFileTooLargeError },
     remote_file_access_denied: { status: 400, data: zRemoteFileAccessDeniedError },
@@ -733,6 +740,7 @@ export const post7 = oc
   )
   .output(zPostTrialAppsByAppIdTextToAudioResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -767,6 +775,7 @@ export const post8 = oc
   )
   .output(zPostTrialAppsByAppIdWorkflowsRunResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     app_unavailable: { status: 400, data: zAppUnavailableError },
     completion_request_error: { status: 400, data: zCompletionRequestError },
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
@@ -798,6 +807,7 @@ export const post9 = oc
   .input(z.object({ params: zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopPath }))
   .output(zPostTrialAppsByAppIdWorkflowsTasksByTaskIdStopResponse)
   .errors({
+    app_not_found: { status: 404, data: zAppNotFoundError },
     not_workflow_app: { status: 400, data: zNotWorkflowAppError },
     trial_app_feature_disabled: { status: 403, data: zTrialAppFeatureDisabledError },
     trial_app_not_allowed: { status: 403, data: zTrialAppNotAllowedError },

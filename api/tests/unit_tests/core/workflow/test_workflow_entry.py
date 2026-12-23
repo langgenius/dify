@@ -1547,7 +1547,7 @@ class TestWorkflowEntryHelpersCases:
             source = _workflow_tool_source()
             with (
                 config_overrides_context(WORKFLOW_MAX_EXECUTION_STEPS=2, GRAPH_ENGINE_MAX_WORKERS=1),
-                patch("core.workflow.workflow_entry.is_app_available", return_value=True),
+                patch("core.workflow.workflow_entry.app_availability_status", return_value="available"),
             ):
                 entry = workflow_entry.WorkflowEntry(
                     graph_config=tool.init_params.graph_config,
@@ -1895,6 +1895,72 @@ class TestWorkflowEntryHelpersCases:
                         knowledge_retrieval=make_knowledge_retriever(),
                         execution_driver=None,
                     )
+
+        def test_defers_unavailable_dify_agent_binding_to_node_failure_result(self):
+            from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingError
+
+            class FakeAgentV2Node:
+                id = "agent-node"
+                title = "Agent"
+                node_type = BuiltinNodeTypes.AGENT
+
+                @staticmethod
+                def extract_variable_selector_to_variable_mapping(**_kwargs):
+                    return {"agent-node.#start.query#": ["start", "query"]}
+
+                @staticmethod
+                def version():
+                    return "2"
+
+            node_config = {
+                "id": "agent-node",
+                "data": SimpleNamespace(
+                    type=BuiltinNodeTypes.AGENT,
+                    version="2",
+                    agent_node_kind="dify_agent",
+                ),
+            }
+            workflow = _workflow()
+            failure_event = SimpleNamespace(status="failed", error="Node unavailable", error_type="agent_not_available")
+            with (
+                patch.object(workflow, "get_node_config_by_id", return_value=node_config),
+                patch.object(workflow_entry, "DifyGraphInitContext", return_value=sentinel.graph_init_context),
+                patch.object(workflow_entry, "RuntimeState", return_value=sentinel.graph_runtime_state),
+                patch.object(workflow_entry, "build_dify_run_context", return_value={"_dify": "context"}),
+                patch.object(workflow_entry, "resolve_workflow_node_class", return_value=FakeAgentV2Node),
+                patch.object(workflow_entry, "is_dify_agent_node_data", return_value=True),
+                patch.object(
+                    workflow_entry.WorkflowAgentBindingResolver,
+                    "resolve",
+                    side_effect=WorkflowAgentBindingError("agent_not_available", "Node unavailable"),
+                ),
+                patch.object(workflow_entry, "load_into_variable_pool") as load_into_variable_pool,
+                patch.object(
+                    workflow_entry.WorkflowEntry,
+                    "mapping_user_inputs_to_variable_pool",
+                ) as mapping_user_inputs_to_variable_pool,
+                patch.object(workflow_entry.DifyNodeFactory, "from_graph_init_context") as dify_node_factory,
+                patch.object(
+                    workflow_entry.WorkflowEntry,
+                    "_run_node_with_layers",
+                    return_value=iter([failure_event]),
+                ),
+            ):
+                dify_node_factory.return_value.create_node.return_value = FakeAgentV2Node()
+                node, generator = workflow_entry.WorkflowEntry.single_step_run(
+                    workflow=workflow,
+                    node_id="agent-node",
+                    user_id="user-id",
+                    user_inputs={},
+                    variable_pool=sentinel.variable_pool,
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    execution_driver=None,
+                )
+
+            assert node.id == "agent-node"
+            assert list(generator) == [failure_event]
+            load_into_variable_pool.assert_not_called()
+            mapping_user_inputs_to_variable_pool.assert_not_called()
 
     class TestWorkflowEntryHelpers:
         def test_create_single_node_graph_builds_start_edge(self):

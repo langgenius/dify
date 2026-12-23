@@ -40,6 +40,7 @@ from repositories.agent.composer_candidate_repository import (
     workflow_composer_scope,
 )
 from repositories.agent_call_publication import check_call_agents, require_valid_call_agents
+from repositories.app.availability import agent_quota_disabled
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.composer_validator import ComposerConfigValidator
@@ -623,12 +624,18 @@ class WorkflowAgentPublishService:
         )
 
         if binding_type == WorkflowAgentBindingType.ROSTER_AGENT.value:
+            is_existing_roster_binding = (
+                existing_binding is not None
+                and existing_binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+                and existing_binding.agent_id == agent_id
+            )
             try:
                 agent, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
                     session=session,
                     draft_workflow=draft_workflow,
                     node_id=node_id,
                     agent_id=agent_id,
+                    allow_disabled=is_existing_roster_binding,
                 )
                 agent_id = agent.id
             except UnavailableRosterAgentError:
@@ -814,21 +821,26 @@ class WorkflowAgentPublishService:
         draft_workflow: Workflow,
         node_id: str,
         agent_id: str,
+        allow_disabled: bool = True,
     ) -> tuple[Agent, str]:
-        """Resolve an active roster Agent whose published snapshot is callable."""
+        """Resolve a roster Agent whose published snapshot is callable.
 
-        agent = session.scalar(
-            select(Agent)
-            .where(
-                Agent.tenant_id == draft_workflow.tenant_id,
-                Agent.id == agent_id,
-                Agent.scope == AgentScope.ROSTER,
-                Agent.agent_kind == AgentKind.DIFY_AGENT,
-                Agent.status == AgentStatus.ACTIVE,
-                workflow_callable_active_snapshot_filter(),
-            )
-            .limit(1)
-        )
+        New draft bindings reject quota-disabled native Roster Agents
+        (``allow_disabled=False``); existing draft bindings, publish, and version
+        restore preserve already-bound references (``allow_disabled=True``).
+        """
+        predicates = [
+            Agent.tenant_id == draft_workflow.tenant_id,
+            Agent.id == agent_id,
+            Agent.scope == AgentScope.ROSTER,
+            Agent.agent_kind == AgentKind.DIFY_AGENT,
+            Agent.status != AgentStatus.ARCHIVED,
+            workflow_callable_active_snapshot_filter(),
+        ]
+        if not allow_disabled:
+            predicates.append(~agent_quota_disabled())
+
+        agent = session.scalar(select(Agent).where(*predicates).limit(1))
         if agent is None:
             raise UnavailableRosterAgentError(
                 f"Workflow Agent node {node_id} references an unavailable or unpublished roster agent."

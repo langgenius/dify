@@ -140,6 +140,30 @@ export const zWorkflowOnlineUsersPayload = z.object({
 })
 
 /**
+ * AppInUseError
+ *
+ * The app is deployed, or being deployed, to one or more environments. Undeploy it from every environment before deleting the app.
+ */
+export const zAppInUseError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_in_use'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * AppDeployUnavailableError
+ *
+ * Cannot verify the deployment status of this resource right now. Please try again later.
+ */
+export const zAppDeployUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_deploy_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * WorkflowRunCountResponse
  */
 export const zWorkflowRunCountResponse = z.object({
@@ -1301,6 +1325,30 @@ export const zWorkflowTriggerListResponse = z.object({
 })
 
 /**
+ * WebappPublicAccessDisabledError
+ *
+ * Public web app access is disabled on this server.
+ */
+export const zWebappPublicAccessDisabledError = zErrorResponse.and(
+  z.object({
+    code: z.literal('webapp_public_access_disabled'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * WebappAccessUnavailableError
+ *
+ * The app access service is unavailable. Please try again later.
+ */
+export const zWebappAccessUnavailableError = zErrorResponse.and(
+  z.object({
+    code: z.literal('webapp_access_unavailable'),
+    status: z.literal(503),
+  }),
+)
+
+/**
  * WorkflowLogExportTaskResponse
  */
 export const zWorkflowLogExportTaskResponse = z.object({
@@ -1932,6 +1980,15 @@ export const zAppIconPayload = z.object({
 export const zWebAppAccessMode = z.enum(['private', 'private_all', 'public', 'sso_verified'])
 
 /**
+ * WebAppAccessUpdatePayload
+ */
+export const zWebAppAccessUpdatePayload = z.object({
+  access_mode: zWebAppAccessMode,
+  group_ids: z.array(z.string()).optional(),
+  member_ids: z.array(z.string()).optional(),
+})
+
+/**
  * DeletedTool
  */
 export const zDeletedTool = z.object({
@@ -2051,30 +2108,6 @@ export const zAppImportListModeMismatchError = zErrorResponse.and(
     status: z.literal(400),
   }),
 )
-
-/**
- * RecentAppResponse
- */
-export const zRecentAppResponse = z.object({
-  author_name: z.string().nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: zIconType.nullish(),
-  icon_url: z.string().nullable(),
-  id: z.string(),
-  maintainer: z.string().nullish(),
-  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']),
-  name: z.string(),
-  permission_keys: z.array(z.string()).optional(),
-  updated_at: z.int(),
-})
-
-/**
- * RecentAppListResponse
- */
-export const zRecentAppListResponse = z.object({
-  data: z.array(zRecentAppResponse),
-})
 
 /**
  * DebugChannel
@@ -2722,6 +2755,33 @@ export const zTraceRunStatusResponse = z.object({
 })
 
 /**
+ * WebAppAllowedGroupResponse
+ */
+export const zWebAppAllowedGroupResponse = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.int(),
+})
+
+/**
+ * WebAppAllowedMemberResponse
+ */
+export const zWebAppAllowedMemberResponse = z.object({
+  avatar: z.string(),
+  email: z.string(),
+  id: z.string(),
+  name: z.string(),
+})
+
+/**
+ * WebAppAllowedSubjectsResponse
+ */
+export const zWebAppAllowedSubjectsResponse = z.object({
+  groups: z.array(zWebAppAllowedGroupResponse),
+  members: z.array(zWebAppAllowedMemberResponse),
+})
+
+/**
  * WorkflowAppLogAgentCallNodeResponse
  */
 export const zWorkflowAppLogAgentCallNodeResponse = z.object({
@@ -3238,6 +3298,25 @@ export const zConversationVariableUpdatePayload = z.object({
 })
 
 /**
+ * DraftWorkflowDependencyItemResponse
+ */
+export const zDraftWorkflowDependencyItemResponse = z.object({
+  app_id: z.string().nullish(),
+  dependency_id: z.string(),
+  dependency_type: z.enum(['roster_agent', 'workflow_tool']),
+  name: z.string().nullish(),
+  node_id: z.string(),
+  status: z.enum(['available', 'disabled', 'missing']),
+})
+
+/**
+ * DraftWorkflowDependenciesResponse
+ */
+export const zDraftWorkflowDependenciesResponse = z.object({
+  dependencies: z.array(zDraftWorkflowDependencyItemResponse),
+})
+
+/**
  * EnvironmentVariableItemResponse
  */
 export const zEnvironmentVariableItemResponse = z.object({
@@ -3587,6 +3666,38 @@ export const zTriggerNodeLimitExceededError = zErrorResponse.and(
     status: z.literal(403),
   }),
 )
+
+/**
+ * AppStatus
+ *
+ * App Status Enum
+ */
+export const zAppStatus = z.enum(['disabled', 'normal'])
+
+/**
+ * RecentAppResponse
+ */
+export const zRecentAppResponse = z.object({
+  author_name: z.string().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: zIconType.nullish(),
+  icon_url: z.string().nullable(),
+  id: z.string(),
+  maintainer: z.string().nullish(),
+  mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']),
+  name: z.string(),
+  permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
+  updated_at: z.int(),
+})
+
+/**
+ * RecentAppListResponse
+ */
+export const zRecentAppListResponse = z.object({
+  data: z.array(zRecentAppResponse),
+})
 
 /**
  * AppAnnotationReplyDisabledResponse
@@ -5279,6 +5390,8 @@ export const zModelConfigPartial = z.object({
 
 /**
  * AppPartial
+ *
+ * Studio app list item including persisted quota status ('normal' or 'disabled').
  */
 export const zAppPartial = z.object({
   access_mode: zWebAppAccessMode.nullish(),
@@ -5302,6 +5415,7 @@ export const zAppPartial = z.object({
   model_config: zModelConfigPartial.nullish(),
   name: z.string(),
   permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
   tags: z.array(zTag).optional(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
@@ -7734,6 +7848,8 @@ export const zTestCredentialPreflightResponseWritable = z.object({
 
 /**
  * AppPartial
+ *
+ * Studio app list item including persisted quota status ('normal' or 'disabled').
  */
 export const zAppPartialWritable = z.object({
   access_mode: zWebAppAccessMode.nullish(),
@@ -7756,6 +7872,7 @@ export const zAppPartialWritable = z.object({
   model_config: zModelConfigPartial.nullish(),
   name: z.string(),
   permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
   tags: z.array(zTag).optional(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
@@ -7854,6 +7971,7 @@ export const zRecentAppResponseWritable = z.object({
   mode: z.enum(['advanced-chat', 'agent-chat', 'chat', 'completion', 'workflow']),
   name: z.string(),
   permission_keys: z.array(z.string()).optional(),
+  status: zAppStatus,
   updated_at: z.int(),
 })
 
@@ -9588,6 +9706,26 @@ export const zGetAppsByAppIdTriggersPath = z.object({
  */
 export const zGetAppsByAppIdTriggersResponse = zWorkflowTriggerListResponse
 
+export const zPutAppsByAppIdWebappAccessBody = zWebAppAccessUpdatePayload
+
+export const zPutAppsByAppIdWebappAccessPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Web app access updated
+ */
+export const zPutAppsByAppIdWebappAccessResponse = zSimpleResultResponse
+
+export const zGetAppsByAppIdWebappAccessSubjectsPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Allowed groups and members
+ */
+export const zGetAppsByAppIdWebappAccessSubjectsResponse = zWebAppAllowedSubjectsResponse
+
 export const zGetAppsByAppIdWorkflowAppLogsPath = z.object({
   app_id: z.uuid(),
 })
@@ -10172,6 +10310,15 @@ export const zPostAppsByAppIdWorkflowsDraftConversationVariablesPath = z.object(
  * Conversation variables updated successfully
  */
 export const zPostAppsByAppIdWorkflowsDraftConversationVariablesResponse = zSimpleResultResponse
+
+export const zGetAppsByAppIdWorkflowsDraftDependenciesPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Draft workflow dependencies retrieved successfully
+ */
+export const zGetAppsByAppIdWorkflowsDraftDependenciesResponse = zDraftWorkflowDependenciesResponse
 
 export const zGetAppsByAppIdWorkflowsDraftEnvironmentVariablesPath = z.object({
   app_id: z.uuid(),

@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import delete, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.account import TenantAccountJoinStatus
 from models.account import TenantAccountJoin
 from models.oauth import OAuthGrant
 from services.authorization_server.contracts import (
@@ -25,7 +26,7 @@ from services.authorization_server.errors import (
     OAuthError,
 )
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
-from services.knowledge_agent.errors import InvalidBearerError
+from services.knowledge_agent.errors import InvalidBearerError, WorkspaceMemberDisabledError
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
@@ -226,6 +227,24 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     assert len(live_grants(world)) == 1
     clock.advance(-timedelta(seconds=1))
     assert world.authorization.exchange_token(refresh(tokens.refresh_token), URLS).access_token.startswith("dfoa_")
+
+
+def test_disabled_workspace_member_is_refused_on_bearer_refresh_and_code_exchange(world: World) -> None:
+    client_id = register(world)
+    tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
+    pending = authorize(world, client_id=client_id, spaces=["kb-handbook"])
+    with world.sessions.begin() as session:
+        session.execute(
+            update(TenantAccountJoin)
+            .where(TenantAccountJoin.tenant_id == world.tenant, TenantAccountJoin.account_id == world.member)
+            .values(status=TenantAccountJoinStatus.DISABLED)
+        )
+    assert bearer_refusal(world, tokens.access_token) is WorkspaceMemberDisabledError
+    refresh = token_error(
+        world, {"grant_type": "refresh_token", "refresh_token": tokens.refresh_token, "client_id": client_id}
+    )
+    assert refresh.code == "invalid_grant"
+    assert token_error(world, code_form(pending)).code == "invalid_grant"
 
 
 # spec: knowledge-agent-access/refresh-after-leaving-the-workspace

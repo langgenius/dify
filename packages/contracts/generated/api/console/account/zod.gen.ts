@@ -489,27 +489,6 @@ export const zPersonalAccessTokenCreatedResponse = z.object({
 })
 
 /**
- * AccountProfileResponse
- */
-export const zAccountProfileResponse = z.object({
-  avatar: z.string().nullish(),
-  avatar_url: z.string().nullable(),
-  created_at: z.int().nullish(),
-  email: z.string(),
-  first_workspace_created_at: z.int().nullish(),
-  has_owned_tenant: z.boolean().nullish(),
-  has_tenant: z.boolean().nullish(),
-  id: z.string(),
-  interface_language: z.string().nullish(),
-  interface_theme: z.string().nullish(),
-  is_password_set: z.boolean(),
-  last_login_at: z.int().nullish(),
-  last_login_ip: z.string().nullish(),
-  name: z.string(),
-  timezone: z.string().nullish(),
-})
-
-/**
  * AccountProfilePatchPayload
  */
 export const zAccountProfilePatchPayload = z
@@ -586,50 +565,6 @@ export const zAccountMcpConnectionsResponse = z.object({
 })
 
 /**
- * PersonalAccessTokenResourceResponse
- */
-export const zPersonalAccessTokenResourceResponse = z.object({
-  app_deployments: z.array(z.lazy((): any => zPersonalAccessTokenResourceResponse)).optional(),
-  available: z.boolean(),
-  display_name: z.string(),
-  parent_app_id: z.string().nullish(),
-  reason: z.string().nullable(),
-  resource_id: z.string(),
-  resource_type: z.enum(['app', 'app_deployment', 'dataset']),
-  workspace_id: z.string(),
-  workspace_name: z.string(),
-})
-
-/**
- * PersonalAccessTokenResourceCandidateResponse
- */
-export const zPersonalAccessTokenResourceCandidateResponse = z.object({
-  data: z.array(zPersonalAccessTokenResourceResponse),
-  has_more: z.boolean(),
-  next_cursor: z.int().nullable(),
-})
-
-/**
- * PersonalAccessTokenWorkspaceResponse
- */
-export const zPersonalAccessTokenWorkspaceResponse = z.object({
-  available: z.boolean(),
-  display_name: z.string(),
-  reason: z.string().nullable(),
-  role: z.string().nullable(),
-  workspace_id: z.string(),
-})
-
-/**
- * PersonalAccessTokenWorkspaceCandidateResponse
- */
-export const zPersonalAccessTokenWorkspaceCandidateResponse = z.object({
-  data: z.array(zPersonalAccessTokenWorkspaceResponse),
-  has_more: z.boolean(),
-  next_cursor: z.int().nullable(),
-})
-
-/**
  * PersonalAccessTokenResponse
  */
 export const zPersonalAccessTokenResponse = z.object({
@@ -660,20 +595,120 @@ export const zPersonalAccessTokenListResponse = z.object({
 })
 
 /**
+ * PersonalAccessTokenWorkspaceScopePayload
+ */
+export const zPersonalAccessTokenWorkspaceScopePayload = z.object({
+  mode: z.enum(['all', 'none', 'selected']).optional().default('all'),
+  workspace_ids: z.array(z.uuid()).optional(),
+})
+
+/**
+ * TenantAccountJoinStatus
+ *
+ * Plan-based seat availability, independent of role and account or tenant lifecycle.
+ */
+export const zTenantAccountJoinStatus = z.enum(['active', 'disabled'])
+
+/**
+ * AccountProfileResponse
+ */
+export const zAccountProfileResponse = z.object({
+  avatar: z.string().nullish(),
+  avatar_url: z.string().nullable(),
+  created_at: z.int().nullish(),
+  current_workspace_id: z.string().nullish(),
+  current_workspace_member_status: zTenantAccountJoinStatus.nullish(),
+  current_workspace_name: z.string().nullish(),
+  email: z.string(),
+  first_workspace_created_at: z.int().nullish(),
+  has_owned_tenant: z.boolean().nullish(),
+  has_tenant: z.boolean().nullish(),
+  id: z.string(),
+  interface_language: z.string().nullish(),
+  interface_theme: z.string().nullish(),
+  is_password_set: z.boolean(),
+  last_login_at: z.int().nullish(),
+  last_login_ip: z.string().nullish(),
+  name: z.string(),
+  timezone: z.string().nullish(),
+})
+
+/**
+ * PersonalAccessTokenResourceUnavailableReason
+ *
+ * Reason a saved PAT resource grant is currently unavailable.
+ *
+ * ``WORKSPACE_NOT_CURRENT`` applies only to ``app_deployment`` grants whose active
+ * workspace is not the caller's current Console workspace and does not count as an
+ * access issue.
+ */
+export const zPersonalAccessTokenResourceUnavailableReason = z.enum([
+  'access_removed',
+  'workspace_member_disabled',
+  'workspace_not_current',
+])
+
+/**
+ * PersonalAccessTokenResourceResponse
+ */
+export const zPersonalAccessTokenResourceResponse = z.object({
+  app_deployments: z.array(z.lazy((): any => zPersonalAccessTokenResourceResponse)).optional(),
+  available: z.boolean(),
+  display_name: z.string(),
+  parent_app_id: z.string().nullish(),
+  reason: zPersonalAccessTokenResourceUnavailableReason.nullable(),
+  resource_id: z.string(),
+  resource_type: z.enum(['app', 'app_deployment', 'dataset']),
+  workspace_id: z.string(),
+  workspace_name: z.string(),
+})
+
+/**
+ * PersonalAccessTokenResourceCandidateResponse
+ */
+export const zPersonalAccessTokenResourceCandidateResponse = z.object({
+  data: z.array(zPersonalAccessTokenResourceResponse),
+  has_more: z.boolean(),
+  next_cursor: z.int().nullable(),
+})
+
+/**
+ * PersonalAccessTokenWorkspaceUnavailableReason
+ *
+ * Reason a saved PAT workspace grant is currently unavailable.
+ */
+export const zPersonalAccessTokenWorkspaceUnavailableReason = z.enum([
+  'not_a_member',
+  'workspace_member_disabled',
+])
+
+/**
+ * PersonalAccessTokenWorkspaceResponse
+ */
+export const zPersonalAccessTokenWorkspaceResponse = z.object({
+  available: z.boolean(),
+  display_name: z.string(),
+  reason: zPersonalAccessTokenWorkspaceUnavailableReason.nullable(),
+  role: z.string().nullable(),
+  workspace_id: z.string(),
+})
+
+/**
+ * PersonalAccessTokenWorkspaceCandidateResponse
+ */
+export const zPersonalAccessTokenWorkspaceCandidateResponse = z.object({
+  data: z.array(zPersonalAccessTokenWorkspaceResponse),
+  has_more: z.boolean(),
+  next_cursor: z.int().nullable(),
+})
+
+/**
  * PersonalAccessTokenDetailResponse
  */
 export const zPersonalAccessTokenDetailResponse = z.object({
   resources: z.array(zPersonalAccessTokenResourceResponse),
   token: zPersonalAccessTokenResponse,
   workspaces: z.array(zPersonalAccessTokenWorkspaceResponse),
-})
-
-/**
- * PersonalAccessTokenWorkspaceScopePayload
- */
-export const zPersonalAccessTokenWorkspaceScopePayload = z.object({
-  mode: z.enum(['all', 'none', 'selected']).optional().default('all'),
-  workspace_ids: z.array(z.uuid()).optional(),
 })
 
 /**
@@ -739,6 +774,9 @@ export const zAccountResponseWritable = z.object({
 export const zAccountProfileResponseWritable = z.object({
   avatar: z.string().nullish(),
   created_at: z.int().nullish(),
+  current_workspace_id: z.string().nullish(),
+  current_workspace_member_status: zTenantAccountJoinStatus.nullish(),
+  current_workspace_name: z.string().nullish(),
   email: z.string(),
   first_workspace_created_at: z.int().nullish(),
   has_owned_tenant: z.boolean().nullish(),

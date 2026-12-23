@@ -392,6 +392,14 @@ const zHumanInputAccessRateLimitExceededError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zHumanInputAppDisabledError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('human_input_app_disabled'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zHumanInputChallengeExpiredError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -1030,6 +1038,7 @@ export const post23Errors = {
     status: 429,
     data: zHumanInputAccessRateLimitExceededError,
   },
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
@@ -1037,6 +1046,7 @@ export const post23Errors = {
 }
 
 export const post24Errors = {
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
@@ -1050,6 +1060,7 @@ export const get10Errors = {
 }
 
 export const post25Errors = {
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_challenge_expired: { status: 400, data: zHumanInputChallengeExpiredError },
   human_input_challenge_stale: { status: 400, data: zHumanInputChallengeStaleError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
@@ -1069,11 +1080,13 @@ export const get11Errors = {
 export const post26Errors = {
   already_submitted: { status: 409, data: zAlreadySubmittedError },
   expired: { status: 410, data: zExpiredError },
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   invalid_input: { status: 400, data: zInvalidInputError },
   workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
 }
 
 export const post27Errors = {
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   web_form_rate_limit_exceeded: { status: 429, data: zWebFormRateLimitExceededError },
@@ -1086,6 +1099,7 @@ export const get12Errors = {
 }
 
 export const post28Errors = {
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   invalid_form_data: { status: 400, data: zInvalidFormDataError },
@@ -1096,6 +1110,7 @@ export const post29Errors = {
   file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
   invalid_upload_token: { status: 403, data: zInvalidUploadTokenError },
@@ -1116,6 +1131,7 @@ export const post30Errors = {
   file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
@@ -1137,6 +1153,7 @@ export const post31Errors = {
   file_extension_blocked: { status: 400, data: zFileExtensionBlockedError },
   file_too_large: { status: 413, data: zFileTooLargeError },
   filename_not_exists_error: { status: 400, data: zFilenameNotExistsError },
+  human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
   human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
   human_input_form_not_found: { status: 404, data: zHumanInputFormNotFoundError },
   human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },

@@ -3,24 +3,19 @@ import type {
   DatasourceProviderAuthResponse,
 } from '@dify/contracts/api/console/auth/types.gen'
 import type { PluginDetail } from '@/app/components/plugins/types'
-import {
-  AlertDialog,
-  AlertDialogCancelButton,
-  AlertDialogConfirmButton,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@langgenius/dify-ui/alert-dialog'
+import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { useMutation } from '@tanstack/react-query'
-import { memo, useCallback, useMemo, useRef } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import ApiKeyModal from '@/app/components/plugins/plugin-auth/authorize/api-key-modal'
+import { DeleteCredentialDialogContent } from '@/app/components/plugins/plugin-auth/delete-credential-dialog-content'
+import { useDeletePluginCredentialHook } from '@/app/components/plugins/plugin-auth/hooks/use-credential'
 import { usePluginAuthAction } from '@/app/components/plugins/plugin-auth/hooks/use-plugin-auth-action'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { CollectionType } from '@/app/components/tools/types'
+import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { openOAuthPopup } from '@/hooks/use-oauth'
@@ -61,20 +56,25 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
     pluginId: item.plugin_id,
     provider: item.name,
   })
-  const {
-    deleteCredentialId,
-    doingAction,
-    handleConfirm,
-    handleEdit,
-    handleRemove,
-    handleRename,
-    handleSetDefault,
-    editValues,
-    setEditValues,
-    openConfirm,
-    closeConfirm,
-    pendingOperationCredentialId: pendingOperationCredentialIdRef,
-  } = usePluginAuthAction(pluginPayload, handleAuthUpdate)
+  const { doingAction, handleRename, handleSetDefault } = usePluginAuthAction(
+    pluginPayload,
+    handleAuthUpdate,
+  )
+  const [editValues, setEditValues] = useState<Record<string, unknown> | null>(null)
+  const [deleteDialog] = useState(() => createAlertDialogHandle<string>())
+  const { mutateAsync: deleteCredential, isPending: isDeleting } =
+    useDeletePluginCredentialHook(pluginPayload)
+  const handleDelete = async (credentialId: string) => {
+    if (isDeleting || doingAction || !canManageCredential) return
+    try {
+      await deleteCredential({ credential_id: credentialId })
+    } catch {
+      return
+    }
+    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    handleAuthUpdate()
+    deleteDialog.close()
+  }
   const changeCredentialIdRef = useRef<string | undefined>(undefined)
   const { mutateAsync: getPluginOAuthUrl } = useMutation(
     consoleQuery.oauth.plugin.byProviderId.datasource.getAuthorizationUrl.get.mutationOptions(),
@@ -96,13 +96,13 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
       renamePayload?: { credential_id: string; name: string },
     ) => {
       if (action === 'edit') {
-        handleEdit(credentialItem.id, {
+        setEditValues({
           ...credentialItem.credential,
           __name__: credentialItem.name,
           __credential_id__: credentialItem.id,
         })
       }
-      if (action === 'delete') openConfirm(credentialItem.id)
+      if (action === 'delete') deleteDialog.openWithPayload(credentialItem.id)
 
       if (action === 'setDefault') handleSetDefault(credentialItem.id)
 
@@ -113,7 +113,7 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
         handleOAuth()
       }
     },
-    [openConfirm, handleEdit, handleSetDefault, handleRename, handleOAuth],
+    [deleteDialog, setEditValues, handleSetDefault, handleRename, handleOAuth],
   )
 
   return (
@@ -170,37 +170,29 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
           </div>
         </div>
       )}
-      <AlertDialog open={!!deleteCredentialId} onOpenChange={(open) => !open && closeConfirm()}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(($) => $['list.delete.title'], { ns: 'datasetDocuments' })}
-            </AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancelButton>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={doingAction || !canManageCredential}
-              onClick={handleConfirm}
-            >
-              {t(($) => $['operation.confirm'], { ns: 'common' })}
-            </AlertDialogConfirmButton>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, details) => {
+          if (!open && isDeleting && details.reason !== 'imperative-action') details.cancel()
+        }}
+      >
+        {({ payload: credentialId }) => (
+          <DeleteCredentialDialogContent
+            isDeleting={isDeleting}
+            disabled={!canManageCredential || doingAction}
+            onConfirm={() => {
+              if (credentialId) void handleDelete(credentialId)
+            }}
+          />
+        )}
       </AlertDialog>
       {!!editValues && (
         <ApiKeyModal
           pluginPayload={pluginPayload}
-          onClose={() => {
-            setEditValues(null)
-            pendingOperationCredentialIdRef.current = null
-          }}
+          onClose={() => setEditValues(null)}
           onUpdate={handleAuthUpdate}
           formSchemas={credentialFormSchemas}
           editValues={editValues}
-          onRemove={handleRemove}
           disabled={disabled || doingAction || !canManageCredential}
         />
       )}

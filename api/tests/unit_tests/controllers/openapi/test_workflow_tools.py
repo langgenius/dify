@@ -5,7 +5,7 @@ import pytest
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest
+from werkzeug.exceptions import BadRequest, Forbidden
 
 from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
@@ -18,6 +18,7 @@ from controllers.openapi.workflow_tools import WorkflowToolApi, WorkflowToolsApi
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -205,6 +206,45 @@ def test_delete_calls_the_service(app: Flask, monkeypatch: pytest.MonkeyPatch, s
     assert result == SimpleResultResponse(result="success")
     (_user_id, tenant_id, tool_id) = deleted[0]
     assert (tenant_id, tool_id) == ("ws", _TOOL_ID)
+
+
+@pytest.mark.parametrize("operation", ["create", "update", "delete"])
+def test_quota_disabled_workflow_tool_mutations_answer_403(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    operation: str,
+) -> None:
+    def raise_disabled(*_a: object, **_k: object) -> None:
+        raise ConsoleResourceQuotaDisabledError()
+
+    monkeypatch.setattr(
+        WorkflowToolManageService, "list_tenant_workflow_tools", classmethod(lambda _cls, _u, _t: _existing_tools())
+    )
+    if operation == "create":
+        monkeypatch.setattr(WorkflowToolManageService, "create_workflow_tool", staticmethod(raise_disabled))
+        api = WorkflowToolsApi()
+        with (
+            app.test_request_context("/openapi/v1/workspaces/ws/workflow-tools", method="POST"),
+            pytest.raises(Forbidden),
+        ):
+            _handler(api.post)(api, _context(sqlite_session), "ws", body=_create_payload())
+    elif operation == "update":
+        monkeypatch.setattr(WorkflowToolManageService, "update_workflow_tool", raise_disabled)
+        api = WorkflowToolApi()
+        with (
+            app.test_request_context(f"/openapi/v1/workspaces/ws/workflow-tools/{_TOOL_ID}", method="PUT"),
+            pytest.raises(Forbidden),
+        ):
+            _handler(api.put)(api, _context(sqlite_session), "ws", _TOOL_ID, body=_set_payload())
+    else:
+        monkeypatch.setattr(WorkflowToolManageService, "delete_workflow_tool", staticmethod(raise_disabled))
+        api = WorkflowToolApi()
+        with (
+            app.test_request_context(f"/openapi/v1/workspaces/ws/workflow-tools/{_TOOL_ID}", method="DELETE"),
+            pytest.raises(Forbidden),
+        ):
+            _handler(api.delete)(api, _context(sqlite_session), "ws", _TOOL_ID)
 
 
 def test_a_create_payload_rejects_a_bad_app_id_and_extra_fields() -> None:

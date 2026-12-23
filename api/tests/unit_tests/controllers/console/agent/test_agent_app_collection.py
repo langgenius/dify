@@ -70,7 +70,7 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
     assert by_id[first_id]["active_config_is_published"] is True
     assert by_id[second_id]["active_config_is_published"] is False
     assert all(item["has_draft_trigger"] is False for item in body["data"])
-    assert by_id[first_id]["debug_conversation_id"]
+    assert by_id[first_id]["debug_conversation_id"] is None
     assert by_id[second_id]["debug_conversation_id"]
     assert "bound_agent_id" not in by_id[first_id]
     assert by_id[first_id]["status"] == "disabled"
@@ -80,8 +80,7 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
         mappings = session.scalars(
             select(AgentDebugConversation).where(AgentDebugConversation.agent_id.in_([first_id, second_id]))
         ).all()
-        assert len(mappings) == 2
-        assert {mapping.account_id for mapping in mappings} == {harness.account_id}
+        assert [(mapping.agent_id, mapping.account_id) for mapping in mappings] == [(second_id, harness.account_id)]
     published = harness.client.get("/console/api/agent?publication_status=published", headers=harness.headers)
     assert published.status_code == HTTPStatus.OK
     assert [item["id"] for item in published.get_json()["data"]] == [first_id]

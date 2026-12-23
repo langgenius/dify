@@ -243,7 +243,7 @@ def test_disabled_app_is_rejected(resource_fixture: ResourceFixture, sqlite_sess
     sqlite_session.commit()
     with pytest.raises(Forbidden):
         call(flask_app, app_id)
-    end_user.assert_not_called()
+    assert end_user.calls == []
 
 
 def test_app_discovery_rejects_token_with_no_remaining_bindings(

@@ -34,6 +34,7 @@ from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.agent.errors import AgentNotFoundError
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.feature_service import FeatureService
 from services.retention.log_export_task import (
     LogExportKind,
@@ -184,6 +185,7 @@ class LogExportResultsApi(Resource):
                         except (
                             AppNotFoundError,
                             AgentNotFoundError,
+                            ConsoleResourceQuotaDisabledError,
                             ForbiddenError,
                             UnauthorizedError,
                             Forbidden,

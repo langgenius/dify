@@ -28,6 +28,7 @@ import {
   zFileTooLargeError,
   zFilenameNotExistsError,
   zForbiddenError,
+  zHumanInputAppDisabledError,
   zHumanInputFormExpiredError,
   zHumanInputFormSubmittedError,
   zInvalidActionError,
@@ -2662,6 +2663,7 @@ export const post34 = oc
   )
   .output(zPostFormHumanInputByFormTokenResponse)
   .errors({
+    human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
     human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
     human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
     invalid_form_data: { status: 400, data: zInvalidFormDataError },

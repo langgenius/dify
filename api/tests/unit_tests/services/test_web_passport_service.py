@@ -46,8 +46,7 @@ class PassportRepository(WebPassportRepository[str]):
         return WebPassportIdentity(app_id, app_code, "session", None, end_user_id)
 
     def is_app_quota_disabled(self, *, tenant_id: str, app_id: str, app_code: str) -> bool:
-        assert (tenant_id, app_id, app_code) == (APP.tenant_id, APP.app_id, APP.app_code)
-        return False
+        raise AssertionError(f"Unexpected quota lookup during issuance for {tenant_id}/{app_id}/{app_code}")
 
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None:
         assert app_code == "app-code"

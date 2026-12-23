@@ -68,7 +68,10 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
             .outerjoin(App, App.id == TrialApp.app_id)
             .where(
                 TrialApp.app_id.in_(app_ids),
-                or_(App.id.is_(None), App.mode != AppMode.AGENT, runnable_agent_exists),
+                or_(
+                    App.id.is_(None),
+                    and_(available_app(), or_(App.mode != AppMode.AGENT, runnable_agent_exists)),
+                ),
             )
         )
         with self._session_factory() as session:

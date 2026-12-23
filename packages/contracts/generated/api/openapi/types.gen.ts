@@ -913,6 +913,11 @@ export type Hint = {
   summary: string
 }
 
+export type HumanInputAppDisabledError = ErrorBody & {
+  code: 'human_input_app_disabled'
+  status: 403
+}
+
 export type HumanInputFormDefinitionResponse = {
   expiration_time?: number | null
   form_content: string
@@ -1236,6 +1241,7 @@ export type LoadBalancingPayload = {
 }
 
 export type LoadBalancingSettings = {
+  effective_enabled: boolean
   enabled: boolean
   entries: Array<LoadBalancingEntry>
 }
@@ -1326,7 +1332,7 @@ export type MemberInvitePayload = {
 
 export type MemberInviteResponse = {
   email: string
-  invite_url: string
+  invite_url: string | null
   member_id: string
   result?: 'success'
   role: string
@@ -1449,7 +1455,7 @@ export type ModelRow = {
 export type ModelSettingsPutPayload = {
   config_from: ModelConfigFrom
   enabled: boolean
-  load_balancing: LoadBalancingPayload
+  load_balancing?: LoadBalancingPayload | null
   model: string
   model_type: ModelType
 }
@@ -1512,7 +1518,10 @@ export type NodeTypeRow = {
 }
 
 export type OpenApiErrorCode =
+  | 'agent_access_disabled'
   | 'agent_not_published'
+  | 'app_deploy_unavailable'
+  | 'app_in_use'
   | 'app_mode_mismatch'
   | 'app_not_published'
   | 'app_unavailable'
@@ -1542,6 +1551,7 @@ export type OpenApiErrorCode =
   | 'invalid_param'
   | 'job_not_found'
   | 'job_not_supported'
+  | 'knowledge_base_agent_access_blocked'
   | 'knowledge_fs_access_denied'
   | 'knowledge_fs_conflict'
   | 'knowledge_fs_invalid_request'
@@ -1562,6 +1572,7 @@ export type OpenApiErrorCode =
   | 'node_type_not_found'
   | 'not_acceptable'
   | 'not_found'
+  | 'paid_plan_required'
   | 'plugin_install_forbidden'
   | 'plugin_not_installed'
   | 'plugin_service_unavailable'
@@ -1613,6 +1624,7 @@ export type OpenApiErrorCode =
   | 'webapp_access_requires_ee'
   | 'webapp_access_unavailable'
   | 'webapp_public_access_disabled'
+  | 'workspace_member_disabled'
 
 export type OpenApiFormSubmitPayload = {
   action: string
@@ -1633,22 +1645,6 @@ export type ParagraphInputConfig = {
   default?: StringSource | null
   output_variable_name: string
   type?: 'paragraph'
-}
-
-export type PermittedExternalAppsListQuery = {
-  limit?: number
-  mode?: SupportedAppType | null
-  name?: string | null
-  page?: number
-}
-
-export type PermittedExternalAppsListResponse = {
-  data: Array<AppListRow>
-  has_more: boolean
-  hints?: Array<Hint>
-  limit: number
-  page: number
-  total: number
 }
 
 export type PluginCategory =
@@ -3546,6 +3542,7 @@ export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitData = {
 
 export type PostAppsByAppIdHumanInputFormsByFormTokenSubmitErrors = {
   400: InvalidInputError | ErrorBody
+  403: HumanInputAppDisabledError | ErrorBody
   409: AlreadySubmittedError | WorkflowNotActiveError | ErrorBody
   410: ExpiredError | ErrorBody
   422: ErrorBody
@@ -4580,59 +4577,6 @@ export type PostOauthDeviceTokenResponses = {
 
 export type PostOauthDeviceTokenResponse =
   PostOauthDeviceTokenResponses[keyof PostOauthDeviceTokenResponses]
-
-export type GetPermittedExternalAppsData = {
-  body?: never
-  path?: never
-  query?: {
-    limit?: number
-    mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
-    name?: string
-    page?: number
-  }
-  url: '/permitted-external-apps'
-}
-
-export type GetPermittedExternalAppsErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsError =
-  GetPermittedExternalAppsErrors[keyof GetPermittedExternalAppsErrors]
-
-export type GetPermittedExternalAppsResponses = {
-  200: PermittedExternalAppsListResponse
-}
-
-export type GetPermittedExternalAppsResponse =
-  GetPermittedExternalAppsResponses[keyof GetPermittedExternalAppsResponses]
-
-export type GetPermittedExternalAppsByAppIdData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    fields?: string
-  }
-  url: '/permitted-external-apps/{app_id}'
-}
-
-export type GetPermittedExternalAppsByAppIdErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsByAppIdError =
-  GetPermittedExternalAppsByAppIdErrors[keyof GetPermittedExternalAppsByAppIdErrors]
-
-export type GetPermittedExternalAppsByAppIdResponses = {
-  200: AppDescribeResponse
-}
-
-export type GetPermittedExternalAppsByAppIdResponse =
-  GetPermittedExternalAppsByAppIdResponses[keyof GetPermittedExternalAppsByAppIdResponses]
 
 export type PostTransfersData = {
   body: UploadPreparePayload
@@ -6207,6 +6151,7 @@ export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsData
 }
 
 export type PutWorkspacesByWorkspaceIdModelProvidersByProviderModelsSettingsErrors = {
+  403: PaidPlanRequiredError | ErrorBody
   422: ErrorBody
   default: ErrorBody
 }

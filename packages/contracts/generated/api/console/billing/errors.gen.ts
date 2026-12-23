@@ -10,6 +10,14 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
+const zAppRetentionSelectionForbiddenError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_selection_forbidden'),
+      status: z.literal(403),
+    }),
+  ))()
+
 const zBillingOperationFailedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -26,6 +34,54 @@ const zBillingUnavailableError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zAppRetentionAdjustmentAlreadyConfirmedError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_adjustment_already_confirmed'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zAppRetentionAdjustmentExpiredError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_adjustment_expired'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zAppRetentionAdjustmentStaleError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_adjustment_stale'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zAppRetentionAdjustmentUnavailableError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_adjustment_unavailable'),
+      status: z.literal(409),
+    }),
+  ))()
+
+const zAppRetentionSelectionInvalidError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_selection_invalid'),
+      status: z.literal(422),
+    }),
+  ))()
+
+const zAppRetentionSelectionLimitExceededError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_retention_selection_limit_exceeded'),
+      status: z.literal(422),
+    }),
+  ))()
+
 const zAnnualDiscountActiveError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -34,12 +90,39 @@ const zAnnualDiscountActiveError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+export const postErrors = {
+  app_retention_adjustment_already_confirmed: {
+    status: 409,
+    data: zAppRetentionAdjustmentAlreadyConfirmedError,
+  },
+  app_retention_adjustment_expired: { status: 409, data: zAppRetentionAdjustmentExpiredError },
+  app_retention_adjustment_stale: { status: 409, data: zAppRetentionAdjustmentStaleError },
+  app_retention_adjustment_unavailable: {
+    status: 409,
+    data: zAppRetentionAdjustmentUnavailableError,
+  },
+  app_retention_selection_forbidden: { status: 403, data: zAppRetentionSelectionForbiddenError },
+  app_retention_selection_invalid: { status: 422, data: zAppRetentionSelectionInvalidError },
+  app_retention_selection_limit_exceeded: {
+    status: 422,
+    data: zAppRetentionSelectionLimitExceededError,
+  },
+  billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+  billing_unavailable: { status: 503, data: zBillingUnavailableError },
+}
+
 export const getErrors = {
+  app_retention_selection_forbidden: { status: 403, data: zAppRetentionSelectionForbiddenError },
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },
 }
 
 export const get2Errors = {
+  billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
+  billing_unavailable: { status: 503, data: zBillingUnavailableError },
+}
+
+export const get3Errors = {
   annual_discount_active: { status: 409, data: zAnnualDiscountActiveError },
   billing_operation_failed: { status: 502, data: zBillingOperationFailedError },
   billing_unavailable: { status: 503, data: zBillingUnavailableError },

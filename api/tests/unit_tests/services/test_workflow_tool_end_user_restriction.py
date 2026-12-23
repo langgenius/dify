@@ -8,9 +8,11 @@ from sqlalchemy.pool import QueuePool
 
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_database import db
+from models.enums import AppStatus
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.feature_service import WorkflowPublishEntitlement
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
@@ -281,3 +283,74 @@ def test_publish_checks_tool_after_external_validation(
             assert tool_locks == [App, WorkflowToolProvider]
     finally:
         event.remove(sqlite_session, "do_orm_execute", record_lock)
+
+
+def test_quota_disabled_workflow_app_blocks_tool_create_update_and_delete(
+    sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _app_and_workflow(sqlite_session, None)
+    app.status = AppStatus.DISABLED
+    sqlite_session.commit()
+    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        WorkflowToolManageService.create_workflow_tool(
+            user_id="user",
+            tenant_id="tenant",
+            workflow_app_id=app.id,
+            name="tool",
+            label="Tool",
+            icon={},
+            description="",
+            parameters=[],
+        )
+    assert sqlite_session.scalar(select(WorkflowToolProvider)) is None
+
+    provider = WorkflowToolProvider(
+        tenant_id="tenant",
+        app_id=app.id,
+        user_id="user",
+        name="existing_tool",
+        label="Existing Tool",
+        icon="{}",
+        description="",
+        version="1",
+    )
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        WorkflowToolManageService.update_workflow_tool(
+            "user", "tenant", provider.id, "existing_tool", "Changed", {}, "", []
+        )
+    sqlite_session.refresh(provider)
+    assert provider.label == "Existing Tool"
+
+    with pytest.raises(ConsoleResourceQuotaDisabledError):
+        WorkflowToolManageService.delete_workflow_tool("user", "tenant", provider.id)
+    sqlite_session.expire_all()
+    assert sqlite_session.get(WorkflowToolProvider, provider.id) is not None
+
+
+def test_delete_workflow_tool_allows_orphaned_provider_cleanup(
+    sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = WorkflowToolProvider(
+        tenant_id="tenant",
+        app_id="deleted-app-id",
+        user_id="user",
+        name="orphan_tool",
+        label="Orphan Tool",
+        icon="{}",
+        description="",
+        version="1",
+    )
+    sqlite_session.add(provider)
+    sqlite_session.commit()
+    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+
+    provider_id = provider.id
+    result = WorkflowToolManageService.delete_workflow_tool("user", "tenant", provider_id)
+    assert result == {"result": "success"}
+    sqlite_session.expire_all()
+    assert sqlite_session.get(WorkflowToolProvider, provider_id) is None

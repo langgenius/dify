@@ -31,6 +31,7 @@ from core.workflow.nodes.human_input_v2.entities import Contact, DynamicEmail, O
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.variables.segments import StringSegment
 from libs.external_api import ExternalApi
+from models.enums import AppStatus
 from models.human_input_v2 import (
     FormViewEvent,
     HumanInputAuditEvent,
@@ -209,7 +210,9 @@ def test_reads_complete_frozen_definition_without_otp_or_session(public_form: Pu
         "resolved_default_values": {"note": "Draft", "choice": "No"},
         "user_actions": [{"id": "approve", "title": "Approve", "button_style": "primary"}],
         "expiration_time": 1893459600,
+        "app_disabled": False,
     }
+    assert response.headers.get("Cache-Control") == "no-store"
     with public_form.sessions() as session:
         form = session.get(HumanInputForm, public_form.form.id)
         assert form is not None
@@ -497,3 +500,50 @@ def test_form_read_without_ip_context_is_audited_as_null(public_form: PublicForm
         audit = session.scalars(sa.select(HumanInputAuditEvent)).one()
         assert isinstance(audit.payload, FormViewEvent)
         assert audit.payload.viewer_ip_address is None
+
+
+def test_public_v2_form_allows_viewing_with_app_disabled_and_blocks_upload_token_until_restored(
+    public_form: PublicForm,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    from services.human_input_service import HUMAN_INPUT_APP_DISABLED_MESSAGE
+    from services.human_input_v2.file_upload_service import HumanInputV2FileUploadService
+
+    monkeypatch.setattr(
+        controller,
+        "build_file_upload_service",
+        lambda: HumanInputV2FileUploadService(
+            session_factory=public_form.sessions,
+            files=MagicMock(),
+            remote_files=MagicMock(),
+        ),
+    )
+
+    with public_form.sessions.begin() as session:
+        session.get_one(App, public_form.form.app_id).status = AppStatus.DISABLED
+
+    get_response = public_form.client.get(_PATH)
+    assert get_response.status_code == 200
+    assert get_response.headers.get("Cache-Control") == "no-store"
+    assert get_response.json is not None
+    assert get_response.json["app_disabled"] is True
+
+    upload_token_response = public_form.client.post(f"{_PATH}/upload-token")
+    assert upload_token_response.status_code == 403
+    assert upload_token_response.headers.get("Cache-Control") == "no-store"
+    assert upload_token_response.json is not None
+    assert upload_token_response.json["code"] == "human_input_app_disabled"
+    assert upload_token_response.json["message"] == HUMAN_INPUT_APP_DISABLED_MESSAGE
+
+    with public_form.sessions() as session:
+        assert session.get_one(HumanInputForm, public_form.form.id).status == HumanInputFormStatus.WAITING
+
+    with public_form.sessions.begin() as session:
+        session.get_one(App, public_form.form.app_id).status = AppStatus.NORMAL
+
+    restored_get = public_form.client.get(_PATH)
+    assert restored_get.status_code == 200
+    assert restored_get.json is not None
+    assert restored_get.json["app_disabled"] is False

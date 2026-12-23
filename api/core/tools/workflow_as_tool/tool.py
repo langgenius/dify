@@ -31,10 +31,10 @@ from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod
 from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
 from models import Account, Tenant
-from models.enums import AppStatus
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
+from repositories.app.availability import app_quota_disabled, available_app
 from services.workflow_execution_identity import build_workflow_execution_identity
 
 if TYPE_CHECKING:
@@ -374,12 +374,17 @@ class WorkflowTool(Tool):
         """
         get the app by app id
         """
-        stmt = select(App).where(
-            App.id == app_id, App.tenant_id == self.runtime.tenant_id, App.status == AppStatus.NORMAL
+        stmt = select(App, available_app(), app_quota_disabled()).where(
+            App.id == app_id, App.tenant_id == self.runtime.tenant_id
         )
         with session_factory.create_session() as session, session.begin():
-            app = session.scalar(stmt)
-            if not app:
+            row = session.execute(stmt).one_or_none()
+            if row is None:
+                raise ValueError("app not found")
+            app, is_available, is_disabled = row
+            if is_disabled:
+                raise ToolInvokeError("Node unavailable")
+            if not is_available:
                 raise ValueError("app not found")
 
             session.expunge(app)

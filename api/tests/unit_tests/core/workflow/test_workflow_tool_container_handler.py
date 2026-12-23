@@ -461,13 +461,76 @@ def test_materialized_tool_rechecks_current_source_before_scheduling_a_child(sql
     assert isinstance(task, ResumeTask)
     assert isinstance(task.result, ContainerExecutionResult)
     assert task.result.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
-    assert task.result.node_run_result.error == "Workflow Tool source was not found"
+    assert task.result.node_run_result.error == "Node unavailable"
     assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
     assert records == []
     app.status = AppStatus.NORMAL
     sqlite_session.commit()
     handler.handle_request(invocation_id="invocation", request=request)
     assert frames["invocation:workflow-tool"].graph is not None
+
+
+@pytest.mark.usefixtures("sqlite_session")
+def test_materialized_tool_missing_source_app_reports_not_found() -> None:
+    _, frames, state, request, sources = _workflow_tool_container_container_handler()
+    records: list[tuple[str, str]] = []
+    handler = WorkflowToolContainerHandler(
+        frames,
+        sources=sources,
+        require_available_app=_require_workflow_tool_app,
+        record_app_run=lambda tenant, app: records.append((tenant, app)),
+    )
+    handler.handle_request(invocation_id="invocation", request=request)
+    task = state.ready_queue.get(timeout=0.01)
+    assert isinstance(task, ResumeTask)
+    assert isinstance(task.result, ContainerExecutionResult)
+    assert task.result.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+    assert task.result.node_run_result.error == "Workflow Tool source was not found"
+    assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
+    assert records == []
+
+
+def test_materialized_tool_restore_frame_rechecks_disabled_source_before_resuming(sqlite_session: Session) -> None:
+    _, frames, state, request, sources = _workflow_tool_container_container_handler()
+    records: list[tuple[str, str]] = []
+    app = App(
+        id="source-app",
+        tenant_id="tenant",
+        name="Tool",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.NORMAL,
+        enable_api=False,
+        enable_site=False,
+    )
+    sqlite_session.add(app)
+    sqlite_session.commit()
+
+    handler = WorkflowToolContainerHandler(
+        frames,
+        sources=sources,
+        require_available_app=_require_workflow_tool_app,
+        record_app_run=lambda tenant, app: records.append((tenant, app)),
+    )
+    handler.handle_request(invocation_id="invocation", request=request)
+    frame_id = "invocation:workflow-tool"
+    frame = frames[frame_id]
+    frame_state = state.get_container_frame(frame_id)
+    frame_state = frame_state.model_copy(update={"runtime_data": frame.state.snapshot_frame()})
+    state.put_container_frame(frame_state)
+    frames.remove(frame_id)
+    records.clear()
+
+    app.status = AppStatus.DISABLED
+    sqlite_session.commit()
+    with pytest.raises(ValueError, match="^Node unavailable$"):
+        handler.restore_frame(frame_state)
+    assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
+    assert records == []
+
+    app.status = AppStatus.NORMAL
+    sqlite_session.commit()
+    handler.restore_frame(frame_state)
+    assert frames[frame_id].graph is not None
 
 
 class TestWorkflowToolContainerCases:
@@ -853,6 +916,62 @@ class TestWorkflowToolContainerCases:
         assert len(persisted) == 1
 
     @staticmethod
+    def test_workflow_tool_handlers_forward_v2_form_presentation_without_hidden_side_effects() -> None:
+        from core.workflow.nodes.human_input_v2.events import (
+            NodeRunHumanInputV2FormFilledEvent,
+            NodeRunHumanInputV2FormTimeoutEvent,
+        )
+
+        _, frame_registry, _, request, repository = _workflow_tool_container_container_handler()
+        persisted: list[_workflow_tool_container_NodeEvent] = []
+        hidden_events: list[_workflow_tool_container_NodeEvent] = []
+        event_listeners: dict[str, Callable[[_workflow_tool_container_NodeEvent], None]] = {}
+        workflow_tool_handler = WorkflowToolContainerHandler(
+            frame_registry,
+            sources=repository,
+            require_available_app=lambda *_: None,
+            hidden_event_listener=hidden_events.append,
+            event_listener_factory=lambda *_: persisted.append,
+            event_listeners=event_listeners,
+        )
+        workflow_tool_handler.handle_request(invocation_id="invocation", request=request)
+        nested_handler = WorkflowToolNestedContainerHandler(
+            frame_registry,
+            handler_factory=LoopContainerHandler,
+            hidden_event_listener=hidden_events.append,
+            event_listeners=event_listeners,
+        )
+        filled_event = NodeRunHumanInputV2FormFilledEvent(
+            id="child-exec",
+            node_id="child-approval",
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            node_version="2",
+            form_id="form-1",
+            node_title="Child approval",
+            rendered_content="Approved",
+            action_id="approve",
+            action_text="Approve",
+            submitted_data={},
+        )
+        timeout_event = NodeRunHumanInputV2FormTimeoutEvent(
+            id="child-exec-2",
+            node_id="child-approval",
+            node_type=BuiltinNodeTypes.HUMAN_INPUT,
+            node_version="2",
+            form_id="form-2",
+            node_title="Child approval",
+            expiration_time=datetime.now(UTC).replace(tzinfo=None),
+        )
+        frame = frame_registry["invocation:workflow-tool"]
+        for presentation_event in (filled_event, timeout_event):
+            workflow_tool_handler.prepare_frame_event(frame=frame, event=presentation_event)
+            assert workflow_tool_handler.should_emit(event=presentation_event) is True
+            assert nested_handler.should_emit(event=presentation_event) is True
+
+        assert persisted == []
+        assert hidden_events == []
+
+    @staticmethod
     @pytest.mark.parametrize(
         "source_metadata",
         [{}, {WorkflowNodeExecutionMetadataKey.LOOP_ID: "source-loop", WorkflowNodeExecutionMetadataKey.LOOP_INDEX: 1}],
@@ -1083,8 +1202,21 @@ class TestWorkflowToolContainerCases:
     def test_workflow_tool_human_input_pauses_and_resumes_without_duplicate_form(
         monkeypatch: pytest.MonkeyPatch,
         mocker: MockerFixture,
+        sqlite_session: Session,
         outcome: str,
     ) -> None:
+        sqlite_session.add(
+            App(
+                id="outer-app",
+                tenant_id="tenant",
+                name="Outer workflow",
+                mode=AppMode.WORKFLOW,
+                status=AppStatus.NORMAL,
+                enable_api=False,
+                enable_site=False,
+            )
+        )
+        sqlite_session.commit()
         command_channel = InMemoryChannel()
 
         def stop_on_human_input(

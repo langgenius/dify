@@ -292,6 +292,7 @@ export type ExternalAgentAppReferenceResponse = {
   mode: string
   name: string
   node_ids: Array<string>
+  status: AppStatus
 }
 
 export type ExternalTestOutputField = {
@@ -341,6 +342,8 @@ export type ExternalConnectionSaverResponse = {
   id: string
   name: string | null
 }
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type ExternalAgentJsonValue =
   | boolean

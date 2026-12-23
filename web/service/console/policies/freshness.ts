@@ -46,9 +46,6 @@ export const freshnessPolicies: ConsolePolicies = {
       },
     },
     webAppAuth: {
-      getWebAppWhitelistSubjects: {
-        queryOptions: { staleTime: 0, gcTime: 0 },
-      },
       searchForWhilteListCandidates: {
         infiniteOptions: { gcTime: 0, staleTime: 0 },
       },
@@ -62,6 +59,11 @@ export const freshnessPolicies: ConsolePolicies = {
       workflowAppLogs: {
         byWorkflowRunId: {
           nodeExecutions: { byNodeExecutionId: { agentCalls: { get: logPages } } },
+        },
+      },
+      webappAccess: {
+        subjects: {
+          get: { queryOptions: { staleTime: 0, gcTime: 0 } },
         },
       },
       workflows: {

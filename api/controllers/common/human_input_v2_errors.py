@@ -4,8 +4,23 @@ from typing import override
 
 from controllers.common.errors import NotFoundError
 from libs.exception import BaseHTTPException
+from services.human_input_service import HUMAN_INPUT_APP_DISABLED_MESSAGE
 from services.human_input_v2.email_otp_service import EmailOtpError, OtpFailure
 from services.human_input_v2.submission_service import HumanInputFormError, HumanInputFormErrorCode
+
+
+class HumanInputV2AppDisabledError(BaseHTTPException):
+    """Owning App is quota-disabled; form remains pending and retryable after restoration."""
+
+    error_code = "human_input_app_disabled"
+    description = HUMAN_INPUT_APP_DISABLED_MESSAGE
+    code = 403
+
+    @override
+    def get_headers(self, environ=None, scope=None):
+        headers = list(super().get_headers(environ, scope))
+        headers.append(("Cache-Control", "no-store"))
+        return headers
 
 
 class HumanInputV2AlreadySubmittedError(BaseHTTPException):
@@ -85,6 +100,8 @@ class HumanInputExpiredChallengeError(BaseHTTPException):
 
 
 def form_http_error(error: HumanInputFormError, *, message: str) -> BaseHTTPException:
+    if error.code == HumanInputFormErrorCode.APP_DISABLED:
+        return HumanInputV2AppDisabledError()
     error_type = {
         HumanInputFormErrorCode.NOT_FOUND: NotFoundError,
         HumanInputFormErrorCode.ALREADY_SUBMITTED: HumanInputV2AlreadySubmittedError,
@@ -96,6 +113,8 @@ def form_http_error(error: HumanInputFormError, *, message: str) -> BaseHTTPExce
 
 
 def public_form_http_error(error: HumanInputFormError) -> BaseHTTPException:
+    if error.code == HumanInputFormErrorCode.APP_DISABLED:
+        return HumanInputV2AppDisabledError()
     error_type = {
         HumanInputFormErrorCode.NOT_FOUND: PublicHumanInputV2NotFoundError,
         HumanInputFormErrorCode.ALREADY_SUBMITTED: PublicHumanInputV2SubmittedError,
@@ -107,6 +126,8 @@ def public_form_http_error(error: HumanInputFormError) -> BaseHTTPException:
 
 
 def email_otp_http_error(error: EmailOtpError) -> BaseHTTPException:
+    if error.reason == OtpFailure.APP_DISABLED:
+        return HumanInputV2AppDisabledError()
     if error.reason == OtpFailure.RATE_LIMIT:
         return HumanInputAccessRateLimitError(retry_after=error.retry_after)
     error_type = {

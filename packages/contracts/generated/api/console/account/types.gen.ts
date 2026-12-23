@@ -320,6 +320,9 @@ export type AccountProfileResponse = {
   avatar?: string | null
   readonly avatar_url: string | null
   created_at?: number | null
+  current_workspace_id?: string | null
+  current_workspace_member_status?: TenantAccountJoinStatus | null
+  current_workspace_name?: string | null
   email: string
   first_workspace_created_at?: number | null
   has_owned_tenant?: boolean | null
@@ -373,7 +376,7 @@ export type PersonalAccessTokenResourceResponse = {
   available: boolean
   display_name: string
   parent_app_id?: string | null
-  reason: string | null
+  reason: PersonalAccessTokenResourceUnavailableReason | null
   resource_id: string
   resource_type: 'app' | 'app_deployment' | 'dataset'
   workspace_id: string
@@ -383,7 +386,7 @@ export type PersonalAccessTokenResourceResponse = {
 export type PersonalAccessTokenWorkspaceResponse = {
   available: boolean
   display_name: string
-  reason: string | null
+  reason: PersonalAccessTokenWorkspaceUnavailableReason | null
   role: string | null
   workspace_id: string
 }
@@ -414,6 +417,17 @@ export type PersonalAccessTokenWorkspaceScopePayload = {
   workspace_ids?: Array<string>
 }
 
+export type TenantAccountJoinStatus = 'active' | 'disabled'
+
+export type PersonalAccessTokenResourceUnavailableReason =
+  | 'access_removed'
+  | 'workspace_member_disabled'
+  | 'workspace_not_current'
+
+export type PersonalAccessTokenWorkspaceUnavailableReason =
+  | 'not_a_member'
+  | 'workspace_member_disabled'
+
 export type PersonalAccessTokenResourcePayload = {
   resource_id: string
   resource_type: 'app' | 'app_deployment' | 'dataset'
@@ -437,6 +451,9 @@ export type AccountResponseWritable = {
 export type AccountProfileResponseWritable = {
   avatar?: string | null
   created_at?: number | null
+  current_workspace_id?: string | null
+  current_workspace_member_status?: TenantAccountJoinStatus | null
+  current_workspace_name?: string | null
   email: string
   first_workspace_created_at?: number | null
   has_owned_tenant?: boolean | null

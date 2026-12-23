@@ -693,7 +693,7 @@ def test_unlimited_and_community_editions_allow_additions_and_batch_imports(
     import_service = AnnotationImportService(
         apps=AnnotationRepository(session_factory=http_harness.factory),
         jobs=job_store,
-        publish=lambda **kwargs: published.append(kwargs),
+        publish=lambda **kwargs: published.append(dict(kwargs)),
         quota=_unlimited_quota,
         limits=AnnotationImportLimits(
             min_records=1, max_records=100, requests_per_minute=10, requests_per_hour=100, max_concurrent=5

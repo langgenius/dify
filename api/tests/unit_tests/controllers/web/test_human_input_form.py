@@ -25,7 +25,7 @@ from core.workflow.nodes.human_input.entities import (
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from models import Tenant
 from models.account import TenantStatus
-from models.enums import CustomizeTokenStrategy
+from models.enums import AppStatus, CustomizeTokenStrategy
 from models.human_input import RecipientType
 from models.model import App, AppMode, IconType, Site
 from services.entities.feature_entities import FeatureModel
@@ -190,7 +190,9 @@ def test_get_form_includes_site(
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         response = HumanInputFormApi().get("token-1")
 
-    body = response
+    body, status_code, headers = response
+    assert status_code == 200
+    assert headers == {"Cache-Control": "no-store"}
     assert set(body.keys()) == {
         "site",
         "form_content",
@@ -198,7 +200,9 @@ def test_get_form_includes_site(
         "resolved_default_values",
         "user_actions",
         "expiration_time",
+        "app_disabled",
     }
+    assert body["app_disabled"] is False
     assert body["form_content"] == "Rendered {{#$output.name#}}"
     assert body["inputs"] == [resolved_input.model_dump(mode="json")]
     assert body["resolved_default_values"] == {"name": "Alice", "age": "30", "meta": '{"k": "v"}'}
@@ -309,7 +313,9 @@ def test_get_form_uses_runtime_select_options(
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         response = HumanInputFormApi().get("token-1")
 
-    body = response
+    body, status_code, headers = response
+    assert status_code == 200
+    assert headers == {"Cache-Control": "no-store"}
     assert body["inputs"] == [input_config.model_dump(mode="json") for input_config in runtime_inputs]
     service_mock.resolve_form_inputs.assert_called_once_with(form)
 
@@ -689,3 +695,49 @@ def test_get_app_site_from_form_rejects_missing_or_mismatched_app(database_sessi
 
     with pytest.raises(NotFoundError):
         human_input_module._get_app_site_from_form(mismatched_tenant_form)
+
+
+@pytest.mark.parametrize(
+    "recipient_type",
+    [
+        RecipientType.STANDALONE_WEB_APP,
+        RecipientType.EMAIL_MEMBER,
+        RecipientType.EMAIL_EXTERNAL,
+        RecipientType.BACKSTAGE,
+    ],
+)
+def test_get_form_exposes_app_disabled_flag_without_billing_details(
+    monkeypatch: pytest.MonkeyPatch,
+    app: Flask,
+    database_session: Session,
+    recipient_type: RecipientType,
+) -> None:
+    """GET preserves authorized form viewing while signaling app_disabled=True."""
+    tenant, app_model, _ = _persist_app_site(database_session)
+    app_model.status = AppStatus.DISABLED
+    database_session.commit()
+
+    form = _public_form(recipient_type, tenant_id=tenant.id, app_id=app_model.id)
+    limiter_mock = MagicMock()
+    limiter_mock.is_rate_limited.return_value = False
+    monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
+    monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
+
+    service_mock = MagicMock()
+    service_mock.get_form_by_token.return_value = form
+    service_mock.resolve_form_inputs.return_value = list[object]()
+    service_mock.get_form_app_availability.return_value = "disabled"
+    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    monkeypatch.setattr(
+        human_input_module.FeatureService,
+        "get_features",
+        lambda tenant_id, **_kwargs: FeatureModel(can_replace_logo=False),
+    )
+
+    with app.test_request_context("/api/form/human_input/token-1", method="GET"):
+        body, status_code, headers = HumanInputFormApi().get("token-1")
+
+    assert status_code == 200
+    assert headers == {"Cache-Control": "no-store"}
+    assert body["app_disabled"] is True
+    assert body["form_content"] == "Approve"

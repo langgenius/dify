@@ -350,6 +350,17 @@ def _persist_service_api_form(
         access_token=access_token,
     )
     with sqlite_session_factory.begin() as session:
+        if session.get(App, app_id) is None:
+            session.add(
+                App(
+                    id=app_id,
+                    tenant_id=tenant_id,
+                    name="Service API Form App",
+                    mode=AppMode.WORKFLOW,
+                    enable_site=True,
+                    enable_api=True,
+                )
+            )
         session.add_all([form, delivery, recipient])
 
 

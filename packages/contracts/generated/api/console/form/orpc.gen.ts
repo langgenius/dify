@@ -5,6 +5,7 @@ import * as z from 'zod'
 import {
   zAlreadySubmittedError,
   zExpiredError,
+  zHumanInputAppDisabledError,
   zHumanInputFormExpiredError,
   zHumanInputFormSubmittedError,
   zInvalidFormDataError,
@@ -61,6 +62,7 @@ export const post = oc
   .errors({
     already_submitted: { status: 409, data: zAlreadySubmittedError },
     expired: { status: 410, data: zExpiredError },
+    human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
     invalid_input: { status: 400, data: zInvalidInputError },
     workflow_not_active: { status: 409, data: zWorkflowNotActiveError },
   })
@@ -125,6 +127,7 @@ export const post2 = oc
   )
   .output(zPostFormHumanInputByFormTokenResponse)
   .errors({
+    human_input_app_disabled: { status: 403, data: zHumanInputAppDisabledError },
     human_input_form_expired: { status: 412, data: zHumanInputFormExpiredError },
     human_input_form_submitted: { status: 412, data: zHumanInputFormSubmittedError },
     invalid_form_data: { status: 400, data: zInvalidFormDataError },

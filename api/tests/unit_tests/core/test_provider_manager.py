@@ -22,7 +22,6 @@ from core.entities.provider_entities import (
     CustomConfiguration,
     CustomProviderConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     SystemConfiguration,
 )
 from core.errors.error import ProviderTokenNotInitError
@@ -51,6 +50,7 @@ from core.provider_manager import (
     _ProviderModelSettingCacheEntry,
 )
 from enums import CloudPlan, DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage

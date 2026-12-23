@@ -51,8 +51,15 @@ class HumanInputV2FileUploadService:
         self._remote_files = remote_files
 
     def issue_public_upload_token(self, form_token: str) -> HumanInputUploadToken:
+        """Issue an upload grant only while the form and its owning App are available.
+
+        Preconditions: ``form_token`` is a public v2 form token.
+        Postconditions: raises ``HumanInputFormError(APP_DISABLED)`` when the owning App is
+        quota-disabled without issuing a grant.
+        """
         grant = _PublicGrant(form_token=form_token)
         form = self._forms.authorize_public_form(form_token=form_token)
+        self._forms.ensure_form_app_available(form)
         self._resolve_owner(form)
         expires_at = min(form.expiration_time, form.global_timeout_deadline)
         claims = {**grant.model_dump(), "aud": _UPLOAD_AUDIENCE, "exp": to_utc_timestamp(expires_at)}
@@ -60,6 +67,12 @@ class HumanInputV2FileUploadService:
         return HumanInputUploadToken(upload_token=V2_UPLOAD_TOKEN_PREFIX + token, expires_at=expires_at)
 
     def validate_upload_token(self, upload_token: str) -> HumanInputV2UploadContext:
+        """Validate a v2 upload grant and recheck owning App availability.
+
+        Preconditions: ``upload_token`` carries the ``V2_UPLOAD_TOKEN_PREFIX`` prefix.
+        Postconditions: raises ``HumanInputFormError(APP_DISABLED)`` when the owning App is
+        quota-disabled before any file upload proceeds.
+        """
         if not upload_token.startswith(V2_UPLOAD_TOKEN_PREFIX):
             raise InvalidUploadTokenError()
         try:
@@ -74,6 +87,7 @@ class HumanInputV2FileUploadService:
         except (jwt.PyJWTError, ValidationError) as exc:
             raise InvalidUploadTokenError() from exc
         form = self._forms.authorize_public_form(form_token=grant.form_token)
+        self._forms.ensure_form_app_available(form)
         return HumanInputV2UploadContext(form=form, owner=self._resolve_owner(form))
 
     def upload_local_file(

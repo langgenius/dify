@@ -22,7 +22,12 @@ const previewToolApiMock = vi.hoisted(() =>
     typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.test.pre.post
   >(),
 )
-// boundary: generated schema-parse and preview transport responses; form, sheet, and mutation behavior remain real.
+const deleteToolMock = vi.hoisted(() =>
+  vi.fn<
+    typeof import('@/service/console').consoleClient.workspaces.current.toolProvider.api.delete.post
+  >(),
+)
+// boundary: generated schema-parse, delete and preview transport responses; form, sheet, and mutation behavior remain real.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -34,6 +39,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.toolProvider.api.test.pre.post': previewToolApiMock,
+      'workspaces.current.toolProvider.api.delete.post': deleteToolMock,
     }),
   }
 })
@@ -55,7 +61,7 @@ describe('EditCustomCollectionModal', () => {
   const mockOnHide = vi.fn()
   const mockOnAdd = vi.fn()
   const mockOnEdit = vi.fn()
-  const mockOnRemove = vi.fn()
+  const mockOnRemoved = vi.fn()
   const toastNotifySpy = vi.spyOn(toast, 'error').mockReturnValue('toast-error')
 
   beforeEach(() => {
@@ -68,6 +74,7 @@ describe('EditCustomCollectionModal', () => {
       warning: {},
     })
     previewToolApiMock.mockReset()
+    deleteToolMock.mockReset().mockResolvedValue({ result: 'success' })
   })
 
   const renderModal = (props?: {
@@ -100,7 +107,7 @@ describe('EditCustomCollectionModal', () => {
         onHide={mockOnHide}
         onAdd={mockOnAdd}
         onEdit={mockOnEdit}
-        onRemove={mockOnRemove}
+        onRemoved={mockOnRemoved}
       />,
     )
 
@@ -267,13 +274,20 @@ describe('EditCustomCollectionModal', () => {
       ],
     }
 
-    it('should call onRemove when delete button is clicked', async () => {
+    it('should delete the original provider only after confirmation', async () => {
       const user = userEvent.setup()
       renderModal({ payload: editPayload })
+      const name = screen.getByPlaceholderText('tools.createTool.toolNamePlaceHolder')
+      await user.clear(name)
+      await user.type(name, 'unsaved-name')
 
       await user.click(screen.getByText('common.operation.delete'))
+      const confirm = await screen.findByRole('alertdialog')
+      expect(deleteToolMock).not.toHaveBeenCalled()
+      await user.click(within(confirm).getByRole('button', { name: 'common.operation.confirm' }))
 
-      expect(mockOnRemove).toHaveBeenCalled()
+      await waitFor(() => expect(mockOnRemoved).toHaveBeenCalledOnce())
+      expect(deleteToolMock).toHaveBeenCalledWith({ body: { provider: 'existing-provider' } })
     })
 
     it('should call onEdit with original_provider when saving in edit mode', async () => {
@@ -346,7 +360,7 @@ describe('EditCustomCollectionModal', () => {
             onHide={mockOnHide}
             onAdd={mockOnAdd}
             onEdit={mockOnEdit}
-            onRemove={mockOnRemove}
+            onRemoved={mockOnRemoved}
           />
         </StrictMode>,
       )

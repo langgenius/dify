@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.account import TenantAccountJoinStatus, TenantAccountRole
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
-from repositories.workspace.workspace_repository import WorkspaceRepository, _lock_workspace_row
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, _lock_workspace_row
+from services.workspace.contracts import WorkspaceMemberRemoval
 
 
 @pytest.mark.parametrize("upgrade", [True, False])
@@ -21,7 +22,6 @@ def test_member_removal_reads_membership_status_after_concurrent_plan_change(
 ) -> None:
     engine = db_session_with_containers.get_bind()
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
-    repository = WorkspaceRepository(sessions)
     tenant = Tenant(name="Workspace")
     owner = Account(name="Owner", email=f"owner-{uuid4()}@example.com", status=AccountStatus.ACTIVE)
     target = Account(name="Target", email=f"target-{uuid4()}@example.com", status=AccountStatus.ACTIVE)
@@ -48,6 +48,16 @@ def test_member_removal_reads_membership_status_after_concurrent_plan_change(
             ]
         )
 
+    def remove_target() -> WorkspaceMemberRemoval:
+        with sessions.begin() as session:
+            return WorkspaceMemberRemovalRepository(session).remove_member(
+                workspace_id=tenant.id,
+                account_id=target.id,
+                actor_account_id=owner.id,
+                require_privileged_operator=True,
+                backfill=True,
+            )
+
     waiting = Event()
 
     def observe_lock(_conn: object, _cursor: object, sql: str, *_args: object) -> None:
@@ -69,14 +79,7 @@ def test_member_removal_reads_membership_status_after_concurrent_plan_change(
                 target_join.status = TenantAccountJoinStatus.ACTIVE if upgrade else TenantAccountJoinStatus.DISABLED
                 billing.flush()
                 waiting.clear()
-                pending = pool.submit(
-                    repository.remove_member,
-                    workspace_id=tenant.id,
-                    account_id=target.id,
-                    operator_account_id=owner.id,
-                    require_privileged_operator=True,
-                    backfill=True,
-                )
+                pending = pool.submit(remove_target)
                 assert waiting.wait(timeout=10)
             assert pending.result(timeout=10).account_id == target.id
     finally:

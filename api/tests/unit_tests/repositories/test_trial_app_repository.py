@@ -137,13 +137,14 @@ def test_disabled_trial_is_denied_by_its_actual_owner_without_changing_usage(
         _add_trial(session)
         session.get_one(App, _APP_ID).status = AppStatus.DISABLED
     repository = TrialAppRepository(sqlite_session_factory)
-    assert repository.existing_ids([_APP_ID]) == frozenset({_APP_ID})
+    assert repository.existing_ids([_APP_ID]) == frozenset()
     service = TrialAppAccessService(apps=repository)
     with pytest.raises(AppExecutionUnavailableError):
         service.get_access(app_id=_APP_ID, account_id=_ACCOUNT_ID)
     with sqlite_session_factory.begin() as session:
         assert session.scalar(select(AccountTrialAppRecord.id)) is None
         session.get_one(App, _APP_ID).status = AppStatus.NORMAL
+    assert repository.existing_ids([_APP_ID]) == frozenset({_APP_ID})
     assert service.get_access(app_id=_APP_ID, account_id=_ACCOUNT_ID).tenant_id == _OWNER_TENANT_ID
 
 

@@ -5,6 +5,7 @@ export type ClientOptions = {
 }
 
 export type ConsoleHumanInputV2FormDefinitionResponse = {
+  app_disabled?: boolean
   expiration_time: number
   resolved_form: ResolvedForm
 }
@@ -43,6 +44,11 @@ export type ConsoleHumanInputV2SubmitResponse = {
 export type InvalidInputError = ErrorResponse & {
   code: 'invalid_input'
   status: 400
+}
+
+export type HumanInputAppDisabledError = ErrorResponse & {
+  code: 'human_input_app_disabled'
+  status: 403
 }
 
 export type WorkflowNotActiveError = ErrorResponse & {
@@ -191,6 +197,7 @@ export type PostFormHumanInputV2ByFormTokenData = {
 
 export type PostFormHumanInputV2ByFormTokenErrors = {
   400: InvalidInputError | ErrorResponse
+  403: HumanInputAppDisabledError | ErrorResponse
   409: AlreadySubmittedError | WorkflowNotActiveError | ErrorResponse
   410: ExpiredError | ErrorResponse
   default: ErrorResponse
@@ -241,6 +248,7 @@ export type PostFormHumanInputByFormTokenData = {
 
 export type PostFormHumanInputByFormTokenErrors = {
   400: InvalidFormDataError | ErrorResponse
+  403: HumanInputAppDisabledError | ErrorResponse
   412: HumanInputFormExpiredError | HumanInputFormSubmittedError | ErrorResponse
   default: ErrorResponse
 }

@@ -11,6 +11,10 @@ from sqlalchemy import Select, String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants.personal_access_token import (
+    PersonalAccessTokenResourceUnavailableReason,
+    PersonalAccessTokenWorkspaceUnavailableReason,
+)
 from enums.account import TenantAccountJoinStatus
 from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
@@ -36,7 +40,6 @@ from services.personal_access_token_service import (
 
 _RESOURCE_TYPE = TypeAdapter(Literal["app", "dataset", "app_deployment"])
 _SCOPE_MODE = TypeAdapter(Literal["all", "selected", "none"])
-_WORKSPACE_MEMBER_DISABLED_REASON = "workspace_member_disabled"
 
 
 class PersonalAccessTokenRepository:
@@ -458,6 +461,14 @@ class PersonalAccessTokenRepository:
         session: Session,
         tokens: Sequence[PersonalAccessToken],
     ) -> tuple[PersonalAccessTokenDetails, ...]:
+        """Project saved PAT scopes against live workspace memberships and resources.
+
+        Preconditions: ``tokens`` belong to the same ``account_id`` and ``session`` is open.
+        Postconditions: returns one ``PersonalAccessTokenDetails`` per token in input order.
+        A disabled workspace seat takes precedence over workspace-internal resource state and
+        reports ``WORKSPACE_MEMBER_DISABLED`` for both workspace and resource grants so internal
+        resource deletion or absence is not disclosed across a disabled seat boundary.
+        """
         if not tokens:
             return ()
         token_ids = [token.id for token in tokens]
@@ -540,7 +551,11 @@ class PersonalAccessTokenRepository:
                 row.resource_type == "app_deployment" or (app is not None and app.tenant_id == row.workspace_id)
             )
             reason = (
-                None if available else _WORKSPACE_MEMBER_DISABLED_REASON if workspace_disabled else "access_removed"
+                None
+                if available
+                else PersonalAccessTokenResourceUnavailableReason.WORKSPACE_MEMBER_DISABLED
+                if workspace_disabled
+                else PersonalAccessTokenResourceUnavailableReason.ACCESS_REMOVED
             )
             resources_by_token[row.token_id].append(
                 PersonalAccessTokenResourceView(
@@ -566,9 +581,9 @@ class PersonalAccessTokenRepository:
             reason = (
                 None
                 if workspace_active
-                else _WORKSPACE_MEMBER_DISABLED_REASON
+                else PersonalAccessTokenWorkspaceUnavailableReason.WORKSPACE_MEMBER_DISABLED
                 if workspace_disabled
-                else "not_a_member"
+                else PersonalAccessTokenWorkspaceUnavailableReason.NOT_A_MEMBER
             )
             workspaces_by_token[row.token_id].append(
                 PersonalAccessTokenWorkspaceView(

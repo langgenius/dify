@@ -1284,6 +1284,7 @@ export type RelatedAppResponse = {
   id: string
   mode: AppMode
   name: string
+  status: AppStatus
 }
 
 export type KnowledgeFsUpgradeDiscoveryResponse = {
@@ -1522,6 +1523,8 @@ export type AppMode =
   | 'completion'
   | 'rag-pipeline'
   | 'workflow'
+
+export type AppStatus = 'disabled' | 'normal'
 
 export type DatasetKeywordSettingResponse = {
   keyword_weight?: number | null
