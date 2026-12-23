@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   DocumentDetailResponse,
   SegmentBatchImportStatusResponse,
@@ -26,13 +24,20 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Separator } from '@langgenius/dify-ui/separator'
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+} from '@langgenius/dify-ui/sheet'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
@@ -136,9 +141,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
             toast.error(`${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}`)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -162,9 +166,8 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           checkProcess(res.job_id)
         },
         onError: (e) => {
-          const message = 'message' in e ? `: ${e.message}` : ''
           toast.error(
-            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}${message}`,
+            `${t(($) => $['list.batchModal.runError'], { ns: 'datasetDocuments' })}: ${describeRequestError(e)}`,
           )
         },
       },
@@ -331,7 +334,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
 
   const metadataPanel = docDetail && (
     <Metadata
-      className={cn(isBelowSm && 'me-2 mt-3')}
+      className={cn(isBelowSm && 'w-full')}
       datasetId={datasetId}
       documentId={documentId}
       docDetail={docDetail}
@@ -365,7 +368,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
           <DocumentTitle
             datasetId={datasetId}
             document={documentDetail}
-            wrapperCls="mr-2"
+            wrapperCls="me-2"
             parentMode={parentMode}
           />
           <div className="flex flex-wrap items-center">
@@ -497,28 +500,34 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
               )}
             </div>
           )}
-          <FloatRightContainer
-            showClose
-            isOpen={showMetadata}
-            onClose={() => setShowMetadata(false)}
-            presentation={isBelowSm ? 'drawer' : 'inline'}
-            panelClassName="justify-start!"
-          >
-            {metadataPanel &&
-              (isBelowSm ? (
-                metadataPanel
-              ) : (
-                <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
-                  <ScrollAreaViewport className="overscroll-contain">
-                    {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
-                    <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
-                  </ScrollAreaViewport>
-                  <ScrollAreaScrollbar orientation="vertical">
-                    <ScrollAreaThumb />
-                  </ScrollAreaScrollbar>
-                </ScrollArea>
-              ))}
-          </FloatRightContainer>
+          {isBelowSm ? (
+            <Sheet open={isMetadataDrawerOpen} onOpenChange={setIsMetadataDrawerOpen}>
+              <SheetContent className="w-96">
+                <SheetHeader>
+                  <SheetTitle>
+                    {t(($) => $['metadata.title'], { ns: 'datasetDocuments' })}
+                  </SheetTitle>
+                  <SheetHeaderCloseButton
+                    aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                  />
+                </SheetHeader>
+                <SheetBody>{metadataPanel}</SheetBody>
+              </SheetContent>
+            </Sheet>
+          ) : (
+            isMetadataPanelOpen &&
+            metadataPanel && (
+              <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollAreaViewport className="overscroll-contain">
+                  {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
+                  <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar orientation="vertical">
+                  <ScrollAreaThumb />
+                </ScrollAreaScrollbar>
+              </ScrollArea>
+            )
+          )}
         </div>
         <BatchModal
           isShow={batchModalVisible}

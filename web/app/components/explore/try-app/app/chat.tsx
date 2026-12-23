@@ -1,4 +1,3 @@
-'use client'
 import type { TrialAppDetailResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { EmbeddedChatbotContextValue } from '@/app/components/base/chat/embedded-chatbot/context'
 import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'

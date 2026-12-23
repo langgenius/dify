@@ -2,7 +2,6 @@ import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/wor
 import type { RenderHookOptions } from '@testing-library/react'
 import type { Mock } from 'vite-plus/test'
 import type { z } from 'zod'
-import type { ModelProvider } from '../declarations'
 import {
   zDefaultModelResponse,
   zProviderWithModelsResponse,
@@ -14,26 +13,14 @@ import { useLocale } from '#i18n'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { useModelProviderListExpanded } from '../atoms'
-import {
-  ConfigurationMethodEnum,
-  CurrentSystemQuotaTypeEnum,
-  CustomConfigurationStatusEnum,
-  ModelModalModeEnum,
-  ModelStatusEnum,
-  ModelTypeEnum,
-  PreferredProviderTypeEnum,
-} from '../declarations'
+import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../declarations'
 import {
   getCurrentProviderAndModel,
   useDefaultModel,
   useLanguage,
   useMarketplaceAllPlugins,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
-  useRefreshModel,
   useTextGenerationCurrentProviderAndModelAndModelList,
-  useUpdateModelList,
-  useUpdateModelProviders,
 } from '../hooks'
 import { modelCredentialDialog } from '../model-modal/handle'
 import { createCredentialProvider, renderCredentialComponent } from './credential-test-env'
@@ -426,31 +413,6 @@ describe('hooks', () => {
     })
   })
 
-  describe('model cache refresh', () => {
-    it('invalidates only the requested model list type', () => {
-      const selected = getModelListQueryKey(ModelTypeEnum.textGeneration)
-      const unrelated = getModelListQueryKey(ModelTypeEnum.textEmbedding)
-      queryClient.setQueryData(selected, { data: [] })
-      queryClient.setQueryData(unrelated, { data: [] })
-      const { result } = renderHook(() => useUpdateModelList())
-      act(() => result.current(ModelTypeEnum.textGeneration))
-      expect(queryClient.getQueryState(selected)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
-    })
-
-    it('invalidates summary and full provider caches together', () => {
-      const summary = consoleQuery.workspaces.current.modelProviders.summary.get.queryKey()
-      const providers = consoleQuery.workspaces.current.modelProviders.get.queryKey({ input: {} })
-      const unrelated = getModelListQueryKey(ModelTypeEnum.rerank)
-      for (const key of [summary, providers, unrelated]) queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useUpdateModelProviders())
-      act(() => result.current())
-      expect(queryClient.getQueryState(summary)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(providers)?.isInvalidated).toBe(true)
-      expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false)
-    })
-  })
-
   describe('useMarketplaceAllPlugins', () => {
     const createMockPlugins = () => [
       { plugin_id: 'plugin1', type: 'plugin' },
@@ -646,100 +608,10 @@ describe('hooks', () => {
     })
   })
 
-  describe('useRefreshModel', () => {
-    const createMockProvider = (): ModelProvider => ({
-      provider: 'openai',
-      label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-      icon_small: { en_US: 'icon', zh_Hans: 'icon' },
-      supported_model_types: [ModelTypeEnum.textGeneration, ModelTypeEnum.textEmbedding],
-      configurate_methods: [ConfigurationMethodEnum.predefinedModel],
-      provider_credential_schema: { credential_form_schemas: [] },
-      model_credential_schema: {
-        model: {
-          label: { en_US: 'Model', zh_Hans: '模型' },
-          placeholder: { en_US: 'Select model', zh_Hans: '选择模型' },
-        },
-        credential_form_schemas: [],
-      },
-      preferred_provider_type: PreferredProviderTypeEnum.system,
-      custom_configuration: {
-        status: CustomConfigurationStatusEnum.active,
-      },
-      system_configuration: {
-        enabled: true,
-        current_quota_type: CurrentSystemQuotaTypeEnum.trial,
-        quota_configurations: [],
-      },
-      help: {
-        title: {
-          en_US: '',
-          zh_Hans: '',
-        },
-        url: {
-          en_US: '',
-          zh_Hans: '',
-        },
-      },
-    })
-
-    const providerModelsKey = (provider: string) =>
-      consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-        input: { params: { provider } },
-      })
-
-    // The write that precedes a refresh already refreshes the model provider domain.
-    it('marks every supported model type list stale and leaves provider caches to the write', () => {
-      const provider = createMockProvider()
-      const modelLists = provider.supported_model_types.map(getModelListQueryKey)
-      const untouched = [
-        getModelListQueryKey(ModelTypeEnum.rerank),
-        providerModelsKey('openai'),
-        consoleQuery.workspaces.current.modelProviders.get.queryKey({ input: {} }),
-      ]
-      for (const key of [...modelLists, ...untouched]) queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useRefreshModel())
-      act(() => result.current.handleRefreshModel(provider))
-      for (const key of modelLists) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-      for (const key of untouched) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
-    })
-
-    it.each([
-      { refresh: false, active: true, expanded: false },
-      { refresh: true, active: false, expanded: false },
-      { refresh: true, active: true, expanded: true },
-    ])(
-      'expands the provider only when requested and configured ($refresh, $active)',
-      ({ refresh, active, expanded }) => {
-        const provider = createMockProvider()
-        provider.custom_configuration.status = active
-          ? CustomConfigurationStatusEnum.active
-          : CustomConfigurationStatusEnum.noConfigure
-        const { result } = renderHook(() => ({
-          ...useRefreshModel(),
-          expanded: useModelProviderListExpanded('openai'),
-        }))
-        act(() => result.current.handleRefreshModel(provider, undefined, refresh))
-        expect(result.current.expanded).toBe(expanded)
-      },
-    )
-
-    it('also marks the saved custom model type list stale when the provider list is refreshed', () => {
-      const provider = createMockProvider()
-      const key = getModelListQueryKey(ModelTypeEnum.rerank)
-      queryClient.setQueryData(key, { data: [] })
-      const { result } = renderHook(() => useRefreshModel())
-      const fixedFields = { __model_name: 'reranker', __model_type: ModelTypeEnum.rerank }
-      act(() => result.current.handleRefreshModel(provider, fixedFields, false))
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false)
-      act(() => result.current.handleRefreshModel(provider, fixedFields, true))
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-    })
-  })
-
   describe('model credential dialog', () => {
     beforeAll(async () => {
       // Load the real lazy dialog before measuring its user interactions.
-      await import('../model-modal')
+      await import('../model-modal/credential-form')
     })
 
     function ModalLauncher({
@@ -770,7 +642,7 @@ describe('hooks', () => {
         createElement(ModalLauncher, {
           args: {
             provider: createCredentialProvider(),
-            configurateMethod: ConfigurationMethodEnum.predefinedModel,
+            type: 'provider-credential',
           },
         }),
       )
@@ -783,7 +655,7 @@ describe('hooks', () => {
       expect(saveModel).not.toHaveBeenCalled()
     })
 
-    it('opens a custom model form with the fixed name and type', async () => {
+    it('adds a credential for the given custom model', async () => {
       const user = userEvent.setup()
       renderCredentialComponent(
         createElement(ModalLauncher, {
@@ -792,13 +664,8 @@ describe('hooks', () => {
               configurate_methods: [ConfigurationMethodEnum.customizableModel],
               provider_credential_schema: { credential_form_schemas: [] },
             }),
-            configurateMethod: ConfigurationMethodEnum.customizableModel,
-            currentCustomConfigurationModelFixedFields: {
-              __model_name: 'gpt-4',
-              __model_type: ModelTypeEnum.textGeneration,
-            },
-            isModelCredential: true,
-            mode: ModelModalModeEnum.configModelCredential,
+            type: 'model-credential',
+            model: { model: 'gpt-4', model_type: ModelTypeEnum.textGeneration },
           },
         }),
       )
@@ -808,7 +675,7 @@ describe('hooks', () => {
         params: { provider: 'openai' },
         body: {
           credential_id: undefined,
-          credentials: { api_key: 'new-key' },
+          credentials: { api_key: 'new-key', __model_name: 'gpt-4', __model_type: 'llm' },
           name: 'My key',
           model: 'gpt-4',
           model_type: 'llm',
@@ -816,7 +683,7 @@ describe('hooks', () => {
       })
     })
 
-    it('preserves the model credential identity and delivers actual saved form values to its caller', async () => {
+    it('preserves the model credential identity and delivers the saved credential to its caller', async () => {
       const user = userEvent.setup()
       const provider = createCredentialProvider()
       const credential = { credential_id: 'cred-1', credential_name: 'Existing key' }
@@ -825,13 +692,11 @@ describe('hooks', () => {
       renderCredentialComponent(
         createElement(ModalLauncher, {
           args: {
+            type: 'model-credential',
             provider,
-            configurateMethod: ConfigurationMethodEnum.predefinedModel,
-            isModelCredential: true,
             credential,
             model,
             onSave: onUpdate,
-            mode: ModelModalModeEnum.configModelCredential,
           },
         }),
       )
@@ -851,7 +716,10 @@ describe('hooks', () => {
       })
       expect(onUpdate).toHaveBeenCalledExactlyOnceWith(
         credential,
-        expect.objectContaining({ api_key: 'new-key', __authorization_name__: 'My key' }),
+        expect.objectContaining({
+          name: 'My key',
+          credentials: expect.objectContaining({ api_key: 'new-key' }),
+        }),
       )
       expect(saveProvider).not.toHaveBeenCalled()
       expect(saveModel).not.toHaveBeenCalled()

@@ -1,5 +1,3 @@
-'use client'
-
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
 import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { Button } from '@langgenius/dify-ui/button'
@@ -9,7 +7,7 @@ import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import { FeaturesProvider } from '@/app/components/base/features/context'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { BlankLoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { CollaborationUpgradeModal } from '@/app/components/workflow/collaboration/upgrade-modal'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
@@ -123,11 +121,7 @@ const WorkflowAppWithAdditionalContext = () => {
   }, [appACLCapabilities.canTestAndRun, appId, replayRunId, workflowStore])
 
   if (!data || isLoading || isLoadingCurrentWorkspace || !currentWorkspace.id) {
-    return (
-      <div className="relative flex size-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
+    return <BlankLoadingPlaceholder />
   }
 
   const initialFeatures: FeaturesData = buildInitialFeatures(
@@ -162,11 +156,7 @@ const WorkflowAppWrapper = () => {
   if (!isWorkflowAppMode(mode)) throw new Error('This app does not have a workflow editor')
 
   if (collaboration.data === undefined && collaboration.isPending) {
-    return (
-      <div className="relative flex size-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
+    return <BlankLoadingPlaceholder />
   }
   if (collaboration.data === undefined) {
     return (

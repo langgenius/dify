@@ -1,5 +1,3 @@
-'use client'
-
 import PermissionGroupList from '../../permission-group-list'
 import { useWorkspacePermissionGroups } from './hooks'
 

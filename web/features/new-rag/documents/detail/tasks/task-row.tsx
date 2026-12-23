@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsTaskFailureMessageKey } from '../../../knowledge-fs-task-error'
 import type { BackgroundTask } from '../../models'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

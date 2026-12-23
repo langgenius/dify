@@ -55,6 +55,7 @@ streamEvents(
 - **Conditional queries:** Branch the entire `input` with `skipToken` when required arguments are absent. Add `enabled` only for an independent condition, never by coercing missing IDs to `''` or placing `skipToken` inside a partial payload. Skipped options carry a dedicated key and stay disabled even if defaults set `enabled: true`; never pass `skipToken` options to `queryClient.query()`.
 - **Entity-scoped placeholder data:** Use [`keepPreviousDataForKey`][query-placeholder] instead of bare `keepPreviousData` when a paginated or filtered query can switch entities (`appId`, `datasetId`), guard pagination/action triggers against `isPlaceholderData`, and wrap filter or page updates in `startTransition`.
 - **Intent prefetching:** Use [`usePrefetchOnIntent`][prefetch-on-intent] for sustained hover/focus route prefetching (150ms default debounce, silent `errorToast: false` when unobserved). **Never prefetch GET endpoints with server-side side effects** (e.g., read receipts such as `mark_console_read`).
+- **Page queries:** List what a page shows first in [`PAGE_QUERIES`][page-queries], as query options built from the page's own factories and URL parsers. Queries that depend on a system feature go in `FEATURE_QUERIES`. The route's `pageDataLoader` and the navigation's intent prefetch both read that list. Pass `{ wait: true }` only for a page that reads its main content with Suspense.
 - **RSC / Layout prefetch & hydration:** Routes and layouts own prefetching via `getQueryClient()` ([QueryClient factory][query-client]), `queryClient.query(...)`, and `<HydrationBoundary state={dehydrate(queryClient)}>` around matching-key client consumers. See [Component data][component-data] for SSR auth gates, Jotai `atomWithQuery`, and workspace-switch isolation.
 
 ```ts
@@ -124,10 +125,7 @@ Enforced by `dify/prefer-invalidate-query-keys` across `web/` (excluding tests, 
 - **Freshness defaults ([QueryClient factory][query-client]):** Default `staleTime` is **5 minutes**. Put procedure-wide overrides (`staleTime: 0`, `gcTime: 0`, `staleTime: Infinity`, `refetchOnMount`) in [Freshness policies][freshness-policies] instead of repeating them at call sites; override at a call site only when that screen differs.
 - **Microtask notification scheduler:** In non-test browser environments (`NODE_ENV !== 'test'`), `getQueryClient()` configures `notifyManager.setScheduler(queueMicrotask)` so form resets and immediate cache reads do not flash a frame of stale values; tests retain the default macrotask scheduler to avoid `act()` noise. Server requests get a fresh `QueryClient` and dehydrate `pending` queries with errors unredacted.
 - **Query error recovery:** Route and subtree error boundaries ([ErrorBoundary][error-boundary], App Router `error.tsx`) wire `useQueryErrorResetBoundary()` + `<QueryErrorResetBoundary>` so Retry clears failed query state instead of remounting a cached error.
-- **Global error toasts ([Error toasts][error-toasts], [Toast policy][toasts]):** `QueryCache` and `MutationCache` report request errors once; the transport layer shows no toasts.
-  - Failed queries auto-toast only when `meta.errorMessage` is set or the error is explained by `requestErrors` / the server, deduplicated per query + message for **10 seconds**. Set `meta: { errorToast: false }` when the component renders its own error boundary or inline error.
-  - Failed mutations auto-toast once; set `meta: { errorMessage }` for fallback text on uncataloged codes, or `meta: { errorToast: false }` when the form/flow presents the failure itself. Never add a duplicate toast in `onError` or `catch`.
-  - Direct imperative calls (`consoleClient` / `webAppClient` outside Query) have no automatic toast: prefer `useMutation`, or report caught failures via `reportRequestError(error, fallback)`.
+- **Error toasts:** [Error toasts][error-toasts] defines which failures the query and mutation caches report and what `meta` changes; do not add another toast for those, and give a failed read they do not report an error state. [Toast policy][toasts] decides who presents a failure.
 
 [component-data]: ../how-to-write-component/references/data.md
 [console-readme]: ../../../web/service/console/README.md
@@ -138,6 +136,7 @@ Enforced by `dify/prefer-invalidate-query-keys` across `web/` (excluding tests, 
 [mutation-invalidation]: ../../../web/service/console/mutation-invalidation.ts
 [mutation-policies]: ../../../web/service/mutation-policies.ts
 [optimistic-sequence]: ../../../web/service/optimistic-sequence.ts
+[page-queries]: ../../../web/app/components/main-nav/route-prefetch.ts
 [prefetch-on-intent]: ../../../web/hooks/use-prefetch-on-intent.ts
 [query-client]: ../../../web/app/get-query-client.ts
 [query-invalidation]: ../../../web/service/query-invalidation.ts

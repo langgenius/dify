@@ -104,17 +104,12 @@ describe('KnowledgeSpaceShell', () => {
   })
 
   // spec: knowledge-spaces/sections-of-the-workspace
-  it('renders the header, breadcrumb, and route navigation once the space loads', async () => {
+  it('renders the header, return link, and route navigation once the space loads', async () => {
     renderShell()
 
     expect(await screen.findByRole('heading', { name: 'Support knowledge' })).toBeInTheDocument()
     expect(service.getSpace).toHaveBeenCalledWith({ params: { control_space_id: 'space-1' } })
-    const breadcrumb = screen.getByRole('navigation', { name: 'dataset.knowledge' })
-    expect(within(breadcrumb).getAllByRole('listitem')).toHaveLength(2)
-    expect(
-      within(breadcrumb).getByRole('link', { name: 'navigation.mainNav.home' }),
-    ).toHaveAttribute('href', '/')
-    expect(within(breadcrumb).getByRole('link', { name: 'dataset.knowledge' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'navigation.menus.datasets' })).toHaveAttribute(
       'href',
       '/datasets?view=agent',
     )
@@ -197,12 +192,16 @@ describe('KnowledgeSpaceShell', () => {
     const user = userEvent.setup()
     renderShell()
 
-    expect(await screen.findByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('link', { name: 'navigation.menus.datasets' }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' }))
-    expect(screen.queryByRole('navigation', { name: 'dataset.knowledge' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'navigation.menus.datasets' }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'layout.sidebar.expandSidebar' }))
-    expect(screen.getByRole('navigation', { name: 'dataset.knowledge' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'navigation.menus.datasets' })).toBeInTheDocument()
   })
 
   // spec: knowledge-spaces/opening-a-knowledge-base-right-after-creation

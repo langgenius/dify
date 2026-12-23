@@ -14,12 +14,15 @@ import { getClientLoginFallback } from '@/utils/login-redirect'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 
-export default function MailAndCodeAuth() {
+type MailAndCodeAuthProps = {
+  email: string
+  onEmailChange: (email: string) => void
+}
+
+export default function MailAndCodeAuth({ email, onEmailChange }: MailAndCodeAuthProps) {
   const { t } = useTranslation(['login'])
   const router = useRouter()
   const searchParams = useSearchParams()
-  const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
-  const [email, setEmail] = useState(emailFromLink)
   const [loading, setLoading] = useState(false)
   const locale = useLocale()
   const setCountdownLeftTime = useSetCountdownLeftTime()
@@ -85,7 +88,7 @@ export default function MailAndCodeAuth() {
             spellCheck={false}
             value={email}
             placeholder={t(($) => $.emailPlaceholder, { ns: 'login' }) as string}
-            onValueChange={setEmail}
+            onValueChange={onEmailChange}
           />
         </div>
         <div className="mt-3">

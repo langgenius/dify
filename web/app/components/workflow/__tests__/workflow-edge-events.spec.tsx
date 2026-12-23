@@ -238,7 +238,8 @@ it('reports the translated reason when the final save fails', async () => {
     ),
   )
   await act(async () => unmount())
-  expect(toast.error).toHaveBeenCalledWith('requestErrors.code.draft_workflow_not_sync', {
+  expect(toast.error).toHaveBeenCalledWith('workflow.common.draftSaveFailed', {
+    description: 'requestErrors.code.draft_workflow_not_sync',
     timeout: 0,
   })
 })

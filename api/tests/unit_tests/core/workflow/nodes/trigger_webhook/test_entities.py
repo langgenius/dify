@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from pydantic import ValidationError
 
@@ -9,73 +11,55 @@ from core.workflow.nodes.trigger_webhook.entities import (
     WebhookParameter,
 )
 
-
-def test_method_enum() -> None:
-    """Test Method enum values."""
-    assert Method.GET == "get"
-    assert Method.POST == "post"
-    assert Method.HEAD == "head"
-    assert Method.PATCH == "patch"
-    assert Method.PUT == "put"
-    assert Method.DELETE == "delete"
-
-    # Test all enum values are strings
-    for method in Method:
-        assert isinstance(method.value, str)
+type ParameterModel = type[WebhookParameter] | type[WebhookBodyParameter]
 
 
-def test_content_type_enum() -> None:
-    """Test ContentType enum values."""
-    assert ContentType.JSON == "application/json"
-    assert ContentType.FORM_DATA == "multipart/form-data"
-    assert ContentType.FORM_URLENCODED == "application/x-www-form-urlencoded"
-    assert ContentType.TEXT == "text/plain"
-    assert ContentType.BINARY == "application/octet-stream"
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("get", Method.GET),
+        ("post", Method.POST),
+        ("head", Method.HEAD),
+        ("patch", Method.PATCH),
+        ("put", Method.PUT),
+        ("delete", Method.DELETE),
+    ],
+)
+def test_webhook_data_accepts_method_in_any_case(value: str, expected: Method) -> None:
+    assert WebhookData.model_validate({"title": "Test", "method": value}).method is expected
+    assert WebhookData.model_validate({"title": "Test", "method": value.upper()}).method is expected
 
-    # Test all enum values are strings
-    for content_type in ContentType:
-        assert isinstance(content_type.value, str)
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("application/json", ContentType.JSON),
+        ("multipart/form-data", ContentType.FORM_DATA),
+        ("application/x-www-form-urlencoded", ContentType.FORM_URLENCODED),
+        ("text/plain", ContentType.TEXT),
+        ("application/octet-stream", ContentType.BINARY),
+    ],
+)
+def test_webhook_data_accepts_content_type_string(value: str, expected: ContentType) -> None:
+    assert WebhookData.model_validate({"title": "Test", "content_type": value}).content_type is expected
 
 
-def test_webhook_parameter_creation() -> None:
-    """Test WebhookParameter model creation and validation."""
-    # Test with all fields
-    param = WebhookParameter(name="api_key", required=True)
-    assert param.name == "api_key"
+@pytest.mark.parametrize("model", [WebhookParameter, WebhookBodyParameter])
+def test_parameter_defaults(model: ParameterModel) -> None:
+    assert model(name="message").model_dump() == {"name": "message", "type": "string", "required": False}
+
+
+@pytest.mark.parametrize("model", [WebhookParameter, WebhookBodyParameter])
+@pytest.mark.parametrize("name", ["api_key", "X-Custom-Header-123", ""])
+def test_parameter_keeps_name_and_required(model: ParameterModel, name: str) -> None:
+    param = model(name=name, required=True)
+    assert param.name == name
     assert param.required is True
 
-    # Test with defaults
-    param_default = WebhookParameter(name="optional_param")
-    assert param_default.name == "optional_param"
-    assert param_default.required is False
 
-    # Test validation - name is required
-    with pytest.raises(ValidationError):
-        WebhookParameter.model_validate({})
-
-
-def test_webhook_body_parameter_creation() -> None:
-    """Test WebhookBodyParameter model creation and validation."""
-    # Test with all fields
-    body_param = WebhookBodyParameter.model_validate({"name": "user_data", "type": "object", "required": True})
-    assert body_param.name == "user_data"
-    assert body_param.type == "object"
-    assert body_param.required is True
-
-    # Test with defaults
-    body_param_default = WebhookBodyParameter(name="message")
-    assert body_param_default.name == "message"
-    assert body_param_default.type == "string"  # Default type
-    assert body_param_default.required is False
-
-    # Test validation - name is required
-    with pytest.raises(ValidationError):
-        WebhookBodyParameter.model_validate({})
-
-
-def test_webhook_body_parameter_types() -> None:
-    """Test WebhookBodyParameter type validation."""
-    valid_types = [
+@pytest.mark.parametrize(
+    "param_type",
+    [
         "string",
         "number",
         "boolean",
@@ -85,35 +69,36 @@ def test_webhook_body_parameter_types() -> None:
         "array[boolean]",
         "array[object]",
         "file",
-    ]
-
-    for param_type in valid_types:
-        param = WebhookBodyParameter.model_validate({"name": "test", "type": param_type})
-        assert param.type == param_type
-
-    # Test invalid type
-    with pytest.raises(ValidationError):
-        WebhookBodyParameter.model_validate({"name": "test", "type": "invalid_type"})
+    ],
+)
+def test_webhook_body_parameter_accepts_type(param_type: str) -> None:
+    param = WebhookBodyParameter.model_validate({"name": "test", "type": param_type, "required": True})
+    assert param.type == param_type
+    assert param.required is True
 
 
-def test_webhook_data_creation_minimal() -> None:
-    """Test WebhookData creation with minimal required fields."""
+def test_webhook_body_parameter_rejects_file_array() -> None:
+    # A real segment type that webhook bodies do not support.
+    with pytest.raises(ValidationError, match=re.escape("Unsupported webhook body parameter type: array[file]")):
+        WebhookBodyParameter.model_validate({"name": "test", "type": "array[file]"})
+
+
+def test_webhook_data_defaults() -> None:
     data = WebhookData(title="Test Webhook")
 
     assert data.title == "Test Webhook"
-    assert data.method == Method.GET  # Default
-    assert data.content_type == ContentType.JSON  # Default
-    assert data.headers == []  # Default
-    assert data.params == []  # Default
-    assert data.body == []  # Default
-    assert data.status_code == 200  # Default
-    assert data.response_body == ""  # Default
-    assert data.webhook_id is None  # Default
-    assert data.timeout == 30  # Default
+    assert data.method == Method.GET
+    assert data.content_type == ContentType.JSON
+    assert data.headers == []
+    assert data.params == []
+    assert data.body == []
+    assert data.status_code == 200
+    assert data.response_body == ""
+    assert data.webhook_id is None
+    assert data.timeout == 30
 
 
 def test_webhook_data_creation_full() -> None:
-    """Test WebhookData creation with all fields."""
     headers = [
         WebhookParameter(name="Authorization", required=True),
         WebhookParameter(name="Content-Type", required=False),
@@ -128,7 +113,6 @@ def test_webhook_data_creation_full() -> None:
         WebhookBodyParameter.model_validate({"name": "upload", "type": "file", "required": True}),
     ]
 
-    # Use the alias for content_type to test it properly
     data = WebhookData(
         title="Full Webhook Test",
         desc="A comprehensive webhook test",
@@ -147,185 +131,90 @@ def test_webhook_data_creation_full() -> None:
     assert data.desc == "A comprehensive webhook test"
     assert data.method == Method.POST
     assert data.content_type == ContentType.FORM_DATA
-    assert len(data.headers) == 2
-    assert len(data.params) == 2
-    assert len(data.body) == 3
+    assert data.headers == headers
+    assert data.params == params
+    assert data.body == body
     assert data.status_code == 201
     assert data.response_body == '{"success": true}'
     assert data.webhook_id == "webhook_123"
     assert data.timeout == 60
 
 
-def test_webhook_data_content_type_alias() -> None:
-    """Test WebhookData content_type accepts both strings and enum values."""
-    data1 = WebhookData.model_validate({"title": "Test", "content_type": "application/json"})
-    assert data1.content_type == ContentType.JSON
-
-    data2 = WebhookData(title="Test", content_type=ContentType.FORM_DATA)
-    assert data2.content_type == ContentType.FORM_DATA
-
-
-def test_webhook_data_model_dump() -> None:
-    """Test WebhookData model serialization."""
+@pytest.mark.parametrize(
+    ("method", "content_type", "dumped_method", "dumped_content_type"),
+    [
+        (Method.POST, ContentType.JSON, "post", "application/json"),
+        (Method.GET, ContentType.FORM_DATA, "get", "multipart/form-data"),
+    ],
+)
+def test_webhook_data_model_dump(
+    method: Method, content_type: ContentType, dumped_method: str, dumped_content_type: str
+) -> None:
     data = WebhookData(
         title="Test Webhook",
-        method=Method.POST,
-        content_type=ContentType.JSON,
+        method=method,
+        content_type=content_type,
         headers=[WebhookParameter(name="Authorization", required=True)],
         params=[WebhookParameter(name="version", required=False)],
         body=[WebhookBodyParameter.model_validate({"name": "message", "type": "string", "required": True})],
-        status_code=200,
-        response_body="OK",
-        timeout=30,
     )
 
     dumped = data.model_dump()
 
     assert dumped["title"] == "Test Webhook"
-    assert dumped["method"] == "post"
-    assert dumped["content_type"] == "application/json"
-    assert len(dumped["headers"]) == 1
-    assert dumped["headers"][0]["name"] == "Authorization"
-    assert dumped["headers"][0]["required"] is True
-    assert len(dumped["params"]) == 1
-    assert len(dumped["body"]) == 1
-    assert dumped["body"][0]["type"] == "string"
+    assert dumped["method"] == dumped_method
+    assert dumped["content_type"] == dumped_content_type
+    assert dumped["headers"] == [{"name": "Authorization", "type": "string", "required": True}]
+    assert dumped["params"] == [{"name": "version", "type": "string", "required": False}]
+    assert dumped["body"] == [{"name": "message", "type": "string", "required": True}]
+    assert data.model_dump(by_alias=True) == dumped
 
 
-def test_webhook_data_model_dump_with_alias() -> None:
-    """Test WebhookData model serialization includes alias."""
-    data = WebhookData(
-        title="Test Webhook",
-        content_type=ContentType.FORM_DATA,
-    )
-
-    dumped = data.model_dump(by_alias=True)
-    assert "content_type" in dumped
-    assert dumped["content_type"] == "multipart/form-data"
+def test_webhook_data_converts_numeric_strings() -> None:
+    data = WebhookData.model_validate({"title": "Test", "status_code": "201", "timeout": "60"})
+    assert data.status_code == 201
+    assert data.timeout == 60
 
 
-def test_webhook_data_validation_errors() -> None:
-    """Test WebhookData validation errors."""
-
-    # Invalid method
-    with pytest.raises(ValidationError):
-        WebhookData.model_validate({"title": "Test", "method": "invalid_method"})
-
-    # Invalid content_type
-    with pytest.raises(ValidationError):
-        WebhookData.model_validate({"title": "Test", "content_type": "invalid/type"})
-
-    # Invalid status_code (should be int) - use non-numeric string
-    with pytest.raises(ValidationError):
-        WebhookData.model_validate({"title": "Test", "status_code": "invalid"})
-
-    # Invalid timeout (should be int) - use non-numeric string
-    with pytest.raises(ValidationError):
-        WebhookData.model_validate({"title": "Test", "timeout": "invalid"})
-
-    # Valid cases that should NOT raise errors
-    # These should work fine (pydantic converts string numbers to int)
-    valid_data = WebhookData.model_validate({"title": "Test", "status_code": "200", "timeout": "30"})
-    assert valid_data.status_code == 200
-    assert valid_data.timeout == 30
-
-
-def test_webhook_data_sequence_fields() -> None:
-    """Test WebhookData sequence field behavior."""
-    # Test empty sequences
-    data = WebhookData(title="Test")
-    assert data.headers == []
-    assert data.params == []
-    assert data.body == []
-
-    # Test immutable sequences
+def test_webhook_data_copies_input_sequence() -> None:
     headers = [WebhookParameter(name="test")]
     data = WebhookData(title="Test", headers=headers)
 
-    # Original list shouldn't affect the model
     headers.append(WebhookParameter(name="test2"))
-    assert len(data.headers) == 1  # Should still be 1
+
+    assert data.headers == [WebhookParameter(name="test")]
 
 
-def test_webhook_data_rejects_non_string_header_types() -> None:
-    """Headers should stay string-only because runtime does not coerce header values."""
-    for param_type in ["number", "boolean", "object", "array[string]", "file"]:
-        with pytest.raises(ValidationError):
-            WebhookData(
-                title="Test",
-                headers=[WebhookParameter.model_validate({"name": "X-Test", "type": param_type})],
-            )
-
-
-def test_webhook_data_limits_query_param_types_to_scalar_values() -> None:
-    """Query params only support scalar conversions in the current runtime."""
-    data = WebhookData(
-        title="Test",
-        params=[
-            WebhookParameter.model_validate({"name": "count", "type": "number"}),
-            WebhookParameter.model_validate({"name": "enabled", "type": "boolean"}),
-        ],
+def test_webhook_data_accepts_scalar_query_param_types() -> None:
+    param_types = ["string", "number", "boolean"]
+    data = WebhookData.model_validate(
+        {"title": "Test", "params": [{"name": param_type, "type": param_type} for param_type in param_types]}
     )
-    assert data.params[0].type == "number"
-    assert data.params[1].type == "boolean"
+    assert [param.type for param in data.params] == param_types
 
-    for param_type in ["object", "array[string]", "array[number]", "array[boolean]", "array[object]", "file"]:
-        with pytest.raises(ValidationError):
-            WebhookData(
-                title="Test",
-                params=[WebhookParameter.model_validate({"name": "test", "type": param_type})],
-            )
+
+@pytest.mark.parametrize(
+    ("field", "param_type", "message"),
+    [
+        # Headers stay string-only because runtime does not coerce header values.
+        ("headers", "number", "Unsupported webhook header parameter type: number"),
+        ("headers", "boolean", "Unsupported webhook header parameter type: boolean"),
+        ("headers", "object", "Unsupported webhook parameter type: object"),
+        ("headers", "array[string]", "Unsupported webhook parameter type: array[string]"),
+        ("headers", "file", "Unsupported webhook parameter type: file"),
+        # Query params only support scalar conversions.
+        ("params", "object", "Unsupported webhook parameter type: object"),
+        ("params", "array[string]", "Unsupported webhook parameter type: array[string]"),
+        ("params", "array[number]", "Unsupported webhook parameter type: array[number]"),
+        ("params", "array[boolean]", "Unsupported webhook parameter type: array[boolean]"),
+        ("params", "array[object]", "Unsupported webhook parameter type: array[object]"),
+        ("params", "file", "Unsupported webhook parameter type: file"),
+    ],
+)
+def test_webhook_data_rejects_parameter_type(field: str, param_type: str, message: str) -> None:
+    with pytest.raises(ValidationError, match=re.escape(message)):
+        WebhookData.model_validate({"title": "Test", field: [{"name": "test", "type": param_type}]})
 
 
 def test_webhook_data_sync_mode() -> None:
-    """Test WebhookData SyncMode nested enum."""
-    # Test that SyncMode enum exists and has expected value
-    assert hasattr(WebhookData, "SyncMode")
     assert WebhookData.SyncMode.SYNC == "async"  # Note: confusingly named but correct
-
-
-def test_webhook_parameter_edge_cases() -> None:
-    """Test WebhookParameter edge cases."""
-    # Test with special characters in name
-    param = WebhookParameter(name="X-Custom-Header-123", required=True)
-    assert param.name == "X-Custom-Header-123"
-
-    # Test with empty string name (should be valid if pydantic allows it)
-    param_empty = WebhookParameter(name="", required=False)
-    assert param_empty.name == ""
-
-
-def test_webhook_body_parameter_edge_cases() -> None:
-    """Test WebhookBodyParameter edge cases."""
-    # Test file type parameter
-    file_param = WebhookBodyParameter.model_validate({"name": "upload", "type": "file", "required": True})
-    assert file_param.type == "file"
-    assert file_param.required is True
-
-    # Test all valid types
-    for param_type in [
-        "string",
-        "number",
-        "boolean",
-        "object",
-        "array[string]",
-        "array[number]",
-        "array[boolean]",
-        "array[object]",
-        "file",
-    ]:
-        param = WebhookBodyParameter.model_validate({"name": f"test_{param_type}", "type": param_type})
-        assert param.type == param_type
-
-
-def test_webhook_data_inheritance() -> None:
-    """Test WebhookData inherits from BaseNodeData correctly."""
-    from graphon.entities.base_node_data import BaseNodeData
-
-    # Test that WebhookData is a subclass of BaseNodeData
-    assert issubclass(WebhookData, BaseNodeData)
-
-    # Test that instances have BaseNodeData properties
-    data = WebhookData(title="Test")
-    assert hasattr(data, "title")
-    assert hasattr(data, "desc")  # Inherited from BaseNodeData

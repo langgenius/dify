@@ -113,9 +113,14 @@ from models.workflow import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
-from repositories.workflow.version_repository import delete_workflow, list_workflow_versions, update_workflow
+from repositories.workflow.version_repository import (
+    delete_workflow,
+    find_draft_workflow,
+    list_workflow_versions,
+    update_workflow,
+)
 from services.app.access import AppRunAccessFilter
-from services.enterprise.enterprise_service import EnterpriseService
+from services.app.initial_access import start_like_source
 from services.errors.app import (
     IsDraftWorkflowError,
     TriggerNodeLimitExceededError,
@@ -265,15 +270,7 @@ class WorkflowService:
         transaction as the surrounding request or task. No service construction
         or Flask database binding is needed for this read.
         """
-        return session.scalar(
-            select(Workflow)
-            .where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.version == Workflow.VERSION_DRAFT,
-            )
-            .limit(1)
-        )
+        return find_draft_workflow(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
     def get_draft_workflow_for_update(self, app_model: App, *, session: Session) -> Workflow | None:
         """Lock and refresh the admitted App's draft for the caller's transaction.
@@ -2327,7 +2324,7 @@ class WorkflowService:
             # opening another database transaction before calling Enterprise.
             identity = inspect(new_app).identity
             assert identity is not None
-            EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, str(identity[0]))
+            start_like_source(source_app_id, str(identity[0]))
 
         return new_app
 

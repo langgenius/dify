@@ -1,4 +1,3 @@
-'use client'
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Role } from '@/models/access-control'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -133,11 +132,7 @@ export const MemberMenu = memo(
           </p>
         )}
         <Dialog open={assignModalOpen} onOpenChange={setAssignModalOpen}>
-          <DialogContent
-            className="h-121"
-            initialFocus={searchInputRef}
-            backdropProps={{ forceRender: true }}
-          >
+          <DialogContent className="h-121" initialFocus={searchInputRef}>
             <AssignRolesContent
               searchInputRef={searchInputRef}
               selectedRoles={selectedRoles}
@@ -149,7 +144,7 @@ export const MemberMenu = memo(
           </DialogContent>
         </Dialog>
         <Dialog open={transferOpen} onOpenChange={setTransferOpen} disablePointerDismissal>
-          <DialogContent className="w-105" backdropProps={{ forceRender: true }}>
+          <DialogContent className="w-105">
             <TransferOwnershipContent />
           </DialogContent>
         </Dialog>

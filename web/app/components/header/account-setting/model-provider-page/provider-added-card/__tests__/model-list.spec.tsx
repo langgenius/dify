@@ -62,10 +62,10 @@ it('loads provider details for a summary card and prevents competing model selec
   expect(within(screen.getByRole('dialog', { name: dialogName })).getByText('gpt-4')).toBeVisible()
 })
 
-async function expectFailedDetailLeavesControlEnabled() {
+async function expectFailedDetailLeavesControlEnabled(message: string) {
   const { user } = renderModelList({ currentProvider: summaryProvider })
   await user.click(configureButtons()[0]!)
-  expect(await screen.findByText('common.api.actionFailed')).toBeVisible()
+  expect(await screen.findByText(message)).toBeVisible()
   expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument()
   expect(configureButtons()[0]).not.toHaveAttribute('aria-disabled', 'true')
   return user
@@ -73,12 +73,12 @@ async function expectFailedDetailLeavesControlEnabled() {
 
 it('reports a missing provider without leaving controls disabled', async () => {
   api.detail.mockResolvedValueOnce({ data: [] })
-  await expectFailedDetailLeavesControlEnabled()
+  await expectFailedDetailLeavesControlEnabled('common.api.actionFailed')
 })
 
 it('reports a request failure without leaving controls disabled and allows retry', async () => {
-  api.detail.mockRejectedValueOnce(new Error('offline'))
-  const user = await expectFailedDetailLeavesControlEnabled()
+  api.detail.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  const user = await expectFailedDetailLeavesControlEnabled('requestErrors.generic.network')
   await user.click(configureButtons()[0]!)
   expect(await screen.findByRole('button', { name: 'common.operation.save' })).toBeEnabled()
 })

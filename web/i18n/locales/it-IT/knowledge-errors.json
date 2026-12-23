@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "L’elaborazione del documento non è riuscita prima della creazione di una revisione utilizzabile. Riprova l’attività; se il problema persiste, contatta un amministratore.",
   "taskFailure.documentSourceMissing": "Il file originale non è più disponibile. Carica nuovamente il documento.",
   "taskFailure.embeddingDimension": "La dimensione dei vettori del modello di embedding non corrisponde più all'indice di questa base di conoscenza Agent. Ripristina il modello di embedding precedente o ricostruisci l'indice per il nuovo modello.",
+  "taskFailure.embeddingModelChanged": "Il modello di embedding è cambiato durante l’elaborazione del documento. Riprova per rigenerare i vettori con il modello attuale.",
   "taskFailure.failedAtStage": "Errore nella fase: {{stage}}",
   "taskFailure.internal": "Un errore interno della base di conoscenza Agent ha interrotto questa attività. Riprova; se continua a non riuscire, contatta un amministratore.",
   "taskFailure.invalid": "Non è stato possibile elaborare l'input dell'attività. Controlla il file o le impostazioni e riprova.",

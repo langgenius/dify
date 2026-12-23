@@ -91,26 +91,6 @@ export const useCategories = (isSingle?: boolean) => {
   }
 }
 
-export const PLUGIN_PAGE_TABS_MAP = {
-  plugins: 'plugins',
-  marketplace: 'discover',
-} as const
-
-export const usePluginPageTabs = () => {
-  const { t } = useTranslation(['navigation'])
-  const tabs = [
-    {
-      value: PLUGIN_PAGE_TABS_MAP.plugins,
-      text: t(($) => $['menus.plugins'], { ns: 'navigation' }),
-    },
-    {
-      value: PLUGIN_PAGE_TABS_MAP.marketplace,
-      text: t(($) => $['menus.exploreMarketplace'], { ns: 'navigation' }),
-    },
-  ]
-  return tabs
-}
-
 const EMPTY_PLUGINS: PluginDetail[] = []
 
 export function usePluginsWithLatestVersion(

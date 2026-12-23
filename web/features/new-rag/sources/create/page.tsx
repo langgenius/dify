@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { InstalledSourceProviderOption, SourceProviderOption } from '../setup/provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from '../setup/source-draft'
@@ -920,15 +918,13 @@ function AddSourcePageContent({
   const datasourceProviders = datasourceAuthQuery.data?.result ?? []
   const datasourceCredential = findDatasourceCredential(datasourceProviders, datasourceProvider)
   const difyManagedProvider = provider ? isDifyManagedProvider(provider) : false
+  const managedCredentialId = difyManagedProvider ? datasourceCredential?.id : undefined
   const datasourceIdentity = useMemo(
     () =>
       datasourceProvider
-        ? websiteDatasourceConfiguration(
-            datasourceProvider,
-            difyManagedProvider ? datasourceCredential?.id : undefined,
-          )
+        ? websiteDatasourceConfiguration(datasourceProvider, managedCredentialId)
         : undefined,
-    [datasourceCredential?.id, datasourceProvider, difyManagedProvider],
+    [datasourceProvider, managedCredentialId],
   )
   const remoteConnections =
     connectionsQuery.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
@@ -1027,9 +1023,7 @@ function AddSourcePageContent({
     websiteSourceSelected,
   ])
 
-  const rememberConnection = useCallback((updatedConnection: Connection) => {
-    setConnectionOverride(updatedConnection)
-  }, [])
+  const rememberConnection = setConnectionOverride
 
   const reconcileConnection = useCallback(async () => {
     if (connection) setConnectionOverride(connection)
@@ -1047,7 +1041,7 @@ function AddSourcePageContent({
       : findSourceProviderConnection(refreshedConnections, provider?.id, datasourceIdentity)
     if (updatedConnection) setConnectionOverride(updatedConnection)
     return updatedConnection
-  }, [connection, datasourceIdentity, provider?.id, refetchConnections])
+  }, [connection, datasourceIdentity, provider?.id, refetchConnections, setConnectionOverride])
 
   const loadingConnections =
     connectionsQuery.isPending ||

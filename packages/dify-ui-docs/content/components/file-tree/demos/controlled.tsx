@@ -12,13 +12,13 @@ import {
 import * as React from 'react'
 
 const folders = [
-  { name: 'nodes', files: ['llm.json', 'knowledge-retrieval.json', 'code.json'] },
-  { name: 'variables', files: ['environment.json', 'conversation.json'] },
+  { name: 'components', files: ['Clock.tsx', 'CityList.tsx', 'TimeZonePicker.tsx'] },
+  { name: 'styles', files: ['base.css', 'theme.css'] },
 ]
 
 export function FileTreeControlledDemo() {
-  const [openFolders, setOpenFolders] = React.useState<string[]>(['nodes'])
-  const [selectedFile, setSelectedFile] = React.useState('nodes/llm.json')
+  const [openFolders, setOpenFolders] = React.useState<string[]>(['components'])
+  const [selectedFile, setSelectedFile] = React.useState('components/Clock.tsx')
   const allOpen = openFolders.length === folders.length
   const titleId = React.useId()
 
@@ -26,7 +26,7 @@ export function FileTreeControlledDemo() {
     <div className="flex w-full max-w-80 flex-col gap-1">
       <div className="flex items-center justify-between border-b border-divider-subtle ps-2 pb-1.5">
         <p id={titleId} className="m-0 system-xs-semibold-uppercase text-text-tertiary">
-          Workflow files
+          Project files
         </p>
         <Button
           size="sm"
@@ -61,7 +61,7 @@ export function FileTreeControlledDemo() {
                       selected={selectedFile === path}
                       onClick={() => setSelectedFile(path)}
                     >
-                      <FileTreeIcon type="json" />
+                      <FileTreeIcon type="code" />
                       <FileTreeLabel>{file}</FileTreeLabel>
                     </FileTreeFile>
                   )
@@ -70,11 +70,11 @@ export function FileTreeControlledDemo() {
             </FileTreeFolder>
           ))}
           <FileTreeFile
-            selected={selectedFile === 'workflow.yml'}
-            onClick={() => setSelectedFile('workflow.yml')}
+            selected={selectedFile === 'package.json'}
+            onClick={() => setSelectedFile('package.json')}
           >
-            <FileTreeIcon type="code" />
-            <FileTreeLabel>workflow.yml</FileTreeLabel>
+            <FileTreeIcon type="json" />
+            <FileTreeLabel>package.json</FileTreeLabel>
           </FileTreeFile>
         </FileTreeList>
       </FileTree>

@@ -2,10 +2,11 @@
 
 import logging
 
-from sqlalchemy import ColumnElement, and_, delete, select
+from sqlalchemy import ColumnElement, and_, delete, select, update
 from sqlalchemy.orm import Session
 
 from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
+from libs.datetime_utils import naive_utc_now
 from models.agent import AgentWorkingResourceStatus, AgentWorkspace, AgentWorkspaceOwnerType
 from models.enums import ConversationFromSource, InvokeFrom
 from models.installed_app_connection import InstalledAppConnectionConfiguration
@@ -13,6 +14,19 @@ from models.model import App, Conversation
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 
 logger = logging.getLogger(__name__)
+
+
+def mark_conversation_read(*, session: Session, app_id: str, conversation_id: str, account_id: str) -> None:
+    """Record the first reader of an admitted App's conversation in the caller's transaction.
+
+    The conditional write preserves the first receipt and the conversation's sort position.
+    A missing, foreign or already read conversation is a no-op.
+    """
+    session.execute(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.app_id == app_id, Conversation.read_at.is_(None))
+        .values(read_at=naive_utc_now(), read_account_id=account_id, updated_at=Conversation.updated_at)
+    )
 
 
 def _debug_conversation_criteria(*, app_id: str, account_id: str) -> tuple[ColumnElement[bool], ...]:

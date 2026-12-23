@@ -1,8 +1,7 @@
-'use client'
-
-import dynamic from 'next/dynamic'
+import { PaymentResult } from '@/app/components/billing/payment-result'
 import { Pricing } from '@/app/components/billing/pricing'
 import { SettingsModal } from '@/app/components/header/account-setting/settings-modal'
+import dynamic from '@/next/dynamic'
 
 const InSiteMessageNotification = dynamic(
   () => import('@/app/components/app/in-site-message/notification'),
@@ -30,6 +29,7 @@ export function ConsoleGlobalMounts() {
       <GotoAnything />
       <WorkflowGeneratorMount />
       <SettingsModal />
+      <PaymentResult />
       <Pricing />
     </>
   )

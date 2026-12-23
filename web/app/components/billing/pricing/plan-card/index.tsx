@@ -1,4 +1,3 @@
-'use client'
 import type { GetBillingSubscriptionData } from '@dify/contracts/api/console/billing/types.gen'
 import type { CloudPlan } from '@dify/contracts/api/console/features/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
@@ -212,7 +211,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         </div>
         <CloudPlanFeatures plan={plan} />
 
-        <DialogContent backdropProps={{ forceRender: true }} className="w-130">
+        <DialogContent className="w-130">
           <DialogHeader>
             <DialogTitle>
               {needsCycleNotice

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { CommonNodeType } from '../types'
 import { useCallback } from 'react'

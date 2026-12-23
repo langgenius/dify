@@ -1,13 +1,8 @@
 import DatasetUpdateForm from '@/app/components/datasets/create'
+import { useParams } from '@/next/navigation'
 
-export type IProps = {
-  params: Promise<{ datasetId: string }>
-}
-
-const Create = async (props: IProps) => {
-  const params = await props.params
-
-  const { datasetId } = params
+const Create = () => {
+  const { datasetId = '' } = useParams<{ datasetId: string }>()
 
   return <DatasetUpdateForm datasetId={datasetId} />
 }
