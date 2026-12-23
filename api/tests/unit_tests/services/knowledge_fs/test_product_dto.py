@@ -41,10 +41,12 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSourceCredentialTestResponse,
     KnowledgeFSSourceEditSyncPolicyPayload,
     KnowledgeFSSourceImportFailureResponse,
+    KnowledgeFSSourceListQuery,
     KnowledgeFSSourcePageResponse,
     KnowledgeFSSourcePagesQuery,
     KnowledgeFSSourceSyncPolicyPayload,
     KnowledgeFSSourceUpdatePayload,
+    KnowledgeFSSourceWorkflowImportPayload,
     KnowledgeFSSourceWorkflowResponse,
     KnowledgeFSSpaceCreatePayload,
     KnowledgeFSSpaceListItemResponse,
@@ -1057,6 +1059,16 @@ def test_background_task_dtos_accept_the_knowledge_fs_wire_shape() -> None:
     assert response.data[0].source_title == "Notion support SOP"
 
 
+@pytest.mark.parametrize("payload", [{"limit": 0}, {"limit": 201}, {"cursor": ""}])
+def test_source_list_query_matches_the_knowledge_fs_pagination_contract(
+    payload: dict[str, object],
+) -> None:
+    assert KnowledgeFSSourceListQuery().limit == 50
+
+    with pytest.raises(ValidationError):
+        KnowledgeFSSourceListQuery.model_validate(payload)
+
+
 def test_source_workflow_response_exposes_only_validated_terminal_failures() -> None:
     payload: dict[str, object] = {
         "checkpoint": "provider-read",
@@ -1144,6 +1156,46 @@ def test_source_result_dtos_never_forward_untrusted_success_payload_messages() -
     )
     assert legacy_import.error == "Agent Knowledge Base could not import this source document."
     assert "signed-url-secret" not in legacy_import.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("kind", "item"),
+    [
+        (
+            "online-document-import",
+            {
+                "lastEditedTime": "x" * 129,
+                "pageId": "page-1",
+                "providerItemId": "notion-page-1",
+                "type": "page",
+                "workspaceId": "workspace-1",
+            },
+        ),
+        (
+            "online-document-import",
+            {
+                "pageId": "x" * 1_025,
+                "providerItemId": "notion-page-1",
+                "type": "page",
+                "workspaceId": "workspace-1",
+            },
+        ),
+        (
+            "online-drive-import",
+            {
+                "id": "x" * 1_025,
+                "name": "runbook.pdf",
+                "providerItemId": "s3-files-runbook",
+            },
+        ),
+    ],
+)
+def test_source_workflow_import_payload_rejects_values_beyond_runtime_bounds(
+    kind: str,
+    item: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        KnowledgeFSSourceWorkflowImportPayload.model_validate({"kind": kind, "items": [item]})
 
 
 def test_trace_responses_carry_the_caller_source_and_default_to_retrieval_tests() -> None:

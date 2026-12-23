@@ -1037,8 +1037,8 @@ def test_remote_maps_network_failures_to_stable_error(transport: str, monkeypatc
         (413, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 413),
         (422, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 422),
         (429, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 429),
-        (503, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 503),
-        (504, "application/json", b"{}", KnowledgeFSProductRequestRejectedError, 504),
+        (503, "application/json", b'{"error":"provider-secret"}', KnowledgeFSProductRequestRejectedError, 503),
+        (504, "application/json", b'{"error":"provider-secret"}', KnowledgeFSProductRequestRejectedError, 504),
         (404, "application/json", b"{}", KnowledgeFSProductResourceNotFoundError, None),
         (500, "application/json", b"{}", KnowledgeFSProductRemoteError, None),
         (200, "text/plain", b"ok", KnowledgeFSProductRemoteError, None),
@@ -1065,6 +1065,7 @@ def test_remote_closes_and_maps_upstream_response_failures(
     if expected_status is not None:
         assert isinstance(raised.value, KnowledgeFSProductRequestRejectedError)
         assert raised.value.status_code == expected_status
+    assert "provider-secret" not in str(raised.value)
     assert response.is_closed
 
 
