@@ -3,13 +3,11 @@ import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { createToast, createToastManager } from '@langgenius/dify-ui/toast'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import Cookies from 'js-cookie'
 import { lazy, startTransition, Suspense, useState } from 'react'
 import { renderToString } from 'react-dom/server'
 import { useTranslation } from 'react-i18next'
 import { I18nServerProvider } from '@/app/components/provider/i18n-server'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { LOCALE_COOKIE_NAME } from '@/config'
 import { I18nClientProvider } from '@/test/i18n-provider'
 import { changeLanguage } from '../client'
 import { useLocale } from '../lib.client'
@@ -87,7 +85,8 @@ describe('on-demand translation loading', () => {
   })
 
   it('starts the root provider without preloading and loads common only when rendered', async () => {
-    Cookies.set(LOCALE_COOKIE_NAME, 'zh-Hans')
+    // The web server matches the request to a locale and sets it here.
+    document.documentElement.lang = 'zh-Hans'
     const page = (
       <I18nServerProvider>
         <Suspense fallback={<span>Loading</span>}>
@@ -102,7 +101,6 @@ describe('on-demand translation loading', () => {
       'en-US/common',
       'zh-Hans/common',
     ])
-    Cookies.remove(LOCALE_COOKIE_NAME)
   })
 
   it('switches language for requested namespaces and retains it on rerender', async () => {

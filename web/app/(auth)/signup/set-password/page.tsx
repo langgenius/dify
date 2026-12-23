@@ -26,10 +26,10 @@ import { validPassword } from '@/config'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
 import { sendGAEvent } from '@/utils/gtag'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
-import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
 
 type PasswordFormValues = {
