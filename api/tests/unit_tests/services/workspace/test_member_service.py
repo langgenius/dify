@@ -136,9 +136,9 @@ NON_OWNER_ROLES = [
 ]
 
 
-def _builtin_role(tag: str) -> RBACRole:
+def _builtin_role(tag: str, name: str | None = None) -> RBACRole:
     return RBACRole(
-        id=f"role-{tag}", name=tag, type="", category="global_system_default", role_tag=tag, is_builtin=True
+        id=f"role-{tag}", name=name or tag, type="", category="global_system_default", role_tag=tag, is_builtin=True
     )
 
 
@@ -1432,7 +1432,7 @@ class TestMemberServiceCases:
         monkeypatch.setattr(gateway, "owner_id", lambda _workspace_id, _actor_id: owner_id)
         current_roles = MemberRolesResponse(
             account_id=owner_id,
-            roles=[_builtin_role("owner"), RBACRole(id="custom", name="Custom", type="")],
+            roles=[_builtin_role("owner", "Owner"), RBACRole(id="custom", name="Custom", type="")],
         )
 
         def get_roles(tenant_id: str, account_id: str | None, member_account_id: str) -> MemberRolesResponse:
@@ -1465,7 +1465,7 @@ class TestMemberServiceCases:
         workspace_id, old_owner_id, new_owner_id = members
         third_member = _add_member(sqlite_session, workspace_id, "Third", "third@example.com")
         gateway, replace = rbac_access
-        owner_role = _builtin_role("owner")
+        owner_role = _builtin_role("owner", "Owner")
         custom_role = RBACRole(id="custom-manager", name="Role manager", type="")
         remote_roles = {old_owner_id: [owner_role, custom_role], new_owner_id: [], third_member.id: []}
         roles_by_id = {role.id: role for role in [owner_role, custom_role]}
@@ -2090,7 +2090,7 @@ def test_rbac_owner_reconciliation_skips_writes_when_remote_state_matches(
 ) -> None:
     workspace_id, old_owner_id, new_owner_id = members
     gateway, replace = rbac_access
-    normal_role, owner_role = _builtin_role("normal"), _builtin_role("owner")
+    normal_role, owner_role = _builtin_role("normal", "Normal"), _builtin_role("owner", "Owner")
 
     def get_roles(tenant_id: str, account_id: str | None, member_account_id: str) -> MemberRolesResponse:
         del tenant_id, account_id
