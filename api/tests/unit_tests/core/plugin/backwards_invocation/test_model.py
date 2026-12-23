@@ -590,6 +590,8 @@ def test_model_invocation_preserves_billing_origin(
             first_chunk = list(response)[0]
             assert isinstance(first_chunk, LLMResultChunk)
             assert first_chunk.delta.message.content == "OK"
+        else:
+            assert response is provider_result
 
     assert [endpoint for endpoint, _ in requests] == ["/quota/reserve", "/quota/commit"]
     expected_metadata = {
