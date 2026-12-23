@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Mapping
+from itertools import starmap
 from typing import cast
 
 import pytest
@@ -55,7 +56,7 @@ def _patch_model_assembly(
 ) -> None:
     """Serve ``models`` (name to mode) as the OpenAI models of ``tenant_id``, through one assembly only."""
     provider_entities = [_provider(OPENAI), _provider(ANTHROPIC)]
-    model_list = [_model(name, mode) for name, mode in models.items()]
+    model_list = list(starmap(_model, models.items()))
     assembly = PluginModelAssembly(tenant_id=tenant_id)
     unused_assemblies = [assembly]
     configurations = ProviderConfigurations(tenant_id=tenant_id)
