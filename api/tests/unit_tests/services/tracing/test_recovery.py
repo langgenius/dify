@@ -965,6 +965,7 @@ def test_stop_during_final_queue_publication_preserves_the_already_observed_succ
     root = Trace.model_validate(frozen.outer_trace).root
     assert root.attributes["message_execution_state"] == "succeeded"
     assert root.status.value == "ok"
+    assert root.outputs == "hello agent"
     assert len(store.saved) == 1
 
 
@@ -1087,8 +1088,10 @@ def test_worker_terminal_survives_closed_sse_without_inventing_a_message_write(
         assert message is not None
         message.message_metadata = json.dumps({"usage": {"prompt_tokens": 2, "completion_tokens": 1}})
         message.answer = ""
+        message.updated_at = case.now - timedelta(seconds=11)
     # A runtime final/usage flush still does not imply that an API message ended.
     assert case.recover(case.collection.run, now=case.now) is False
+    assert case.scheduled == []
     output = "actual worker result" if outcome == "succeeded" else None
     case.service.capture_agent_app_terminal(
         tenant_id=case.collection.run.tenant_id,
@@ -1159,6 +1162,8 @@ def test_explicit_message_failure_can_recover_without_fabricating_usage(case: Re
     stored = case.collection.repository.get(case.collection.run.id)
     assert stored is not None
     assert stored.outer_trace is not None
+    assert case.recover(stored, now=case.now) is False
+    assert case.scheduled == [stored.id]
     root = stored.outer_trace["spans"][0]
     assert root["status"] == "error"
     assert root["error"] == "model initialization failed"
