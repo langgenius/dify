@@ -172,7 +172,7 @@ const Chat = ({
     }
 
     const announcement = isResponding
-      ? t(($) => $['agentDetail.configure.answer.thinking'], { ns: 'agentV2' })
+      ? t(($) => $['agentDetail.configure.answer.responseStarted'], { ns: 'agentV2' })
       : wasRespondingRef.current
         ? t(($) => $['agentDetail.configure.answer.responseEnded'], { ns: 'agentV2' })
         : undefined
