@@ -272,6 +272,22 @@ def test_applicable_callback_without_object_marker_is_unrecognized(
     assert isinstance(result, UnrecognizedIMEvent)
 
 
+def test_recognized_callback_rejects_internal_actor_field_name() -> None:
+    callback = _callback_fixture()
+    callback.pop("from")
+    callback["actor"] = {"id": "fabricated-user", "aadObjectId": "11111111-2222-4333-8444-abcdefabcdef"}
+
+    with pytest.raises(
+        ms_teams.IMCardEventDecodingError,
+        match=r"^Microsoft Teams card event schema is invalid\.$",
+    ) as raised:
+        ms_teams.MSTeamsIMProviderAdapter.card_event_decoder().decode(_event(callback))
+
+    assert "fabricated-user" not in repr(raised.value)
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
 @pytest.mark.parametrize("invalid_actor", [None, "actor", {}])
 def test_recognized_callback_rejects_missing_or_invalid_actor(invalid_actor: object) -> None:
     callback = _callback_fixture()

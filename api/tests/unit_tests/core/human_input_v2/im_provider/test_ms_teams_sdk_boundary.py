@@ -942,6 +942,9 @@ def test_official_jwt_boundary_authenticates_complete_payload_ack_and_concurrenc
     assert (rejected_response.status_code, rejected_response.body) == (503, b"event not accepted")
     assert (after_close_response.status_code, after_close_response.body) == (200, b"")
     assert len(accepted_consumer.events) == 7
+    assert {event.event_id for event in accepted_consumer.events[:6]} == {
+        f"test-only-event-{index}" for index in range(6)
+    }
     assert len(rejected_consumer.events) == 1
     assert metadata_requests
     first_event = accepted_consumer.events[0]
