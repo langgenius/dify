@@ -9,6 +9,7 @@ import { documentPlugin } from './plugins/vite/document.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
 import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
+import { katexFontsPlugin } from './plugins/vite/katex-fonts.ts'
 import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 import { loadServerEnvFiles } from './server/load-env.ts'
@@ -133,6 +134,7 @@ export default defineConfig(({ mode }) => {
             ],
           }),
         Inspect(),
+        katexFontsPlugin(),
         tailwindcss(),
         react(),
         spaDevPlugin(projectRoot),
