@@ -1,14 +1,13 @@
 'use client'
-import type { FC } from 'react'
 import type { Props } from './var-picker'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarPicker from './var-picker'
 
-const ContextVar: FC<Props> = (props) => {
-  const titleId = React.useId()
+const ContextVar = (props: Props) => {
+  const titleId = useId()
 
   const { t } = useTranslation(['appDebug'])
   const { value, options } = props
@@ -18,7 +17,7 @@ const ContextVar: FC<Props> = (props) => {
     <div
       className={cn(
         notSetVar
-          ? 'rounded-br-xl rounded-bl-xl border-[#FEF0C7] bg-[#FEF0C7]'
+          ? 'rounded-ee-xl rounded-es-xl border-[#FEF0C7] bg-[#FEF0C7]'
           : 'border-components-panel-border-subtle',
         'flex h-12 items-center justify-between border-t px-3',
       )}
@@ -30,7 +29,7 @@ const ContextVar: FC<Props> = (props) => {
             className="i-custom-vender-line-development-brackets-x size-4 text-text-accent"
           />
         </div>
-        <div id={titleId} className="mr-1 text-sm font-medium text-text-secondary">
+        <div id={titleId} className="me-1 text-sm font-medium text-text-secondary">
           {t(($) => $['feature.dataSet.queryVariable.title'], { ns: 'appDebug' })}
         </div>
         <Infotip>
@@ -46,4 +45,4 @@ const ContextVar: FC<Props> = (props) => {
   )
 }
 
-export default React.memo(ContextVar)
+export default memo(ContextVar)

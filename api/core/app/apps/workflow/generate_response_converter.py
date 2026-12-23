@@ -5,8 +5,6 @@ from core.app.apps.base_app_generate_response_converter import AppGenerateRespon
 from core.app.entities.task_entities import (
     AppStreamResponse,
     ErrorStreamResponse,
-    NodeFinishStreamResponse,
-    NodeStartStreamResponse,
     PingStreamResponse,
     WorkflowAppBlockingResponse,
     WorkflowAppPausedBlockingResponse,
@@ -82,6 +80,11 @@ class WorkflowAppGenerateResponseConverter(
     ) -> Generator[dict[str, Any] | str]:
         """
         Convert stream simple response.
+
+        Preconditions: the caller selected the public response for this task stream.
+        Postconditions: step contents and token usage are left out without
+        mutating their source events; event order and upstream errors are preserved.
+
         :param stream_response: stream response
         :return:
         """
@@ -100,17 +103,11 @@ class WorkflowAppGenerateResponseConverter(
                     }
                     data = cls._error_to_stream_response(sub_stream_response.err)
                     response_chunk.update(data)
-                case NodeStartStreamResponse() | NodeFinishStreamResponse():
-                    response_chunk = {
-                        "event": sub_stream_response.event.value,
-                        "workflow_run_id": chunk.workflow_run_id,
-                    }
-                    response_chunk.update(sub_stream_response.to_ignore_detail_dict())
                 case _:
                     response_chunk = {
                         "event": sub_stream_response.event.value,
                         "workflow_run_id": chunk.workflow_run_id,
                     }
-                    response_chunk.update(sub_stream_response.model_dump(mode="json"))
+                    response_chunk.update(sub_stream_response.to_ignore_detail_dict())
 
             yield response_chunk

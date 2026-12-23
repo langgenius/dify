@@ -1,7 +1,9 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
+import { RunTokenCount } from './token-count'
 
 type Props = {
   readonly status: string
@@ -12,6 +14,7 @@ type Props = {
   readonly steps?: number
   readonly showSteps?: boolean
   readonly children?: ReactNode
+  readonly preserveUnknownTokens?: boolean
 }
 
 /** One label/value pair; render it inside a `<dl>`. */
@@ -26,7 +29,7 @@ export function MetaDataRow({ label, children }: { label: ReactNode; children: R
   )
 }
 
-const MetaData: FC<Props> = ({
+const MetaData = ({
   status,
   executor,
   startTime,
@@ -35,7 +38,8 @@ const MetaData: FC<Props> = ({
   steps = 1,
   showSteps = true,
   children,
-}) => {
+  preserveUnknownTokens = false,
+}: Props) => {
   const { t } = useTranslation(['appLog', 'runLog', 'workflow'])
   const { formatTime } = useTimestamp()
 
@@ -46,7 +50,7 @@ const MetaData: FC<Props> = ({
       </div>
       <dl className="py-1">
         <MetaDataRow label={t(($) => $['meta.status'], { ns: 'runLog' })}>
-          {status === 'running' && <div className="my-1 h-2 w-16 rounded-xs bg-text-quaternary" />}
+          {status === 'running' && <SkeletonText className="w-16 system-xs-regular" />}
           {status === 'scheduled' && (
             <span>{t(($) => $['status.scheduled'], { ns: 'appLog' })}</span>
           )}
@@ -64,11 +68,11 @@ const MetaData: FC<Props> = ({
           {status === 'paused' && <span>{t(($) => $['status.paused'], { ns: 'appLog' })}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.executor'], { ns: 'runLog' })}>
-          {status === 'running' && <div className="my-1 h-2 w-22 rounded-xs bg-text-quaternary" />}
+          {status === 'running' && <SkeletonText className="w-22 system-xs-regular" />}
           {status !== 'running' && <span>{executor || 'N/A'}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.startTime'], { ns: 'runLog' })}>
-          {status === 'running' && <div className="my-1 h-2 w-18 rounded-xs bg-text-quaternary" />}
+          {status === 'running' && <SkeletonText className="w-18 system-xs-regular" />}
           {status !== 'running' && (
             <span>
               {startTime
@@ -78,18 +82,21 @@ const MetaData: FC<Props> = ({
           )}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.time'], { ns: 'runLog' })}>
-          {status === 'running' && <div className="my-1 h-2 w-18 rounded-xs bg-text-quaternary" />}
+          {status === 'running' && <SkeletonText className="w-18 system-xs-regular" />}
           {status !== 'running' && <span>{time ? `${time.toFixed(3)}s` : '-'}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.tokens'], { ns: 'runLog' })}>
-          {['running', 'paused'].includes(status) && (
-            <div className="my-1 h-2 w-12 animate-pulse rounded-xs bg-text-quaternary" />
+          {status === 'running' ? (
+            <SkeletonText className="w-12 system-xs-regular" />
+          ) : status === 'paused' ? (
+            <span>-</span>
+          ) : (
+            <RunTokenCount tokens={tokens} preserveUnknownTokens={preserveUnknownTokens} />
           )}
-          {!['running', 'paused'].includes(status) && <span>{`${tokens || 0} Tokens`}</span>}
         </MetaDataRow>
         {showSteps && (
           <MetaDataRow label={t(($) => $['meta.steps'], { ns: 'runLog' })}>
-            {status === 'running' && <div className="my-1 h-2 w-6 rounded-xs bg-text-quaternary" />}
+            {status === 'running' && <SkeletonText className="w-6 system-xs-regular" />}
             {status !== 'running' && <span>{steps}</span>}
           </MetaDataRow>
         )}

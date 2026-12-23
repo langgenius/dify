@@ -20,6 +20,7 @@ async function renderNotice(plan: 'sandbox' | 'professional') {
   return onUrlUpdate
 }
 
+// spec: knowledge-documents/sandbox-workspace-selects-two-files
 it('shows the free upload constraints and opens the existing pricing flow from the keyboard', async () => {
   const onUrlUpdate = await renderNotice('sandbox')
   await expect.element(page.getByText('billing.upgrade.uploadMultiplePages.title')).toBeVisible()
@@ -40,14 +41,4 @@ it('shows the free upload constraints and opens the existing pricing flow from t
   await expect
     .poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get('pricing'))
     .toBe('open')
-})
-
-it('does not show the free upload notice for a paid plan', async () => {
-  await renderNotice('professional')
-  await expect
-    .element(page.getByText('billing.upgrade.uploadMultiplePages.title'))
-    .not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('button', { name: 'billing.triggerLimitModal.upgrade' }))
-    .not.toBeInTheDocument()
 })

@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify'
 import remarkDirective from 'remark-directive'
 import { defaultRehypePlugins, Streamdown } from 'streamdown'
 import { visit } from 'unist-util-visit'
+import { TextLink } from '@/app/components/base/text-link'
 import { validateDirectiveProps } from './components/markdown-with-directive-schema'
 import WithIconCardItem from './components/with-icon-card-item'
 import WithIconCardList from './components/with-icon-card-list'
@@ -14,10 +15,9 @@ function WithIconCardListAdapter(props: Record<string, unknown>) {
   // Extract expected props, fallback to undefined if not present
   const { children, className } = props
   return (
-    <WithIconCardList
-      children={children as ReactNode}
-      className={typeof className === 'string' ? className : undefined}
-    />
+    <WithIconCardList className={typeof className === 'string' ? className : undefined}>
+      {children as ReactNode}
+    </WithIconCardList>
   )
 }
 
@@ -234,15 +234,9 @@ const directiveComponents: Components = {
       AnchorHTMLAttributes<HTMLAnchorElement>
 
     return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-text-accent"
-        style={{ textDecoration: 'none' }}
-      >
+      <TextLink href={href} target="_blank">
         {children}
-      </a>
+      </TextLink>
     )
   },
   withiconcardlist: WithIconCardListAdapter,

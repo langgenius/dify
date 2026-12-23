@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { ModelStatusEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import DebugConfigurationContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -77,8 +78,12 @@ const renderComponent = ({
   function Owner() {
     const [configs, setConfigs] = useState(models)
     return (
-      <DebugConfigurationContext.Provider value={createDebugConfigurationFixture()}>
-        <DebugWithMultipleModelContext.Provider
+      <ContextSelectorProvider
+        context={DebugConfigurationContext}
+        value={createDebugConfigurationFixture()}
+      >
+        <ContextSelectorProvider
+          context={DebugWithMultipleModelContext}
           value={{
             multipleModelConfigs: configs,
             onOpenLog: vi.fn(),
@@ -90,8 +95,8 @@ const renderComponent = ({
           }}
         >
           <ModelParameterTrigger modelAndParameter={configs[index]!} />
-        </DebugWithMultipleModelContext.Provider>
-      </DebugConfigurationContext.Provider>
+        </ContextSelectorProvider>
+      </ContextSelectorProvider>
     )
   }
   const render = createNuqsTestRenderer((ui) => renderWithConsoleQuery(ui, { queryClient }))

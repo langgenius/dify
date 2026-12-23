@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl sta richiedendo l'accesso tramite SSO. Se non hai avviato questa operazione dal tuo terminale, chiudi questa scheda.",
   "authorize.title": "Autorizza difyctl",
   "authorize.viaSSO": "tramite SSO",
-  "authorize.workspace": "Area di lavoro:",
   "chooser.signInAccount": "Accedi con un account Dify",
   "chooser.signInSSO": "Accedi con SSO",
   "chooser.subtitle": "Il codice <codeTag>{{code}}</codeTag> è valido. Scegli come accedere.",

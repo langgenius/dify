@@ -2,7 +2,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect } from 'react'
 import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
 
 export const usePipelineConfig = () => {
@@ -12,7 +12,6 @@ export const usePipelineConfig = () => {
   const { data: nodesDefaultConfigs } = useQuery(
     consoleQuery.rag.pipelines.byPipelineId.workflows.defaultWorkflowBlockConfigs.get.queryOptions({
       input: pipelineId ? { params: { pipeline_id: pipelineId } } : skipToken,
-      staleTime: 0,
     }),
   )
   useEffect(() => {

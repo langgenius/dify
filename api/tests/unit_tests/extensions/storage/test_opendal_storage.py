@@ -7,7 +7,6 @@ from extensions.storage.opendal_storage import OpenDALStorage
 from tests.helpers.unit.oss.__mock.base import (
     get_example_data,
     get_example_filename,
-    get_opendal_bucket,
 )
 
 """Unit coverage for OpenDAL filesystem root selection."""
@@ -65,27 +64,28 @@ class TestOpenDALFsDefaultRoot:
         # Cleanup
         storage.delete("test_env_root.txt")
 
+    def test_atomic_creation_preserves_existing_bytes(self, tmp_path: Path) -> None:
+        storage = OpenDALStorage("fs", root=str(tmp_path))
+        assert storage.save_if_absent("keys/private.pem", b"original")
+        assert not storage.save_if_absent("keys/private.pem", b"replacement")
+        assert storage.load_once("keys/private.pem") == b"original"
+
+    def test_unsupported_conditional_write_fails_without_creating_material(self) -> None:
+        storage = OpenDALStorage("memory")
+        with pytest.raises(OSError, match="atomic creation failed"):
+            storage.save_if_absent("key", b"material")
+        assert not storage.exists("key")
+
 
 class TestOpenDAL:
     @pytest.fixture(autouse=True)
-    def setup_method(self) -> None:
+    def setup_method(self, tmp_path: Path) -> None:
         """Executed before each test method."""
+        self.storage_root = tmp_path
         self.storage = OpenDALStorage(
             scheme="fs",
-            root=get_opendal_bucket(),
+            root=str(self.storage_root),
         )
-
-    @pytest.fixture(scope="class", autouse=True)
-    def teardown_class(self) -> Generator[None]:
-        """Clean up after all tests in the class."""
-
-        yield
-
-        folder = Path(get_opendal_bucket())
-        if folder.exists() and folder.is_dir():
-            import shutil
-
-            shutil.rmtree(folder, ignore_errors=True)
 
     def test_save_and_exists(self) -> None:
         """Test saving data and checking existence."""
@@ -125,7 +125,7 @@ class TestOpenDAL:
     def test_download(self) -> None:
         """Test downloading data to a file."""
         filename = get_example_filename()
-        filepath = str(Path(get_opendal_bucket()) / filename)
+        filepath = str(self.storage_root / filename)
         data = get_example_data()
 
         self.storage.save(filename, data)

@@ -1,17 +1,18 @@
 'use client'
-import type { FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { Condition } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
   SelectContent,
+  SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
   SelectTrigger,
+  SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -24,7 +25,7 @@ import { ComparisonOperator } from '../../if-else/types'
 import { comparisonOperatorNotRequireValue, getOperators } from '../../if-else/utils'
 import SubVariablePicker from './sub-variable-picker'
 
-type VariableInputProps = React.ComponentProps<typeof Input>
+type VariableInputProps = ComponentProps<typeof Input>
 
 const optionNameI18NPrefix = 'nodes.ifElse.optionName'
 
@@ -37,14 +38,14 @@ const VAR_INPUT_SUPPORTED_KEYS: Record<string, VarType> = {
   size: VarType.number,
 }
 
-type Props = Readonly<{
+type Props = {
   condition: Condition
   varType: VarType
   onChange: (condition: Condition) => void
   hasSubVariable: boolean
   readOnly: boolean
   nodeId: string
-}>
+}
 
 const getExpectedVarType = (condition: Condition, varType: VarType) => {
   return condition.key ? VAR_INPUT_SUPPORTED_KEYS[condition.key] : varType
@@ -147,9 +148,10 @@ const ValueInput = ({
           aria-label={t(($) => $['nodes.listFilter.filterConditionComparisonValue'], {
             ns: 'workflow',
           })}
-          className="h-8 grow text-[13px]"
+          className="grow text-[13px]"
         >
-          {selectedOption?.name ?? 'Select value'}
+          <SelectValue>{selectedOption?.name ?? 'Select value'}</SelectValue>
+          <SelectIcon />
         </SelectTrigger>
         <SelectContent>
           {selectOptions.map((option) => (
@@ -185,10 +187,10 @@ const ValueInput = ({
         onFocusChange={handleFocusChange}
         placeholder={
           !readOnly
-            ? t(($) => $['nodes.http.insertVarPlaceholder'], { ns: 'workflowIntegrations' })!
+            ? t(($) => $['nodes.http.insertVarPlaceholder'], { ns: 'workflowIntegrations' })
             : ''
         }
-        placeholderClassName="leading-[21px]!"
+        placeholderClassName="truncate leading-[21px]!"
       />
     )
   }
@@ -204,14 +206,14 @@ const ValueInput = ({
   )
 }
 
-const FilterCondition: FC<Props> = ({
+const FilterCondition = ({
   condition = { key: '', comparison_operator: ComparisonOperator.equal, value: '' },
   varType,
   onChange,
   hasSubVariable,
   readOnly,
   nodeId,
-}) => {
+}: Props) => {
   const arrayOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.in,
     ComparisonOperator.notIn,
@@ -305,4 +307,4 @@ const FilterCondition: FC<Props> = ({
   )
 }
 
-export default React.memo(FilterCondition)
+export default memo(FilterCondition)

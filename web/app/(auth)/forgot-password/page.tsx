@@ -1,11 +1,8 @@
-import ChangePasswordForm from './ChangePasswordForm'
-import ForgotPasswordForm from './ForgotPasswordForm'
+import { Navigate } from 'react-router'
+import { useSearchParams } from '@/next/navigation'
 
-type ForgotPasswordPageProps = {
-  searchParams: Promise<{ token?: string | string[] }>
-}
+export default function ForgotPassword() {
+  const query = useSearchParams().toString()
 
-export default async function ForgotPassword({ searchParams }: ForgotPasswordPageProps) {
-  const { token } = await searchParams
-  return token ? <ChangePasswordForm /> : <ForgotPasswordForm />
+  return <Navigate to={query ? `/reset-password?${query}` : '/reset-password'} replace />
 }

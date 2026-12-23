@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "{application_title} のログイン認証コード",
+    "logo_alt": "Dify のロゴ",
+    "title": "{application_title} のログイン認証コード",
+    "description": "このコードをコピーし、画面の入力欄に貼り付けてください。有効期限は 5 分です。",
+    "tips": "このログイン操作にお心当たりがない場合は、本メールへの対応は不要です。"
+  },
+  "invite_member": {
+    "subject": "{application_title} のワークスペースへのご招待",
+    "logo_alt": "Dify のロゴ",
+    "greeting": "{to} 様",
+    "invitation": "{inviter_name} さんから、{application_title} のワークスペースへのご招待が届きました。{application_title} は、大規模言語モデル（LLM）を活用したアプリ開発のためのプラットフォームです。チームで AI アプリを作成し、運用まで進められます。",
+    "instructions": "下のボタンから {application_title} にログインし、ワークスペースにご参加ください。",
+    "button": "ログインする",
+    "fallback": "ボタンがうまく開かない場合は、以下のリンクをコピーしてブラウザーで開いてください。",
+    "signoff": "よろしくお願いいたします。",
+    "team": "{application_title} チーム"
+  },
+  "reset_password": {
+    "subject": "{application_title} のパスワード設定",
+    "logo_alt": "Dify のロゴ",
+    "title": "{application_title} のパスワードを設定する",
+    "description": "このコードをコピーし、画面の入力欄に貼り付けてください。有効期限は 5 分です。",
+    "tips": "パスワードの設定にお心当たりがない場合は、本メールへの対応は不要です。"
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "{application_title} のパスワード再設定",
+    "logo_alt": "Dify のロゴ",
+    "title": "このメールアドレスは登録されていません",
+    "greeting": "こんにちは。",
+    "description": "パスワードの再設定を受け付けましたが、このメールアドレスに紐づくアカウントが見つかりませんでした。",
+    "sign_up_prompt": "こちらから新規登録できます。",
+    "sign_up_button": "新規登録",
+    "tips": "このお手続きにお心当たりがない場合は、本メールへの対応は不要です。",
+    "footer": "このメールは自動送信されています。返信はご遠慮ください。"
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "{application_title} のパスワード再設定",
+    "logo_alt": "Dify のロゴ",
+    "title": "このメールアドレスは登録されていません",
+    "greeting": "こんにちは。",
+    "description": "パスワードの再設定を受け付けましたが、このメールアドレスに紐づくアカウントが見つかりませんでした。",
+    "tips": "このお手続きにお心当たりがない場合は、本メールへの対応は不要です。",
+    "footer": "このメールは自動送信されています。返信はご遠慮ください。"
+  },
+  "email_register": {
+    "subject": "{application_title} のアカウント登録",
+    "logo_alt": "Dify のロゴ",
+    "title": "{application_title} の登録認証コード",
+    "description": "{application_title} のアカウント登録に必要な認証コードをお送りします。",
+    "branded_description": "アカウント登録に必要な認証コードをお送りします。",
+    "validity": "このコードをコピーし、画面の入力欄に貼り付けてください。有効期限は 5 分です。",
+    "tips": "この認証コードの発行にお心当たりがない場合は、本メールへの対応は不要です。",
+    "branded_tips": "この認証コードの発行にお心当たりがない場合は、本メールへの対応は不要です。"
+  },
+  "email_register_when_account_exist": {
+    "subject": "{application_title} のアカウント登録",
+    "logo_alt": "Dify のロゴ",
+    "title": "このメールアドレスはすでに登録されています",
+    "greeting": "{account_name} 様",
+    "description": "アカウント登録のリクエストを受け付けましたが、このメールアドレスはすでに登録されています。以下からログインしてください。",
+    "button": "ログイン",
+    "fallback": "ボタンがうまく開かない場合は、以下のリンクをコピーしてブラウザーで開いてください。",
+    "reset_prompt": "パスワードをお忘れの場合は、こちらから再設定できます。",
+    "reset_button": "パスワードを再設定",
+    "tips": "このお手続きにお心当たりがない場合は、本メールへの対応は不要です。",
+    "footer": "このメールは自動送信されています。返信はご遠慮ください。"
+  },
+  "change_email_old": {
+    "subject": "現在のメールアドレスの確認",
+    "logo_alt": "Dify のロゴ",
+    "title": "メールアドレスの変更手続きのご確認",
+    "details": "{application_title} アカウントに登録されているメールアドレスの変更リクエストを受け付けました。\n現在のメールアドレスを確認するため、以下の確認コードを入力してください。",
+    "branded_details": "アカウントに登録されているメールアドレスの変更リクエストを受け付けました。\n現在のメールアドレスを確認するため、以下の確認コードを入力してください。",
+    "validity": "コードの有効期限は 5 分です。",
+    "tips": "このお手続きにお心当たりがない場合は、本メールへの対応は不要です。ご不安な場合は、すぐにサポートへお問い合わせください。"
+  },
+  "change_email_new": {
+    "subject": "新しいメールアドレスの確認",
+    "logo_alt": "Dify のロゴ",
+    "title": "新しいメールアドレスを確認してください",
+    "details": "{application_title} アカウントの新しいメールアドレスとして、このアドレスを登録するリクエストを受け付けました。\n新しいメールアドレスを確認するため、以下の確認コードを入力してください。",
+    "branded_details": "アカウントの新しいメールアドレスとして、このアドレスを登録するリクエストを受け付けました。\n新しいメールアドレスを確認するため、以下の確認コードを入力してください。",
+    "validity": "コードの有効期限は 5 分です。",
+    "tips": "このお手続きにお心当たりがない場合は、本メールへの対応は不要です。ご不安な場合は、すぐにサポートへお問い合わせください。"
+  },
+  "change_email_completed": {
+    "subject": "ログイン用メールアドレスが変更されました",
+    "logo_alt": "Dify のロゴ",
+    "title": "ログイン用メールアドレスが変更されました",
+    "description": "今後は、以下の新しいメールアドレスで {application_title} にログインできます。",
+    "support_prefix": "この変更にお心当たりがない場合は、すぐに ",
+    "support_suffix": " までご連絡ください。",
+    "branded_tips": "この変更にお心当たりがない場合は、すぐにサポートへお問い合わせください。"
+  },
+  "owner_transfer_confirm": {
+    "subject": "ワークスペースの所有権移転の確認",
+    "title": "ワークスペースの所有権移転を確認してください",
+    "logo_alt": "Dify のロゴ",
+    "request": "ワークスペース「{WorkspaceName}」の所有権移転のリクエストを受け付けました。",
+    "instructions": "本人確認のため、以下の認証コードを入力してください。",
+    "expiration": "このコードの有効期限は 5 分です。",
+    "warning": "ご注意ください",
+    "immediate": "所有権の移転は、手続きの確定後すぐに反映され、取り消すことはできません。",
+    "permissions": "移転が完了すると、現在の所有者としての権限が失われ、新しい所有者にその権限が引き継がれます。",
+    "unexpected_request": "このお手続きにお心当たりがない場合は、本メールへの対応は不要です。ご不安な場合は、すぐにサポートへお問い合わせください。"
+  },
+  "owner_transfer_old_notify": {
+    "subject": "ワークスペースの所有権が移転されました",
+    "logo_alt": "Dify のロゴ",
+    "ownership": "ワークスペース「{WorkspaceName}」の所有権が {NewOwnerEmail} に移転されました。",
+    "permissions": "移転に伴い、このワークスペースの所有者としての権限はなくなりました。",
+    "support": "この移転にお心当たりがない場合や、ご不明な点がある場合は、すぐに support@dify.ai までお問い合わせください。",
+    "branded_support": "この移転にお心当たりがない場合や、ご不明な点がある場合は、すぐにサポートへお問い合わせください。"
+  },
+  "owner_transfer_new_notify": {
+    "subject": "「{WorkspaceName}」の所有者になりました",
+    "logo_alt": "Dify のロゴ",
+    "ownership": "ワークスペース「{WorkspaceName}」の新しい所有者に指定されました。",
+    "permissions": "新しい所有者として、このワークスペースの管理に必要なすべての権限を持ちます。",
+    "support": "ご不明な点がある場合は、support@dify.ai にお問い合わせください。",
+    "branded_support": "ご不明な点がある場合は、サポートにお問い合わせください。"
+  },
+  "account_deletion_success": {
+    "subject": "Dify.AI アカウントの削除が完了しました",
+    "logo_alt": "Dify のロゴ",
+    "confirmation": "ご依頼のとおり、Dify.AI アカウントの削除が完了しました。削除されたアカウントにはアクセスできず、以前の認証情報でログインすることもできません。再度 Dify.AI をご利用になる際は、削除から 30 日が経過してから新しいアカウントを作成してください。削除手続きについてご不明な点がございましたら、サポートまでお問い合わせください。",
+    "thanks": "Dify.AI コミュニティにご参加いただき、ありがとうございました。",
+    "signoff": "またの機会がございましたら幸いです。",
+    "team": "Dify.AI チーム"
+  },
+  "account_deletion_verification": {
+    "subject": "Dify.AI アカウント削除の確認",
+    "logo_alt": "Dify のロゴ",
+    "instructions": "Dify アカウントの削除リクエストを受け付けました。ご本人によるお手続きであることを確認するため、以下の認証コードを入力してください。",
+    "steps_title": "アカウントを削除するには、以下の手順に従ってください。",
+    "step_return": "Dify のアカウント削除画面に戻ります",
+    "step_enter": "上記の認証コードを入力します",
+    "step_confirm": "「アカウントを完全に削除」をクリックします",
+    "warning": "ご注意ください",
+    "expiration": "このコードの有効期限は 5 分です",
+    "workspaces": "お客様が所有するワークスペースは、順次完全に削除されます。",
+    "user_data": "お客様のユーザーデータも、順次完全に削除されます。"
+  },
+  "workflow_comment_mention": {
+    "subject": "ワークフローのコメントでメンションされました",
+    "logo_alt": "Dify のロゴ",
+    "greeting": "{mentioned_name} さん",
+    "mention": "「{app_name}」のコメントで、{commenter_name} さんからメンションがありました。",
+    "reply": "コメントを確認して返信するには、[link]{application_title} を開いてください[/link]。"
+  },
+  "log_export_ready": {
+    "subject": "ログのエクスポートが完了しました",
+    "logo_alt": "Dify のロゴ",
+    "ready": "ログを CSV ファイルとしてダウンロードできます。",
+    "app_ready": "「{app_name}」のログを CSV ファイルとしてダウンロードできます。",
+    "button": "CSV をダウンロード",
+    "expiration": "ダウンロード期限は {expires_at} です。"
+  },
+  "document_clean_notify": {
+    "subject": "Dify ナレッジベースのドキュメント自動無効化のお知らせ",
+    "logo_alt": "Dify のロゴ",
+    "document_title": "ドキュメントの無効化のお知らせ",
+    "heading": "ナレッジベース内の一部のドキュメントが無効になりました",
+    "greeting": "{userName} 様",
+    "reason": "ご不便をおかけし、申し訳ございません。パフォーマンスを維持するため、過去 30 日間に更新やアクセスのなかった以下のドキュメントを無効にしました。",
+    "knowledge_detail": "ナレッジベース「{{dataset_name}}」：ドキュメント {{document_count}} 件",
+    "reenable_hint": "ドキュメントはいつでも再度有効にできます。",
+    "button": "Dify で再度有効にする",
+    "signoff": "どうぞよろしくお願いいたします。",
+    "team": "Dify チーム"
+  },
+  "queue_monitor_alert": {
+    "subject": "警告：データセットキューの保留タスク数が上限を超えました",
+    "logo_alt": "Dify のロゴ",
+    "title": "キュー監視アラート",
+    "summary": "システムが確認を要するキューの異常を検知しました。",
+    "alert_title": "キューのタスクに関する警告",
+    "alert_detail": "キュー「{queue_name}」の保留タスク数：{queue_length} 件（しきい値：{threshold} 件）",
+    "steps_title": "推奨される対応",
+    "step_check": "システムダッシュボードでキューの処理状況を確認します",
+    "step_verify": "処理のボトルネックがないか確認します",
+    "step_scale": "必要に応じてワーカーの増強を検討します",
+    "additional": "追加情報",
+    "timestamp": "アラートの発生時刻：{alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "承認フォームのメール確認コード",
+    "instructions": "承認フォームを送信するには、以下のメール確認コードを入力してください。",
+    "expiration": "このコードの有効期限は 10 分です。"
+  }
+}

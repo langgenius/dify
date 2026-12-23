@@ -3,7 +3,11 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+from collections.abc import Callable, Generator, Mapping, Sequence
+from datetime import timedelta
+from functools import partial
 from types import SimpleNamespace
+from typing import override
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -11,19 +15,24 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent, WorkflowRunCompleted
 from flask import Flask
 from sqlalchemy import inspect
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import InstanceState, Session, sessionmaker
 
 import core.app.apps.workflow.app_generator as _workflow_app_generator
+import core.app.apps.workflow.app_generator as app_generator_module
+from controllers.console.app.workflow import LoopNodeRunPayload
 from controllers.inner_api.plugin.wraps import get_user
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
-from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
+from core.app.apps.base_app_queue_manager import AppQueueManager
+from core.app.apps.draft_variable_saver import DraftVariableSaverFactory, NoopDraftVariableSaver
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.workflow import app_generator as _app_generator_extra_app_generator_module
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
+from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner, WorkflowRunDriver
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
-from core.app.entities.queue_entities import QueueWorkflowSucceededEvent
+from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
+from core.app.entities.task_entities import WorkflowAppBlockingResponse
 from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
@@ -31,26 +40,62 @@ from core.app.layers.pause_state_persist_layer import (
     _WorkflowGenerateEntityWrapper,
 )
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
+from core.human_input_v2.resolved_form import ResolvedForm
+from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.repositories import SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository
-from core.repositories.factory import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.file_reference import build_file_reference
 from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.system_variables import SystemVariableKey, get_system_text
-from graphon.enums import WorkflowExecutionStatus
+from enums.creator import CreatorUserRole
+from extensions.tracing import ExecutionTraceScopes, bind_tracing, create_trace_scope
+from graphon.engine.filter import ResponseStreamFilter
+from graphon.engine.layer import Layer
+from graphon.engine_events import GraphRunSucceededEvent
+from graphon.enums import NodeType, WorkflowExecutionStatus
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variable_loader import DUMMY_VARIABLE_LOADER
+from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from graphon.variables.input_entities import VariableEntity
-from models.enums import CreatorUserRole, EndUserType, WorkflowRunTriggeredFrom
+from graphon.variables.segments import ArrayFileSegment, FileSegment
+from libs.datetime_utils import naive_utc_now
+from models.account import Account
+from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
+from repositories.human_input_v2.form_repository import Form, FormCreateParams
+from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from services.file_adapters import build_file_service
 from services.file_request_service import FileRequestService
+from services.human_input_v2.submission_service import HumanInputSubmissionService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account, make_upload_file, make_workflow
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """SQLite-backed tests for workflow app generation and worker reload behavior."""
+
+
+type WorkflowGeneratorWorker = Callable[
+    [
+        Flask,
+        WorkflowAppGenerateEntity,
+        AppQueueManager,
+        contextvars.Context,
+        VariableLoader,
+        WorkflowExecutionRepository,
+        WorkflowNodeExecutionRepository,
+        str | None,
+        Sequence[Layer],
+        RuntimeState | None,
+        ResponseStreamFilter | None,
+        PauseStateLayerConfig | None,
+    ],
+    None,
+]
 
 
 class _TraceRecorder:
@@ -59,6 +104,38 @@ class _TraceRecorder:
 
     def emit(self, event: TraceEvent) -> None:
         self.events.append(event)
+
+
+class _RecordingTraceScopes(ExecutionTraceScopes):
+    """Record the metadata passed through the real tracing extension boundary."""
+
+    def __init__(self, scope: TraceScope) -> None:
+        self.scope = scope
+        self.calls: list[tuple[str, str | None, str | None, str | None, TraceCorrelation]] = []
+
+    @override
+    def for_execution(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        correlation: TraceCorrelation,
+    ) -> TraceScope:
+        self.calls.append((tenant_id, app_id, app_tracing, user_id, correlation))
+        return self.scope
+
+    @override
+    def for_app(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        user_id: str | None,
+        correlation: TraceCorrelation,
+    ) -> None:
+        return None
 
 
 class _PersistedRunRecorder:
@@ -168,6 +245,13 @@ def _runtime_state() -> RuntimeState:
     return RuntimeState(workflow_id="test-workflow", variable_pool=VariablePool(), start_at=0.0)
 
 
+def _generator() -> WorkflowAppGenerator:
+    return WorkflowAppGenerator(
+        execution_driver=WorkflowRunAgg.run,
+        knowledge_retrieval=make_knowledge_retriever(),
+    )
+
+
 def _repositories(
     sqlite_session_factory: sessionmaker[Session], app: App, end_user: EndUser
 ) -> tuple[SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository]:
@@ -185,6 +269,7 @@ def _repositories(
             user=end_user,
             app_id=app.id,
             triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+            files=build_file_service(session_factory=sqlite_session_factory),
         ),
     )
 
@@ -194,6 +279,140 @@ class TestWorkflowAppGeneratorCases:
     @pytest.fixture(autouse=True)
     def disable_enterprise_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("core.telemetry.gateway.is_enterprise_telemetry_enabled", lambda: False)
+
+    @staticmethod
+    @pytest.mark.parametrize("file_list", [False, True], ids=["single-file", "file-list"])
+    @pytest.mark.parametrize("invoke_from", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API])
+    def test_resumed_end_user_can_output_accepted_hitl_files(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        file_list: bool,
+        invoke_from: InvokeFrom,
+    ) -> None:
+        app, workflow, end_user = _persist_generator_rows(sqlite_session)
+        uploaded = make_upload_file(tenant_id=app.tenant_id, created_by="approver")
+        unrelated = make_upload_file(tenant_id=app.tenant_id, created_by="approver")
+        workflow.graph = json.dumps(
+            {
+                "nodes": [
+                    {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}},
+                    {
+                        "id": "end",
+                        "data": {
+                            "type": "end",
+                            "title": "End",
+                            "outputs": [{"variable": "result", "value_selector": ["approval", "file"]}],
+                        },
+                    },
+                ],
+                "edges": [{"source": "start", "target": "end"}],
+            }
+        )
+        sqlite_session.add_all(
+            [
+                uploaded,
+                unrelated,
+                WorkflowRun(
+                    id="run",
+                    tenant_id=app.tenant_id,
+                    app_id=app.id,
+                    workflow_id=workflow.id,
+                    type=workflow.type,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version=workflow.version,
+                    graph=workflow.graph,
+                    inputs="{}",
+                    status=WorkflowExecutionStatus.PAUSED,
+                    created_by_role=CreatorUserRole.END_USER,
+                    created_by=end_user.id,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+        file = File(
+            file_type=FileType.DOCUMENT,
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference=build_file_reference(record_id=uploaded.id),
+            filename=uploaded.name,
+            extension=".txt",
+            mime_type=uploaded.mime_type,
+            size=uploaded.size,
+        )
+        submitted = ArrayFileSegment(value=[file]) if file_list else FileSegment(value=file)
+        now = naive_utc_now()
+        with sqlite_session_factory.begin() as session:
+            repository = SQLAlchemyFormRepository(session, TenantId(app.tenant_id), app.id)
+            form = repository.create_form(
+                FormCreateParams(
+                    workflow_run_id="run",
+                    node_execution_id="approval-execution",
+                    resolved_form=ResolvedForm(title="Approval", parts=(), actions=(), legacy_form_content=""),
+                    expiration_time=now + timedelta(hours=1),
+                    global_timeout_deadline=now + timedelta(days=1),
+                )
+            )
+            accepted = repository.submit_form(
+                form.id,
+                submitted_by_recipient_id=RecipientId("recipient"),
+                submitted_by_delivery_id="delivery",
+                selected_action_id="approve",
+                raw_submission_inputs={},
+                normalized_submission_data={"file": submitted},
+            )
+            assert isinstance(accepted, Form)
+        state = RuntimeState(workflow_id=workflow.id, variable_pool=VariablePool(), start_at=0)
+        state.variable_pool.add(["approval", "file"], submitted)
+        state.variable_pool.add(["sys", "workflow_run_id"], "run")
+        state.variable_pool.add(["sys", "app_id"], app.id)
+        file_runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
+        monkeypatch.setattr(file_runtime, "_secret_key", lambda: b"test-key")
+        completed: list[GraphRunSucceededEvent] = []
+
+        def execute(
+            runner: WorkflowBasedAppRunner,
+            _pause_config: PauseStateLayerConfig | None,
+            _executions: WorkflowExecutionRepository,
+            _nodes: WorkflowNodeExecutionRepository,
+        ) -> None:
+            prepared = runner.prepare()
+            assert prepared is not None
+            events = list(prepared.entry.run())
+            completed.extend(event for event in events if isinstance(event, GraphRunSucceededEvent))
+
+        def respond(**_kwargs: object) -> dict[str, object]:
+            assert file_runtime.resolve_upload_file_uri(upload_file_id=uploaded.id).startswith(
+                f"/files/{uploaded.id}/file-preview?"
+            )
+            with pytest.raises(ValueError, match="not found"):
+                file_runtime.resolve_upload_file_uri(upload_file_id=unrelated.id)
+            return {}
+
+        generator = WorkflowAppGenerator(execution_driver=execute, knowledge_retrieval=make_knowledge_retriever())
+        monkeypatch.setattr(generator, "_handle_response", respond)
+        monkeypatch.setattr(
+            _workflow_app_generator.WorkflowAppGenerateResponseConverter,
+            "convert",
+            lambda response, invoke_from: response,
+        )
+        execution_repository, node_repository = _repositories(sqlite_session_factory, app, end_user)
+        generator.resume(
+            app_model=app,
+            workflow=workflow,
+            user=end_user,
+            application_generate_entity=_generate_entity(app, workflow, end_user, invoke_from=invoke_from),
+            graph_runtime_state=state,
+            workflow_execution_repository=execution_repository,
+            workflow_node_execution_repository=node_repository,
+            restore_file_access=partial(
+                HumanInputSubmissionService(session_factory=sqlite_session_factory).grant_submitted_file_access,
+                app_id=app.id,
+                workflow_run_id="run",
+            ),
+        )
+
+        assert len(completed) == 1
+        assert completed[0].outputs["result"] == submitted.value
 
     @staticmethod
     def test_worker_executes_and_persists_a_workflow_through_the_injected_driver(
@@ -233,7 +452,9 @@ class TestWorkflowAppGeneratorCases:
         queue = WorkflowAppQueueManager(entity.task_id, end_user.id, entity.invoke_from, AppMode.WORKFLOW)
         execution_repository, node_repository = _repositories(sqlite_session_factory, app_model, end_user)
 
-        WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)._generate_worker(
+        WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        )._generate_worker(
             flask_app=app,
             application_generate_entity=entity,
             queue_manager=queue,
@@ -254,6 +475,50 @@ class TestWorkflowAppGeneratorCases:
             WorkflowRunCompleted(workflow_run_id="worker-run", conversation_id=None, total_tokens=0)
         ]
         assert recorder.persisted_statuses == ["succeeded"]
+
+    @staticmethod
+    def test_worker_publishes_a_preparation_failure_to_the_waiting_caller(
+        app: Flask, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+    ) -> None:
+        """The caller blocks on the queue, so a failure before the run starts must reach it."""
+        app_model, workflow, end_user = _persist_generator_rows(sqlite_session)
+        recorder = _PersistedRunRecorder(sqlite_session_factory)
+        entity = WorkflowAppGenerateEntity(
+            user_from=UserFrom.END_USER,
+            task_id="worker-task",
+            app_config=_app_config(app_model, workflow),
+            inputs={},
+            files=[],
+            user_id=end_user.id,
+            stream=False,
+            invoke_from=InvokeFrom.SERVICE_API,
+            workflow_execution_id="worker-run",
+            trace_scope=_trace_scope(recorder, app=app_model, end_user=end_user),
+        )
+        # The workflow disappears after admission and before the worker loads it.
+        sqlite_session.delete(workflow)
+        sqlite_session.commit()
+        queue = WorkflowAppQueueManager(entity.task_id, end_user.id, entity.invoke_from, AppMode.WORKFLOW)
+        execution_repository, node_repository = _repositories(sqlite_session_factory, app_model, end_user)
+
+        WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        )._generate_worker(
+            flask_app=app,
+            application_generate_entity=entity,
+            queue_manager=queue,
+            context=contextvars.copy_context(),
+            variable_loader=DUMMY_VARIABLE_LOADER,
+            workflow_execution_repository=execution_repository,
+            workflow_node_execution_repository=node_repository,
+        )
+
+        events = [message.event for message in queue.listen()]
+        assert isinstance(events[-1], QueueErrorEvent), events
+        assert isinstance(events[-1].error, ValueError)
+        assert str(events[-1].error) == "Workflow not found"
+        assert sqlite_session.get(WorkflowRun, entity.workflow_execution_id) is None
+        assert recorder.events == []
 
     @staticmethod
     def test_ensure_snippet_start_node_in_worker_returns_standard_workflow_without_lookup(
@@ -313,90 +578,103 @@ class TestWorkflowAppGeneratorCases:
 
     @staticmethod
     def test_generate_includes_parent_trace_context_in_extras(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        monkeypatch: pytest.MonkeyPatch,
+        app: Flask,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
-        app, workflow, end_user = _persist_generator_rows(sqlite_session)
-
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppGenerator._bind_file_access_scope",
-            lambda *args, **kwargs: contextlib.nullcontext(),
+        generator = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=make_knowledge_retriever(),
+            repository_session_factory=sqlite_session_factory,
+            app_config_factory=app_generator_module.WorkflowAppConfigManager.get_app_config,
+            file_access_scope_factory=WorkflowAppGenerator._bind_file_access_scope,
+            trace_scope_factory=create_trace_scope,
         )
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.WorkflowAppConfigManager.get_app_config",
-            lambda *args, **kwargs: _app_config(app, workflow),
-        )
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.file_factory.build_from_mappings", lambda *args, **kwargs: []
-        )
-        repository_tenant_ids: dict[str, str] = {}
-        workflow_execution_factory = (
-            _workflow_app_generator.DifyCoreRepositoryFactory.create_workflow_execution_repository
-        )
-        workflow_node_execution_factory = (
-            _workflow_app_generator.DifyCoreRepositoryFactory.create_workflow_node_execution_repository
+        app_model, workflow, end_user = _persist_generator_rows(sqlite_session)
+
+        trace_scope = _trace_scope(_TraceRecorder(), app=app_model, end_user=end_user)
+        recording_scopes = _RecordingTraceScopes(trace_scope)
+        generated_response = WorkflowAppBlockingResponse(
+            task_id="task-1",
+            workflow_run_id="workflow-run-1",
+            data=WorkflowAppBlockingResponse.Data(
+                id="workflow-run-1",
+                workflow_id=workflow.id,
+                status=WorkflowExecutionStatus.RUNNING,
+                outputs={},
+                error=None,
+                elapsed_time=0.0,
+                total_tokens=0,
+                total_steps=0,
+                created_at=1,
+                finished_at=None,
+            ),
         )
 
-        def create_workflow_execution_repository(**kwargs):
-            repository_tenant_ids["workflow"] = kwargs["tenant_id"]
-            return workflow_execution_factory(**kwargs)
+        captured_entity: WorkflowAppGenerateEntity | None = None
+        captured_workflow_repository: WorkflowExecutionRepository | None = None
+        captured_node_repository: WorkflowNodeExecutionRepository | None = None
 
-        def create_workflow_node_execution_repository(**kwargs):
-            repository_tenant_ids["node"] = kwargs["tenant_id"]
-            return workflow_node_execution_factory(**kwargs)
-
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.DifyCoreRepositoryFactory.create_workflow_execution_repository",
-            create_workflow_execution_repository,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
-            create_workflow_node_execution_repository,
-        )
-        monkeypatch.setattr(
-            "core.app.apps.workflow.app_generator.db", SimpleNamespace(engine=sqlite_session.get_bind())
-        )
-        monkeypatch.setattr(generator, "_prepare_user_inputs", lambda *, user_inputs, **kwargs: user_inputs)
-        trace_scope = _trace_scope(_TraceRecorder(), app=app, end_user=end_user)
-        scope_requests: list[dict[str, object]] = []
-
-        def create_trace_scope(**kwargs: object) -> TraceScope:
-            scope_requests.append(kwargs)
-            return trace_scope
-
-        monkeypatch.setattr(_workflow_app_generator, "create_trace_scope", create_trace_scope)
-
-        captured = {}
-
-        def fake_generate(**kwargs):
-            captured.update(kwargs)
-            return {"data": {}}
+        def fake_generate(
+            *,
+            app_model: App,
+            workflow: Workflow,
+            user: Account | EndUser,
+            application_generate_entity: WorkflowAppGenerateEntity,
+            invoke_from: InvokeFrom,
+            workflow_execution_repository: WorkflowExecutionRepository,
+            workflow_node_execution_repository: WorkflowNodeExecutionRepository,
+            streaming: bool,
+            root_node_id: str | None,
+            graph_engine_layers: Sequence[Layer],
+            pause_state_config: PauseStateLayerConfig | None,
+        ) -> WorkflowAppBlockingResponse:
+            nonlocal captured_entity, captured_workflow_repository, captured_node_repository
+            _ = (
+                app_model,
+                workflow,
+                user,
+                invoke_from,
+                streaming,
+                root_node_id,
+                graph_engine_layers,
+                pause_state_config,
+            )
+            captured_entity = application_generate_entity
+            captured_workflow_repository = workflow_execution_repository
+            captured_node_repository = workflow_node_execution_repository
+            return generated_response
 
         monkeypatch.setattr(generator, "_generate", fake_generate)
 
-        result = generator.generate(
-            app_model=app,
-            workflow=workflow,
-            user=end_user,
-            execution_identity=WorkflowExecutionIdentity(user_id=end_user.id, user_from=UserFrom.ACCOUNT),
-            args={
-                "inputs": {"query": "hello"},
-                "files": [],
-                "external_trace_id": "trace-1",
-                "parent_trace_context": {
-                    "parent_workflow_run_id": "outer-workflow-run-1",
-                    "parent_node_execution_id": "outer-node-execution-1",
+        with monkeypatch.context() as trace_bindings:
+            trace_bindings.setitem(app.extensions, "trace_scopes", recording_scopes)
+            trace_bindings.setitem(app.extensions, "application_tracing_hooks", None)
+            bind_tracing(app, scopes=recording_scopes, hooks=None)
+            result = generator.generate(
+                app_model=app_model,
+                workflow=workflow,
+                user=end_user,
+                execution_identity=WorkflowExecutionIdentity(user_id=end_user.id, user_from=UserFrom.ACCOUNT),
+                args={
+                    "inputs": {"query": "hello"},
+                    "files": [],
+                    "external_trace_id": "trace-1",
+                    "parent_trace_context": {
+                        "parent_workflow_run_id": "outer-workflow-run-1",
+                        "parent_node_execution_id": "outer-node-execution-1",
+                    },
+                    "trace_session_id": "session-1",
                 },
-                "trace_session_id": "session-1",
-            },
-            invoke_from=InvokeFrom.SERVICE_API,
-            streaming=False,
-            call_depth=0,
-        )
+                invoke_from=InvokeFrom.SERVICE_API,
+                streaming=False,
+                call_depth=0,
+            )
 
-        assert result == {"data": {}}
-        application_generate_entity = captured["application_generate_entity"]
-        assert isinstance(application_generate_entity, WorkflowAppGenerateEntity)
+        assert result is generated_response
+        assert captured_entity is not None
+        application_generate_entity = captured_entity
         extras = application_generate_entity.extras
         assert extras["external_trace_id"] == "trace-1"
         assert extras["parent_trace_context"].model_dump() == {
@@ -405,18 +683,26 @@ class TestWorkflowAppGeneratorCases:
         }
         assert extras["trace_session_id"] == "session-1"
         assert application_generate_entity.trace_scope is trace_scope
-        assert scope_requests == [
-            {
-                "tenant_id": app.tenant_id,
-                "app_id": app.id,
-                "app_tracing": None,
-                "user_id": end_user.session_id,
-                "extras": extras,
-            }
+        assert recording_scopes.calls == [
+            (
+                app_model.tenant_id,
+                app_model.id,
+                app_model.tracing,
+                end_user.session_id,
+                TraceCorrelation(
+                    external_trace_id="trace-1",
+                    session_id="session-1",
+                    parent_workflow_run_id="outer-workflow-run-1",
+                    parent_node_execution_id="outer-node-execution-1",
+                ),
+            )
         ]
-        assert isinstance(captured["workflow_execution_repository"], SQLAlchemyWorkflowExecutionRepository)
-        assert isinstance(captured["workflow_node_execution_repository"], SQLAlchemyWorkflowNodeExecutionRepository)
-        assert repository_tenant_ids == {"workflow": app.tenant_id, "node": app.tenant_id}
+        assert captured_workflow_repository is not None
+        assert isinstance(captured_workflow_repository, SQLAlchemyWorkflowExecutionRepository)
+        assert captured_workflow_repository._tenant_id == app_model.tenant_id
+        assert captured_node_repository is not None
+        assert isinstance(captured_node_repository, SQLAlchemyWorkflowNodeExecutionRepository)
+        assert captured_node_repository._tenant_id == app_model.tenant_id
 
     @staticmethod
     def test_resume_delegates_to_generate(
@@ -424,7 +710,9 @@ class TestWorkflowAppGeneratorCases:
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        generator = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        )
         app, workflow, end_user = _persist_generator_rows(sqlite_session)
         mock_generate = MagicMock(return_value="ok")
         monkeypatch.setattr(generator, "_generate", mock_generate)
@@ -453,7 +741,6 @@ class TestWorkflowAppGeneratorCases:
             graph_runtime_state=runtime_state,
             workflow_execution_repository=workflow_execution_repository,
             workflow_node_execution_repository=workflow_node_execution_repository,
-            graph_engine_layers=("layer",),
             pause_state_config=pause_config,
         )
 
@@ -471,7 +758,9 @@ class TestWorkflowAppGeneratorCases:
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        generator = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        )
         app, workflow, end_user = _persist_generator_rows(sqlite_session)
 
         queue_manager = MagicMock()
@@ -505,20 +794,21 @@ class TestWorkflowAppGeneratorCases:
         monkeypatch.setattr(_workflow_app_generator.db, "session", db_session)
 
         worker_kwargs: dict[str, object] = {}
+        layer = Layer()
 
         class DummyThread:
-            def __init__(self, target, kwargs):
+            def __init__(self, *, target: WorkflowGeneratorWorker, kwargs: dict[str, object]) -> None:
                 worker_kwargs["target"] = target
                 worker_kwargs["kwargs"] = kwargs
 
-            def start(self):
+            def start(self) -> None:
                 return None
 
-            def join(self, timeout):
+            def join(self, timeout: float | None) -> None:
                 worker_kwargs["joined"] = True
                 worker_kwargs["join_timeout"] = timeout
 
-            def is_alive(self):
+            def is_alive(self) -> bool:
                 return False
 
         monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", DummyThread)
@@ -540,7 +830,7 @@ class TestWorkflowAppGeneratorCases:
                 workflow_execution_repository=workflow_execution_repository,
                 workflow_node_execution_repository=workflow_node_execution_repository,
                 streaming=True,
-                graph_engine_layers=("base-layer",),
+                graph_engine_layers=(layer,),
                 graph_runtime_state=graph_runtime_state,
                 pause_state_config=PauseStateLayerConfig(
                     session_factory=sqlite_session_factory,
@@ -549,10 +839,14 @@ class TestWorkflowAppGeneratorCases:
             )
 
         assert result == "converted"
-        graph_engine_layers = worker_kwargs["kwargs"]["graph_engine_layers"]
-        assert graph_engine_layers == ("base-layer",)
-        assert worker_kwargs["kwargs"]["pause_state_config"].state_owner_user_id == "owner"
-        assert worker_kwargs["kwargs"]["graph_runtime_state"] is graph_runtime_state
+        worker_call_kwargs = worker_kwargs["kwargs"]
+        assert isinstance(worker_call_kwargs, dict)
+        graph_engine_layers = worker_call_kwargs["graph_engine_layers"]
+        assert graph_engine_layers == (layer,)
+        pause_state_config = worker_call_kwargs["pause_state_config"]
+        assert isinstance(pause_state_config, PauseStateLayerConfig)
+        assert pause_state_config.state_owner_user_id == "owner"
+        assert worker_call_kwargs["graph_runtime_state"] is graph_runtime_state
         assert worker_kwargs["joined"] is True
         assert worker_kwargs["join_timeout"] == 300
         assert draft_factory_tenant_ids == [app.tenant_id]
@@ -567,7 +861,9 @@ class TestWorkflowAppGeneratorCases:
         resuming: bool,
         invoke_from: InvokeFrom,
     ) -> None:
-        generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        generator = WorkflowAppGenerator(
+            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+        )
         app, workflow, end_user = _persist_generator_rows(sqlite_session)
         default_file, unrelated_file = [
             make_upload_file(
@@ -628,7 +924,22 @@ class TestWorkflowAppGeneratorCases:
             MagicMock(return_value=queue_manager),
         )
 
-        def handle_response(**_kwargs):
+        def handle_response(
+            application_generate_entity: WorkflowAppGenerateEntity,
+            workflow: Workflow,
+            queue_manager: AppQueueManager,
+            user: Account | EndUser,
+            draft_var_saver_factory: DraftVariableSaverFactory,
+            stream: bool = False,
+        ) -> str:
+            _ = (
+                application_generate_entity,
+                workflow,
+                queue_manager,
+                user,
+                draft_var_saver_factory,
+                stream,
+            )
             assert_default_file_access()
             return "raw-response"
 
@@ -643,12 +954,36 @@ class TestWorkflowAppGeneratorCases:
 
         runner_instance = MagicMock()
         runner_instance.prepare.return_value = None
+        expected_queue_manager = queue_manager
+        expected_workflow = workflow
 
-        def runner_ctor(**kwargs):
-            assert kwargs["graph_runtime_state"] is runtime_state
-            assert kwargs["workflow"].id == workflow.id
-            assert kwargs["system_user_id"] == end_user.session_id
-            assert kwargs["queue_manager"] is queue_manager
+        def runner_ctor(
+            *,
+            application_generate_entity: WorkflowAppGenerateEntity,
+            queue_manager: AppQueueManager,
+            knowledge_retrieval: KnowledgeRetriever,
+            variable_loader: VariableLoader,
+            workflow: Workflow,
+            system_user_id: str,
+            root_node_id: str | None,
+            execution_driver: WorkflowRunDriver | None,
+            graph_engine_layers: Sequence[Layer],
+            graph_runtime_state: RuntimeState | None,
+            response_stream_filter: ResponseStreamFilter | None,
+        ) -> MagicMock:
+            _ = (
+                application_generate_entity,
+                knowledge_retrieval,
+                variable_loader,
+                root_node_id,
+                execution_driver,
+                graph_engine_layers,
+                response_stream_filter,
+            )
+            assert graph_runtime_state is runtime_state
+            assert workflow.id == expected_workflow.id
+            assert system_user_id == end_user.session_id
+            assert queue_manager is expected_queue_manager
             assert_default_file_access()
             return runner_instance
 
@@ -660,17 +995,17 @@ class TestWorkflowAppGeneratorCases:
         worker_lifecycle: dict[str, object] = {}
 
         class ImmediateThread:
-            def __init__(self, target, kwargs):
+            def __init__(self, target: Callable[..., object], kwargs: dict[str, object]) -> None:
                 target(**kwargs)
 
-            def start(self):
+            def start(self) -> None:
                 return None
 
-            def join(self, timeout):
+            def join(self, timeout: float | None) -> None:
                 worker_lifecycle["joined"] = True
                 worker_lifecycle["join_timeout"] = timeout
 
-            def is_alive(self):
+            def is_alive(self) -> bool:
                 return False
 
         monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", ImmediateThread)
@@ -686,17 +1021,30 @@ class TestWorkflowAppGeneratorCases:
             sqlite_session_factory, app, end_user
         )
 
-        kwargs = {
-            "app_model": app,
-            "workflow": workflow,
-            "user": end_user,
-            "application_generate_entity": application_generate_entity,
-            "graph_runtime_state": runtime_state,
-            "workflow_execution_repository": workflow_execution_repository,
-            "workflow_node_execution_repository": workflow_node_execution_repository,
-            "pause_state_config": pause_config,
-        }
-        result = generator.resume(**kwargs) if resuming else generator._generate(**kwargs, invoke_from=invoke_from)
+        if resuming:
+            assert runtime_state is not None
+            result = generator.resume(
+                app_model=app,
+                workflow=workflow,
+                user=end_user,
+                application_generate_entity=application_generate_entity,
+                graph_runtime_state=runtime_state,
+                workflow_execution_repository=workflow_execution_repository,
+                workflow_node_execution_repository=workflow_node_execution_repository,
+                pause_state_config=pause_config,
+            )
+        else:
+            result = generator._generate(
+                app_model=app,
+                workflow=workflow,
+                user=end_user,
+                application_generate_entity=application_generate_entity,
+                invoke_from=invoke_from,
+                graph_runtime_state=runtime_state,
+                workflow_execution_repository=workflow_execution_repository,
+                workflow_node_execution_repository=workflow_node_execution_repository,
+                pause_state_config=pause_config,
+            )
 
         assert result == "raw-response"
         assert worker_lifecycle["joined"] is True
@@ -724,15 +1072,32 @@ def _app_generator_extra_trace_scope() -> TraceScope:
     )
 
 
-def _record_trace_scope_requests(monkeypatch: pytest.MonkeyPatch, trace_scope: TraceScope) -> list[dict[str, object]]:
+def _record_trace_scope_requests(
+    trace_scope: TraceScope,
+) -> tuple[list[dict[str, object]], _workflow_app_generator._WorkflowTraceScopeFactory]:
+    """Record factory requests and return a typed factory for direct injection."""
     requests: list[dict[str, object]] = []
 
-    def create_trace_scope(**kwargs: object) -> TraceScope:
-        requests.append(kwargs)
+    def create_trace_scope(
+        *,
+        tenant_id: str,
+        app_id: str | None,
+        app_tracing: str | None,
+        user_id: str | None,
+        extras: Mapping[str, object],
+    ) -> TraceScope:
+        requests.append(
+            {
+                "tenant_id": tenant_id,
+                "app_id": app_id,
+                "app_tracing": app_tracing,
+                "user_id": user_id,
+                "extras": extras,
+            }
+        )
         return trace_scope
 
-    monkeypatch.setattr(_app_generator_extra_app_generator_module, "create_trace_scope", create_trace_scope)
-    return requests
+    return requests, create_trace_scope
 
 
 def _app() -> App:
@@ -850,7 +1215,7 @@ class TestAppGeneratorExtraCases:
     @pytest.fixture
     def sqlite_generator_session(
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine,
+        sqlite_engine: Engine,
         sqlite_session: Session,
     ) -> Session:
         """Expose the shared SQLite engine and real Session through the Flask extension boundary."""
@@ -960,7 +1325,9 @@ class TestAppGeneratorExtraCases:
 
             observed.append((context.user_id, context.user_from, system_user_id or ""))
 
-        generator = WorkflowAppGenerator(execution_driver=inspect_execution)
+        generator = WorkflowAppGenerator(
+            execution_driver=inspect_execution, knowledge_retrieval=make_knowledge_retriever()
+        )
         monkeypatch.setattr(generator, "_handle_response", lambda **kwargs: {})
         monkeypatch.setattr(
             _workflow_app_generator.WorkflowAppGenerateResponseConverter,
@@ -969,7 +1336,6 @@ class TestAppGeneratorExtraCases:
         )
         monkeypatch.setattr(generator, "_restore_workflow_run_graph", lambda **kwargs: None)
         monkeypatch.setattr("core.tools.tool_file_manager.storage.save", lambda *args: None)
-        monkeypatch.setattr("controllers.inner_api.plugin.wraps.db", _workflow_app_generator.db)
         if resuming == "fresh":
             generator.generate(
                 app_model=app_model,
@@ -979,6 +1345,7 @@ class TestAppGeneratorExtraCases:
                 args={"inputs": {}},
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=False,
+                call_depth=0,
             )
         else:
             assert runtime_state is not None
@@ -997,20 +1364,24 @@ class TestAppGeneratorExtraCases:
         @pytest.mark.usefixtures("sqlite_generator_session")
         def test_generate_stream_joins_worker_after_response_exhaustion(
             self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        ) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
             app = _persist_app(sqlite_session)
             workflow = _persist_workflow(sqlite_session)
             user = _persist_end_user(sqlite_session)
+            app.enable_site = True
+            sqlite_session.commit()
             worker_thread = Mock()
             worker_thread.is_alive.return_value = False
             app_config = WorkflowUIBasedAppConfig(
-                tenant_id="tenant",
-                app_id="app",
+                tenant_id=app.tenant_id,
+                app_id=app.id,
                 app_mode=AppMode.WORKFLOW,
                 additional_features=AppAdditionalFeatures(),
                 variables=[],
-                workflow_id="workflow-id",
+                workflow_id=workflow.id,
             )
             application_generate_entity = WorkflowAppGenerateEntity.model_construct(
                 user_from=UserFrom.END_USER,
@@ -1018,13 +1389,14 @@ class TestAppGeneratorExtraCases:
                 app_config=app_config,
                 inputs={},
                 files=[],
-                user_id="user",
+                user_id=user.id,
+                workflow_execution_id="00000000-0000-0000-0000-000000000123",
                 stream=True,
                 invoke_from=InvokeFrom.WEB_APP,
                 extras={},
             )
 
-            def response_stream():
+            def response_stream() -> Generator[dict[str, str]]:
                 yield {"event": "workflow_finished"}
 
             monkeypatch.setattr(generator, "_bind_file_access_scope", lambda **kwargs: contextlib.nullcontext())
@@ -1064,7 +1436,7 @@ class TestAppGeneratorExtraCases:
         def test_ensure_snippet_start_node_returns_original_for_non_snippet_workflow(
             self,
             unbound_session: Session,
-        ):
+        ) -> None:
             workflow = _app_generator_extra_workflow()
 
             result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(
@@ -1077,7 +1449,7 @@ class TestAppGeneratorExtraCases:
         def test_ensure_snippet_start_node_returns_original_when_snippet_is_from_another_tenant(
             self,
             sqlite_session: Session,
-        ):
+        ) -> None:
             workflow = _persist_workflow(sqlite_session, kind=WorkflowKind.SNIPPET)
             _persist_snippet(sqlite_session, snippet_id=APP_ID, tenant_id=OTHER_TENANT_ID)
 
@@ -1092,7 +1464,7 @@ class TestAppGeneratorExtraCases:
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
-        ):
+        ) -> None:
             workflow = _persist_workflow(sqlite_session, kind=WorkflowKind.SNIPPET)
             snippet = _persist_snippet(sqlite_session, snippet_id=APP_ID)
             injected_workflow = _app_generator_extra_workflow(workflow_id="workflow-injected")
@@ -1110,8 +1482,10 @@ class TestAppGeneratorExtraCases:
             assert result is injected_workflow
             ensure_start_node.assert_called_once_with(workflow, snippet)
 
-        def test_single_iteration_generate_validates_args(self, sqlite_session: Session):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        def test_single_iteration_generate_validates_args(self, sqlite_session: Session) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
 
             with pytest.raises(ValueError, match="node_id is required"):
                 generator.single_iteration_generate(
@@ -1137,8 +1511,10 @@ class TestAppGeneratorExtraCases:
                     session=sqlite_session,
                 )
 
-        def test_single_loop_generate_validates_args(self, sqlite_session: Session):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        def test_single_loop_generate_validates_args(self, sqlite_session: Session) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
 
             with pytest.raises(ValueError, match="node_id is required"):
                 generator.single_loop_generate(
@@ -1147,7 +1523,19 @@ class TestAppGeneratorExtraCases:
                     node_id="",
                     user=_end_user(),
                     execution_identity=WorkflowExecutionIdentity(user_id=_end_user().id, user_from=UserFrom.END_USER),
-                    args=SimpleNamespace(inputs={}),
+                    args=LoopNodeRunPayload(inputs={}),
+                    streaming=False,
+                    session=sqlite_session,
+                )
+
+            with pytest.raises(ValueError, match="inputs is required"):
+                generator.single_loop_generate(
+                    app_model=_app(),
+                    workflow=_app_generator_extra_workflow(),
+                    node_id="node",
+                    user=_end_user(),
+                    execution_identity=WorkflowExecutionIdentity(user_id=_end_user().id, user_from=UserFrom.END_USER),
+                    args=LoopNodeRunPayload(inputs=None),
                     streaming=False,
                     session=sqlite_session,
                 )
@@ -1157,8 +1545,10 @@ class TestAppGeneratorExtraCases:
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
-        ):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        ) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
             app = _persist_app(sqlite_session)
             workflow = _persist_workflow(sqlite_session)
             user = _persist_end_user(sqlite_session)
@@ -1179,11 +1569,11 @@ class TestAppGeneratorExtraCases:
                 lambda **kwargs: app_config,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.DifyCoreRepositoryFactory.create_workflow_execution_repository",
+                "core.app.apps.workflow.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
                 lambda **kwargs: repository_session_makers.append(kwargs["session_factory"]) or SimpleNamespace(),
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
+                "core.app.apps.workflow.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
                 lambda **kwargs: repository_session_makers.append(kwargs["session_factory"]) or SimpleNamespace(),
             )
             monkeypatch.setattr(
@@ -1209,7 +1599,9 @@ class TestAppGeneratorExtraCases:
                 session=sqlite_session,
             )
 
-            assert captured["application_generate_entity"].extras["trace_session_id"] == "session-1"
+            captured_entity = captured["application_generate_entity"]
+            assert isinstance(captured_entity, WorkflowAppGenerateEntity)
+            assert captured_entity.extras["trace_session_id"] == "session-1"
             assert len(repository_session_makers) == 2
             assert all(factory.kw["bind"] is sqlite_session.get_bind() for factory in repository_session_makers)
             assert len(draft_sessions) == 1
@@ -1220,8 +1612,10 @@ class TestAppGeneratorExtraCases:
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
-        ):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        ) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
             app = _persist_app(sqlite_session)
             workflow = _persist_workflow(sqlite_session)
             user = _persist_end_user(sqlite_session)
@@ -1242,11 +1636,11 @@ class TestAppGeneratorExtraCases:
                 lambda **kwargs: app_config,
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.DifyCoreRepositoryFactory.create_workflow_execution_repository",
+                "core.app.apps.workflow.app_generator.WorkflowRepositoryFactory.create_workflow_execution_repository",
                 lambda **kwargs: repository_session_makers.append(kwargs["session_factory"]) or SimpleNamespace(),
             )
             monkeypatch.setattr(
-                "core.app.apps.workflow.app_generator.DifyCoreRepositoryFactory.create_workflow_node_execution_repository",
+                "core.app.apps.workflow.app_generator.WorkflowRepositoryFactory.create_workflow_node_execution_repository",
                 lambda **kwargs: repository_session_makers.append(kwargs["session_factory"]) or SimpleNamespace(),
             )
             monkeypatch.setattr(
@@ -1267,12 +1661,15 @@ class TestAppGeneratorExtraCases:
                 node_id="node-2",
                 user=user,
                 execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
-                args=SimpleNamespace(inputs={"foo": "bar"}, trace_session_id="session-1"),
+                args=LoopNodeRunPayload(inputs={"foo": "bar"}),
                 streaming=False,
                 session=sqlite_session,
+                trace_session_id="session-1",
             )
 
-            assert captured["application_generate_entity"].extras["trace_session_id"] == "session-1"
+            captured_entity = captured["application_generate_entity"]
+            assert isinstance(captured_entity, WorkflowAppGenerateEntity)
+            assert captured_entity.extras["trace_session_id"] == "session-1"
             assert len(repository_session_makers) == 2
             assert all(factory.kw["bind"] is sqlite_session.get_bind() for factory in repository_session_makers)
             assert len(draft_sessions) == 1
@@ -1285,14 +1682,16 @@ class TestAppGeneratorExtraCases:
                     node_id="node",
                     user=_end_user(),
                     execution_identity=WorkflowExecutionIdentity(user_id=_end_user().id, user_from=UserFrom.END_USER),
-                    args=SimpleNamespace(inputs=None),
+                    args=LoopNodeRunPayload(inputs=None),
                     streaming=False,
                     session=sqlite_session,
                 )
 
     class TestWorkflowAppGeneratorHandleResponse:
-        def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
 
             app_config = WorkflowUIBasedAppConfig(
                 tenant_id="tenant",
@@ -1318,10 +1717,10 @@ class TestAppGeneratorExtraCases:
             )
 
             class _Pipeline:
-                def __init__(self, **kwargs) -> None:
+                def __init__(self, **kwargs: object) -> None:
                     _ = kwargs
 
-                def process(self):
+                def process(self) -> None:
                     raise ValueError("I/O operation on closed file.")
 
             monkeypatch.setattr(
@@ -1329,21 +1728,41 @@ class TestAppGeneratorExtraCases:
                 _Pipeline,
             )
 
+            def draft_var_saver_factory(
+                app_id: str,
+                node_id: str,
+                node_type: NodeType,
+                node_execution_id: str,
+                enclosing_node_id: str | None = None,
+            ) -> NoopDraftVariableSaver:
+                _ = (app_id, node_id, node_type, node_execution_id, enclosing_node_id)
+                return NoopDraftVariableSaver()
+
+            queue_manager = WorkflowAppQueueManager(
+                application_generate_entity.task_id,
+                application_generate_entity.user_id,
+                application_generate_entity.invoke_from,
+                AppMode.WORKFLOW,
+            )
             with pytest.raises(GenerateTaskStoppedError):
                 generator._handle_response(
                     application_generate_entity=application_generate_entity,
                     workflow=_app_generator_extra_workflow(),
-                    queue_manager=SimpleNamespace(),
+                    queue_manager=queue_manager,
                     user=_end_user(),
-                    draft_var_saver_factory=lambda **kwargs: None,
+                    draft_var_saver_factory=draft_var_saver_factory,
                     stream=False,
                 )
 
     class TestWorkflowAppGeneratorGenerate:
         @pytest.fixture
-        def generation(self, monkeypatch: pytest.MonkeyPatch, sqlite_generator_session: Session):
+        def generation(
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_generator_session: Session
+        ) -> tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock]:
             """Keep input preparation real and stop at the execution boundary."""
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
             app = _persist_app(sqlite_generator_session)
             workflow = _persist_workflow(sqlite_generator_session)
             user = _persist_end_user(sqlite_generator_session)
@@ -1351,10 +1770,41 @@ class TestAppGeneratorExtraCases:
             monkeypatch.setattr(generator, "_generate", execute)
             return generator, app, workflow, user, execute
 
+        def test_generate_marks_agent_evaluation_trace(
+            self, generation: tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock]
+        ) -> None:
+            generator, app, workflow, user, execute = generation
+            workflow.graph = json.dumps(
+                {"nodes": [{"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}], "edges": []}
+            )
+
+            result = generator.generate(
+                app_model=app,
+                workflow=workflow,
+                user=user,
+                execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
+                args={"inputs": {}},
+                invoke_from=InvokeFrom.SERVICE_API,
+                streaming=False,
+                call_depth=0,
+                capture_agent_evaluation_trace=True,
+            )
+
+            assert result == {"ok": True}
+            generated = execute.call_args.kwargs["application_generate_entity"]
+            assert isinstance(generated, WorkflowAppGenerateEntity)
+            assert generated.extras["capture_agent_evaluation_trace"] is True
+
         @pytest.mark.parametrize("node_type", ["trigger-webhook", "trigger-schedule", "trigger-plugin"])
         @pytest.mark.parametrize("root_node_id", [None, "selected-trigger"])
         @pytest.mark.parametrize("invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.DEBUGGER])
-        def test_generate_preserves_trigger_inputs(self, generation, node_type, root_node_id, invoke_from):
+        def test_generate_preserves_trigger_inputs(
+            self,
+            generation: tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock],
+            node_type: str,
+            root_node_id: str | None,
+            invoke_from: InvokeFrom,
+        ) -> None:
             generator, app, workflow, user, execute = generation
             workflow.graph = json.dumps(
                 {
@@ -1375,6 +1825,7 @@ class TestAppGeneratorExtraCases:
                 args={"inputs": inputs},
                 invoke_from=invoke_from,
                 streaming=False,
+                call_depth=0,
                 root_node_id=root_node_id,
             )
 
@@ -1383,7 +1834,9 @@ class TestAppGeneratorExtraCases:
             assert execute.call_args.kwargs["root_node_id"] == (root_node_id or "first-trigger")
 
         @pytest.mark.parametrize("root_node_id", [None, "start"])
-        def test_generate_prepares_start_inputs(self, generation, root_node_id):
+        def test_generate_prepares_start_inputs(
+            self, generation: tuple[WorkflowAppGenerator, App, Workflow, EndUser, Mock], root_node_id: str | None
+        ) -> None:
             generator, app, workflow, user, execute = generation
             workflow.graph = json.dumps(
                 {
@@ -1417,6 +1870,7 @@ class TestAppGeneratorExtraCases:
                 args={"inputs": {"question": "hello", "unknown": "filtered"}},
                 invoke_from=InvokeFrom.SERVICE_API,
                 streaming=False,
+                call_depth=0,
                 root_node_id=root_node_id,
             )
 
@@ -1433,13 +1887,20 @@ class TestAppGeneratorExtraCases:
                     args={"inputs": {}},
                     invoke_from=InvokeFrom.SERVICE_API,
                     streaming=False,
+                    call_depth=0,
                     root_node_id=root_node_id,
                 )
             execute.assert_not_called()
 
     class TestWorkflowAppGeneratorResume:
         def test_resume_recreates_trace_scope_when_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            trace_scope = _app_generator_extra_trace_scope()
+            scope_requests, trace_scope_factory = _record_trace_scope_requests(trace_scope)
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=make_knowledge_retriever(),
+                trace_scope_factory=trace_scope_factory,
+            )
             app_config = WorkflowUIBasedAppConfig(
                 tenant_id="tenant",
                 app_id="app",
@@ -1462,13 +1923,13 @@ class TestAppGeneratorExtraCases:
                 workflow_execution_id="run-id",
                 call_depth=0,
             )
-            trace_scope = _app_generator_extra_trace_scope()
-            scope_requests = _record_trace_scope_requests(monkeypatch, trace_scope)
             captured_entity: WorkflowAppGenerateEntity | None = None
 
-            def _fake_generate(**kwargs):
+            def _fake_generate(**kwargs: object) -> SimpleNamespace:
                 nonlocal captured_entity
-                captured_entity = kwargs["application_generate_entity"]
+                generate_entity = kwargs["application_generate_entity"]
+                assert isinstance(generate_entity, WorkflowAppGenerateEntity)
+                captured_entity = generate_entity
                 return SimpleNamespace(ok=True)
 
             monkeypatch.setattr(generator, "_generate", _fake_generate)
@@ -1478,11 +1939,12 @@ class TestAppGeneratorExtraCases:
                 workflow=_app_generator_extra_workflow(),
                 user=_end_user(),
                 application_generate_entity=application_generate_entity,
-                graph_runtime_state=SimpleNamespace(),
+                graph_runtime_state=_runtime_state(),
                 workflow_execution_repository=SimpleNamespace(),
                 workflow_node_execution_repository=SimpleNamespace(),
             )
 
+            assert isinstance(result, SimpleNamespace)
             assert result.ok is True
             assert captured_entity is not None
             assert captured_entity.trace_scope is trace_scope
@@ -1497,7 +1959,12 @@ class TestAppGeneratorExtraCases:
             ]
 
         def test_resume_preserves_existing_trace_scope(self, monkeypatch: pytest.MonkeyPatch) -> None:
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+            scope_requests, trace_scope_factory = _record_trace_scope_requests(_app_generator_extra_trace_scope())
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run,
+                knowledge_retrieval=make_knowledge_retriever(),
+                trace_scope_factory=trace_scope_factory,
+            )
             app_config = WorkflowUIBasedAppConfig(
                 tenant_id="tenant",
                 app_id="app",
@@ -1521,12 +1988,13 @@ class TestAppGeneratorExtraCases:
                 workflow_execution_id="run-id",
                 call_depth=0,
             )
-            scope_requests = _record_trace_scope_requests(monkeypatch, _app_generator_extra_trace_scope())
             captured_entity: WorkflowAppGenerateEntity | None = None
 
-            def _fake_generate(**kwargs):
+            def _fake_generate(**kwargs: object) -> SimpleNamespace:
                 nonlocal captured_entity
-                captured_entity = kwargs["application_generate_entity"]
+                generate_entity = kwargs["application_generate_entity"]
+                assert isinstance(generate_entity, WorkflowAppGenerateEntity)
+                captured_entity = generate_entity
                 return SimpleNamespace(ok=True)
 
             monkeypatch.setattr(generator, "_generate", _fake_generate)
@@ -1536,11 +2004,12 @@ class TestAppGeneratorExtraCases:
                 workflow=_app_generator_extra_workflow(),
                 user=_end_user(),
                 application_generate_entity=application_generate_entity,
-                graph_runtime_state=SimpleNamespace(),
+                graph_runtime_state=_runtime_state(),
                 workflow_execution_repository=SimpleNamespace(),
                 workflow_node_execution_repository=SimpleNamespace(),
             )
 
+            assert isinstance(result, SimpleNamespace)
             assert result.ok is True
             assert captured_entity is not None
             assert captured_entity.trace_scope is existing_trace_scope
@@ -1551,8 +2020,10 @@ class TestAppGeneratorExtraCases:
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
-        ):
-            generator = WorkflowAppGenerator(execution_driver=WorkflowRunAgg.run)
+        ) -> None:
+            generator = WorkflowAppGenerator(
+                execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+            )
             _persist_app(sqlite_session)
             _persist_workflow(sqlite_session)
             _persist_end_user(sqlite_session)
@@ -1560,10 +2031,10 @@ class TestAppGeneratorExtraCases:
             runner_kwargs = {}
 
             class _Runner:
-                def __init__(self, **kwargs):
+                def __init__(self, **kwargs: object) -> None:
                     runner_kwargs.update(kwargs)
 
-                def prepare(self):
+                def prepare(self) -> None:
                     return None
 
             monkeypatch.setattr(
@@ -1598,14 +2069,19 @@ class TestAppGeneratorExtraCases:
             )
 
             generator._generate_worker(
-                flask_app=SimpleNamespace(),
+                flask_app=Flask("workflow-worker-test"),
                 application_generate_entity=application_generate_entity,
-                queue_manager=SimpleNamespace(),
-                context=SimpleNamespace(),
+                queue_manager=WorkflowAppQueueManager(
+                    task_id=application_generate_entity.task_id,
+                    user_id=application_generate_entity.user_id,
+                    invoke_from=application_generate_entity.invoke_from,
+                    app_mode=AppMode.WORKFLOW,
+                ),
+                context=contextvars.copy_context(),
                 variable_loader=SimpleNamespace(),
                 workflow_execution_repository=SimpleNamespace(),
                 workflow_node_execution_repository=SimpleNamespace(),
-                graph_runtime_state=SimpleNamespace(),
+                graph_runtime_state=_runtime_state(),
             )
 
             assert runner_kwargs["system_user_id"] == "session-id"
@@ -1614,4 +2090,113 @@ class TestAppGeneratorExtraCases:
             assert isinstance(restore_kwargs["session"], Session)
             assert restore_kwargs["workflow"] is runner_kwargs["workflow"]
             assert restore_kwargs["workflow_run_id"] == "run-id"
-            assert inspect(runner_kwargs["workflow"]).detached is True
+            workflow_state = inspect(runner_kwargs["workflow"])
+            assert isinstance(workflow_state, InstanceState)
+            assert workflow_state.detached is True
+
+
+def test_resume_path_runs_worker_with_runtime_state(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    generator = _generator()
+    app, workflow, end_user = _persist_generator_rows(sqlite_session)
+    workflow_run = WorkflowRun(
+        id="run",
+        tenant_id=workflow.tenant_id,
+        app_id=app.id,
+        workflow_id=workflow.id,
+        type=workflow.type,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version=workflow.version,
+        graph=workflow.graph,
+        inputs="{}",
+        status=WorkflowExecutionStatus.RUNNING,
+        created_by_role=CreatorUserRole.END_USER,
+        created_by=end_user.id,
+    )
+    sqlite_session.add(workflow_run)
+    sqlite_session.commit()
+    runtime_state = _runtime_state()
+
+    queue_manager = object()
+    monkeypatch.setattr(
+        "core.app.apps.workflow.app_generator.WorkflowAppQueueManager",
+        lambda **_kwargs: queue_manager,
+    )
+
+    monkeypatch.setattr(generator, "_handle_response", lambda **_kwargs: "raw-response")
+    monkeypatch.setattr(
+        "core.app.apps.workflow.app_generator.WorkflowAppGenerateResponseConverter.convert",
+        lambda response, invoke_from: response,
+    )
+
+    db_session = sqlite_session_factory()
+    monkeypatch.setattr(app_generator_module.db, "session", db_session)
+
+    class RecordingRunner:
+        def __init__(self) -> None:
+            self.prepare_calls = 0
+
+        def prepare(self) -> None:
+            self.prepare_calls += 1
+
+    runner_instance = RecordingRunner()
+
+    def runner_ctor(**kwargs: object) -> RecordingRunner:
+        assert kwargs["graph_runtime_state"] is runtime_state
+        runner_workflow = kwargs["workflow"]
+        assert isinstance(runner_workflow, Workflow)
+        assert runner_workflow.id == workflow.id
+        assert kwargs["system_user_id"] == end_user.session_id
+        assert kwargs["queue_manager"] is queue_manager
+        return runner_instance
+
+    monkeypatch.setattr(
+        "core.app.apps.workflow.app_generator.WorkflowAppRunner",
+        runner_ctor,
+    )
+
+    worker_lifecycle: dict[str, object] = {}
+
+    class ImmediateThread:
+        def __init__(self, target: Callable[..., object], kwargs: dict[str, object]) -> None:
+            target(**kwargs)
+
+        def start(self) -> None:
+            return None
+
+        def join(self, timeout: float | None) -> None:
+            worker_lifecycle["joined"] = True
+            worker_lifecycle["join_timeout"] = timeout
+
+        def is_alive(self) -> bool:
+            return False
+
+    pause_config = PauseStateLayerConfig(
+        session_factory=sqlite_session_factory,
+        state_owner_user_id="owner",
+    )
+
+    application_generate_entity = _generate_entity(app, workflow, end_user)
+    monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", ImmediateThread)
+    workflow_execution_repository, workflow_node_execution_repository = _repositories(
+        sqlite_session_factory, app, end_user
+    )
+
+    result = generator.resume(
+        app_model=app,
+        workflow=workflow,
+        user=end_user,
+        application_generate_entity=application_generate_entity,
+        graph_runtime_state=runtime_state,
+        workflow_execution_repository=workflow_execution_repository,
+        workflow_node_execution_repository=workflow_node_execution_repository,
+        pause_state_config=pause_config,
+    )
+
+    assert result == "raw-response"
+    assert worker_lifecycle["joined"] is True
+    assert worker_lifecycle["join_timeout"] == 300
+    assert runner_instance.prepare_calls == 1

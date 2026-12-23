@@ -16,7 +16,7 @@ import {
 } from '@/app/components/tools/utils/to-form-schema'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
-import { useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { usePluginInstalledCheck } from './use-plugin-installed-check'
 
@@ -54,7 +54,9 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
   const { data: workflowTools } = workflowToolsQuery
   const { data: mcpTools } = mcpToolsQuery
   const queryClient = useQueryClient()
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
+  const selectedPluginId = value?.plugin_id
+  const selectedProviderName = value?.provider_name
+  const selectedProviderType = value?.type
 
   const currentProvider = useMemo(() => {
     const mergedTools = [
@@ -79,26 +81,26 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
     return currentProvider?.tools.find((tool) => tool.name === value?.tool_name)
   }, [currentProvider?.tools, value?.tool_name])
   const providerPluginId = useMemo(() => {
-    if (currentProvider) return currentProvider.plugin_id ?? value?.plugin_id ?? null
+    if (currentProvider) return currentProvider.plugin_id ?? selectedPluginId ?? null
 
-    if (value?.plugin_id) return value.plugin_id
+    if (selectedPluginId) return selectedPluginId
 
-    if (!areToolProvidersSettled || !value?.provider_name) return undefined
+    if (!areToolProvidersSettled || !selectedProviderName) return undefined
 
     // Legacy tool values may only carry the built-in provider id, which remains
     // enough to recover the underlying plugin id for marketplace-backed tools.
-    if (value.type && value.type !== CollectionType.builtIn) return null
+    if (selectedProviderType && selectedProviderType !== CollectionType.builtIn) return null
 
-    const providerNameSegments = value.provider_name.split('/')
+    const providerNameSegments = selectedProviderName.split('/')
     if (providerNameSegments.length !== 3) return null
 
     return providerNameSegments.slice(0, 2).join('/')
   }, [
     areToolProvidersSettled,
     currentProvider,
-    value?.plugin_id,
-    value?.provider_name,
-    value?.type,
+    selectedPluginId,
+    selectedProviderName,
+    selectedProviderType,
   ])
 
   const { inMarketPlace, manifest, pluginID } = usePluginInstalledCheck({
@@ -253,18 +255,11 @@ export function useToolSelector({ value, onSelect, onSelectMultiple }: UseToolSe
 
   const handleInstall = useCallback(async () => {
     try {
-      await queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.tools.builtin.get.queryKey(),
-      })
-    } catch (error) {
-      console.error('Failed to invalidate built-in tools cache', error)
-    }
-    try {
-      await invalidateInstalledPluginList(PluginCategoryEnum.tool)
+      await invalidateInstalledPluginList(queryClient, PluginCategoryEnum.tool)
     } catch (error) {
       console.error('Failed to invalidate installed plugin list cache', error)
     }
-  }, [invalidateInstalledPluginList, queryClient])
+  }, [queryClient])
 
   const settingsValue = useMemo((): ResourceVarInputs => {
     return getPlainValue(

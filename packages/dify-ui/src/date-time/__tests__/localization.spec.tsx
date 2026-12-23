@@ -18,10 +18,11 @@ import { TimePicker, TimePickerContent, TimePickerLabel, TimePickerTrigger } fro
 // the localized KeyboardEvent contract, not an installed Persian keyboard layout.
 async function typeNativeDigits(text: string) {
   for (const key of text) {
-    await React.act(() => {
+    await React.act(async () => {
       document.activeElement!.dispatchEvent(
         new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
       )
+      await Promise.resolve()
     })
   }
 }

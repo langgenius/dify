@@ -12,41 +12,40 @@ import {
 } from '@langgenius/dify-ui/breadcrumb'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useDebounce } from 'ahooks'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import CreatorsFilter from '@/app/components/apps/creators-filter'
+import Empty from '@/app/components/apps/empty'
 import { StudioListLink, StudioListNavigation } from '@/app/components/apps/list-navigation'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
+import { StudioListHeader } from '@/app/components/apps/studio-list-header'
 import { SearchInput } from '@/app/components/base/search-input'
+import { canAccessSnippets } from '@/app/components/snippets/utils/permission'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
-import { TagFilter } from '@/features/tag-management/components/tag-filter'
+import { TagFilter } from '@/features/tag-management/tag-filter'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { useInfiniteSnippetList } from '@/service/use-snippets'
-import CreatorsFilter from '../apps/creators-filter'
-import Empty from '../apps/empty'
-import { StudioListHeader } from '../apps/studio-list-header'
-import { canAccessSnippets } from '../snippets/utils/permission'
-import SnippetCard from './components/snippet-card'
+import dynamic from '@/next/dynamic'
+import { snippetListInfiniteOptions } from '@/service/snippet-queries'
+import SnippetCard, { SnippetCardSkeleton } from './components/snippet-card'
 import SnippetCreateButton from './components/snippet-create-button'
 import SnippetPublishStatusFilter from './components/snippet-publish-status-filter'
 import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from './constants'
-import { useSnippetsQueryState } from './hooks/use-snippets-query-state'
+import { useSnippetsQuery } from './hooks/use-snippets-query-state'
 import { serializeSnippetListQuery } from './query-params'
 
-const TagManagementModal = dynamic(
+const TagManagementDialog = dynamic(
   () =>
-    import('@/features/tag-management/components/tag-management-modal').then(
-      (mod) => mod.TagManagementModal,
+    import('@/features/tag-management/tag-management-dialog').then(
+      (mod) => mod.TagManagementDialog,
     ),
   {
     ssr: false,
   },
 )
-
-const SNIPPET_CARD_SKELETON_KEYS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']
 
 const toSnippetPublishedQuery = (publishStatus: SnippetPublishStatus) => {
   if (publishStatus === 'published') return true
@@ -54,36 +53,18 @@ const toSnippetPublishedQuery = (publishStatus: SnippetPublishStatus) => {
   return undefined
 }
 
-type SnippetCardSkeletonProps = {
-  count: number
-}
-
-const SnippetCardSkeleton = ({ count }: SnippetCardSkeletonProps) => {
-  return (
-    <>
-      {SNIPPET_CARD_SKELETON_KEYS.slice(0, count).map((key) => (
-        <div
-          key={key}
-          className="col-span-1 h-55 animate-pulse rounded-xl bg-background-default-lighter"
-        />
-      ))}
-    </>
-  )
-}
-
 const SnippetList = () => {
   const { t } = useTranslation(['common', 'workflow', 'navigation'])
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  // oxlint-disable-next-line eslint-react/use-state -- the URL query hook returns named filter commands rather than a React state tuple
   const { query, setKeywords, setTagIDs, setCreatorIDs, setPublishStatus, flush } =
-    useSnippetsQueryState()
+    useSnippetsQuery()
   const { tagIDs, keywords, creatorIDs, publishStatus } = query
   const appsHref = useStudioListHref('/apps')
-  const debouncedKeywords = useDebounce(keywords, { wait: SNIPPET_LIST_SEARCH_DEBOUNCE_MS })
+  const debouncedKeywords = useDebouncedValue(keywords, SNIPPET_LIST_SEARCH_DEBOUNCE_MS)
   const containerRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const [showTagManagementModal, setShowTagManagementModal] = useState(false)
+  const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
 
   useDocumentTitle(t(($) => $['tabs.snippets'], { ns: 'workflow' }))
 
@@ -110,7 +91,8 @@ const SnippetList = () => {
     hasNextPage,
     error,
     refetch,
-  } = useInfiniteSnippetList(snippetListQuery, {
+  } = useInfiniteQuery({
+    ...snippetListInfiniteOptions(snippetListQuery),
     enabled: canQuerySnippetList,
   })
 
@@ -222,7 +204,7 @@ const SnippetList = () => {
                 type="snippet"
                 value={tagIDs}
                 onChange={setTagIDs}
-                onOpenTagManagement={() => setShowTagManagementModal(true)}
+                onOpenTagManagement={() => setShowTagManagementDialog(true)}
               />
               <SearchInput
                 name="snippet-query"
@@ -247,7 +229,7 @@ const SnippetList = () => {
           )}
         >
           {showSkeleton ? (
-            <SnippetCardSkeleton count={6} />
+            Array.from({ length: 6 }, (_, index) => <SnippetCardSkeleton key={index} />)
           ) : hasInitialQueryError ? (
             <div className="col-span-full flex min-h-55 flex-col items-center justify-center gap-3 text-center">
               <p className="system-md-medium text-text-secondary">{initialQueryErrorMessage}</p>
@@ -260,7 +242,7 @@ const SnippetList = () => {
               <SnippetCard
                 key={snippet.id}
                 snippet={snippet}
-                onOpenTagManagement={() => setShowTagManagementModal(true)}
+                onOpenTagManagement={() => setShowTagManagementDialog(true)}
                 onRefresh={refetch}
                 onTagsChange={refetch}
               />
@@ -268,15 +250,16 @@ const SnippetList = () => {
           ) : (
             <Empty message={t(($) => $['tabs.noSnippetsFound'], { ns: 'workflow' })} />
           )}
-          {isFetchingNextPage && <SnippetCardSkeleton count={3} />}
+          {isFetchingNextPage &&
+            Array.from({ length: 3 }, (_, index) => <SnippetCardSkeleton key={index} />)}
         </div>
         <div ref={anchorRef} className="h-0">
           {' '}
         </div>
-        <TagManagementModal
+        <TagManagementDialog
           type="snippet"
-          show={showTagManagementModal}
-          onClose={() => setShowTagManagementModal(false)}
+          show={showTagManagementDialog}
+          onClose={() => setShowTagManagementDialog(false)}
           onTagsChange={refetch}
         />
       </div>

@@ -30,6 +30,7 @@
   "retrievalTest.quality": "품질",
   "retrievalTest.queryImages": "쿼리 이미지",
   "retrievalTest.queryPlaceholder": "검색을 테스트할 쿼리를 입력하세요…",
+  "retrievalTest.recordCount": "청크 {{count}}개",
   "retrievalTest.recordSummary": "{{duration}} 동안 {{count}}개 청크",
   "retrievalTest.records": "기록",
   "retrievalTest.removeImage": "{{name}} 삭제",

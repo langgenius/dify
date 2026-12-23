@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { createElement } from 'react'
-import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { QueryClientTestProvider } from './query-provider'
 
 export const createQueryClientWrapper = (queryClient: QueryClient) => {
   return function QueryClientWrapper({ children }: { children: ReactNode }) {

@@ -1,7 +1,9 @@
 import logging
 from datetime import datetime, timedelta
 from enum import StrEnum
+from functools import cache
 from typing import Final, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from pydantic import (
     AliasChoices,
@@ -13,9 +15,11 @@ from pydantic import (
     PositiveInt,
     computed_field,
     field_validator,
+    model_validator,
 )
 from pydantic_settings import BaseSettings
 
+from .external_agents import ExternalAgentsConfig
 from .hosted_service import HostedServiceConfig
 
 logger = logging.getLogger(__name__)
@@ -23,6 +27,33 @@ logger = logging.getLogger(__name__)
 DEFAULT_OAUTH_TTL_DAYS: Final = 14
 MIN_OAUTH_TTL_DAYS: Final = 1
 MAX_OAUTH_TTL_DAYS: Final = 365
+DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 30
+MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 1
+MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 365
+
+
+def _clamp_days(name: str, value: object, *, default: int, minimum: int, maximum: int) -> int:
+    # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
+    try:
+        days = int(str(value))
+    except ValueError:
+        logger.warning("%s=%r is not an int; falling back to %d", name, value, default)
+        return default
+    clamped = min(max(days, minimum), maximum)
+    if clamped != days:
+        logger.warning("%s=%d outside %d-%d; clamping to %d", name, days, minimum, maximum, clamped)
+    return clamped
+
+
+@cache
+def _timezone_names_by_casefold() -> dict[str, str]:
+    """Return a cached case-insensitive index of available IANA timezone names.
+
+    The index is built only after a direct ``ZoneInfo`` lookup fails. Every
+    returned value remains a key accepted by the current runtime's timezone
+    database.
+    """
+    return {timezone_name.casefold(): timezone_name for timezone_name in available_timezones()}
 
 
 class SecurityConfig(BaseSettings):
@@ -31,7 +62,7 @@ class SecurityConfig(BaseSettings):
     """
 
     SECRET_KEY: str = Field(
-        description="Secret key for secure session cookie signing. "
+        description="Secret key for session cookie signing and account-bound personal access token verification. "
         "Leave empty to let Dify generate a persistent key in the storage directory, "
         "or set a strong value via the `SECRET_KEY` environment variable.",
         default="",
@@ -216,22 +247,6 @@ class TriggerConfig(BaseSettings):
     WEBHOOK_REQUEST_BODY_MAX_SIZE: PositiveInt = Field(
         description="Maximum allowed size for webhook request bodies in bytes",
         default=10485760,
-    )
-
-
-class AsyncWorkflowConfig(BaseSettings):
-    """
-    Configuration for async workflow
-    """
-
-    ASYNC_WORKFLOW_SCHEDULER_GRANULARITY: int = Field(
-        description="Granularity for async workflow scheduler, "
-        "sometime, few users could block the queue due to some time-consuming tasks, "
-        "to avoid this, workflow can be suspended if needed, to achieve"
-        "this, a time-based checker is required, every granularity seconds, "
-        "the checker will check the workflow queue and suspend the workflow",
-        default=120,
-        ge=1,
     )
 
 
@@ -622,7 +637,7 @@ class FileUploadConfig(BaseSettings):
         default=2,
     )
 
-    inner_UPLOAD_FILE_EXTENSION_BLACKLIST: str = Field(
+    inner_upload_file_extension_blacklist: str = Field(
         description=(
             "Comma-separated list of file extensions that are blocked from upload. "
             "Extensions should be lowercase without dots (e.g., 'exe,bat,sh,dll'). "
@@ -639,11 +654,11 @@ class FileUploadConfig(BaseSettings):
         Parse and return the blacklist as a set of lowercase extensions.
         Returns an empty set if no blacklist is configured.
         """
-        if not self.inner_UPLOAD_FILE_EXTENSION_BLACKLIST:
+        if not self.inner_upload_file_extension_blacklist:
             return set()
         return {
             ext.strip().lower().strip(".")
-            for ext in self.inner_UPLOAD_FILE_EXTENSION_BLACKLIST.split(",")
+            for ext in self.inner_upload_file_extension_blacklist.split(",")
             if ext.strip()
         }
 
@@ -663,7 +678,7 @@ class HttpConfig(BaseSettings):
         default=False,
     )
 
-    inner_CONSOLE_CORS_ALLOW_ORIGINS: str = Field(
+    inner_console_cors_allow_origins: str = Field(
         description="Comma-separated list of allowed origins for CORS in the console",
         validation_alias=AliasChoices("CONSOLE_CORS_ALLOW_ORIGINS", "CONSOLE_WEB_URL"),
         default="",
@@ -671,7 +686,7 @@ class HttpConfig(BaseSettings):
 
     @computed_field
     def CONSOLE_CORS_ALLOW_ORIGINS(self) -> list[str]:
-        return self.inner_CONSOLE_CORS_ALLOW_ORIGINS.split(",")
+        return self.inner_console_cors_allow_origins.split(",")
 
     WEBSOCKET_MAX_HTTP_BUFFER_SIZE: PositiveInt = Field(
         description=(
@@ -683,7 +698,7 @@ class HttpConfig(BaseSettings):
         default=10 * 1024 * 1024,
     )
 
-    inner_WEB_API_CORS_ALLOW_ORIGINS: str = Field(
+    inner_web_api_cors_allow_origins: str = Field(
         description="",
         validation_alias=AliasChoices("WEB_API_CORS_ALLOW_ORIGINS"),
         default="*",
@@ -691,18 +706,29 @@ class HttpConfig(BaseSettings):
 
     @computed_field
     def WEB_API_CORS_ALLOW_ORIGINS(self) -> list[str]:
-        return self.inner_WEB_API_CORS_ALLOW_ORIGINS.split(",")
+        return self.inner_web_api_cors_allow_origins.split(",")
 
     OPENAPI_ENABLED: bool = Field(
         description=(
             "Enable the /openapi/v1/* endpoint group used by difyctl and other "
-            "programmatic clients. Set to true to activate; disabled by default."
+            "programmatic clients. Enabled by default; set to false to disable."
         ),
         validation_alias=AliasChoices("OPENAPI_ENABLED"),
-        default=False,
+        default=True,
     )
 
-    inner_OPENAPI_CORS_ALLOW_ORIGINS: str = Field(
+    KNOWLEDGE_AGENT_ACCESS_ENABLED: bool = Field(
+        description=(
+            "Let members connect personal agents (Claude Code, Codex, any MCP client) to Agent Knowledge "
+            "Bases over MCP at /openapi/v1/mcp/knowledge (also /mcp/knowledge), with OAuth sign-in or personal "
+            "tokens. Independent of OPENAPI_ENABLED, but off while Agent Knowledge Base (KNOWLEDGE_FS_ENABLED) is off; "
+            "workspace admins can still turn it off per workspace."
+        ),
+        validation_alias=AliasChoices("KNOWLEDGE_AGENT_ACCESS_ENABLED"),
+        default=True,
+    )
+
+    inner_openapi_cors_allow_origins: str = Field(
         description=(
             "Comma-separated allowlist for /openapi/v1/* CORS. "
             "Default empty = same-origin only. Browser-cookie routes within "
@@ -713,10 +739,11 @@ class HttpConfig(BaseSettings):
     )
 
     @computed_field
+    @property
     def OPENAPI_CORS_ALLOW_ORIGINS(self) -> list[str]:
-        return [o for o in self.inner_OPENAPI_CORS_ALLOW_ORIGINS.split(",") if o]
+        return [o for o in self.inner_openapi_cors_allow_origins.split(",") if o]
 
-    inner_OPENAPI_KNOWN_CLIENT_IDS: str = Field(
+    inner_openapi_known_client_ids: str = Field(
         description=(
             "Comma-separated client_id values accepted at "
             "POST /openapi/v1/oauth/device/code. New CLIs / SDKs added here "
@@ -729,7 +756,7 @@ class HttpConfig(BaseSettings):
     @computed_field  # type: ignore[misc]
     @property
     def OPENAPI_KNOWN_CLIENT_IDS(self) -> frozenset[str]:
-        return frozenset(c for c in self.inner_OPENAPI_KNOWN_CLIENT_IDS.split(",") if c)
+        return frozenset(c for c in self.inner_openapi_known_client_ids.split(",") if c)
 
     HTTP_REQUEST_MAX_CONNECT_TIMEOUT: int = Field(
         ge=1, description="Maximum connection timeout in seconds for HTTP requests", default=10
@@ -885,6 +912,29 @@ class LoggingConfig(BaseSettings):
         default="UTC",
     )
 
+    @field_validator("LOG_TZ")
+    @classmethod
+    def validate_log_timezone(cls, timezone_name: str | None) -> str | None:
+        """Validate and normalize the logging timezone at the configuration boundary.
+
+        ``None`` and the legacy empty string remain unchanged. A name accepted
+        directly by ``ZoneInfo`` is returned verbatim, including valid aliases.
+        A case-only mismatch is normalized to an available IANA key. Any other
+        non-empty value raises a validation error and is never replaced by UTC.
+        """
+        if not timezone_name:
+            return timezone_name
+
+        try:
+            ZoneInfo(timezone_name)
+        except (OSError, ValueError, ZoneInfoNotFoundError):
+            canonical_name = _timezone_names_by_casefold().get(timezone_name.casefold())
+            if canonical_name is None:
+                raise ValueError(f"LOG_TZ must be a valid IANA timezone name, got {timezone_name!r}") from None
+            return canonical_name
+
+        return timezone_name
+
 
 class ModelLoadBalanceConfig(BaseSettings):
     """
@@ -969,6 +1019,16 @@ class WorkflowConfig(BaseSettings):
     Configuration for workflow execution
     """
 
+    AGENT_V2_ACTION_LOG_MAX_BYTES: PositiveInt = Field(
+        description="Maximum stored, ASCII-escaped JSON bytes of tool history per Agent V2 node, including retries",
+        default=256 * 1024,
+    )
+
+    AGENT_V2_ACTION_LOG_MAX_COUNT: PositiveInt = Field(
+        description="Maximum saved tool calls per Agent V2 node, including retries",
+        default=100,
+    )
+
     WORKFLOW_MAX_EXECUTION_STEPS: PositiveInt = Field(
         description="Maximum number of steps allowed in a single workflow execution",
         default=500,
@@ -1003,6 +1063,18 @@ class WorkflowConfig(BaseSettings):
     GRAPH_ENGINE_MAX_WORKERS: PositiveInt = Field(
         description="Number of workers per Engine instance",
         default=10,
+    )
+
+    DIFY_BUILDER_MAX_ADVANCE_SECONDS: PositiveInt = Field(
+        description=(
+            "Max wall-clock seconds for one dify_builder advance; also the advance-lock TTL and Celery soft_time_limit."
+        ),
+        default=600,
+    )
+
+    DIFY_BUILDER_ENABLED: bool = Field(
+        description="Expose the Dify Builder feature (console routes + UI flag). Off by default; opt-in.",
+        default=False,
     )
 
 
@@ -1059,6 +1131,28 @@ class AuthConfig(BaseSettings):
     """
     Configuration for authentication and OAuth
     """
+
+    CONSOLE_END_USER_AUTH_ENABLED: bool = Field(
+        default=False,
+        description="Expose EndUser authentication configuration for workflow tool nodes in Console. "
+        "Controls frontend feature entry points only; does not control WebApp login, "
+        "Guest personal Connections, or runtime authorization.",
+    )
+
+    END_USER_AUTH_ALLOW_ANONYMOUS: bool = Field(
+        default=False,
+        description="Allow Guest identities to manage and use personal Connections. Does not control Web App entry. "
+        "Defaults to true in Community and false in "
+        "Cloud/Enterprise when unset; explicit deployment settings take precedence.",
+    )
+
+    WEBAPP_ACCOUNT_PASSPORT_ENABLED: bool = Field(
+        default=False,
+        description="Enable End User login mode and explicit Account Passport exchange for Web Apps. "
+        "When unset, defaults to true in Cloud and false "
+        "in other editions; an explicit value overrides the edition default. Enable only after every API instance "
+        "supports it. Disabling issuance does not revoke existing Passports.",
+    )
 
     OAUTH_REDIRECT_PATH: str = Field(
         description="Redirect path for OAuth authentication callbacks",
@@ -1137,33 +1231,76 @@ class AuthConfig(BaseSettings):
     @field_validator("OAUTH_TTL_DAYS", mode="before")
     @classmethod
     def _clamp_oauth_ttl_days(cls, v: object) -> int:
-        # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
-        try:
-            value = int(str(v))
-        except ValueError:
-            logger.warning("OAUTH_TTL_DAYS=%r is not an int; falling back to %d", v, DEFAULT_OAUTH_TTL_DAYS)
-            return DEFAULT_OAUTH_TTL_DAYS
-        clamped = min(max(value, MIN_OAUTH_TTL_DAYS), MAX_OAUTH_TTL_DAYS)
-        if clamped != value:
-            logger.warning(
-                "OAUTH_TTL_DAYS=%d outside %d-%d; clamping to %d",
-                value,
-                MIN_OAUTH_TTL_DAYS,
-                MAX_OAUTH_TTL_DAYS,
-                clamped,
-            )
-        return clamped
+        return _clamp_days(
+            "OAUTH_TTL_DAYS", v, default=DEFAULT_OAUTH_TTL_DAYS, minimum=MIN_OAUTH_TTL_DAYS, maximum=MAX_OAUTH_TTL_DAYS
+        )
+
+    OAUTH_REFRESH_TOKEN_IDLE_DAYS: int = Field(
+        description="Days an MCP client's sign-in lasts without use before the client must sign in again. "
+        f"Values outside {MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS}-{MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS} are clamped; "
+        "a non-integer falls back to the default.",
+        ge=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        le=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+    )
+
+    @field_validator("OAUTH_REFRESH_TOKEN_IDLE_DAYS", mode="before")
+    @classmethod
+    def _clamp_oauth_refresh_token_idle_days(cls, v: object) -> int:
+        return _clamp_days(
+            "OAUTH_REFRESH_TOKEN_IDLE_DAYS",
+            v,
+            default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            minimum=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            maximum=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        )
+
+    OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED: bool = Field(
+        description="Let MCP clients register themselves (RFC 7591). When false, registration is refused and "
+        "clients that registered earlier cannot start a new sign-in. Existing connections keep working until "
+        "they are revoked.",
+        default=True,
+    )
+
+    inner_oauth_client_metadata_allowed_hosts: str = Field(
+        description="Comma-separated host names whose client metadata documents MCP clients may sign in with. "
+        "Default empty = any HTTPS host. Existing connections keep working until they are revoked.",
+        validation_alias=AliasChoices("OAUTH_CLIENT_METADATA_ALLOWED_HOSTS"),
+        default="",
+    )
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def OAUTH_CLIENT_METADATA_ALLOWED_HOSTS(self) -> frozenset[str]:
+        hosts = (host.strip().lower() for host in self.inner_oauth_client_metadata_allowed_hosts.split(","))
+        return frozenset(host for host in hosts if host)
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per client address per hour.",
+        default=20,
+    )
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per hour for the whole deployment, whatever the address.",
+        default=400,
+    )
 
     OPENAPI_RATE_LIMIT_PER_TOKEN: NonNegativeInt = Field(
         description="Per-token rate limit on /openapi/v1/* (requests per minute). "
         "Bucket keyed on sha256(token), shared across api replicas via Redis. "
         "Set to 0 to disable the per-token limit entirely.",
-        default=60,
+        default=500,
     )
 
     DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
         description="Max device-flow approve requests per session per hour on /openapi/oauth/device/approve.",
         default=10,
+    )
+
+    DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max device-flow logins started per client address per hour, counting device code requests "
+        "and SSO sign-in starts together.",
+        default=60,
     )
 
 
@@ -1173,8 +1310,13 @@ class ModerationConfig(BaseSettings):
     """
 
     MODERATION_BUFFER_SIZE: PositiveInt = Field(
-        description="Size of the buffer for content moderation processing",
+        description="Characters buffered before streaming moderation checks",
         default=300,
+    )
+
+    MODERATION_NON_STREAM_SEGMENT_SIZE: PositiveInt = Field(
+        description="Maximum characters per input or non-streaming output moderation segment",
+        default=2000,
     )
 
 
@@ -1354,6 +1496,11 @@ class DataSetConfig(BaseSettings):
     Configuration for dataset management
     """
 
+    DATASET_DESCRIPTION_MAX_LENGTH: PositiveInt = Field(
+        description="Maximum number of characters in a knowledge base description",
+        default=400,
+    )
+
     PLAN_SANDBOX_CLEAN_DAY_SETTING: PositiveInt = Field(
         description="Interval in days for dataset cleanup operations - plan: sandbox",
         default=30,
@@ -1392,6 +1539,55 @@ class DataSetConfig(BaseSettings):
     DATASET_MAX_SEGMENTS_PER_REQUEST: NonNegativeInt = Field(
         description="Maximum number of segments for dataset segments API (0 for unlimited)",
         default=0,
+    )
+
+
+class OpenApiAgentConfig(BaseSettings):
+    """Settings for agents that work through /openapi/v1: the MCP endpoint, run jobs and file transfers."""
+
+    OPENAPI_MCP_ENABLED: bool = Field(
+        description="Serve the MCP endpoint, POST /openapi/v1/mcp, and file transfers. When false the endpoint "
+        "answers 404 and file transfers answer 503.",
+        default=True,
+    )
+
+    RUN_JOB_TTL_SECONDS: PositiveInt = Field(
+        description="How long a run job's state is kept after its last change, in seconds. Waiting on or stopping a "
+        "job after that answers job_not_found.",
+        default=24 * 60 * 60,
+    )
+
+    OPENAPI_MCP_RESULT_MAX_CHARS: PositiveInt = Field(
+        description="Characters of one MCP tool result. A longer result is cut there, with a note that says so.",
+        default=40_000,
+    )
+
+    FILE_TRANSFER_TTL_SECONDS: PositiveInt = Field(
+        description="How long a file transfer id can be used in calls, in seconds, before the transfer is deleted.",
+        default=1800,
+    )
+
+    FILE_TRANSFER_MAX_BYTES: PositiveInt = Field(
+        description="Largest file one transfer holds, in bytes. The operation that uses the file applies its own "
+        "limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT and the image, audio and video limits. One upload "
+        "request must also fit the reverse proxy's body limit (100 MB in the bundled nginx).",
+        default=32 * 1024 * 1024,
+    )
+
+    FILE_TRANSFER_MAX_PER_OWNER: PositiveInt = Field(
+        description="Live file transfers per owner. Creating one more first deletes the owner's expired "
+        "transfers, then its oldest.",
+        default=20,
+    )
+
+    FILE_TRANSFER_MAX_ACTIVE: PositiveInt = Field(
+        description="Max requests that hold file transfer bytes in one API process at the same time. Each holds "
+        "one of the worker's SERVER_WORKER_CONNECTIONS (10 by default) and the file in memory, so raise it only "
+        "together with that number and the process's memory. At worst one process holds this number x 3 x "
+        "FILE_TRANSFER_MAX_BYTES for folders (the zip, its unpacked files and the copy being stored) and x 2 for "
+        "single files: about 192 MiB with the defaults. Each of the SERVER_WORKER_AMOUNT processes has its own "
+        "slots.",
+        default=2,
     )
 
 
@@ -1481,6 +1677,10 @@ class CeleryBeatConfig(BaseSettings):
 
 
 class CeleryScheduleTasksConfig(BaseSettings):
+    ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK: bool = Field(
+        description="Enable periodic recovery of log exports waiting for worker delivery",
+        default=True,
+    )
     ENABLE_TRACE_PAYLOAD_SWEEP_TASK: bool = Field(
         description="Enable the daily cleanup of trace payloads that an interrupted delivery left in storage",
         default=True,
@@ -1489,17 +1689,34 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Enable periodic application trace recovery and retention cleanup when Agent tracing is enabled",
         default=True,
     )
+    ENABLE_EVALUATION_RUN_RECONCILER: bool = Field(
+        description="Enable periodic recovery of running evaluations whose heartbeat lease has expired",
+        default=True,
+    )
     ENABLE_CONVERSATION_CLEANUP_TASK: bool = Field(
-        description="Enable periodic recovery of soft-deleted conversation cleanup",
+        description="Enable periodic recovery of conversation cleanup and detached retired Workspaces",
         default=True,
     )
     CONVERSATION_CLEANUP_TASK_INTERVAL: PositiveInt = Field(
-        description="Soft-deleted conversation cleanup recovery interval in minutes",
+        description="Conversation cleanup recovery interval in minutes",
         default=5,
     )
     CONVERSATION_CLEANUP_BATCH_SIZE: PositiveInt = Field(
-        description="Maximum soft-deleted conversations dispatched per cleanup sweep",
+        description="Maximum IDs dispatched per cleanup sweep for each of conversations and detached Workspaces",
         default=100,
+    )
+    ENABLE_GUEST_CONNECTION_CLEANUP_TASK: bool = Field(
+        default=False,
+        description="Enable periodic expiration of inactive Guest Connections and delivery of their OAuth revocations.",
+    )
+    GUEST_CONNECTION_INACTIVITY_DAYS: PositiveInt = Field(
+        default=30, le=36500, description="Days of inactivity before a Guest Connection is eligible for cleanup."
+    )
+    GUEST_CONNECTION_CLEANUP_INTERVAL_MINUTES: PositiveInt = Field(
+        default=60, le=1440, description="Minutes between Guest Connection cleanup sweeps."
+    )
+    GUEST_CONNECTION_CLEANUP_BATCH_SIZE: PositiveInt = Field(
+        default=100, le=1000, description="Maximum candidates read per page by a Guest Connection cleanup sweep."
     )
     ENABLE_CLEAN_EMBEDDING_CACHE_TASK: bool = Field(
         description="Enable clean embedding cache task",
@@ -1600,6 +1817,15 @@ class CeleryScheduleTasksConfig(BaseSettings):
     TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS: int = Field(
         description="Proactive subscription refresh threshold in seconds",
         default=60 * 60,
+    )
+
+    ENABLE_DIFY_BUILDER_RECONCILER: bool = Field(
+        description="Enable the dify-builder interrupted-session reconciler (beat sweeper)",
+        default=False,
+    )
+    DIFY_BUILDER_RECONCILE_INTERVAL: PositiveInt = Field(
+        description="Minutes between dify-builder reconciler sweeps",
+        default=5,
     )
 
 
@@ -1767,18 +1993,66 @@ class SandboxExpiredRecordsCleanConfig(BaseSettings):
     )
 
 
+class EvaluationConfig(BaseSettings):
+    """Deployment availability and runtime settings for Evaluation."""
+
+    ENABLE_EVALUATION: bool = Field(
+        description="Enable Evaluation on deployments and workspaces that support it.",
+        default=False,
+    )
+    EVALUATION_MAX_CONCURRENT_RUNS: PositiveInt = Field(
+        description="Maximum active evaluation runs per tenant.",
+        default=3,
+    )
+    EVALUATION_MAX_DATASET_ROWS: PositiveInt = Field(
+        description="Maximum number of rows in an evaluation dataset.",
+        default=500,
+    )
+    EVALUATION_RUN_HEARTBEAT_INTERVAL: PositiveInt = Field(
+        description="Interval in seconds between evaluation run heartbeat renewals.",
+        default=30,
+    )
+    EVALUATION_RUN_LEASE_TIMEOUT: PositiveInt = Field(
+        description="Maximum seconds without an evaluation run heartbeat before recovery.",
+        default=180,
+    )
+    EVALUATION_RUN_MAX_RETRIES: NonNegativeInt = Field(
+        description="Maximum retries after an evaluation task fails with a retryable error.",
+        default=3,
+    )
+    EVALUATION_RUN_RETRY_DELAY: PositiveInt = Field(
+        description="Base delay in seconds for exponential evaluation task retries.",
+        default=30,
+    )
+    EVALUATION_MAX_PARALLEL_TARGETS: PositiveInt = Field(
+        description="Maximum target executions performed in parallel by one evaluation task.",
+        default=5,
+    )
+    EVALUATION_APP_CONCURRENCY_WAIT_TIMEOUT: PositiveInt = Field(
+        description="Maximum seconds an evaluation row waits for an app concurrency slot.",
+        default=300,
+    )
+
+    @model_validator(mode="after")
+    def validate_heartbeat_lease(self) -> "EvaluationConfig":
+        if self.EVALUATION_RUN_HEARTBEAT_INTERVAL >= self.EVALUATION_RUN_LEASE_TIMEOUT:
+            raise ValueError("Evaluation heartbeat interval must be shorter than the lease timeout")
+        return self
+
+
 class FeatureConfig(
+    ExternalAgentsConfig,
     # place the configs in alphabet order
     AppExecutionConfig,
     AuthConfig,  # Changed from OAuthConfig to AuthConfig
     CodeExecutionSandboxConfig,
     CreatorsPlatformConfig,
     TriggerConfig,
-    AsyncWorkflowConfig,
     PluginConfig,
     MarketplaceConfig,
     DataSetConfig,
     EndpointConfig,
+    EvaluationConfig,
     FileAccessConfig,
     FileUploadConfig,
     HomepageConfig,
@@ -1790,6 +2064,7 @@ class FeatureConfig(
     ModelLoadBalanceConfig,
     ModerationConfig,
     MultiModalTransferConfig,
+    OpenApiAgentConfig,
     OpsTraceConfig,
     PositionConfig,
     RagEtlConfig,

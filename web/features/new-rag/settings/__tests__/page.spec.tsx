@@ -1,4 +1,7 @@
-import type { KnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
+import type {
+  KnowledgeFsProductPermission,
+  KnowledgeFsSettingsResponse,
+} from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { zKnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowledge-fs/zod.gen'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -82,22 +85,63 @@ describe('KnowledgeSettingsPage', () => {
       revision: 1,
       service_api_enabled: false,
       workflow_enabled: false,
+      personal_agent_enabled: true,
     })
     serviceMock.getPermissions.mockResolvedValue({ data: [] })
     serviceMock.getSettings.mockResolvedValue(settings)
     serviceMock.getSpace.mockResolvedValue(space)
   })
 
-  it('shows the page skeleton while its server graph is loading', () => {
-    serviceMock.getSpace.mockReturnValue(new Promise(() => {}))
-    renderPage()
+  const VIEW_ONLY = 'knowledgeSpace.settings.viewOnly'
+  const DANGER_ZONE = 'knowledgeSettings.settings.dangerZone'
+  const SAVE = 'knowledgeSettings.settings.saveChanges'
 
-    expect(screen.getByRole('status')).toHaveTextContent('common.loading')
-    expect(screen.queryByText('settings-form')).not.toBeInTheDocument()
-    expect(screen.getByText('knowledgeSettings.settings.basicInfo')).toBeInTheDocument()
-    expect(screen.getByText('knowledgeSettings.settings.dangerZone')).toBeInTheDocument()
-  })
+  it.each<{
+    name: string
+    permissionKeys: KnowledgeFsProductPermission[]
+    shown: string[]
+    hidden: string[]
+  }>([
+    {
+      name: 'an owner',
+      permissionKeys: [
+        'knowledge_space_access_config',
+        'knowledge_space_delete',
+        'knowledge_space_edit',
+      ],
+      shown: [DANGER_ZONE, SAVE],
+      hidden: [VIEW_ONLY],
+    },
+    {
+      name: 'an editor',
+      permissionKeys: ['knowledge_space_edit'],
+      shown: [SAVE],
+      hidden: [DANGER_ZONE, VIEW_ONLY],
+    },
+    {
+      name: 'a reader',
+      permissionKeys: ['knowledge_space_read'],
+      shown: [VIEW_ONLY],
+      hidden: [DANGER_ZONE, SAVE],
+    },
+  ])(
+    'loads the settings of $name with only the parts they will have',
+    async ({ permissionKeys, shown, hidden }) => {
+      serviceMock.getSpace.mockResolvedValue(
+        createKnowledgeSpaceFixture({ permission_keys: permissionKeys }),
+      )
+      serviceMock.getSettings.mockReturnValue(new Promise(() => {}))
+      renderPage()
 
+      for (const text of shown) expect(await screen.findByText(text)).toBeInTheDocument()
+      for (const text of hidden) expect(screen.queryByText(text)).not.toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('common.loading')
+      expect(screen.getByText('knowledgeSettings.settings.basicInfo')).toBeInTheDocument()
+      expect(screen.queryByText('settings-form')).not.toBeInTheDocument()
+    },
+  )
+
+  // spec: knowledge-space-settings/settings-cannot-be-loaded
   it('shows the query error state and retries the failed server graph', async () => {
     const user = userEvent.setup()
     serviceMock.getSpace.mockRejectedValueOnce(new Error('unavailable'))
@@ -110,6 +154,7 @@ describe('KnowledgeSettingsPage', () => {
     expect(await screen.findByText('settings-form')).toBeInTheDocument()
   })
 
+  // spec: knowledge-space-settings/returning-after-configuration
   it('returns to a validated source page when its blocked capability becomes available', async () => {
     navigationMock.searchParams = new URLSearchParams({
       capability: 'ingest',

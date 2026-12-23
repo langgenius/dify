@@ -1,4 +1,4 @@
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode } from './hooks/configuration-lifecycle/types'
 import type { Features as FeaturesData, FileUpload } from '@/app/components/base/features/types'
 import type { Collection } from '@/app/components/tools/types'
 import type {
@@ -61,7 +61,7 @@ export const buildConfigurationFeaturesData = (
         modelConfig.file_upload?.image?.number_limits ||
         3,
       fileUploadConfig: fileUploadConfigResponse,
-    } as FileUpload,
+    },
     suggested: modelConfig.suggested_questions_after_answer || { enabled: false },
     citation: modelConfig.retriever_resource || { enabled: false },
     annotationReply: modelConfig.annotation_reply || { enabled: false },

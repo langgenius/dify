@@ -1,22 +1,19 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDropDownLine } from '@remixicon/react'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Type } from '../../../../../llm/types'
 import TreeIndentLine from '../tree-indent-line'
 
-type Props = Readonly<{
+type Props = {
   name: string
   payload: unknown
   required: boolean
   depth?: number
   rootClassName?: string
-}>
+}
 
-const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName }) => {
+const Field = ({ name, payload, depth = 1, required, rootClassName }: Props) => {
   const { t } = useTranslation(['app'])
   const isRoot = depth === 1
   const schema = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {}
@@ -63,46 +60,54 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
   const [fold, setFold] = useState(false)
   return (
     <div>
-      <div className={cn('flex pr-2')}>
+      <div className={cn('flex pe-2')}>
         <TreeIndentLine depth={depth} />
         <div className="w-0 grow">
           <div className="relative flex select-none">
             {hasChildren && (
-              <RiArrowDropDownLine
+              <button
+                type="button"
+                aria-label={name}
+                aria-expanded={!fold}
                 className={cn(
-                  'absolute top-[50%] -left-4.5 h-4 w-4 translate-y-[-50%] cursor-pointer bg-components-panel-bg text-text-tertiary',
-                  fold && 'rotate-270 text-text-accent',
+                  'absolute -inset-s-4.5 top-[50%] flex h-4 w-4 translate-y-[-50%] bg-components-panel-bg text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                  fold && 'text-text-accent',
                 )}
                 onClick={() => setFold((isFolded) => !isFolded)}
-              />
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('i-ri-arrow-drop-down-line size-4', fold && 'rotate-270')}
+                />
+              </button>
             )}
             <div
               className={cn(
-                'ml-1.75 h-6 truncate system-sm-medium leading-6 text-text-secondary',
+                'ms-1.75 h-6 truncate system-sm-medium leading-6 text-text-secondary',
                 isRoot && rootClassName,
               )}
             >
               {name}
             </div>
-            <div className="ml-3 shrink-0 system-xs-regular leading-6 text-text-tertiary">
+            <div className="ms-3 shrink-0 system-xs-regular leading-6 text-text-tertiary">
               {displayType}
               {schemaType && schemaType !== 'file' && ` (${schemaType})`}
             </div>
             {required && (
-              <div className="ml-3 system-2xs-medium-uppercase leading-6 text-text-warning">
+              <div className="ms-3 system-2xs-medium-uppercase leading-6 text-text-warning">
                 {t(($) => $['structOutput.required'], { ns: 'app' })}
               </div>
             )}
           </div>
           {description && (
-            <div className="ml-1.75 flex">
+            <div className="ms-1.75 flex">
               <div className="w-0 grow truncate system-xs-regular text-text-tertiary">
                 {description}
               </div>
             </div>
           )}
           {enumValues.length > 0 && (
-            <div className="ml-1.75 flex">
+            <div className="ms-1.75 flex">
               <div className="w-0 grow system-xs-regular text-text-quaternary">
                 {enumValues.map((value, index) => (
                   <span key={index}>
@@ -132,4 +137,4 @@ const Field: FC<Props> = ({ name, payload, depth = 1, required, rootClassName })
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

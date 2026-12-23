@@ -14,6 +14,7 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
+    QueueAdvancedChatMessageEndEvent,
     QueueAgentLogEvent,
     QueueErrorEvent,
     QueueHumanInputFormFilledEvent,
@@ -908,7 +909,7 @@ class TestGenerateTaskPipelineCoreCases:
 
         def test_text_chunk_handler_returns_empty_when_text_missing(self):
             pipeline = _make_pipeline()
-            event = QueueTextChunkEvent.model_construct(text=None, from_variable_selector=None)
+            event = QueueTextChunkEvent(text=None, from_variable_selector=None)  # pyrefly: ignore[bad-argument-type]
             assert list(pipeline._handle_text_chunk_event(event)) == []
 
         def test_dispatch_event_direct_failed_and_unhandled_paths(self):
@@ -929,7 +930,7 @@ class TestGenerateTaskPipelineCoreCases:
                 "workflow-failed"
             ]
 
-            assert list(pipeline._dispatch_event(SimpleNamespace())) == []
+            assert list(pipeline._dispatch_event(QueueAdvancedChatMessageEndEvent())) == []
 
         def test_process_stream_response_main_match_paths_and_cleanup(self):
             pipeline = _make_pipeline()

@@ -1,10 +1,10 @@
 'use client'
 
 import type { ImSyncResultItem } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComponentProps, ReactNode } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import {
   skipToken,
   useInfiniteQuery,
@@ -20,47 +21,51 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
 import { ContactChannelIcon } from '../management/channel-icon'
 import { loadContactImSyncReport, syncResults } from './sync-report'
 import { useContactImSyncResultUrlState } from './sync-run-url-state'
 import { ContactImRepositoryError, ContactImRepositoryErrorCode } from './types'
 
-export function ContactImSyncDetailsDialog({
-  open,
-  runId,
-  onOpenChange,
-}: {
-  open: boolean
-  runId: string | null
-  onOpenChange: (open: boolean) => void
-}) {
-  const [displayedRunId, setDisplayedRunId] = useState(runId)
-  const subject = runId ?? displayedRunId
+export function ContactImSyncDetailsDialogContent({ runId }: { runId: string | null }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) setDisplayedRunId(runId)
-        onOpenChange(nextOpen)
-      }}
-      onOpenChangeComplete={(nextOpen) => {
-        setDisplayedRunId(nextOpen ? runId : null)
-      }}
-    >
-      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-173.25">
-        {subject && <SyncDetailsContent key={subject} runId={subject} />}
-      </DialogContent>
-    </Dialog>
+    <DialogContent className="h-180 w-173.25">
+      {runId && <SyncDetailsContent key={runId} runId={runId} />}
+    </DialogContent>
+  )
+}
+
+function SyncResultRow({
+  contact,
+  platform,
+  reason,
+  ...props
+}: Pick<ComponentProps<'tr'>, 'aria-hidden'> & {
+  contact: ReactNode
+  platform: ReactNode
+  reason?: string
+}) {
+  return (
+    <tr className="h-12 border-b border-divider-subtle" {...props}>
+      <td className="p-3">
+        <div className="flex items-center gap-2.5">{contact}</div>
+      </td>
+      <td className="p-3">
+        <div className="flex items-center gap-1">{platform}</div>
+        {reason && <p className="mt-1 system-xs-regular text-text-tertiary">{reason}</p>}
+      </td>
+    </tr>
   )
 }
 
 function SyncDetailsContent({ runId }: { runId: string }) {
   const { t, i18n } = useTranslation(['contacts'])
   const { t: tCommon } = useTranslation(['common'])
+  const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const [result, setResult] = useContactImSyncResultUrlState()
   const titleId = useId()
@@ -68,7 +73,7 @@ function SyncDetailsContent({ runId }: { runId: string }) {
   const api = consoleQuery.workspaces.current.humanInput.v2.imSyncRuns.latest
   const runQuery = useQuery(
     api.get.queryOptions({
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
   const run = runQuery.data?.run
@@ -81,9 +86,10 @@ function SyncDetailsContent({ runId }: { runId: string }) {
         : skipToken,
       initialPageParam: 1,
       getNextPageParam: (page) => (page.page * page.limit < page.total ? page.page + 1 : undefined),
-      context: { silent: true },
+      meta: { errorToast: false },
     }),
   )
+  const loading = !run || itemsQuery.isPending
   const items = itemsQuery.data?.pages.flatMap((page) => page.data) ?? []
   const labels = {
     added: t(($) => $['imPlatform.details.filter.added']),
@@ -112,6 +118,7 @@ function SyncDetailsContent({ runId }: { runId: string }) {
         ? item.result.reason
         : ''
   const report = useMutation({
+    meta: { errorToast: false },
     mutationFn: async () => {
       const { run: reportRun, items: reportItems } = await loadContactImSyncReport(
         queryClient,
@@ -183,7 +190,12 @@ function SyncDetailsContent({ runId }: { runId: string }) {
       <DialogBody>
         {runQuery.isError || (itemsQuery.isError && !itemsQuery.data) ? (
           <div role="alert">
-            <p>{t(($) => $['imPlatform.details.loadError'])}</p>
+            <p>
+              {describeRequestError(
+                runQuery.error ?? itemsQuery.error,
+                t(($) => $['imPlatform.details.loadError']),
+              )}
+            </p>
             <Button
               onClick={() => {
                 void runQuery.refetch()
@@ -195,11 +207,9 @@ function SyncDetailsContent({ runId }: { runId: string }) {
           </div>
         ) : run && !matchesRun ? (
           <div role="alert">{t(($) => $['imPlatform.details.reportChanged'])}</div>
-        ) : !run || itemsQuery.isPending ? (
-          <div aria-busy="true" className="h-32 animate-pulse rounded-xl bg-state-base-active" />
         ) : (
           <>
-            {run.error_message && (
+            {run?.error_message && (
               <div role="alert" className="mb-3 text-text-destructive">
                 {run.error_message}
               </div>
@@ -215,13 +225,18 @@ function SyncDetailsContent({ runId }: { runId: string }) {
               >
                 {syncResults.map((result) => (
                   <SegmentedControlItem key={result} value={result}>
-                    {labels[result]} <span>{run.result_counts[result]}</span>
+                    {labels[result]}{' '}
+                    {run ? (
+                      <span>{run.result_counts[result]}</span>
+                    ) : (
+                      <SkeletonText className="w-2" />
+                    )}
                   </SegmentedControlItem>
                 ))}
               </SegmentedControl>
               <Button
                 aria-labelledby={downloadLabelId}
-                disabled={run.status === 'queued' || run.status === 'running'}
+                disabled={!run || run.status === 'queued' || run.status === 'running'}
                 loading={report.isPending}
                 onClick={() => report.mutate()}
               >
@@ -238,73 +253,97 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                 {report.error instanceof ContactImRepositoryError &&
                 report.error.code === ContactImRepositoryErrorCode.SyncRunNotFound
                   ? t(($) => $['imPlatform.details.reportChanged'])
-                  : t(($) => $['imPlatform.details.downloadFailed'])}
+                  : describeRequestError(
+                      report.error,
+                      t(($) => $['imPlatform.details.downloadFailed']),
+                    )}
               </div>
             )}
             <table
               aria-labelledby={titleId}
-              className="mt-3 w-full table-fixed border-collapse text-start"
+              aria-busy={loading || undefined}
+              className="mt-3 w-full table-fixed border-collapse"
             >
               <thead>
                 <tr>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.contact'])}
                   </th>
-                  <th className="w-1/2 p-3 text-start system-xs-medium-uppercase text-text-tertiary">
+                  <th className="w-1/2 p-3 system-xs-medium-uppercase text-text-tertiary">
                     {t(($) => $['imPlatform.details.column.platform'])}
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => {
-                  const row = item.result
-                  const contact = 'contact' in row ? row.contact : null
-                  const entry = row.type === 'removed' ? row.last_known_identity : row.entry
-                  return (
-                    <tr key={item.id} className="h-12 border-b border-divider-subtle">
-                      <td className="p-3">
-                        <div className="flex items-center gap-2.5">
-                          {contact && (
-                            <Avatar size="md" aria-hidden="true">
-                              <AvatarImage src={contact.avatar_url ?? undefined} alt="" />
-                              <AvatarFallback>
-                                {contact.name[0]?.toLocaleUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                          )}
-                          <span className="truncate">{contact?.name ?? missing}</span>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <div className="flex items-center gap-1">
-                          <ContactChannelIcon
-                            className="size-4"
-                            provider={run.provider === 'ding_talk' ? 'dingtalk' : run.provider}
-                          />
-                          <span className="truncate">
-                            {entry?.display_name ??
-                              entry?.email ??
-                              entry?.provider_user_id ??
-                              missing}
-                          </span>
-                        </div>
-                        {reason(item) && (
-                          <p className="mt-1 system-xs-regular text-text-tertiary">
-                            {reason(item)}
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
+                {loading &&
+                  Array.from({ length: 8 }, (_, index) => (
+                    <SyncResultRow
+                      key={index}
+                      aria-hidden="true"
+                      contact={
+                        <>
+                          <Skeleton className="size-8 rounded-full" />
+                          <SkeletonText className="w-28" />
+                        </>
+                      }
+                      platform={
+                        <>
+                          <Skeleton className="size-4 rounded-sm" />
+                          <SkeletonText className="w-32" />
+                        </>
+                      }
+                    />
+                  ))}
+                {run &&
+                  items.map((item) => {
+                    const row = item.result
+                    const contact = 'contact' in row ? row.contact : null
+                    const entry = row.type === 'removed' ? row.last_known_identity : row.entry
+                    return (
+                      <SyncResultRow
+                        key={item.id}
+                        contact={
+                          <>
+                            {contact && (
+                              <Avatar size="md" aria-hidden="true">
+                                <AvatarImage src={contact.avatar_url ?? undefined} alt="" />
+                                <AvatarFallback>
+                                  {contact.name[0]?.toLocaleUpperCase()}
+                                </AvatarFallback>
+                              </Avatar>
+                            )}
+                            <span className="truncate">{contact?.name ?? missing}</span>
+                          </>
+                        }
+                        platform={
+                          <>
+                            <ContactChannelIcon
+                              className="size-4"
+                              provider={run.provider === 'ding_talk' ? 'dingtalk' : run.provider}
+                            />
+                            <span className="truncate">
+                              {entry?.display_name ??
+                                entry?.email ??
+                                entry?.provider_user_id ??
+                                missing}
+                            </span>
+                          </>
+                        }
+                        reason={reason(item)}
+                      />
+                    )
+                  })}
               </tbody>
             </table>
-            {items.length === 0 && (
+            {!loading && items.length === 0 && (
               <p className="py-12 text-center">{t(($) => $['imPlatform.details.empty'])}</p>
             )}
             {itemsQuery.isFetchNextPageError && (
               <p role="alert" className="mt-3 text-text-destructive">
-                {t(($) => $['imPlatform.details.pageError'])}
+                {describeRequestError(
+                  itemsQuery.error,
+                  t(($) => $['imPlatform.details.pageError']),
+                )}
               </p>
             )}
             <div className="mt-4 flex justify-center">
@@ -312,7 +351,9 @@ function SyncDetailsContent({ runId }: { runId: string }) {
                 disabled={!itemsQuery.hasNextPage}
                 focusableWhenDisabled
                 loading={itemsQuery.isFetchingNextPage}
-                onClick={() => itemsQuery.fetchNextPage()}
+                onClick={() => {
+                  void itemsQuery.fetchNextPage()
+                }}
               >
                 {itemsQuery.isFetchNextPageError
                   ? t(($) => $['imPlatform.action.retry'])

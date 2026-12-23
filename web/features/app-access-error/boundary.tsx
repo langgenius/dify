@@ -2,8 +2,8 @@
 
 import type { PropsWithChildren } from 'react'
 import { useAtomValueRawSync } from 'jotai/react'
-import dynamic from 'next/dynamic'
 import { useEffect } from 'react'
+import dynamic from '@/next/dynamic'
 import { usePathname, useSearchParams } from '@/next/navigation'
 import {
   appAccessErrorAtom,
@@ -12,7 +12,7 @@ import {
   getAppAccessScopeKey,
 } from './state'
 
-const AppNotAccessible = dynamic(() => import('./page'))
+const AppNotAccessible = dynamic(() => import('./view'))
 
 export default function AppAccessBoundary({ children }: PropsWithChildren) {
   const pathname = usePathname()
