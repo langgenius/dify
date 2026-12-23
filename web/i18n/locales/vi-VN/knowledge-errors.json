@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Quá trình xử lý tài liệu đã thất bại trước khi tạo được phiên bản sử dụng được. Hãy thử lại tác vụ; nếu vẫn thất bại, hãy liên hệ quản trị viên.",
   "taskFailure.documentSourceMissing": "Không thể đọc tệp gốc nữa. Hãy tải tài liệu lên lại.",
   "taskFailure.embeddingDimension": "Kích thước vector của mô hình embedding không còn khớp với chỉ mục của cơ sở tri thức Agent này. Hãy khôi phục mô hình embedding trước đó hoặc xây dựng lại chỉ mục cho mô hình mới.",
+  "taskFailure.embeddingModelChanged": "Mô hình embedding đã thay đổi trong khi xử lý tài liệu. Thử lại để tạo lại vector bằng mô hình hiện tại.",
   "taskFailure.failedAtStage": "Thất bại ở giai đoạn: {{stage}}",
   "taskFailure.internal": "Lỗi nội bộ của cơ sở tri thức Agent đã dừng tác vụ này. Hãy thử lại; nếu vẫn thất bại, hãy liên hệ quản trị viên.",
   "taskFailure.invalid": "Không thể xử lý dữ liệu của tác vụ. Hãy kiểm tra tệp hoặc cài đặt rồi thử lại.",
