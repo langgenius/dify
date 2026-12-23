@@ -18,7 +18,6 @@ import { useParams, usePathname, useSearchParams } from '@/next/navigation'
 import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { formatDocumentTitle, hasActiveClientDocumentTitle } from '@/utils/document-title'
 import { searchParamsToRecord } from '@/utils/url-path'
-import { basePath } from '@/utils/var'
 import { CloudAnalytics } from './components/base/analytics-consent/cloud-analytics'
 import { AgentationLoader } from './components/devtools/agentation-loader'
 import { ReactScanLoader } from './components/devtools/react-scan/loader'
@@ -129,13 +128,10 @@ function RouteTitleSync({ applicationTitle }: { applicationTitle: string }) {
 
 function DocumentMetadataSync() {
   const { data: systemFeatures } = useQuery(systemFeaturesQueryOptions())
-  const rootMeta = resolveRootMetadata(systemFeatures)
-  const applicationTitle =
-    rootMeta.title && typeof rootMeta.title === 'object' && 'default' in rootMeta.title
-      ? rootMeta.title.default
-      : 'Dify'
-  const iconHref = rootMeta.icons?.icon ?? `${basePath}/favicon.ico`
-  const includeAppleIcon = Boolean(rootMeta.icons?.apple)
+  // Until the brand is known, the title and icon stay as `index.html` set them.
+  const rootMetadata = systemFeatures && resolveRootMetadata(systemFeatures)
+  const iconHref = rootMetadata?.icons.icon
+  const includeAppleIcon = Boolean(rootMetadata?.icons.apple)
 
   // The surfaces in `index.html` are for the page that was opened, not for later loading states.
   // They stay until the startup screen has faded out.
@@ -153,10 +149,11 @@ function DocumentMetadataSync() {
   }, [brandingEnabled, setStartupMark])
 
   useEffect(() => {
-    syncFaviconLinks(iconHref, includeAppleIcon)
+    if (iconHref) syncFaviconLinks(iconHref, includeAppleIcon)
   }, [iconHref, includeAppleIcon])
 
-  return <RouteTitleSync applicationTitle={applicationTitle} />
+  if (!rootMetadata) return null
+  return <RouteTitleSync applicationTitle={rootMetadata.title.default} />
 }
 
 export default function RootLayout() {
