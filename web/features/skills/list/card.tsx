@@ -4,9 +4,8 @@ import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
 import {
   ResourceCard,
   ResourceCardActions,
@@ -17,6 +16,7 @@ import {
   ResourceCardHeader,
   ResourceCardHeading,
   ResourceCardLink,
+  ResourceCardStatus,
   ResourceCardSubtitle,
   ResourceCardTags,
   ResourceCardTitle,
@@ -58,8 +58,6 @@ export function SkillCard({
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const router = useRouter()
   const cardRef = useRef<HTMLLIElement>(null)
-  const descriptionId = useId()
-  const draftStatusId = useId()
   const duplicateMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
       meta: { errorToast: false },
@@ -76,7 +74,6 @@ export function SkillCard({
     },
   })
   const isDraft = !skill.latest_published_version_id
-  const accessibleDescriptionIds = isDraft ? `${draftStatusId} ${descriptionId}` : descriptionId
   const updatedAt = formatTimeFromNow(skill.updated_at * 1000)
   const publishedAt = skill.latest_published_at
     ? formatTimeFromNow(skill.latest_published_at * 1000)
@@ -114,10 +111,7 @@ export function SkillCard({
 
   return (
     <ResourceCard ref={cardRef}>
-      <ResourceCardLink
-        render={<Link href={`/skills/${skill.id}`} />}
-        aria-describedby={accessibleDescriptionIds}
-      >
+      <ResourceCardLink render={<Link href={`/skills/${skill.id}`} />}>
         <ResourceCardHeader>
           <SkillIcon />
           <ResourceCardHeading>
@@ -127,15 +121,13 @@ export function SkillCard({
             )}
           </ResourceCardHeading>
         </ResourceCardHeader>
-        <ResourceCardDescription id={descriptionId}>
+        <ResourceCardDescription>
           {skill.description.trim()
             ? skill.description
             : t(($) => $['skillManagement.noDescription'])}
         </ResourceCardDescription>
       </ResourceCardLink>
-      {isDraft && (
-        <CardStatus id={draftStatusId}>{t(($) => $['skillManagement.draft'])}</CardStatus>
-      )}
+      {isDraft && <ResourceCardStatus>{t(($) => $['skillManagement.draft'])}</ResourceCardStatus>}
       <ResourceCardActions>
         <Menu modal={false}>
           <MenuTrigger
@@ -187,6 +179,7 @@ export function SkillCard({
       <ResourceCardTags>
         <SkillCardTags
           skillId={skill.id}
+          skillName={skill.display_name}
           tags={skill.tags ?? []}
           onOpenTagManagement={onOpenTagManagement}
         />

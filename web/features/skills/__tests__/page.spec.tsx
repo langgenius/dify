@@ -1315,7 +1315,7 @@ describe('SkillsPage', () => {
     })
     renderSkillsPage()
     const card = await screen.findByRole('listitem', { name: 'Refund approval' })
-    await user.click(within(card).getByRole('combobox', { name: 'support' }))
+    await user.click(within(card).getByRole('combobox', { name: 'support: Refund approval' }))
     await user.click(screen.getByRole('option', { name: 'sales' }))
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -1323,7 +1323,9 @@ describe('SkillsPage', () => {
         body: { type: 'skill', target_id: 'skill-1', tag_ids: ['tag-sales'] },
       }),
     )
-    await user.click(await within(card).findByRole('combobox', { name: 'support, sales' }))
+    await user.click(
+      await within(card).findByRole('combobox', { name: 'support, sales: Refund approval' }),
+    )
     expect(screen.getByRole('option', { name: 'sales' })).toHaveAttribute('aria-selected', 'true')
   })
 })

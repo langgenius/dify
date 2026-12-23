@@ -6,7 +6,6 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
 import {
   ResourceCard,
   ResourceCardDescription,
@@ -15,6 +14,7 @@ import {
   ResourceCardFooterText,
   ResourceCardLink,
   ResourceCardStat,
+  ResourceCardStatus,
   ResourceCardTags,
 } from '@/app/components/base/resource-card'
 import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/components/dataset-card-header'
@@ -140,13 +140,13 @@ export function KnowledgeUpgradeCard({
         headline
       )}
       {(active || failed) && (
-        <CardStatus
+        <ResourceCardStatus
           tone={active ? 'accent' : 'destructive'}
           icon={
             active ? (
               <span
                 aria-hidden
-                className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
+                className="i-ri-loader-2-line size-3 animate-spin text-text-accent motion-reduce:animate-none"
               />
             ) : undefined
           }
@@ -154,7 +154,7 @@ export function KnowledgeUpgradeCard({
           {active
             ? t(($) => $['upgrade.statusUpgrading'], { ns: 'knowledgeUpgrade' })
             : t(($) => $['upgrade.statusFailed'], { ns: 'knowledgeUpgrade' })}
-        </CardStatus>
+        </ResourceCardStatus>
       )}
       <ResourceCardTags className="gap-1 overflow-hidden px-1 pt-1">
         {dataset.tags.slice(0, 3).map((tag) => (

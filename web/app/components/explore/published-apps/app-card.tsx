@@ -7,7 +7,8 @@ import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import AppCardSummary from '@/app/components/app/app-card-summary'
+import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
+import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
 
 type Props = {
@@ -39,7 +40,27 @@ export default function PublishedAppCard({ app, dialog }: Props) {
         // oxlint-disable-next-line shadcn/no-restyle -- The stretched card overlay owns the inset focus outline around the full card.
         className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-state-accent-solid focus-visible:after:outline-solid"
       >
-        <AppCardSummary app={app.app} />
+        <div className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-2">
+          <div className="relative shrink-0">
+            <AppIcon size="large" icon={app.app} />
+            <AppTypeIcon
+              type={app.app.mode}
+              wrapperClassName="absolute -bottom-0.5 -end-0.5 size-4 shadow-sm"
+              className="size-3"
+            />
+          </div>
+          <div className="flex w-0 grow flex-col gap-1 py-px">
+            <div className="truncate text-sm/5 font-semibold text-text-secondary">
+              {app.app.name}
+            </div>
+            <div className="truncate system-2xs-medium-uppercase text-text-tertiary">
+              <AppTypeLabel type={app.app.mode} />
+            </div>
+          </div>
+        </div>
+        <div className="shrink-0 px-4 py-1 system-xs-regular text-text-tertiary">
+          <div className="line-clamp-2 min-h-8">{app.app.description}</div>
+        </div>
       </DialogTrigger>
       <div className="mt-auto flex min-h-9.5 items-center justify-end gap-1 px-4 pt-2">
         <IconButton
