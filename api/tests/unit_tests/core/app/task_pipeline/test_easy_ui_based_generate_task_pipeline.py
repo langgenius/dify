@@ -12,14 +12,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from threading import Timer
-from typing import override
+from typing import Protocol, override
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from blinker import Signal
 from dify_agent.protocol.tool_call_limits import AGENT_TOOL_ACTIVITY_META_KEY, AgentToolActivity, ToolCallLimitMetadata
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
-from sqlalchemy import Engine, event
+from sqlalchemy import Connection, Engine, event
+from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import (
@@ -70,7 +72,10 @@ from core.app.entities.task_entities import (
 )
 from core.app.task_pipeline import easy_ui_based_generate_task_pipeline as pipeline_module
 from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
-from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
+from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import (
+    EasyUIAppGenerateEntity,
+    EasyUIBasedGenerateTaskPipeline,
+)
 from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
 from core.credit_usage import CreditUsageAppType
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration
@@ -85,10 +90,11 @@ from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     PromptMessage,
     PromptMessageContentUnionTypes,
+    PromptMessageTool,
     TextPromptMessageContent,
     UserPromptMessage,
 )
-from graphon.model_runtime.entities.model_entities import PriceConfig
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType, PriceConfig
 from models.account import Account
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
 from models.model import AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
@@ -175,28 +181,45 @@ def _make_pipeline(
     )
 
 
-def _message_row(**overrides: str | int | Decimal) -> Message:
+def _message_row(
+    *,
+    answer: str = "",
+    message_tokens: int | None = None,
+    answer_tokens: int | None = None,
+    total_price: Decimal | None = None,
+    currency: str | None = None,
+    provider_response_latency: float | None = None,
+    message_metadata: str | None = None,
+) -> Message:
     message = make_message(
         message_id="msg",
         app_id="app",
         conversation_id="conv",
         query="hello",
         message={},
-        answer="",
+        answer=answer,
+        message_tokens=message_tokens,
+        answer_tokens=answer_tokens,
+        total_price=total_price,
+        currency=currency,
+        provider_response_latency=provider_response_latency,
         from_source=ConversationFromSource.API,
         from_end_user_id="user",
         created_at=datetime(2024, 1, 2, 3, 4, 5),
     )
-    for name, value in overrides.items():
-        setattr(message, name, value)
+    message.message_metadata = message_metadata
     return message
 
 
-@pytest.fixture
-def stored_message(sqlite_session: Session) -> Callable[..., None]:
-    """Commit the pipeline's conversation and message, with optional message columns."""
+class _StoreMessage(Protocol):
+    def __call__(self, message: Message | None = None, *, owner_id: str = "user") -> None: ...
 
-    def store(*, owner_id: str = "user", **overrides: str | int | Decimal) -> None:
+
+@pytest.fixture
+def stored_message(sqlite_session: Session) -> _StoreMessage:
+    """Commit the pipeline's conversation and its message, which is unanswered unless one is given."""
+
+    def store(message: Message | None = None, *, owner_id: str = "user") -> None:
         sqlite_session.add_all(
             [
                 make_conversation(
@@ -205,7 +228,7 @@ def stored_message(sqlite_session: Session) -> Callable[..., None]:
                     from_source=ConversationFromSource.API,
                     from_end_user_id=owner_id,
                 ),
-                _message_row(**overrides),
+                message or _message_row(),
             ]
         )
         sqlite_session.commit()
@@ -316,7 +339,7 @@ def recorder(created_messages: Signal) -> Iterator[_TimelineRecorder]:
     def record_commit(_session: Session) -> None:
         recorder.timeline.append("commit")
 
-    def record_message(sender: Message, *, application_generate_entity: object) -> None:
+    def record_message(sender: Message, *, application_generate_entity: EasyUIAppGenerateEntity) -> None:
         assert sender.id == "msg"
         assert isinstance(application_generate_entity, ChatAppGenerateEntity)
         recorder.timeline.append("message_created")
@@ -344,7 +367,16 @@ def _run_with_timeline(
 def priced_model(monkeypatch: pytest.MonkeyPatch) -> Callable[[EasyUIBasedGenerateTaskPipeline], None]:
     """Count one token per prompt character and price input at 2 and output at 4 per 1000 tokens."""
 
-    def count_tokens(_runtime: object, *, prompt_messages: Sequence[PromptMessage], **_kwargs: object) -> int:
+    def count_tokens(
+        _runtime: PluginModelRuntime,
+        *,
+        provider: str,
+        model_type: ModelType,
+        model: str,
+        credentials: dict[str, object],
+        prompt_messages: Sequence[PromptMessage],
+        tools: Sequence[PromptMessageTool] | None,
+    ) -> int:
         return sum(len(message.get_text_content()) for message in prompt_messages)
 
     def apply(pipeline: EasyUIBasedGenerateTaskPipeline) -> None:
@@ -355,7 +387,18 @@ def priced_model(monkeypatch: pytest.MonkeyPatch) -> Callable[[EasyUIBasedGenera
         schema = model_config.model_schema.model_copy(
             update={"pricing": PriceConfig(input=Decimal(2), output=Decimal(4), unit=Decimal("0.001"), currency="EUR")}
         )
-        monkeypatch.setattr(PluginModelRuntime, "get_model_schema", lambda _runtime, **_kwargs: schema)
+
+        def get_schema(
+            _runtime: PluginModelRuntime,
+            *,
+            provider: str,
+            model_type: ModelType,
+            model: str,
+            credentials: dict[str, object],
+        ) -> AIModelEntity:
+            return schema
+
+        monkeypatch.setattr(PluginModelRuntime, "get_model_schema", get_schema)
 
     monkeypatch.setattr(PluginModelRuntime, "get_llm_num_tokens", count_tokens)
     return apply
@@ -393,7 +436,7 @@ class TestStreamEvents:
         self,
         sqlite_session: Session,
         sqlite_engine: Engine,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(message_cycle_manager_module, "db", _SQLiteDb(sqlite_engine))
@@ -465,14 +508,17 @@ class TestStreamEvents:
     @pytest.mark.parametrize(
         ("content", "expected"),
         [
-            pytest.param([TextPromptMessageContent(data="Hello"), " world!"], "Hello world!", id="text-parts"),
+            pytest.param(
+                [TextPromptMessageContent(data="hi"), TextPromptMessageContent(data="yo")], "hiyo", id="text-parts"
+            ),
+            pytest.param([TextPromptMessageContent(data="Hello"), " world!"], "Hello world!", id="plain-string-part"),
             pytest.param([object(), "ok"], "ok", id="unsupported-part"),
         ],
     )
     def test_structured_chunk_streams_and_saves_its_text(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         content: list[PromptMessageContentUnionTypes],
         expected: str,
     ) -> None:
@@ -526,7 +572,7 @@ class TestStreamEvents:
 
 class TestBlockingResponse:
     @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION])
-    def test_returns_the_finished_answer(self, stored_message: Callable[..., None], app_mode: AppMode) -> None:
+    def test_returns_the_finished_answer(self, stored_message: _StoreMessage, app_mode: AppMode) -> None:
         stored_message()
         entity = (
             _make_entity(ChatAppGenerateEntity, app_mode)
@@ -599,7 +645,7 @@ class TestTransactionOrder:
     )
     def test_finished_message(
         self,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         recorder: _TimelineRecorder,
         priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
         app_mode: AppMode,
@@ -618,7 +664,7 @@ class TestTransactionOrder:
         )
 
     def test_failed_message(
-        self, sqlite_session: Session, stored_message: Callable[..., None], recorder: _TimelineRecorder
+        self, sqlite_session: Session, stored_message: _StoreMessage, recorder: _TimelineRecorder
     ) -> None:
         stored_message()
         recorder.timeline.clear()
@@ -633,7 +679,7 @@ class TestTransactionOrder:
         assert (saved.status, saved.error) == (MessageStatus.ERROR, "boom")
 
     def test_failure_raised_while_translating_events_is_persisted(
-        self, sqlite_session: Session, stored_message: Callable[..., None]
+        self, sqlite_session: Session, stored_message: _StoreMessage
     ) -> None:
         stored_message()
         error = ModerationUnavailableInvocationError()
@@ -656,7 +702,7 @@ class TestTransactionOrder:
     def test_web_chat_owner_is_released_before_subscribers_run(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         recorder: _TimelineRecorder,
         config_overrides: Callable[..., None],
     ) -> None:
@@ -679,7 +725,7 @@ class TestTransactionOrder:
     def test_web_chat_is_not_changed_after_its_owner_changed(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         recorder: _TimelineRecorder,
         config_overrides: Callable[..., None],
         terminal: AppQueueEvent,
@@ -707,10 +753,10 @@ class TestTransactionOrder:
 
 class TestSaveMessage:
     def test_finished_message_is_persisted_with_its_usage(
-        self, sqlite_session: Session, stored_message: Callable[..., None]
+        self, sqlite_session: Session, stored_message: _StoreMessage
     ) -> None:
         # Usage left by an earlier attempt must not survive a normal completion.
-        stored_message(message_tokens=100, answer_tokens=100, total_price=Decimal(9))
+        stored_message(_message_row(message_tokens=100, answer_tokens=100, total_price=Decimal(9)))
         pipeline = _make_pipeline()
         pipeline.start_at -= 5
 
@@ -756,7 +802,7 @@ class TestSaveMessage:
     def test_stop_charges_only_for_work_the_model_did(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
         stopped_by: QueueStopEvent.StopBy,
         prompt_tokens: int,
@@ -785,27 +831,29 @@ class TestSaveMessage:
 
     @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.AGENT])
     @pytest.mark.parametrize(
-        "reported",
-        [
-            {"message_tokens": 13, "answer_tokens": 8, "total_price": Decimal("0.21")},
-            {"message_tokens": 0, "answer_tokens": 1, "total_price": Decimal(0)},
-            {"message_tokens": 0, "answer_tokens": 0, "total_price": Decimal("0.21")},
-        ],
+        ("message_tokens", "answer_tokens", "total_price"),
+        [(13, 8, Decimal("0.21")), (0, 1, Decimal(0)), (0, 0, Decimal("0.21"))],
         ids=["tokens-and-price", "single-token", "price-only"],
     )
     def test_stop_keeps_usage_the_backend_already_reported(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
         app_mode: AppMode,
-        reported: dict[str, int | Decimal],
+        message_tokens: int,
+        answer_tokens: int,
+        total_price: Decimal,
     ) -> None:
         stored_message(
-            **reported,
-            currency="GBP",
-            provider_response_latency=7,
-            message_metadata=json.dumps({"usage": {"total_tokens": 21}}),
+            _message_row(
+                message_tokens=message_tokens,
+                answer_tokens=answer_tokens,
+                total_price=total_price,
+                currency="GBP",
+                provider_response_latency=7,
+                message_metadata=json.dumps({"usage": {"total_tokens": 21}}),
+            )
         )
         pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, app_mode))
         priced_model(pipeline)
@@ -814,11 +862,11 @@ class TestSaveMessage:
 
         saved = _saved(sqlite_session)
         assert saved.answer == "partly"
-        assert {
-            "message_tokens": saved.message_tokens,
-            "answer_tokens": saved.answer_tokens,
-            "total_price": saved.total_price,
-        } == reported
+        assert (saved.message_tokens, saved.answer_tokens, saved.total_price) == (
+            message_tokens,
+            answer_tokens,
+            total_price,
+        )
         assert (saved.currency, saved.provider_response_latency) == ("GBP", 7)
         assert _metadata(saved) == {
             "annotation_reply": None,
@@ -832,11 +880,13 @@ class TestSaveMessage:
     def test_stop_recovers_invalid_existing_metadata(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
         metadata: str,
     ) -> None:
-        stored_message(message_tokens=13, answer_tokens=8, total_price=Decimal("0.21"), message_metadata=metadata)
+        stored_message(
+            _message_row(message_tokens=13, answer_tokens=8, total_price=Decimal("0.21"), message_metadata=metadata)
+        )
         pipeline = _make_pipeline()
         priced_model(pipeline)
 
@@ -854,7 +904,7 @@ class TestSaveMessage:
     def test_annotation_reply_replaces_the_answer(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
     ) -> None:
         annotation = MessageAnnotation(app_id="app", question="q", content="annotated", account_id="author")
@@ -889,7 +939,7 @@ class TestSaveMessage:
     def test_answer_cannot_introduce_another_tenants_file(
         self,
         sqlite_session: Session,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         owner: str,
         already_referenced: bool,
         accepted: bool,
@@ -897,7 +947,7 @@ class TestSaveMessage:
         reference = build_file_reference(record_id="upload")
         original = f"Earlier: {reference}" if already_referenced else ""
         sqlite_session.add(make_upload_file(file_id="upload", tenant_id=owner))
-        stored_message(answer=original)
+        stored_message(_message_row(answer=original))
         pipeline = _make_pipeline()
 
         if accepted:
@@ -933,7 +983,7 @@ class TestOutputModeration:
     @pytest.fixture
     def pipeline(
         self,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
     ) -> EasyUIBasedGenerateTaskPipeline:
         stored_message()
@@ -1044,6 +1094,8 @@ class TestOutputModeration:
         assert saved.answer == "Blocked."
         # Output moderation stops charge the prompt, not the withheld answer.
         assert (saved.message_tokens, saved.answer_tokens) == (8, 0)
+        # Text that arrives after the block must not queue a second stop.
+        assert pipeline.queue_manager._q.empty()
 
 
 class _ScriptedPublisher(AppGeneratorTTSPublisher):
@@ -1106,7 +1158,7 @@ class TestSpeech:
         return MessageAudioStreamResponse(task_id="task", audio=audio, audio_type="audio/wav")
 
     def test_audio_is_interleaved_and_ends_after_synthesis(
-        self, stored_message: Callable[..., None], publisher: _ScriptedPublisher
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
     ) -> None:
         stored_message()
         publisher.inline = [
@@ -1135,7 +1187,7 @@ class TestSpeech:
         assert publisher.arguments == ("tenant", "alloy", "en", CreditUsageAppType.CHATBOT)
 
     def test_synthesis_failure_is_reported_after_the_audio_ends(
-        self, stored_message: Callable[..., None], publisher: _ScriptedPublisher
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
     ) -> None:
         stored_message()
         error = RuntimeError("tts failed")
@@ -1150,7 +1202,7 @@ class TestSpeech:
         assert publisher.cancelled
 
     def test_generation_failure_ends_the_audio_first(
-        self, stored_message: Callable[..., None], publisher: _ScriptedPublisher
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
     ) -> None:
         stored_message()
         error = ValueError("generation failed")
@@ -1174,7 +1226,7 @@ class TestSpeech:
     )
     def test_invalid_publisher_result_is_an_error(
         self,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         publisher: _ScriptedPublisher,
         inline: list[AudioTrunk | None],
         final: list[AudioTrunk],
@@ -1191,7 +1243,7 @@ class TestSpeech:
     @pytest.mark.parametrize("text_to_speech", [{"autoPlay": "disabled"}, {"enabled": False}])
     def test_speech_must_be_enabled_and_automatic(
         self,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         publisher: _ScriptedPublisher,
         text_to_speech: dict[str, object],
     ) -> None:
@@ -1203,7 +1255,7 @@ class TestSpeech:
         assert publisher.arguments is None
 
     def test_blocking_response_is_not_spoken(
-        self, stored_message: Callable[..., None], publisher: _ScriptedPublisher
+        self, stored_message: _StoreMessage, publisher: _ScriptedPublisher
     ) -> None:
         stored_message()
         pipeline = self._pipeline(stream=False)
@@ -1215,7 +1267,7 @@ class TestSpeech:
 
     def test_only_moderated_text_is_spoken(
         self,
-        stored_message: Callable[..., None],
+        stored_message: _StoreMessage,
         publisher: _ScriptedPublisher,
         config_overrides: Callable[..., None],
     ) -> None:
@@ -1370,18 +1422,23 @@ class TestAgentThought:
 
 
 class TestMessageEndFiles:
+    @pytest.fixture(autouse=True)
+    def files_url(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(FILES_URL="https://files.example.com")
+
     @staticmethod
     def _file(
         file_id: str,
         transfer_method: FileTransferMethod,
         *,
         message_id: str = "msg",
+        file_type: FileType = FileType.IMAGE,
         url: str | None = None,
         upload_file_id: str | None = None,
     ) -> MessageFile:
         message_file = MessageFile(
             message_id=message_id,
-            type=FileType.IMAGE,
+            type=file_type,
             transfer_method=transfer_method,
             created_by_role=CreatorUserRole.ACCOUNT,
             created_by="user",
@@ -1390,6 +1447,138 @@ class TestMessageEndFiles:
         )
         message_file.id = file_id
         return message_file
+
+    @pytest.mark.parametrize(
+        ("transfer_method", "file_type", "url", "upload_file_id", "signed", "expected"),
+        [
+            pytest.param(
+                FileTransferMethod.LOCAL_FILE,
+                FileType.DOCUMENT,
+                None,
+                "upload",
+                True,
+                {
+                    "url": "https://files.example.com/files/upload/file-preview",
+                    "filename": "report.pdf",
+                    "extension": ".pdf",
+                    "mime_type": "application/pdf",
+                    "size": 1024,
+                    "upload_file_id": "upload",
+                },
+                id="local",
+            ),
+            pytest.param(
+                FileTransferMethod.LOCAL_FILE,
+                FileType.CUSTOM,
+                None,
+                "upload-lost",
+                True,
+                {
+                    "url": "https://files.example.com/files/upload-lost/file-preview",
+                    "filename": "file",
+                    "extension": "",
+                    "upload_file_id": "upload-lost",
+                },
+                id="local-without-upload-row",
+            ),
+            pytest.param(
+                FileTransferMethod.REMOTE_URL,
+                FileType.IMAGE,
+                "http://example.com/image.jpg",
+                None,
+                False,
+                {
+                    "url": "http://example.com/image.jpg",
+                    "remote_url": "http://example.com/image.jpg",
+                    "filename": "image.jpg",
+                    "extension": ".jpg",
+                },
+                id="remote",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.CUSTOM,
+                "http://cdn.example.com/file.txt?x=1",
+                None,
+                False,
+                {"url": "http://cdn.example.com/file.txt?x=1", "filename": "file.txt", "extension": ".txt"},
+                id="external-tool-file",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.IMAGE,
+                "tool/chart.png",
+                None,
+                True,
+                {
+                    "url": "https://files.example.com/files/tools/chart.png",
+                    "filename": "chart.png",
+                    "extension": ".png",
+                },
+                id="stored-tool-file",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.CUSTOM,
+                "tool/path/toolid",
+                None,
+                True,
+                {"url": "https://files.example.com/files/tools/toolid.bin", "filename": "toolid", "extension": ".bin"},
+                id="stored-tool-file-without-extension",
+            ),
+            pytest.param(
+                FileTransferMethod.TOOL_FILE,
+                FileType.IMAGE,
+                "tool.verylongextension",
+                None,
+                True,
+                {
+                    "url": "https://files.example.com/files/tools/tool.bin",
+                    "filename": "tool.verylongextension",
+                    "extension": ".bin",
+                },
+                id="stored-tool-file-with-overlong-extension",
+            ),
+        ],
+    )
+    def test_file_payload(
+        self,
+        sqlite_session: Session,
+        transfer_method: FileTransferMethod,
+        file_type: FileType,
+        url: str | None,
+        upload_file_id: str | None,
+        signed: bool,
+        expected: dict[str, str | int],
+    ) -> None:
+        sqlite_session.add_all(
+            [
+                self._file("file", transfer_method, file_type=file_type, url=url, upload_file_id=upload_file_id),
+                make_upload_file(
+                    file_id="upload", name="report.pdf", size=1024, extension="pdf", mime_type="application/pdf"
+                ),
+            ]
+        )
+        sqlite_session.commit()
+
+        files = _make_pipeline()._message_end_to_stream_response().files
+
+        assert len(files) == 1
+        payload = dict(files[0])
+        if signed:
+            signed_url = urlsplit(str(payload["url"]))
+            assert set(parse_qs(signed_url.query)) == {"timestamp", "nonce", "sign"}
+            payload["url"] = signed_url._replace(query="").geturl()
+        assert payload == {
+            "related_id": "file",
+            "type": file_type.value,
+            "transfer_method": transfer_method.value,
+            "mime_type": "application/octet-stream",
+            "size": 0,
+            "upload_file_id": "file",
+            "remote_url": "",
+            **expected,
+        }
 
     def test_lists_only_this_messages_files_and_loads_uploads_once(
         self, sqlite_session: Session, sqlite_engine: Engine
@@ -1402,14 +1591,23 @@ class TestMessageEndFiles:
                 self._file("remote", FileTransferMethod.REMOTE_URL, url="https://example.com/remote.jpg"),
                 self._file("tool", FileTransferMethod.TOOL_FILE, url="tool/chart.png"),
                 self._file("other", FileTransferMethod.REMOTE_URL, message_id="other", url="https://example.com/x.png"),
-                make_upload_file(file_id="upload-1", name="one.txt"),
-                make_upload_file(file_id="upload-2", name="two.txt"),
+                make_upload_file(
+                    file_id="upload-1", name="one.pdf", size=123, extension="pdf", mime_type="application/pdf"
+                ),
+                make_upload_file(file_id="upload-2", name="two.png", size=456, extension="png", mime_type="image/png"),
             ]
         )
         sqlite_session.commit()
         statements: list[str] = []
 
-        def record(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        def record(
+            _connection: Connection,
+            _cursor: DBAPICursor,
+            statement: str,
+            _parameters: Sequence[object] | Mapping[str, object],
+            _context: ExecutionContext | None,
+            _executemany: bool,
+        ) -> None:
             statements.append(statement)
 
         event.listen(sqlite_engine, "before_cursor_execute", record)
@@ -1418,12 +1616,13 @@ class TestMessageEndFiles:
         finally:
             event.remove(sqlite_engine, "before_cursor_execute", record)
 
-        assert {file["related_id"]: file["filename"] for file in response.files} == {
-            "local-1": "one.txt",
-            "local-2": "two.txt",
-            "local-lost": "file",
-            "remote": "remote.jpg",
-            "tool": "chart.png",
+        listed = {file["related_id"]: (file["filename"], file["mime_type"], file["size"]) for file in response.files}
+        assert listed == {
+            "local-1": ("one.pdf", "application/pdf", 123),
+            "local-2": ("two.png", "image/png", 456),
+            "local-lost": ("file", "application/octet-stream", 0),
+            "remote": ("remote.jpg", "application/octet-stream", 0),
+            "tool": ("chart.png", "application/octet-stream", 0),
         }
         assert len(response.files) == 5
         assert len(statements) == 2

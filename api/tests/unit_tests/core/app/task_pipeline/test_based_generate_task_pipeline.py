@@ -51,6 +51,8 @@ class _DescribedError(Exception):
 
 def _pipeline(
     sensitive_word_avoidance: SensitiveWordAvoidanceEntity | None = None,
+    *,
+    invoke_from: InvokeFrom = InvokeFrom.WEB_APP,
 ) -> BasedGenerateTaskPipeline[ChatAppGenerateEntity]:
     entity = ChatAppGenerateEntity(
         task_id="task-1",
@@ -69,12 +71,12 @@ def _pipeline(
         files=[],
         user_id="end-user-1",
         stream=True,
-        invoke_from=InvokeFrom.WEB_APP,
+        invoke_from=invoke_from,
     )
     queue = MessageBasedAppQueueManager(
         task_id="task-1",
         user_id="end-user-1",
-        invoke_from=InvokeFrom.WEB_APP,
+        invoke_from=invoke_from,
         conversation_id="conversation-1",
         app_mode=AppMode.CHAT,
         message_id="message-1",
@@ -275,10 +277,50 @@ class TestHandleError:
 
 @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP])
 @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION])
-def test_moderation_error_reaches_every_client_format(invoke_from: InvokeFrom, app_mode: AppMode) -> None:
-    pipeline = _pipeline()
-    error = ModerationRejectedInvocationError("output", "Model output was rejected by moderation.")
-    stream_response = pipeline.error_to_stream_response(pipeline.handle_error(event=QueueErrorEvent(error=error)))
+@pytest.mark.parametrize(
+    ("error", "code", "status", "message"),
+    [
+        pytest.param(
+            ModerationRejectedInvocationError("input", "Model input was rejected by moderation."),
+            "moderation_rejected",
+            400,
+            "Model input was rejected by moderation.",
+            id="input-rejected",
+        ),
+        pytest.param(
+            ModerationRejectedInvocationError("output", "Model output was rejected by moderation."),
+            "moderation_rejected",
+            400,
+            "Model output was rejected by moderation.",
+            id="output-rejected",
+        ),
+        pytest.param(
+            ModerationUnavailableInvocationError(),
+            "moderation_unavailable",
+            503,
+            "This message can’t be processed right now. Please try again later.",
+            id="unavailable",
+        ),
+    ],
+)
+def test_moderation_error_reaches_every_client_format(
+    sqlite_session: Session,
+    invoke_from: InvokeFrom,
+    app_mode: AppMode,
+    error: Exception,
+    code: str,
+    status: int,
+    message: str,
+) -> None:
+    pipeline = _pipeline(invoke_from=invoke_from)
+    _persist_messages(sqlite_session)
+
+    handled = pipeline.handle_error(event=QueueErrorEvent(error=error), session=sqlite_session, message_id="message-1")
+    sqlite_session.commit()
+
+    assert handled is error
+    assert _message_state(sqlite_session, "message-1") == (MessageStatus.ERROR, message)
+    stream_response = pipeline.error_to_stream_response(handled)
 
     if app_mode == AppMode.CHAT:
         payloads = list(
@@ -319,9 +361,9 @@ def test_moderation_error_reaches_every_client_format(invoke_from: InvokeFrom, a
             **conversation,
             "message_id": "message-1",
             "created_at": 1,
-            "code": "moderation_rejected",
-            "status": 400,
-            "message": "Model output was rejected by moderation.",
+            "code": code,
+            "status": status,
+            "message": message,
         }
     ]
 

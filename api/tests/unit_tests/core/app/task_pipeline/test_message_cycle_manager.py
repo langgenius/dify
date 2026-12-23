@@ -1,6 +1,6 @@
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from threading import Timer
 from unittest.mock import MagicMock
@@ -11,7 +11,8 @@ from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
-from sqlalchemy import Engine, event
+from sqlalchemy import Connection, Engine, event
+from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import (
@@ -40,6 +41,7 @@ from core.app.entities.task_entities import (
 from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.llm_generator.llm_generator import LLMGenerator
+from core.model_manager import ModelInstance
 from extensions.ext_redis import RedisClientWrapper
 from graphon.file import FileTransferMethod, FileType
 from models.account import Account
@@ -120,7 +122,14 @@ def statements(sqlite_engine: Engine) -> list[str]:
     """Record SQL sent to the test database; tests clear it after their setup."""
     recorded: list[str] = []
 
-    def record(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+    def record(
+        _connection: Connection,
+        _cursor: DBAPICursor,
+        statement: str,
+        _parameters: Sequence[object] | Mapping[str, object],
+        _context: ExecutionContext | None,
+        _executemany: bool,
+    ) -> None:
         recorded.append(statement)
 
     event.listen(sqlite_engine, "before_cursor_execute", record)
@@ -231,6 +240,58 @@ class TestScheduleConversationName:
         assert _manager(entity).generate_conversation_name(conversation_id="conv-1", query="hello") is None
 
 
+class _TitleCache:
+    """Answer the Redis commands of a string cache and keep each value with its lifetime in seconds."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, tuple[bytes, int]] = {}
+
+    def __call__(self, command: str, key: str, *args: object, **_options: object) -> bytes | bool | None:
+        match command, args:
+            case "GET", ():
+                entry = self.entries.get(key)
+                return entry[0] if entry is not None else None
+            case "SETEX", (int() as seconds, str() as value):
+                self.entries[key] = (value.encode(), seconds)
+                return True
+        raise AssertionError(f"Unexpected Redis command: {command} {key} {args}")
+
+
+@dataclass(frozen=True)
+class _TitleRequest:
+    tenant_id: str
+    query: str
+    conversation_id: str | None
+    app_id: str | None
+    message_id: str | None
+    trace_scope: TraceScope | None
+
+
+class _TitleModel:
+    """Record title requests and answer them, or raise the configured error."""
+
+    def __init__(self) -> None:
+        self.requests: list[_TitleRequest] = []
+        self.error: Exception | None = None
+
+    def generate(
+        self,
+        tenant_id: str,
+        query: str,
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+        *,
+        model_instance: ModelInstance | None = None,
+        trace_scope: TraceScope | None,
+    ) -> str:
+        assert model_instance is None
+        self.requests.append(_TitleRequest(tenant_id, query, conversation_id, app_id, message_id, trace_scope))
+        if self.error is not None:
+            raise self.error
+        return "generated title"
+
+
 class TestConversationNameWorker:
     """Name conversations through a real Redis client and SQLite; only the model call is replaced."""
 
@@ -238,23 +299,20 @@ class TestConversationNameWorker:
     CACHE_KEY = "conv_name:conv-1:5d41402abc4b2a76"
 
     @pytest.fixture
-    def redis_commands(
+    def title_cache(
         self, redis_transport: tuple[RedisClientWrapper, MagicMock], monkeypatch: pytest.MonkeyPatch
-    ) -> MagicMock:
+    ) -> _TitleCache:
         redis, commands = redis_transport
+        cache = _TitleCache()
+        commands.side_effect = cache
         monkeypatch.setattr(message_cycle_manager_module, "redis_client", redis)
-        return commands
+        return cache
 
     @pytest.fixture
-    def model_calls(self, monkeypatch: pytest.MonkeyPatch) -> list[tuple[tuple[object, ...], dict[str, object]]]:
-        calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-
-        def generate(*args: object, **kwargs: object) -> str:
-            calls.append((args, kwargs))
-            return "generated title"
-
-        monkeypatch.setattr(LLMGenerator, "generate_conversation_name", generate)
-        return calls
+    def title_model(self, monkeypatch: pytest.MonkeyPatch) -> _TitleModel:
+        model = _TitleModel()
+        monkeypatch.setattr(LLMGenerator, "generate_conversation_name", model.generate)
+        return model
 
     @staticmethod
     def _persist(
@@ -284,8 +342,8 @@ class TestConversationNameWorker:
         self,
         app: Flask,
         sqlite_session: Session,
-        redis_commands: MagicMock,
-        model_calls: list[tuple[tuple[object, ...], dict[str, object]]],
+        title_cache: _TitleCache,
+        title_model: _TitleModel,
     ) -> None:
         self._persist(sqlite_session)
         trace_scope = TraceScope(
@@ -303,29 +361,33 @@ class TestConversationNameWorker:
         _manager(entity)._generate_conversation_name_worker(app, "conv-1", "hello", "message-1")
 
         assert self._name(sqlite_session) == "generated title"
-        assert model_calls == [
-            (("tenant-1", "hello", "conv-1", "app-1"), {"message_id": "message-1", "trace_scope": trace_scope})
-        ]
-        assert [call.args for call in redis_commands.call_args_list] == [
-            ("GET", self.CACHE_KEY),
-            ("SETEX", self.CACHE_KEY, 3600, "generated title"),
-        ]
+        request = _TitleRequest("tenant-1", "hello", "conv-1", "app-1", "message-1", trace_scope)
+        assert title_model.requests == [request]
+        assert title_cache.entries == {self.CACHE_KEY: (b"generated title", 3600)}
+
+        # The same query reuses the stored title instead of asking the model again.
+        _manager(entity)._generate_conversation_name_worker(app, "conv-1", "hello", "message-2")
+
+        assert self._name(sqlite_session) == "generated title"
+        assert title_model.requests == [request]
 
     def test_cached_name_skips_the_model(
         self,
         app: Flask,
         sqlite_session: Session,
-        redis_commands: MagicMock,
-        model_calls: list[tuple[tuple[object, ...], dict[str, object]]],
+        title_cache: _TitleCache,
+        title_model: _TitleModel,
     ) -> None:
         self._persist(sqlite_session)
-        redis_commands.return_value = "缓存标题".encode()
+        cached = {self.CACHE_KEY: ("缓存标题".encode(), 120)}
+        title_cache.entries.update(cached)
 
         _manager()._generate_conversation_name_worker(app, "conv-1", "hello")
 
         assert self._name(sqlite_session) == "缓存标题"
-        assert model_calls == []
-        assert [call.args[0] for call in redis_commands.call_args_list] == ["GET"]
+        assert title_model.requests == []
+        # Reading a title neither rewrites it nor extends its lifetime.
+        assert title_cache.entries == cached
 
     @pytest.mark.parametrize(
         ("query", "expected"), [("q" * 50, "q" * 50), ("q" * 51, "q" * 47 + "...")], ids=["short", "long"]
@@ -335,8 +397,8 @@ class TestConversationNameWorker:
         self,
         app: Flask,
         sqlite_session: Session,
-        redis_commands: MagicMock,
-        monkeypatch: pytest.MonkeyPatch,
+        title_cache: _TitleCache,
+        title_model: _TitleModel,
         caplog: pytest.LogCaptureFixture,
         config_overrides: Callable[..., None],
         query: str,
@@ -345,11 +407,8 @@ class TestConversationNameWorker:
     ) -> None:
         config_overrides(DEBUG=debug)
         self._persist(sqlite_session)
+        title_model.error = RuntimeError("generation failed")
 
-        def fail(*_args: object, **_kwargs: object) -> str:
-            raise RuntimeError("generation failed")
-
-        monkeypatch.setattr(LLMGenerator, "generate_conversation_name", fail)
         with caplog.at_level(logging.ERROR, logger=message_cycle_manager_module.__name__):
             _manager()._generate_conversation_name_worker(app, "conv-1", query)
 
@@ -358,38 +417,40 @@ class TestConversationNameWorker:
             ["generate conversation name failed, conversation_id: conv-1"] if debug else []
         )
         # A fallback must not be cached as if the model had produced it.
-        assert [call.args[0] for call in redis_commands.call_args_list] == ["GET"]
+        assert title_cache.entries == {}
 
     def test_missing_conversation_is_ignored(
         self,
         app: Flask,
-        redis_commands: MagicMock,
-        model_calls: list[tuple[tuple[object, ...], dict[str, object]]],
+        title_cache: _TitleCache,
+        title_model: _TitleModel,
     ) -> None:
         _manager()._generate_conversation_name_worker(app, "conv-1", "hello")
 
-        assert model_calls == []
-        redis_commands.assert_not_called()
+        assert title_model.requests == []
+        assert title_cache.entries == {}
 
     @pytest.mark.parametrize(("mode", "with_app"), [(AppMode.COMPLETION, True), (AppMode.CHAT, False)])
     def test_completion_or_orphaned_conversation_keeps_its_name(
         self,
         app: Flask,
         sqlite_session: Session,
-        redis_commands: MagicMock,
-        model_calls: list[tuple[tuple[object, ...], dict[str, object]]],
+        title_cache: _TitleCache,
+        title_model: _TitleModel,
         mode: AppMode,
         with_app: bool,
     ) -> None:
         self._persist(sqlite_session, mode=mode, with_app=with_app)
+        cached = {self.CACHE_KEY: (b"cached title", 120)}
+        title_cache.entries.update(cached)
 
         _manager()._generate_conversation_name_worker(app, "conv-1", "hello")
 
         assert self._name(sqlite_session) == "original"
-        assert model_calls == []
-        redis_commands.assert_not_called()
+        assert title_model.requests == []
+        assert title_cache.entries == cached
 
-    @pytest.mark.usefixtures("redis_commands", "model_calls")
+    @pytest.mark.usefixtures("title_cache", "title_model")
     @pytest.mark.parametrize(
         ("passport_enabled", "owner_id", "expected"),
         [
