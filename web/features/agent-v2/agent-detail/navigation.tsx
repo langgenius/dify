@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentDetailSectionKey } from './section'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'

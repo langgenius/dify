@@ -1,5 +1,3 @@
-'use client'
-
 import { ResourceAccessRuleSection } from './resource-access-rule-section'
 
 const AccessRulesPage = () => {

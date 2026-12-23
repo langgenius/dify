@@ -1,5 +1,3 @@
-'use client'
-
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import { AlertDialog, AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'

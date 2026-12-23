@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { QueryKey } from '@tanstack/react-query'
 import type { ReactNode } from 'react'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateAnnotationPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SheetActions } from '@langgenius/dify-ui/sheet'
 import type { RefObject } from 'react'

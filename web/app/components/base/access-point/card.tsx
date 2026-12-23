@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { AccessPointStatus } from './status'
 import { Badge } from '@langgenius/dify-ui/badge'

@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { PluginDetail } from '../types'
 import { Badge } from '@langgenius/dify-ui/badge'

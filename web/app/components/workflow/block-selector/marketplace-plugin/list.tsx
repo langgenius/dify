@@ -1,4 +1,3 @@
-'use client'
 import type { Plugin, PluginCategoryEnum } from '@/app/components/plugins/types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'

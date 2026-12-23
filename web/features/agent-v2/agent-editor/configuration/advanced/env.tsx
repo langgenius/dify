@@ -1,5 +1,3 @@
-'use client'
-
 import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { EnvScope, EnvVariable } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithPrefix } from '@/types/i18n'

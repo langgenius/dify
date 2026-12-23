@@ -1,5 +1,3 @@
-'use client'
-
 import type { DifyBuilderStreamEventResponse } from '@dify/contracts/api/console/dify-builder/types.gen'
 import type { SessionView } from '../types'
 import type { SessionStreamOutcome } from './types'

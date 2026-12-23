@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConnectionProvider, EndUserConnection } from '../model'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'

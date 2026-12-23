@@ -1,5 +1,3 @@
-'use client'
-
 import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
 import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'

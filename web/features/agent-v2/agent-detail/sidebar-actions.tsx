@@ -1,5 +1,3 @@
-'use client'
-
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentFormSource } from '@/features/agent-v2/roster/components/agent-form'
 import {

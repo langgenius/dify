@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode, Ref } from 'react'
 import type { MainNavItem } from './components/nav-link'
 import { cn } from '@langgenius/dify-ui/cn'

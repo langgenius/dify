@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'

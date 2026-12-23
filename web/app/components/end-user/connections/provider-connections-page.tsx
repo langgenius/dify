@@ -1,5 +1,3 @@
-'use client'
-
 import { Button } from '@langgenius/dify-ui/button'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'

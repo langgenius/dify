@@ -1,4 +1,3 @@
-'use client'
 import type { CrawlResultItem as CrawlResultItemType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'

@@ -1,4 +1,3 @@
-'use client'
 import type { PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'

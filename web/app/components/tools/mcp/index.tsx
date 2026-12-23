@@ -1,4 +1,3 @@
-'use client'
 import type { ComponentProps } from 'react'
 import type { ToolsContentInset } from '../content-inset'
 import type { DeleteMCPDialogPayload } from './delete-mcp-dialog-content'

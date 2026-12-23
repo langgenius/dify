@@ -1,5 +1,3 @@
-'use client'
-
 import type { SkillReferenceResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'

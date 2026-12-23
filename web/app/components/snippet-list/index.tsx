@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetPublishStatus } from './query-params'
 import type { SnippetListItem } from '@/types/snippet'
 import {

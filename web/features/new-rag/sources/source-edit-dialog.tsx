@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceCreatePayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type {
   DatasourceParameters,

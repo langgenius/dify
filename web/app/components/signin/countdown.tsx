@@ -1,4 +1,3 @@
-'use client'
 import { Suspense, use, useEffect, useState } from 'react'
 import { browser } from 'react-dom'
 import { useTranslation } from 'react-i18next'

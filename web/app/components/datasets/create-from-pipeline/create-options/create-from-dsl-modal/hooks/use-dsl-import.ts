@@ -1,4 +1,3 @@
-'use client'
 import type { RagPipelineImportResponse } from '@dify/contracts/api/console/rag/types.gen'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'

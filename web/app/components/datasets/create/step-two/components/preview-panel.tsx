@@ -1,5 +1,3 @@
-'use client'
-
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { SheetContentProps } from '@langgenius/dify-ui/sheet'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
 import type { DeletePolicyPayload, PolicyDialogPayload } from './policy-dialog-payload'

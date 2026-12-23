@@ -1,5 +1,3 @@
-'use client'
-
 import type { UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type {
   RecommendedAppDetailResponse,
