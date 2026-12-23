@@ -31,6 +31,9 @@ export const createNuqsTestWrapper = (options: NuqsTestOptions = {}) => {
       searchParams={searchParams}
       onUrlUpdate={urlUpdateSpy}
       hasMemory={hasMemory}
+      // Like the app's adapter, keep an update queued until its URL renders. Otherwise a slow render
+      // briefly returns to the previous value and repeats requests.
+      autoResetQueueOnUpdate={!hasMemory}
     >
       {children}
     </NuqsTestingAdapter>
