@@ -1,10 +1,11 @@
 import logging
 import queue
 import threading
+import time
 from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
-from typing import override
+from typing import Any, override
 from unittest.mock import patch
 
 import pytest
@@ -36,7 +37,7 @@ from core.mcp.types import (
 
 # A request without a response waits forever, so every test is bounded.
 # Waiting on after a read timeout is a suspected defect, not a promise.
-pytestmark = pytest.mark.timeout(15)
+pytestmark = pytest.mark.timeout(5)
 
 
 class MockRequestParams(RequestParams):
@@ -70,24 +71,36 @@ class ReceiveNotification(RootModel[CancelledNotification | MockNotification | J
     pass
 
 
+# The test models are outside the type bounds of RequestResponder, so its parameters stay open.
+IncomingMessage = RequestResponder[Any, Any] | ReceiveNotification | Exception
+
+
 class MockSession(BaseSession[MockRequest, MockNotification, MockResult, ReceiveRequest, ReceiveNotification]):  # pyrefly: ignore[bad-specialization]
     def __init__[**P](self, *args: P.args, **kwargs: P.kwargs) -> None:
         super().__init__(*args, **kwargs)  # pyrefly: ignore[bad-argument-type]
-        self.received_requests: list[object] = []
-        self.received_notifications: list[object] = []
-        self.handled_incoming: list[object] = []
+        self.received_requests: list[RequestResponder[Any, Any]] = []
+        self.received_notifications: list[ReceiveNotification] = []
+        self.handled_incoming: list[IncomingMessage] = []
         self.incoming_handled = threading.Event()
+        self.response_wait_expired = threading.Event()
 
     @override
-    def _received_request(self, responder: object) -> None:
+    def check_receiver_status(self) -> None:
+        super().check_receiver_status()
+        # send_request checks before it registers the request, and again after each expired wait.
+        if self._response_streams:
+            self.response_wait_expired.set()
+
+    @override
+    def _received_request(self, responder: RequestResponder[Any, Any]) -> None:
         self.received_requests.append(responder)
 
     @override
-    def _received_notification(self, notification: object) -> None:
+    def _received_notification(self, notification: ReceiveNotification) -> None:
         self.received_notifications.append(notification)
 
     @override
-    def _handle_incoming(self, req: object) -> None:
+    def _handle_incoming(self, req: IncomingMessage) -> None:
         self.handled_incoming.append(req)
         self.incoming_handled.set()
 
@@ -96,7 +109,7 @@ class FailingSession(MockSession):
     """Session whose message handler fails, which stops the receive loop."""
 
     @override
-    def _handle_incoming(self, req: object) -> None:
+    def _handle_incoming(self, req: IncomingMessage) -> None:
         raise RuntimeError("handler failed")
 
 
@@ -291,49 +304,50 @@ def test_send_request_matches_responses_by_id(streams: Streams) -> None:
                 response_stream.put(None)
 
 
+@pytest.mark.timeout(15)
 @pytest.mark.parametrize(
-    ("request_timeout", "session_timeout", "expected"),
+    ("request_timeout", "session_timeout", "shortest_wait"),
     [
-        pytest.param(timedelta(seconds=7), timedelta(seconds=11), 7.0, id="request-over-session"),
-        pytest.param(timedelta(0), timedelta(seconds=11), 0.0, id="zero-request-over-session"),
-        pytest.param(timedelta(seconds=8), None, 8.0, id="request-only"),
-        pytest.param(None, timedelta(seconds=12), 12.0, id="session"),
+        # The unused session timeout would never expire here, or would expire at once.
+        pytest.param(timedelta(seconds=0.2), timedelta(hours=1), 0.2, id="request-over-longer-session"),
+        pytest.param(timedelta(seconds=0.2), timedelta(0), 0.2, id="request-over-shorter-session"),
+        pytest.param(timedelta(0), timedelta(hours=1), 0.0, id="zero-request-over-session"),
+        # Longer than the default of one second.
+        pytest.param(timedelta(seconds=1.5), None, 1.5, id="request-only"),
+        pytest.param(None, timedelta(seconds=1.5), 1.5, id="session"),
         pytest.param(None, None, 1.0, id="default"),
     ],
 )
 def test_send_request_keeps_waiting_after_read_timeout(
     streams: Streams,
-    monkeypatch: pytest.MonkeyPatch,
     request_timeout: timedelta | None,
     session_timeout: timedelta | None,
-    expected: float,
+    shortest_wait: float,
 ) -> None:
     # Records today's behavior: never giving up after the timeout is a suspected defect, not a promise.
     read_stream, write_stream = streams
     session = MockSession(
         read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=session_timeout
     )
-    waits: list[float | None] = []
 
-    class ResponseQueueWithExpiredWait(queue.Queue[object]):
-        """Record each wait and let the first one expire at once."""
+    def send() -> MockResult:
+        return session.send_request(MockRequest(), MockResult, request_read_timeout_seconds=request_timeout)
 
-        @override
-        def get(self, block: bool = True, timeout: float | None = None) -> object:
-            waits.append(timeout)
-            if len(waits) == 1:
-                raise queue.Empty
-            return super().get(block, timeout)
+    with ThreadPoolExecutor(max_workers=1) as caller, session:
+        try:
+            started = time.monotonic()
+            pending = caller.submit(send)
+            # A slow machine only makes the measured wait longer.
+            assert session.response_wait_expired.wait(timeout=10)
+            assert time.monotonic() - started >= shortest_wait
+            assert not pending.done()
 
-    # The streams already exist, so only the queue made for the response is replaced.
-    monkeypatch.setattr(queue, "Queue", ResponseQueueWithExpiredWait)
-    with ThreadPoolExecutor(max_workers=1) as server, session:
-        server.submit(_answer, streams, {"result": "slow"})
-        result = session.send_request(MockRequest(), MockResult, request_read_timeout_seconds=request_timeout)
-
-    assert result.result == "slow"
-    assert len(waits) >= 2
-    assert set(waits) == {expected}
+            _answer(streams, {"result": "late"})
+            assert pending.result(timeout=5) == MockResult(result="late")
+        finally:
+            # Release a caller that got no answer, or its thread would block the exit.
+            for response_stream in list(session._response_streams.values()):
+                response_stream.put(None)
 
 
 @pytest.mark.parametrize(
@@ -651,6 +665,8 @@ def test_receive_loop_validation_error_notification(streams: Streams, caplog: py
     assert session.handled_incoming == [expected]
 
 
+# Leaving the session waits 5 seconds for the receiver.
+@pytest.mark.timeout(15)
 def test_session_exit_timeout(streams: Streams) -> None:
     read_stream, write_stream = streams
     session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
@@ -701,14 +717,14 @@ def test_receive_loop_keeps_polling_idle_stream() -> None:
     session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
     error = ValueError("after idle")
 
-    with patch("core.mcp.session.base_session.DEFAULT_RESPONSE_READ_TIMEOUT", 0.05):
-        with session:
-            assert read_stream.wait_expired.wait(timeout=5)
-            read_stream.put(error)
+    with session:
+        assert read_stream.wait_expired.wait(timeout=4)
+        read_stream.put(error)
 
     assert session.handled_incoming == [error]
 
 
+@pytest.mark.timeout(2)
 def test_base_methods_noop(streams: Streams, caplog: pytest.LogCaptureFixture) -> None:
     read_stream, write_stream = streams
     session = BaseSession(  # pyrefly: ignore[bad-specialization]
