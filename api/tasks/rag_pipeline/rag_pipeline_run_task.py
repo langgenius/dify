@@ -34,8 +34,8 @@ logger = logging.getLogger(__name__)
 _INVOKE_ENTITIES_ADAPTER = TypeAdapter(list[dict[str, Any]])
 
 
-class _RagPipelineGenerator(Protocol):
-    def _generate(
+class _RagPipelineRunner(Protocol):
+    def __call__(
         self,
         *,
         session: Session,
@@ -50,7 +50,39 @@ class _RagPipelineGenerator(Protocol):
         workflow_node_execution_repository: WorkflowNodeExecutionRepository,
         streaming: bool = True,
         workflow_thread_pool_id: str | None = None,
-    ) -> object: ...
+    ) -> None: ...
+
+
+def _run_pipeline_generator(
+    *,
+    session: Session,
+    flask_app: Flask,
+    context: contextvars.Context,
+    pipeline: Pipeline,
+    workflow_id: str,
+    user: Account,
+    application_generate_entity: RagPipelineGenerateEntity,
+    invoke_from: InvokeFrom,
+    workflow_execution_repository: WorkflowExecutionRepository,
+    workflow_node_execution_repository: WorkflowNodeExecutionRepository,
+    streaming: bool = True,
+    workflow_thread_pool_id: str | None = None,
+) -> None:
+    # Using protected method intentionally for async execution
+    application_services().knowledge.pipeline_generator._generate(
+        session=session,
+        flask_app=flask_app,
+        context=context,
+        pipeline=pipeline,
+        workflow_id=workflow_id,
+        user=user,
+        application_generate_entity=application_generate_entity,
+        invoke_from=invoke_from,
+        workflow_execution_repository=workflow_execution_repository,
+        workflow_node_execution_repository=workflow_node_execution_repository,
+        streaming=streaming,
+        workflow_thread_pool_id=workflow_thread_pool_id,
+    )
 
 
 def chunked(iterable: Sequence, size: int):
@@ -156,7 +188,7 @@ def _execute_single_rag_pipeline(
     flask_app: Flask,
     *,
     session_maker: sessionmaker[Session],
-    pipeline_generator: _RagPipelineGenerator | None = None,
+    pipeline_runner: _RagPipelineRunner = _run_pipeline_generator,
     files: UploadFileCreator | None = None,
 ) -> None:
     user_id = rag_pipeline_invoke_entity_model.user_id
@@ -220,11 +252,7 @@ def _execute_single_rag_pipeline(
 
         # Direct execution without creating another thread
         # Since we're already in a thread pool, no need for nested threading
-        generator = (
-            application_services().knowledge.pipeline_generator if pipeline_generator is None else pipeline_generator
-        )
-        # Using protected method intentionally for async execution
-        generator._generate(
+        pipeline_runner(
             session=session,
             flask_app=flask_app,
             context=context,

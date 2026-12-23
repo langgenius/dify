@@ -73,11 +73,11 @@ class _GenerateCall:
     session_is_active: bool
 
 
-class _RecordingPipelineGenerator:
+class _RecordingPipelineRunner:
     def __init__(self) -> None:
         self.calls: list[_GenerateCall] = []
 
-    def _generate(
+    def __call__(
         self,
         *,
         session: Session,
@@ -235,7 +235,7 @@ def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_con
         workflow_id=persisted.workflow.id,
         app_id=persisted.workflow.app_id,
     )
-    generator = _RecordingPipelineGenerator()
+    runner = _RecordingPipelineRunner()
     file_service: UploadFileCreator = build_file_service(session_factory=sqlite_session_factory)
 
     with app.app_context(), _track_pool_events(sqlite_engine) as pool_counts:
@@ -243,11 +243,11 @@ def test_execute_single_rag_pipeline_uses_injected_session_maker_and_returns_con
             invoke_entity,
             app,
             session_maker=sqlite_session_factory,
-            pipeline_generator=generator,
+            pipeline_runner=runner,
             files=file_service,
         )
 
-    assert generator.calls == [
+    assert runner.calls == [
         _GenerateCall(
             pipeline_id=persisted.pipeline.id,
             workflow_id=persisted.workflow.id,
@@ -307,7 +307,7 @@ def test_execute_single_rag_pipeline_raises_and_returns_connections_when_entity_
         workflow_id=workflow_id,
         app_id=persisted.workflow.app_id,
     )
-    generator = _RecordingPipelineGenerator()
+    runner = _RecordingPipelineRunner()
     file_service: UploadFileCreator = build_file_service(session_factory=sqlite_session_factory)
 
     with app.app_context(), _track_pool_events(sqlite_engine) as pool_counts:
@@ -316,10 +316,10 @@ def test_execute_single_rag_pipeline_raises_and_returns_connections_when_entity_
                 invoke_entity,
                 app,
                 session_maker=sqlite_session_factory,
-                pipeline_generator=generator,
+                pipeline_runner=runner,
                 files=file_service,
             )
 
-    assert generator.calls == []
+    assert runner.calls == []
     assert pool_counts.checkouts >= 1
     assert pool_counts.checkouts == pool_counts.checkins
