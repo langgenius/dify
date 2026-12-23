@@ -11,6 +11,7 @@
   "taskFailure.documentProcessing": "Pemrosesan dokumen gagal sebelum revisi yang dapat digunakan dibuat. Coba ulang tugas; jika masih gagal, hubungi administrator.",
   "taskFailure.documentSourceMissing": "File asli tidak lagi tersedia. Unggah dokumen lagi.",
   "taskFailure.embeddingDimension": "Ukuran vektor model embedding tidak lagi cocok dengan indeks basis pengetahuan Agent ini. Kembalikan model embedding sebelumnya, atau bangun ulang indeks untuk model baru.",
+  "taskFailure.embeddingModelChanged": "Model embedding berubah saat dokumen diproses. Coba lagi untuk membuat ulang vektor dengan model saat ini.",
   "taskFailure.failedAtStage": "Gagal pada tahap: {{stage}}",
   "taskFailure.internal": "Kesalahan internal basis pengetahuan Agent menghentikan tugas ini. Coba lagi; jika masih gagal, hubungi administrator.",
   "taskFailure.invalid": "Input tugas tidak dapat diproses. Tinjau file atau pengaturan lalu coba lagi.",
