@@ -66,6 +66,8 @@ export type AgentThoughtEvent = Omit<ThoughtItem, 'message_files'> & {
 export type StreamCallbacks = {
   /** The request goes to the public WebApp API, whose sign-in errors redirect instead of reporting. */
   isPublicAPI?: boolean
+  /** When the owner goes away, cancel the request and discard even buffered events and errors. */
+  ownerSignal?: AbortSignal
   onData?: IOnData
   onReasoning?: (reasoningChunk: ReasoningChunkResponse) => void
   onThought?: (thought: AgentThoughtEvent) => void
@@ -391,23 +393,21 @@ const consumeFrames = async (
   const iterator = (Array.isArray(frames) ? frames.values() : frames[Symbol.asyncIterator]()) as
     | AsyncIterator<unknown>
     | Iterator<unknown>
-  const retireStream = () => {
+  const retireStream = async () => {
     abortController.abort()
-    void iterator.return?.()
+    try {
+      await iterator.return?.()
+    } catch {
+      // Closing a stream can also reject if the request was already aborted.
+    }
   }
   while (true) {
-    if (!isRequestCurrent()) {
-      retireStream()
-      return
-    }
+    if (!isRequestCurrent()) return retireStream()
     let result: IteratorResult<unknown>
     try {
       result = await iterator.next()
     } catch (error) {
-      if (!isRequestCurrent()) {
-        retireStream()
-        return
-      }
+      if (!isRequestCurrent()) return retireStream()
       failInBrowser(error, {
         conversationId: field(lastFrame, 'conversation_id'),
         messageId: field(lastFrame, 'message_id') ?? '',
@@ -415,10 +415,7 @@ const consumeFrames = async (
       })
       return
     }
-    if (!isRequestCurrent()) {
-      retireStream()
-      return
-    }
+    if (!isRequestCurrent()) return retireStream()
     if (result.done) break
     let shouldContinue: boolean
     try {
@@ -441,15 +438,18 @@ const consumeFrames = async (
  * callbacks. Failures show a toast unless the caller passes `onNotifyError`.
  */
 export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks): void {
+  const { ownerSignal } = callbacks
+  if (ownerSignal?.aborted) return
+
   const abortController = new AbortController()
-  const isRequestCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
+  const signal = ownerSignal
+    ? AbortSignal.any([ownerSignal, abortController.signal])
+    : abortController.signal
+  const isSessionCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
+  const isRequestCurrent = () => !ownerSignal?.aborted && isSessionCurrent()
   callbacks.getAbortController?.(abortController)
-  request(streamRequestOptions(abortController.signal)).then(
+  request(streamRequestOptions(signal)).then(
     (output) => {
-      if (!isRequestCurrent()) {
-        abortController.abort()
-        return
-      }
       void consumeFrames(toFrames(output), callbacks, isRequestCurrent, abortController)
     },
     (error: unknown) => {
