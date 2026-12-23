@@ -32,10 +32,7 @@ class TestOpenDALFsDefaultRoot:
             # An explicit root takes precedence over the configured one.
             monkeypatch.setenv("OPENDAL_FS_ROOT", str(tmp_path / "env_storage"))
 
-        if source == "explicit":
-            storage = OpenDALStorage(scheme="fs", root=str(root))
-        else:
-            storage = OpenDALStorage(scheme="fs")
+        storage = OpenDALStorage(scheme="fs", root=str(root)) if source == "explicit" else OpenDALStorage(scheme="fs")
 
         assert root.is_dir()
         content = f"{source} data".encode()
