@@ -1145,14 +1145,13 @@ class _DebugRun:
     app: App
     workflow: Workflow
     user: EndUser
-    captured: dict[str, object] = field(default_factory=dict)
+    executed_entity: WorkflowAppGenerateEntity | None = None
     repository_session_makers: list[sessionmaker[Session]] = field(default_factory=list)
     draft_sessions: list[Session] = field(default_factory=list)
 
     def assert_trace_session_and_database_sessions(self, trace_session_id: str, session: Session) -> None:
-        entity = self.captured["application_generate_entity"]
-        assert isinstance(entity, WorkflowAppGenerateEntity)
-        assert entity.extras["trace_session_id"] == trace_session_id
+        assert self.executed_entity is not None
+        assert self.executed_entity.extras["trace_session_id"] == trace_session_id
         assert len(self.repository_session_makers) == 2
         assert all(factory.kw["bind"] is session.get_bind() for factory in self.repository_session_makers)
         assert len(self.draft_sessions) == 1
@@ -1563,7 +1562,14 @@ class TestAppGeneratorExtraCases:
                     or SimpleNamespace(prefill_conversation_variable_default_values=lambda *args, **kwargs: None)
                 ),
             )
-            monkeypatch.setattr(generator, "_generate", lambda **kwargs: run.captured.update(kwargs) or {"ok": True})
+
+            def execute(
+                *, application_generate_entity: WorkflowAppGenerateEntity, **_kwargs: object
+            ) -> dict[str, bool]:
+                run.executed_entity = application_generate_entity
+                return {"ok": True}
+
+            monkeypatch.setattr(generator, "_generate", execute)
             return run
 
         def test_single_iteration_generate_includes_trace_session_id_in_extras(
