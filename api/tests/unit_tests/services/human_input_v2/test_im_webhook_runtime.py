@@ -497,6 +497,7 @@ def test_invalid_signature_or_old_request_cannot_enter_inbox(
     assert published == []
     with context.sessions() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(IMMessageEvent)) == 0
+        assert session.scalar(sa.select(sa.func.count()).select_from(HumanInputAuditEvent)) == 0
 
 
 def test_oversized_callback_and_unknown_route_fail_before_acceptance(

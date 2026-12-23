@@ -691,6 +691,31 @@ def test_delete_performs_no_provider_work_and_returns_after_commit(monkeypatch: 
     assert state.events[-2:] == ["transaction_commit", "session_close"]
 
 
+@pytest.mark.parametrize("operation", ["create", "update", "replace", "delete"])
+def test_unclassified_persistence_failures_propagate_and_roll_back(
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+) -> None:
+    error = RuntimeError("sql-owner-key-credential-detail")
+    state = _State(current=None if operation == "create" else _channel(), writer_error=error)
+    service = _TestService(state)
+    _install_adapter(monkeypatch, state)
+
+    operations = {
+        "create": lambda: service.create(_SLACK),
+        "update": lambda: service.update(IMChannelId("channel-1"), 3, _SLACK),
+        "replace": lambda: service.replace(IMChannelId("channel-1"), 3, _SLACK),
+        "delete": lambda: service.delete(IMChannelId("channel-1"), 3),
+    }
+
+    with pytest.raises(RuntimeError) as captured:
+        operations[operation]()
+
+    assert captured.value is error
+    assert "transaction_rollback" in state.events
+    assert "transaction_commit" not in state.events
+
+
 def test_workspace_service_binds_reader_writer_cipher_and_actor_to_trusted_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
