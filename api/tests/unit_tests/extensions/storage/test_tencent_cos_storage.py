@@ -26,9 +26,7 @@ class TestTencentCos(BaseStorageTest):
             self.storage = TencentCosStorage()
         self.storage.bucket_name = get_example_bucket()
 
-    # Replaces the base test so the download lands in tmp_path; the extra fixture argument narrows the signature.
-    @override
-    def test_download(self, tmp_path: Path) -> None:  # pyrefly: ignore[bad-override]
+    def test_download(self, tmp_path: Path) -> None:
         destination = tmp_path / "download.txt"
         self.storage.download(get_example_filename(), str(destination))
         assert destination.read_bytes() == get_example_data()

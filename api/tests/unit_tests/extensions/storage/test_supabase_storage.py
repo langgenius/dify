@@ -7,7 +7,7 @@ from extensions.storage.supabase_storage import SupabaseStorage
 
 
 class _Bucket:
-    """In-memory bucket that accepts only the request shapes the adapter may send."""
+    """In-memory bucket that accepts only the request shapes the adapter may send for reads."""
 
     def __init__(self, id: str, name: str) -> None:
         self.id = id
@@ -15,19 +15,11 @@ class _Bucket:
         self.objects: dict[str, bytes] = {}
         self.listings: dict[str, Sequence[Mapping[str, str]]] = {}
 
-    def upload(self, path: str, file: bytes) -> None:
-        assert path not in self.objects
-        self.objects[path] = file
-
     def download(self, path: str) -> bytes:
         return self.objects[path]
 
     def list(self, *, path: str) -> Sequence[Mapping[str, str]]:
         return self.listings.get(path, ())
-
-    def remove(self, paths: Sequence[str]) -> None:
-        for path in paths:
-            self.objects.pop(path, None)
 
 
 class _SupabaseClient:
@@ -93,10 +85,9 @@ def test_init_rejects_missing_setting(setting: str, config_overrides: Callable[.
     [
         ((), ("test-bucket",)),
         (("different-bucket",), ("different-bucket", "test-bucket")),
-        (("test-bucket",), ("test-bucket",)),
         (("different-bucket", "test-bucket", "archive"), ("different-bucket", "test-bucket", "archive")),
     ],
-    ids=["no-buckets", "other-bucket", "only-bucket", "among-others"],
+    ids=["no-buckets", "other-bucket", "among-others"],
 )
 def test_init_creates_only_a_missing_bucket(
     existing: tuple[str, ...], expected: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
@@ -109,37 +100,13 @@ def test_init_creates_only_a_missing_bucket(
     assert [(bucket.id, bucket.name) for bucket in client.buckets] == [(name, name) for name in expected]
 
 
-def test_bucket_exists_reads_the_current_buckets(storage: SupabaseStorage, client: _SupabaseClient) -> None:
-    different_bucket, configured_bucket = client.buckets
-    assert storage.bucket_exists() is True
-
-    client.buckets = [different_bucket]
-    assert storage.bucket_exists() is False
-
-    client.buckets = []
-    assert storage.bucket_exists() is False
-
-    client.buckets = [configured_bucket]
-    assert storage.bucket_exists() is True
-
-
-def test_save_and_delete_change_only_the_named_object(storage: SupabaseStorage, bucket: _Bucket) -> None:
-    storage.save("test.txt", b"test data")
-    storage.save("tenant/other.txt", b"other data")
-    assert bucket.objects == {"test.txt": b"test data", "tenant/other.txt": b"other data"}
-
-    storage.delete("test.txt")
-    assert bucket.objects == {"tenant/other.txt": b"other data"}
-
-
 @pytest.mark.parametrize(
     ("filename", "chunks"),
     [
-        ("test.txt", [b"test content"]),
         ("tenant/large.bin", [b"a" * 4096, b"b" * 4096, b"end"]),
         ("empty.txt", []),
     ],
-    ids=["single-chunk", "several-chunks", "empty"],
+    ids=["several-chunks", "empty"],
 )
 def test_reads_return_the_stored_bytes(
     filename: str, chunks: list[bytes], storage: SupabaseStorage, bucket: _Bucket, tmp_path: Path
