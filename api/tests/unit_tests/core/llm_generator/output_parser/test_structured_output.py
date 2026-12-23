@@ -575,6 +575,31 @@ class TestStructuredOutput:
             assert chunk.system_fingerprint == "fp1"
             assert chunk.prompt_messages == [UserPromptMessage(content="hi")]
 
+    def test_invoke_llm_with_structured_output_stream_of_only_list_contents(self) -> None:
+        model_schema = make_model_schema("gpt-4o")
+        chunks_in = [
+            LLMResultChunk(
+                model=model_schema.model,
+                delta=LLMResultChunkDelta(
+                    index=0, message=AssistantPromptMessage(content=[TextPromptMessageContent(data=data)])
+                ),
+                prompt_messages=[UserPromptMessage(content="hi")],
+                system_fingerprint="fp1",
+            )
+            for data in ('{"data":', ' "value"}')
+        ]
+
+        generator = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=model_schema,
+            model_instance=_ModelInstance(iter(chunks_in)),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={},
+            stream=True,
+        )
+
+        assert [chunk.structured_output for chunk in generator] == [None, None, {"data": "value"}]
+
     def test_invoke_llm_with_structured_output_stream_reasoning_block(self) -> None:
         model_schema = make_model_schema("gpt-4")
 
