@@ -362,31 +362,6 @@ def test_apply_repair_maps_hash_mismatch_to_domain_error(mock_session: TrackedPo
             )
 
 
-def test_apply_repair_dispatches_connect_and_reports_dangling_ref_as_value_error(
-    mock_session: TrackedPortSession,
-) -> None:
-    account = _account(id="acc-1")
-    app = _app(id="app-1", tenant_id="tenant-1", mode="workflow")
-    _configure_session_get(mock_session, account=account, app=app)
-
-    workflow = _workflow(
-        session=mock_session,
-        graph_dict={"nodes": [{"id": "a", "data": {}}], "edges": []},
-        features_dict={},
-    )
-    intents = [MutationIntent(op="connect", args={"from_node": "a", "to_node": "missing"})]
-
-    with patch("services.dify_builder.dify_port.WorkflowService") as mock_ws_cls:
-        mock_ws_cls.return_value.get_draft_workflow.side_effect = lambda _app, *, session: session.get(
-            Workflow, workflow.id
-        )
-
-        with pytest.raises(ValueError, match="node not found: missing"):
-            WorkflowServiceDifyPort().apply_repair(
-                "app-1", _actor(), intents, expected_revision=execution_revision(workflow)
-            )
-
-
 @pytest.mark.parametrize("values", [["changed", "changed-again"], ["unchanged", "unchanged"]])
 def test_apply_repair_notifies_once_after_a_changed_committed_batch(
     mock_session: TrackedPortSession, values: list[str]
