@@ -5,6 +5,7 @@
 - [Workflow or Chatflow](#workflow-or-chatflow): what only one of them has.
 - [Example](#example)
 - [Branches](#branches)
+- [`placeholders.md`](placeholders.md): every `{{#…#}}` and `[§…§]` you can write in a text.
 - [`steps/fields.md`](steps/fields.md): the fields and outputs of a step type.
 - [`steps/logic.md`](steps/logic.md): which step does a job without code. Read it before you write a `code` step.
 - [`steps/tool.md`](steps/tool.md): add a tool step, or choose the account a step uses.
