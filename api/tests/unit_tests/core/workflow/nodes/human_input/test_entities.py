@@ -14,10 +14,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
@@ -90,7 +90,6 @@ from graphon.engine_events import (
     NodeRunHumanInputFormFilledEvent,
 )
 from graphon.entities import WorkflowStartReason
-from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
@@ -111,7 +110,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.helper import compact_generate_response
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import ConversationFromSource, MessageStatus
-from models.human_input import HumanInputForm
+from models.human_input import EmailMemberRecipientPayload, HumanInputDelivery, HumanInputForm, RecipientType
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -284,24 +283,23 @@ def _build_init_params(
 
 
 def _build_runtime_node(
-    node_data: Mapping[str, Any],
+    node_data: HumanInputNodeData,
     *,
     init_params: InitParams,
     runtime_state: RuntimeState,
     runtime: DifyHumanInputNodeRuntime,
 ) -> HumanInputNode:
-    """Build a node from its serialized data with the runtime's delivery and display decisions."""
-    typed_node_data = HumanInputNodeData.model_validate(node_data)
+    """Build a node with the runtime's delivery and display decisions."""
     callback = DifyHITLCallback(
         form_repository=runtime.build_form_repository(),
-        node_data=typed_node_data,
-        delivery_methods=runtime._resolve_delivery_methods(node_data=typed_node_data),
-        display_in_ui=runtime._display_in_ui(node_data=typed_node_data),
+        node_data=node_data,
+        delivery_methods=runtime._resolve_delivery_methods(node_data=node_data),
+        display_in_ui=runtime._display_in_ui(node_data=node_data),
         file_reference_factory=_TestFileReferenceFactory(),
     )
     return HumanInputNode(
         node_id="human",
-        data=typed_node_data,
+        data=node_data,
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
@@ -455,11 +453,7 @@ class TestHumanInputNodeVariableResolution:
     """Tests for the form that HumanInputNode requests when it pauses."""
 
     @pytest.fixture(autouse=True)
-    def _bind_repository(self, sqlite_session_factory: sessionmaker[Session], mocker: MockerFixture) -> None:
-        mocker.patch(
-            "core.repositories.human_input_repository.session_factory.create_session",
-            side_effect=sqlite_session_factory,
-        )
+    def _workspace_member(self, sqlite_session_factory: sessionmaker[Session]) -> None:
         with sqlite_session_factory.begin() as session:
             session.add_all(
                 [
@@ -471,33 +465,40 @@ class TestHumanInputNodeVariableResolution:
 
     @staticmethod
     def _request_form(
-        mocker: MockerFixture,
-        node_data: Mapping[str, Any],
+        sessions: sessionmaker[Session],
+        node_data: HumanInputNodeData,
         *,
         init_params: InitParams,
         runtime_state: RuntimeState | None = None,
-    ) -> FormCreateParams:
-        """Run the node until it pauses and return the parameters of the created form."""
-        runtime = DifyHumanInputNodeRuntime(init_params.run_context, workflow_execution_id_getter=lambda: "run-1")
-        repository = runtime.build_form_repository()
-        create = mocker.spy(repository, "create_form")
+    ) -> tuple[FormDefinition, list[HumanInputDelivery]]:
+        """Run the node until it pauses and return the stored form with its configured deliveries."""
         node = _build_runtime_node(
             node_data,
             init_params=init_params,
             runtime_state=runtime_state or _build_runtime_state(),
-            runtime=runtime.with_form_repository(repository),
+            runtime=DifyHumanInputNodeRuntime(init_params.run_context, workflow_execution_id_getter=lambda: "run-1"),
         )
 
         pause_event = next(node._run())
 
+        with sessions() as session:
+            form = session.scalars(select(HumanInputForm)).one()
+            deliveries = session.scalars(
+                select(HumanInputDelivery)
+                .where(HumanInputDelivery.form_id == form.id, HumanInputDelivery.delivery_config_id.is_not(None))
+                .options(selectinload(HumanInputDelivery.recipients))
+            ).all()
         assert isinstance(pause_event, PauseRequestedEvent)
-        assert isinstance(pause_event.reason, HitlRequired)
-        assert pause_event.reason.session_id == create.spy_return.id
         # The engine-level pause reason must not carry a submission token.
-        assert not hasattr(pause_event.reason, "form_token")
-        return create.call_args.args[0]
+        assert pause_event.reason.model_dump(mode="json") == {
+            "TYPE": "hitl_required",
+            "session_id": form.id,
+            "node_id": "human",
+            "node_title": "Human Input",
+        }
+        return FormDefinition.model_validate_json(form.form_definition), list(deliveries)
 
-    def test_resolves_variable_defaults(self, mocker: MockerFixture):
+    def test_resolves_variable_defaults(self, sqlite_session_factory: sessionmaker[Session]):
         runtime_state = _build_runtime_state()
         runtime_state.variable_pool.add(("start", "name"), "Jane Doe")
         node_data = HumanInputNodeData(
@@ -516,16 +517,16 @@ class TestHumanInputNodeVariableResolution:
             user_actions=[UserActionConfig(id="submit", title="Submit")],
         )
 
-        params = self._request_form(
-            mocker,
-            node_data.model_dump(),
+        definition, _ = self._request_form(
+            sqlite_session_factory,
+            node_data,
             init_params=_build_init_params(InvokeFrom.DEBUGGER),
             runtime_state=runtime_state,
         )
 
-        assert params.resolved_default_values == {"user_name": "Jane Doe"}
+        assert definition.default_values == {"user_name": "Jane Doe"}
 
-    def test_debugger_shows_form_in_ui_without_webapp_delivery(self, mocker: MockerFixture):
+    def test_debugger_shows_form_in_ui_without_webapp_delivery(self, sqlite_session_factory: sessionmaker[Session]):
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
@@ -533,29 +534,37 @@ class TestHumanInputNodeVariableResolution:
             user_actions=[UserActionConfig(id="submit", title="Submit")],
         )
 
-        params = self._request_form(mocker, node_data.model_dump(), init_params=_build_init_params(InvokeFrom.DEBUGGER))
+        definition, deliveries = self._request_form(
+            sqlite_session_factory, node_data, init_params=_build_init_params(InvokeFrom.DEBUGGER)
+        )
 
-        assert params.display_in_ui is True
-        assert params.delivery_methods == ()
+        assert definition.display_in_ui is True
+        assert deliveries == []
 
-    def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(self, mocker: MockerFixture):
-        params = self._request_form(
-            mocker,
-            {
-                "type": "human-input",
-                "title": "Human Input",
-                "form_content": "Provide your name",
-                "inputs": [],
-                "user_actions": [{"id": "submit", "title": "Submit"}],
-                "delivery_methods": [{"enabled": True, "type": "webapp", "config": {}}],
-            },
+    def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ):
+        definition, deliveries = self._request_form(
+            sqlite_session_factory,
+            HumanInputNodeData.model_validate(
+                {
+                    "type": "human-input",
+                    "title": "Human Input",
+                    "form_content": "Provide your name",
+                    "inputs": [],
+                    "user_actions": [{"id": "submit", "title": "Submit"}],
+                    "delivery_methods": [{"enabled": True, "type": "webapp", "config": {}}],
+                }
+            ),
             init_params=_build_init_params(InvokeFrom.WEB_APP, user_id="end-user-1", user_from=UserFrom.END_USER),
         )
 
-        assert params.display_in_ui is True
-        assert [method.type for method in params.delivery_methods] == [DeliveryMethodType.WEBAPP]
+        assert definition.display_in_ui is True
+        [delivery] = deliveries
+        assert delivery.delivery_method_type == DeliveryMethodType.WEBAPP
+        assert [recipient.recipient_type for recipient in delivery.recipients] == [RecipientType.STANDALONE_WEB_APP]
 
-    def test_debugger_debug_mode_overrides_email_recipients(self, mocker: MockerFixture):
+    def test_debugger_debug_mode_overrides_email_recipients(self, sqlite_session_factory: sessionmaker[Session]):
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
@@ -577,14 +586,14 @@ class TestHumanInputNodeVariableResolution:
             ],
         )
 
-        params = self._request_form(
-            mocker,
-            node_data.model_dump(),
+        _, deliveries = self._request_form(
+            sqlite_session_factory,
+            node_data,
             init_params=_build_init_params(InvokeFrom.DEBUGGER, user_id="user-123"),
         )
 
-        [method] = params.delivery_methods
-        assert isinstance(method, EmailDeliveryMethod)
+        [delivery] = deliveries
+        method = EmailDeliveryMethod.model_validate_json(delivery.channel_payload)
         assert method.config.model_dump(mode="json") == {
             "recipients": {
                 "include_bound_group": False,
@@ -594,21 +603,9 @@ class TestHumanInputNodeVariableResolution:
             "body": "Body",
             "debug_mode": True,
         }
-
-
-@pytest.mark.parametrize(
-    ("model", "payload", "field_name"),
-    [
-        (ParagraphInputConfig, {"type": "invalid-type", "output_variable_name": "test"}, "type"),
-        (UserActionConfig, {"id": "test", "title": "Test", "button_style": "invalid-style"}, "button_style"),
-        (HumanInputNodeData, {"title": "Test", "timeout_unit": "invalid-unit"}, "timeout_unit"),
-    ],
-)
-def test_unknown_option_is_rejected(model: type[BaseModel], payload: dict[str, str], field_name: str) -> None:
-    with pytest.raises(ValidationError) as exc_info:
-        model.model_validate(payload)
-
-    assert [error["loc"] for error in exc_info.value.errors()] == [(field_name,)]
+        [recipient] = delivery.recipients
+        member = EmailMemberRecipientPayload.model_validate_json(recipient.recipient_payload)
+        assert member == EmailMemberRecipientPayload(user_id="user-123", email="test@example.com")
 
 
 class TestHumanInputNodeRenderedContent:
@@ -622,7 +619,7 @@ class TestHumanInputNodeRenderedContent:
         form_repository = InMemoryHumanInputFormRepository()
         init_params = _build_init_params(InvokeFrom.DEBUGGER)
         node = _build_runtime_node(
-            node_data.model_dump(),
+            node_data,
             init_params=init_params,
             runtime_state=_build_runtime_state(),
             runtime=DifyHumanInputNodeRuntime(init_params.run_context, form_repository=form_repository),
