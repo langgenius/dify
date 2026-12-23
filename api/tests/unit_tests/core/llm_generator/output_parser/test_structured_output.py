@@ -70,13 +70,15 @@ def make_model_schema(model: str, *, native: bool = False, response_formats: lis
 
 
 class _ModelInstance(ModelInstance):
-    """Return a configured response while checking the invocation contract."""
+    """Return a configured response while checking the invocation contract.
 
-    def __init__(self, response: LLMResult | Iterator[LLMResultChunk | SimpleNamespace]) -> None:
+    Without a response, answer with the stream flag and model parameters that were received.
+    """
+
+    def __init__(self, response: LLMResult | Iterator[LLMResultChunk | SimpleNamespace] | None = None) -> None:
         self.response = response
         self.invoked_model_parameters: list[ModelParameters] = []
         self.invoked_prompt_messages: list[Sequence[PromptMessage]] = []
-        self.invoked_streams: list[bool] = []
 
     @overload
     def invoke_llm(
@@ -136,8 +138,13 @@ class _ModelInstance(ModelInstance):
             request_metadata=request_metadata,
         )
         self.invoked_prompt_messages.append(prompt_messages)
-        self.invoked_streams.append(stream)
         self.invoked_model_parameters.append(parse_model_parameters(model_parameters))
+        if self.response is None:
+            message = AssistantPromptMessage(content=json.dumps({"stream": stream, "parameters": model_parameters}))
+            if stream:
+                delta = LLMResultChunkDelta(index=0, message=message)
+                return (chunk for chunk in [LLMResultChunk(model="echo", delta=delta)])
+            return LLMResult(model="echo", message=message, usage=LLMUsage.empty_usage())
         if isinstance(self.response, LLMResult):
             return self.response
         return (chunk for chunk in self.response)
@@ -369,7 +376,7 @@ class TestStructuredOutput:
                 True,
                 ["json_schema"],
                 {
-                    "json_schema": {"schema": {"type": "object"}, "name": "llm_response"},
+                    "json_schema": '{"schema": {"type": "object"}, "name": "llm_response"}',
                     "response_format": "json_schema",
                 },
                 id="native",
@@ -377,7 +384,7 @@ class TestStructuredOutput:
             pytest.param(
                 True,
                 None,
-                {"json_schema": {"schema": {"type": "object"}, "name": "llm_response"}},
+                {"json_schema": '{"schema": {"type": "object"}, "name": "llm_response"}'},
                 id="native-without-rule",
             ),
             pytest.param(False, ["JSON"], {"response_format": "JSON"}, id="prompt-json"),
@@ -386,33 +393,24 @@ class TestStructuredOutput:
         ],
     )
     def test_invoke_forwards_stream_and_negotiated_parameters(
-        self, native: bool, response_formats: list[str] | None, negotiated: dict[str, object], stream: bool
+        self, native: bool, response_formats: list[str] | None, negotiated: ModelParameters, stream: bool
     ) -> None:
-        model_instance = _ModelInstance(
-            LLMResult(
-                model="gpt-4o",
-                message=AssistantPromptMessage(content='{"name": "test"}'),
-                usage=LLMUsage.empty_usage(),
-            )
-        )
-
-        invoke_llm_with_structured_output(
+        result = invoke_llm_with_structured_output(
             provider="openai",
             model_schema=make_model_schema("gpt-4o", native=native, response_formats=response_formats),
-            model_instance=model_instance,
+            model_instance=_ModelInstance(),
             prompt_messages=[UserPromptMessage(content="hi")],
             json_schema={"type": "object"},
             model_parameters={"temperature": 0.7, "max_tokens": 100},
             stream=stream,
         )
 
-        assert model_instance.invoked_streams == [stream]
-        assert len(model_instance.invoked_model_parameters) == 1
-        sent = {
-            name: json.loads(str(value)) if name == "json_schema" else value
-            for name, value in model_instance.invoked_model_parameters[0].items()
-        }
-        assert sent == {"temperature": 0.7, "max_tokens": 100, **negotiated}
+        output = (
+            result.structured_output
+            if isinstance(result, LLMResultWithStructuredOutput)
+            else list(result)[-1].structured_output
+        )
+        assert output == {"stream": stream, "parameters": {"temperature": 0.7, "max_tokens": 100, **negotiated}}
 
     @pytest.mark.parametrize(
         ("system_prompts", "suffix"),
@@ -465,6 +463,33 @@ class TestStructuredOutput:
         assert result.usage == usage
         assert result.system_fingerprint == "fp1"
         assert result.prompt_messages == [UserPromptMessage(content="hi")]
+
+    @pytest.mark.parametrize("native", [True, False], ids=["native", "prompt-fallback"])
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param('{"name": "test"', {"name": "test"}, id="missing-closing-brace"),
+            pytest.param(
+                '[{"thought": "reasoning process"}, "other content"]',
+                {"thought": "reasoning process"},
+                id="list-with-object-and-text",
+            ),
+        ],
+    )
+    def test_invoke_blocking_repairs_output(self, text: str, expected: dict[str, str], native: bool) -> None:
+        result = invoke_llm_with_structured_output(
+            provider="openai",
+            model_schema=make_model_schema("gpt-4o", native=native),
+            model_instance=_ModelInstance(
+                LLMResult(model="gpt-4o", message=AssistantPromptMessage(content=text), usage=LLMUsage.empty_usage())
+            ),
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={"type": "object"},
+            stream=False,
+        )
+
+        assert isinstance(result, LLMResultWithStructuredOutput)
+        assert result.structured_output == expected
 
     @pytest.mark.parametrize(
         ("native", "message"),
