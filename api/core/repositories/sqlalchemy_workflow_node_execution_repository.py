@@ -59,9 +59,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
     This implementation supports multi-tenancy by filtering operations based on tenant_id.
     Each method creates its own session, handles the transaction, and commits changes
     to the database. This prevents long-running connections in the workflow core.
-
-    This implementation also includes an in-memory cache for node executions to improve
-    performance by reducing database queries.
     """
 
     def __init__(
@@ -114,9 +111,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             creator_role=CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER,
         )
         self._files = files
-
-        # Initialize in-memory cache for node executions
-        self._node_execution_cache: dict[str, WorkflowNodeExecutionModel] = {}
 
     @override
     def for_workflow_tool(self, app_id: str) -> "SQLAlchemyWorkflowNodeExecutionRepository":
@@ -349,7 +343,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         2. Checks for existing records and updates or inserts accordingly
         3. Persists the database model, retrying with a new id on a duplicate key
         4. Maintains proper multi-tenancy by including tenant context during conversion
-        5. Updates the in-memory cache for faster subsequent lookups
 
         Inputs, process data and outputs are stored as given. Truncation and offloading of
         large values belong to ``_save_execution_data``.
@@ -409,11 +402,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         try:
             _save_with_retry()
-
-            # Update the in-memory cache after successful save
-            if db_model.node_execution_id:
-                self._node_execution_cache[db_model.node_execution_id] = db_model
-
         except _ExecutionDataNeedsOffloadError:
             return False
         except Exception:
@@ -658,11 +646,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
             session.commit()
 
-            # Update the in-memory cache for faster subsequent lookups
-            # Only cache if we have a node_execution_id to use as the cache key
-            if db_model.node_execution_id:
-                self._node_execution_cache[db_model.node_execution_id] = db_model
-
     def _save_execution_data(self, execution: WorkflowNodeExecution):
         domain_model = execution
         converter = WorkflowRuntimeTypeConverter()
@@ -785,7 +768,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         This method directly returns database models without converting to domain models,
         which is useful when you need to access database-specific fields like triggered_from.
-        It also updates the in-memory cache with the retrieved models.
 
         Args:
             workflow_run_id: The workflow run ID
@@ -809,11 +791,6 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
             db_models = session.scalars(stmt).all()
 
-            # Update the cache with the retrieved DB models
-            for model in db_models:
-                if model.node_execution_id:
-                    self._node_execution_cache[model.node_execution_id] = model
-
             return db_models
 
     @override
@@ -826,8 +803,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         """
         Retrieve all node executions for a workflow execution.
 
-        This method always queries the database to ensure complete and ordered results,
-        but updates the cache with any retrieved executions.
+        This method always queries the database to ensure complete and ordered results.
 
         Args:
             workflow_execution_id: The workflow execution identifier
