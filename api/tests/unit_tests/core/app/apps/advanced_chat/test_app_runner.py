@@ -291,6 +291,26 @@ class TestAppRunnerInputModerationCases:
         assert runner.application_generate_entity.query == "raw-query"
 
     @staticmethod
+    def test_blocked_input_moderation_returns_the_original_inputs_and_query(
+        build_runner: AdvancedChatAppRunner,
+    ) -> None:
+        runner = build_runner
+
+        with (
+            patch.object(runner, "moderation_for_inputs", side_effect=ModerationError("blocked")),
+            patch.object(runner, "_publish_event"),
+        ):
+            result = runner.handle_input_moderation(
+                app_record=runner._app,
+                app_generate_entity=runner.application_generate_entity,
+                inputs={"k": "v"},
+                query="hello",
+                message_id="mid",
+            )
+
+        assert result == (True, {"k": "v"}, "hello")
+
+    @staticmethod
     def test_run_applies_overridden_inputs_and_query_from_moderation(build_runner: AdvancedChatAppRunner) -> None:
         runner = build_runner
         runner.application_generate_entity.call_depth = 5
