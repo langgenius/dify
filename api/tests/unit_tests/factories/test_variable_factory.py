@@ -1,5 +1,6 @@
 import math
 from collections.abc import Callable, Iterator
+from copy import deepcopy
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -257,10 +258,13 @@ def test_conversation_variable_description_cannot_exceed_255_chars() -> None:
     ],
 )
 def test_build_segment_infers_type(value: JsonValue, expected_class: type[Segment], expected_type: SegmentType) -> None:
+    # Copied before the call, so a value that the factory changes in place no longer matches.
+    expected = deepcopy(value)
+
     segment = build_segment(value)
 
     assert isinstance(segment, expected_class)
-    assert segment.value == value
+    assert segment.value == expected
     assert segment.value_type == expected_type
 
 
@@ -407,8 +411,9 @@ def test_build_segment_and_extract_values_for_scalar_types(value: int | float | 
 @settings(max_examples=30, suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much], deadline=None)
 @given(values=st.lists(_scalar_value(), max_size=20))
 def test_build_segment_and_extract_values_for_array_types(values: list[int | float | str | File | None]) -> None:
+    expected = list(values)
     seg = variable_factory.build_segment(values)
-    assert seg.value == values
+    assert seg.value == expected
 
 
 @pytest.mark.parametrize(
@@ -435,10 +440,12 @@ def test_build_segment_and_extract_values_for_array_types(values: list[int | flo
 def test_build_segment_with_type(
     segment_type: SegmentType, value: JsonValue, expected_class: type[Segment], expected_type: SegmentType
 ) -> None:
+    expected = deepcopy(value)
+
     result = build_segment_with_type(segment_type, value)
 
     assert isinstance(result, expected_class)
-    assert result.value == value
+    assert result.value == expected
     assert result.value_type == expected_type
 
 
