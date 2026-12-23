@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { open, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { BaseError } from '@/errors/base'
+import { BaseError, isBaseError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
 import { isRunning, pid, platform } from '@/sys'
@@ -46,9 +46,23 @@ async function onceFree(swapFiles: () => Promise<void>): Promise<void> {
   }
 }
 
+// Without this rename there is no `target` at all, so it gets a wait of its own.
+async function putBack(old: string, target: string): Promise<void> {
+  try {
+    await onceFree(() => rename(old, target))
+  } catch (cause) {
+    throw new BaseError({
+      code: ErrorCode.UpgradeUnavailable,
+      message: `cannot put ${target} back: ${errorMessage(cause)}`,
+      hint: `the installed difyctl is now ${old}; rename it to ${target}`,
+      cause,
+    })
+  }
+}
+
 // A running .exe cannot be replaced, but it can be renamed aside; the old copy is
 // removed by a later install, once nothing runs it. Each try that fails puts it back
-// before the next, so `target` is never missing during the wait.
+// before the next, so `target` is there between tries.
 const windowsSwap: Swap = {
   suffix: '.exe',
   leftover: /^\.difyctl\.(?:upgrade|old)\.(\d+)\.exe$/,
@@ -59,7 +73,7 @@ const windowsSwap: Swap = {
       try {
         await rename(staged, target)
       } catch (err) {
-        await rename(old, target)
+        await putBack(old, target)
         throw err
       }
     }),
@@ -131,6 +145,7 @@ export function installer(target: string): Installer {
       try {
         await commit(file, target)
       } catch (cause) {
+        if (isBaseError(cause)) throw cause
         throw new BaseError({
           code: ErrorCode.UpgradeUnavailable,
           message: `cannot replace ${target}: ${errorMessage(cause)}`,

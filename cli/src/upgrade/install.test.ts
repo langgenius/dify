@@ -25,7 +25,12 @@ vi.mock('@/sys', async (importOriginal) => ({
   platform: () => sys.platform,
 }))
 
-const disk = vi.hoisted(() => ({ rmFails: false, held: '', renamed: [] as string[] }))
+const disk = vi.hoisted(() => ({
+  rmFails: false,
+  // How many times a rename of each file is refused.
+  held: {} as Record<string, number>,
+  renamed: [] as string[],
+}))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
@@ -38,7 +43,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     rename: async (...args: Parameters<typeof real.rename>) => {
       const from = String(args[0])
       disk.renamed.push(from)
-      if (from === disk.held && disk.renamed.filter((name) => name === from).length < 3)
+      if (disk.renamed.filter((name) => name === from).length <= (disk.held[from] ?? 0))
         throw busy()
       return real.rename(...args)
     },
@@ -69,7 +74,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  Object.assign(disk, { rmFails: false, held: '', renamed: [] })
+  Object.assign(disk, { rmFails: false, held: {}, renamed: [] })
   await chmod(dir, 0o755)
   await rm(dir, { recursive: true, force: true })
 })
@@ -165,6 +170,8 @@ describe('files a killed upgrade left behind', () => {
 })
 
 describe('the Windows swap', () => {
+  const aside = () => join(dir, `.difyctl.old.${process.pid}.exe`)
+
   beforeEach(() => {
     sys.platform = 'win32'
   })
@@ -183,13 +190,36 @@ describe('the Windows swap', () => {
   it('waits for a new exe another program holds, with the old one in place', async () => {
     const install = installer(target)
     const staged = await install.stage(streamOf(NEW_BYTES))
-    disk.held = staged.file
+    disk.held = { [staged.file]: 2 }
     await install.commit(staged.file)
-    const aside = disk.renamed[2]
-    const refused = [target, staged.file, aside]
-    expect(aside).toContain('.difyctl.old.')
+    const refused = [target, staged.file, aside()]
     expect(disk.renamed).toEqual([...refused, ...refused, target, staged.file])
     expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
+  })
+
+  it('waits to put the old binary back when that is held too', async () => {
+    const install = installer(target)
+    const staged = await install.stage(streamOf(NEW_BYTES))
+    disk.held = { [staged.file]: 1, [aside()]: 2 }
+    await install.commit(staged.file)
+    expect(await readFile(target, 'utf8')).toBe(NEW_BYTES)
+  })
+
+  it('says where the old binary is when it cannot be put back', async () => {
+    let now = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1_000))
+    const install = installer(target)
+    const staged = await install.stage(streamOf(NEW_BYTES))
+    disk.held = { [staged.file]: Infinity, [aside()]: Infinity }
+    try {
+      await expect(install.commit(staged.file)).rejects.toMatchObject({
+        code: ErrorCode.UpgradeUnavailable,
+        hint: expect.stringContaining(aside()),
+      })
+    } finally {
+      clock.mockRestore()
+    }
+    expect(await readFile(aside(), 'utf8')).toBe('old build')
   })
 
   it('names the cause and puts the old binary back when the second rename fails', async () => {

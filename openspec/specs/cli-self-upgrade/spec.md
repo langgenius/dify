@@ -127,7 +127,7 @@ The CLI SHALL leave the installed binary untouched on any failure before the swa
 
 - **GIVEN** a Windows install whose `.exe` is running
 - **WHEN** the upgrade swaps the file
-- **THEN** the running `.exe` is renamed to `.difyctl.old.<pid>.exe` beside it and the new build takes its name, the old name is restored if the second rename fails, a swap refused because another program holds either file is tried again for up to 5 seconds, and leftover `.difyctl.old.<pid>.exe` files are removed by a later `upgrade` that installs, once nothing runs that file and `<pid>` has ended
+- **THEN** the running `.exe` is renamed to `.difyctl.old.<pid>.exe` beside it and the new build takes its name, the old name is restored if the second rename fails, trying for up to 5 seconds and naming the file that holds the old build if it cannot be, a swap refused because another program holds either file is tried again for up to 5 seconds, and leftover `.difyctl.old.<pid>.exe` files are removed by a later `upgrade` that installs, once nothing runs that file and `<pid>` has ended
 
 ### Requirement: Announce a newer build without waiting for the network
 
