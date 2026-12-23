@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "Đã đạt giới hạn ứng dụng và tác nhân đang hoạt động",
   "studio.allApps": "Tất cả ứng dụng",
   "studio.filters.creators": "Người tạo",
-  "studio.filters.publishStatus": "Trạng thái xuất bản",
-  "studio.filters.publishStatusScope": "Chỉ áp dụng cho quy trình và chatflow",
   "studio.filters.reset": "Đặt lại",
   "studio.filters.searchCreators": "Tìm kiếm người tạo...",
   "studio.filters.types": "Các loại",

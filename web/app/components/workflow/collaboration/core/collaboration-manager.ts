@@ -23,6 +23,7 @@ import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 import { v4 as uuid4 } from 'uuid'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { notifyWorkspaceAccessRejection } from '@/service/console/browser'
 import { EventEmitter } from './event-emitter'
 import {
   emitWithAuthGuard,
@@ -274,6 +275,16 @@ export class CollaborationManager {
 
     this.joinPending = false
     this.crdtTrusted = false
+    if (
+      status === 403 &&
+      message === 'workspace_member_disabled' &&
+      notifyWorkspaceAccessRejection()
+    ) {
+      // The Console will verify the current seat before leaving the editor.
+      if (this.currentAppId) webSocketClient.disconnect(this.currentAppId)
+      this.emitGraphReadyState()
+      return
+    }
     this.eventEmitter.emit('joinFailure', this.joinFailure)
     this.emitGraphReadyState()
   }

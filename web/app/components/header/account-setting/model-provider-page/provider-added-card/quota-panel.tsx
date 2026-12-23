@@ -1,15 +1,16 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComponentProps } from 'react'
 import type { ModelProvider } from '../declarations'
 import type { PluginManifestInMarket } from '@/app/components/plugins/types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
@@ -25,7 +26,15 @@ import { consoleQuery } from '@/service/console'
 import { PreferredProviderTypeEnum } from '../declarations'
 import { ProviderLogo } from '../provider-logo'
 import { MODEL_PROVIDER_QUOTA_GET_PAID, modelNameMap, providerKeyToPluginId } from '../utils'
-import styles from './quota-panel.module.css'
+
+function QuotaPanelFrame(props: Omit<ComponentProps<'div'>, 'className'>) {
+  return (
+    <div
+      {...props}
+      className="flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-divider-regular bg-background-default-subtle px-4 pt-2.5 pb-3.5 shadow-xs shadow-shadow-shadow-3"
+    />
+  )
+}
 
 type QuotaPanelProps = {
   providers: Array<ModelProviderSummaryResponse | ModelProvider>
@@ -137,21 +146,9 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
 
   if (isCreditPoolPending || (isCloud && isTrialModelsPending)) {
     return (
-      <div
-        role="status"
-        aria-label={t(($) => $.loading, { ns: 'common' })}
-        className="relative h-16 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-third-party-model-bg-default ps-4 pe-2.5 pt-3 pb-2.5 shadow-xs"
-      >
-        <div className={cn('pointer-events-none absolute inset-0', styles.gridBg)} />
-        <div className="relative">
-          <div className="mb-0.5 flex h-4 items-center system-xs-medium-uppercase text-text-tertiary">
-            {t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })}
-          </div>
-          <div className="flex h-6 items-center motion-safe:animate-pulse">
-            <SkeletonRectangle className="my-0 h-5 w-48" />
-          </div>
-        </div>
-      </div>
+      <QuotaPanelFrame role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
+        <SkeletonText className="w-48 system-xl-semibold" />
+      </QuotaPanelFrame>
     )
   }
 
@@ -194,139 +191,141 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
   const quotaLabel = t(($) => $['modelProvider.quotaLabel'], { ns: 'modelProvider' })
 
   return (
-    <div className="flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-divider-regular bg-background-default-subtle px-4 pt-2.5 pb-3.5 shadow-xs shadow-shadow-shadow-3">
-      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span id={quotaLabelId} className="system-sm-semibold-uppercase text-text-tertiary">
-            {quotaLabel}
-          </span>
-          <Infotip>
-            <InfotipTrigger
-              aria-labelledby={quotaLabelId}
-              iconVariant="information-2"
-              size="lg"
-              className="text-text-tertiary hover:text-text-secondary"
-            />
-            <InfotipContent aria-labelledby={quotaLabelId} className="max-w-75">
-              {tipText}
-            </InfotipContent>
-          </Infotip>
-          {balanceStatus === 'low' && (
-            <span className="inline-flex items-center gap-1 system-xs-medium text-text-warning">
-              <span
-                aria-hidden
-                className="i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0"
+    <>
+      <QuotaPanelFrame>
+        <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span id={quotaLabelId} className="system-sm-semibold-uppercase text-text-tertiary">
+              {quotaLabel}
+            </span>
+            <Infotip>
+              <InfotipTrigger
+                aria-labelledby={quotaLabelId}
+                iconVariant="information-2"
+                size="lg"
+                className="text-text-tertiary hover:text-text-secondary"
               />
-              {t(($) => $['modelProvider.quotaLowBalance'], { ns: 'modelProvider' })}
-            </span>
-          )}
-          {(schedule || showTrialBadge) && (
-            <span aria-hidden className="h-3 w-px shrink-0 bg-effects-icon-border" />
-          )}
-          {schedule ? (
-            <span className="system-xs-regular text-text-tertiary">{schedule}</span>
-          ) : showTrialBadge ? (
-            <span className="inline-flex h-4 items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {t(($) => $['modelProvider.quotaTrial'], { ns: 'modelProvider' })}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {MODEL_PROVIDER_QUOTA_GET_PAID.filter((key) => trialModels.includes(key)).map((key) => {
-            const providerType = providerMap.get(key)
-            const isLoadingPlugin = loadingPluginId === providerKeyToPluginId[key]
-            const isConfigured = (installedProvidersMap.get(key)?.length ?? 0) > 0
-            const tooltipText = !providerType
-              ? t(($) => $['modelProvider.card.modelNotSupported'], {
-                  modelName: modelNameMap[key],
-                  ns: 'modelProvider',
-                })
-              : isConfigured && providerType === PreferredProviderTypeEnum.custom
-                ? t(($) => $['modelProvider.card.modelAPI'], {
+              <InfotipContent aria-labelledby={quotaLabelId} className="max-w-75">
+                {tipText}
+              </InfotipContent>
+            </Infotip>
+            {balanceStatus === 'low' && (
+              <span className="inline-flex items-center gap-1 system-xs-medium text-text-warning">
+                <span
+                  aria-hidden
+                  className="i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0"
+                />
+                {t(($) => $['modelProvider.quotaLowBalance'], { ns: 'modelProvider' })}
+              </span>
+            )}
+            {(schedule || showTrialBadge) && (
+              <span aria-hidden className="h-3 w-px shrink-0 bg-effects-icon-border" />
+            )}
+            {schedule ? (
+              <span className="system-xs-regular text-text-tertiary">{schedule}</span>
+            ) : showTrialBadge ? (
+              <span className="inline-flex h-4 items-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary">
+                {t(($) => $['modelProvider.quotaTrial'], { ns: 'modelProvider' })}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {MODEL_PROVIDER_QUOTA_GET_PAID.filter((key) => trialModels.includes(key)).map((key) => {
+              const providerType = providerMap.get(key)
+              const isLoadingPlugin = loadingPluginId === providerKeyToPluginId[key]
+              const isConfigured = (installedProvidersMap.get(key)?.length ?? 0) > 0
+              const tooltipText = !providerType
+                ? t(($) => $['modelProvider.card.modelNotSupported'], {
                     modelName: modelNameMap[key],
                     ns: 'modelProvider',
                   })
-                : t(($) => $['modelProvider.card.modelSupported'], {
-                    modelName: modelNameMap[key],
-                    ns: 'modelProvider',
-                  })
-            return (
-              <Tooltip key={key}>
-                <TooltipTrigger
-                  aria-label={tooltipText}
-                  render={
-                    <button
-                      type="button"
-                      aria-busy={isLoadingPlugin}
-                      aria-disabled={isLoadingPlugin}
-                      className={cn(
-                        'relative size-6 shrink-0 rounded-lg border-0 bg-background-default-dodge p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-                        !providerType && canInstallPlugin && 'hover:opacity-80',
-                      )}
-                      onClick={() => handleIconClick(key)}
-                    >
-                      <ProviderLogo provider={key} size={24} />
-                      {isLoadingPlugin && (
+                : isConfigured && providerType === PreferredProviderTypeEnum.custom
+                  ? t(($) => $['modelProvider.card.modelAPI'], {
+                      modelName: modelNameMap[key],
+                      ns: 'modelProvider',
+                    })
+                  : t(($) => $['modelProvider.card.modelSupported'], {
+                      modelName: modelNameMap[key],
+                      ns: 'modelProvider',
+                    })
+              return (
+                <Tooltip key={key}>
+                  <TooltipTrigger
+                    aria-label={tooltipText}
+                    render={
+                      <button
+                        type="button"
+                        aria-busy={isLoadingPlugin}
+                        aria-disabled={isLoadingPlugin}
+                        className={cn(
+                          'relative size-6 shrink-0 rounded-lg border-0 bg-background-default-dodge p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                          !providerType && canInstallPlugin && 'hover:opacity-80',
+                        )}
+                        onClick={() => handleIconClick(key)}
+                      >
+                        <ProviderLogo provider={key} size={24} />
+                        {isLoadingPlugin && (
+                          <span
+                            aria-hidden
+                            className="absolute inset-1 i-ri-loader-2-line animate-spin text-text-accent"
+                          />
+                        )}
                         <span
                           aria-hidden
-                          className="absolute inset-1 i-ri-loader-2-line animate-spin text-text-accent"
+                          className="pointer-events-none absolute inset-0 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-avatar-mask-darkmode-dimmed"
                         />
-                      )}
-                      <span
-                        aria-hidden
-                        className="pointer-events-none absolute inset-0 rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-avatar-mask-darkmode-dimmed"
-                      />
-                    </button>
-                  }
-                />
-                <TooltipContent>{tooltipText}</TooltipContent>
-              </Tooltip>
-            )
-          })}
-        </div>
-      </div>
-      {creditPool?.is_unlimited && (
-        <span className="text-2xl/7 font-semibold text-text-primary">
-          {t(($) => $['license.unlimited'], { ns: 'common' })}
-        </span>
-      )}
-      {quota && (
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 system-sm-regular">
-            <p className="flex flex-wrap items-baseline gap-x-2 text-text-tertiary">
-              <span className="text-2xl leading-[1.2] font-bold text-text-primary">
-                {quota.remaining}
-              </span>
-              {t(($) => $['modelProvider.quotaRemaining'], { ns: 'modelProvider' })}
-            </p>
-            <p className="flex flex-wrap items-baseline gap-x-1 text-text-tertiary">
-              <span className={balanceIndicator?.textColor ?? 'text-text-primary'}>
-                <span>{quota.used}</span>{' '}
-                {t(($) => $['modelProvider.used'], { ns: 'modelProvider' })}
-              </span>
-              <span>
-                <span aria-hidden>/ </span>
-                <span>{quota.limit}</span>{' '}
-                {t(($) => $['modelProvider.quotaIncluded'], { ns: 'modelProvider' })}
-              </span>
-            </p>
+                      </button>
+                    }
+                  />
+                  <TooltipContent>{tooltipText}</TooltipContent>
+                </Tooltip>
+              )
+            })}
           </div>
-          {quota.limit > 0 && (
-            <Meter
-              aria-label={quotaLabel}
-              value={Math.min(quota.used, quota.limit)}
-              max={quota.limit}
-            >
-              <MeterTrack className="h-1.5 rounded-sm bg-background-body">
-                <MeterIndicator
-                  tone={balanceIndicator?.meterTone}
-                  className={cn('rounded-sm', !balanceIndicator && 'bg-state-accent-solid')}
-                />
-              </MeterTrack>
-            </Meter>
-          )}
         </div>
-      )}
+        {creditPool?.is_unlimited && (
+          <span className="text-2xl/7 font-semibold text-text-primary">
+            {t(($) => $['license.unlimited'], { ns: 'common' })}
+          </span>
+        )}
+        {quota && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 system-sm-regular">
+              <p className="flex flex-wrap items-baseline gap-x-2 text-text-tertiary">
+                <span className="text-2xl leading-[1.2] font-bold text-text-primary">
+                  {quota.remaining}
+                </span>
+                {t(($) => $['modelProvider.quotaRemaining'], { ns: 'modelProvider' })}
+              </p>
+              <p className="flex flex-wrap items-baseline gap-x-1 text-text-tertiary">
+                <span className={balanceIndicator?.textColor ?? 'text-text-primary'}>
+                  <span>{quota.used}</span>{' '}
+                  {t(($) => $['modelProvider.used'], { ns: 'modelProvider' })}
+                </span>
+                <span>
+                  <span aria-hidden>/ </span>
+                  <span>{quota.limit}</span>{' '}
+                  {t(($) => $['modelProvider.quotaIncluded'], { ns: 'modelProvider' })}
+                </span>
+              </p>
+            </div>
+            {quota.limit > 0 && (
+              <Meter
+                aria-label={quotaLabel}
+                value={Math.min(quota.used, quota.limit)}
+                max={quota.limit}
+              >
+                <MeterTrack className="h-1.5 rounded-sm bg-background-body">
+                  <MeterIndicator
+                    tone={balanceIndicator?.meterTone}
+                    className={cn('rounded-sm', !balanceIndicator && 'bg-state-accent-solid')}
+                  />
+                </MeterTrack>
+              </Meter>
+            )}
+          </div>
+        )}
+      </QuotaPanelFrame>
       {selectedPlugin && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
@@ -342,7 +341,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
           />
         </PluginInstallPermissionProvider>
       )}
-    </div>
+    </>
   )
 }
 

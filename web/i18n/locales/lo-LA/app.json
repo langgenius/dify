@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "ເຖິງຂີດຈຳກັດຈຳນວນແອັບ ແລະຕົວແທນທີ່ເປີດໃຊ້ງານແລ້ວ",
   "studio.allApps": "ແອັບທັງໝົດ",
   "studio.filters.creators": "ຜູ້ສ້າງ",
-  "studio.filters.publishStatus": "ສະຖານະການເຜີຍແຜ່",
-  "studio.filters.publishStatusScope": "ສຳລັບ workflow ແລະ chatflow ເທົ່ານັ້ນ",
   "studio.filters.reset": "ຣີເຊັດ",
   "studio.filters.searchCreators": "ຄົ້ນຫາຜູ້ສ້າງ...",
   "studio.filters.types": "ປະເພດ",

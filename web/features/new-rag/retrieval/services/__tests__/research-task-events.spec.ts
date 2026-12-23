@@ -3,6 +3,7 @@ import type { ResearchTaskProgressEvent } from '../research-task-events'
 import { researchTaskAnswerFromEvents, streamResearchTaskEvents } from '../research-task-events'
 
 describe('streamResearchTaskEvents', () => {
+  // spec: knowledge-retrieval/open-a-stream-on-a-different-origin
   it('gets the capability stream and validates progress events', async () => {
     const encoder = new TextEncoder()
     const responseBody = new ReadableStream({
@@ -131,6 +132,7 @@ describe('streamResearchTaskEvents', () => {
   })
 
   // spec: knowledge-retrieval/the-live-connection-drops
+  // spec: knowledge-retrieval/open-a-stream-through-the-console-gateway
   it('resumes from the latest cursor after a timeout', async () => {
     const encoder = new TextEncoder()
     const responseBody = new ReadableStream({
@@ -153,7 +155,7 @@ describe('streamResearchTaskEvents', () => {
       expires_at: '2026-07-31T10:05:00.000Z',
       operation_id: 'streamResearchTask',
       token: `header.${btoa(JSON.stringify({ trace_id: 'research-trace-1' }))}.signature`,
-      url: 'https://knowledge.example.test/research/events?knowledgeSpaceId=space-1',
+      url: '/console/api/knowledge-fs/research-tasks/task-1/events?knowledgeSpaceId=space-1',
     }
 
     const result = await streamResearchTaskEvents({
@@ -164,7 +166,7 @@ describe('streamResearchTaskEvents', () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       `${capability.url}&cursor=2`,
-      expect.objectContaining({ method: 'GET' }),
+      expect.objectContaining({ credentials: 'same-origin', method: 'GET' }),
     )
     expect(result).toEqual({ cursor: '3', reconnect: true, terminal: false })
 

@@ -30,7 +30,7 @@ const Footer = () => {
   }, [dslUrl, replace])
 
   return (
-    <div className="absolute inset-s-0 inset-e-0 bottom-0 z-10 flex flex-col gap-y-4 bg-knowledge-pipeline-creation-footer-bg px-16 pb-6 backdrop-blur-[6px]">
+    <div className="absolute inset-s-0 inset-e-0 bottom-0 flex flex-col gap-y-4 bg-knowledge-pipeline-creation-footer-bg px-16 pb-6 backdrop-blur-[6px]">
       <Separator orientation="horizontal" className="my-0 h-[0.5px] w-8" />
       <button
         type="button"

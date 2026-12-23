@@ -217,8 +217,10 @@ describe('AgentMonitoringPage', () => {
     )
 
     const { switchAgent } = renderPage()
+    const region = screen.getByRole('region', { name: 'agentV2.agentDetail.sections.monitoring' })
 
     expect(await screen.findByText('1.3k')).toBeInTheDocument()
+    expect(region).not.toHaveAttribute('aria-busy')
 
     switchAgent('agent-2')
 
@@ -229,9 +231,11 @@ describe('AgentMonitoringPage', () => {
       })
     })
     expect(screen.queryByText('1.3k')).not.toBeInTheDocument()
+    expect(region).toHaveAttribute('aria-busy', 'true')
 
     otherAgentStatistics.resolve(emptyStatisticsResponse)
     expect(await screen.findByText('0%')).toBeInTheDocument()
+    expect(region).not.toHaveAttribute('aria-busy')
   })
 
   it('announces a loading failure and recovers after retry', async () => {

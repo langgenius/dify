@@ -1,9 +1,9 @@
 'use client'
 
-import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
@@ -22,9 +22,8 @@ type RosterCreateMenuProps = {
 
 export function RosterCreateMenu({ onImportDSL, onOpenCreationLimit }: RosterCreateMenuProps) {
   const { t } = useTranslation(['common'])
-  const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
-  const templateDialogActionsRef = useRef<DialogActions>(null)
+  const [createDialog] = useState(() => createDialogHandle())
+  const [templateDialog] = useState(() => createDialogHandle())
   const canCreate = useCanCreateAgents()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const canCreateFromTemplate = deploymentEdition === 'CLOUD' && onImportDSL !== undefined
@@ -49,23 +48,19 @@ export function RosterCreateMenu({ onImportDSL, onOpenCreationLimit }: RosterCre
   return (
     <>
       <CreateAppMenu
-        onCreateBlank={canCreate ? () => setCreateDialogOpen(true) : undefined}
+        onCreateBlank={canCreate ? () => createDialog.open(null) : undefined}
         onImportDSL={onImportDSL}
-        onCreateTemplate={canCreateFromTemplate ? () => setTemplateDialogOpen(true) : undefined}
+        onCreateTemplate={canCreateFromTemplate ? () => templateDialog.open(null) : undefined}
       />
       {canCreateFromTemplate && (
         <CreateAppTemplateDialog
-          open={templateDialogOpen}
+          handle={templateDialog}
           templateMode="agent"
-          actionsRef={templateDialogActionsRef}
-          onOpenChange={setTemplateDialogOpen}
           // An Agent without a bound agent redirects to this roster, which stays mounted.
-          onCreated={() => templateDialogActionsRef.current?.close()}
+          onCreated={() => templateDialog.close()}
         />
       )}
-      {canCreate && (
-        <CreateAgentDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
-      )}
+      {canCreate && <CreateAgentDialog handle={createDialog} />}
     </>
   )
 }

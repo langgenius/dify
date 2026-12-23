@@ -1,3 +1,4 @@
+import type { MenuActions, MenuChangeEventDetails, MenuProps } from '@langgenius/dify-ui/menu'
 import type { NodeActionsMenuProps as NodeActionsContentProps } from './types'
 import type { Node } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -33,11 +34,10 @@ import {
 } from './shared'
 import { useNodeActionsMenuModel } from './use-node-actions-menu-model'
 
-type NodeActionsMenuProps = {
+type NodeActionsMenuProps = Pick<MenuProps, 'onOpenChange'> & {
   id: string
   data: Node['data']
   triggerClassName?: string
-  onOpenChange?: (open: boolean) => void
   showHelpLink?: boolean
 }
 
@@ -50,22 +50,22 @@ export function NodeActionsMenu({
 }: NodeActionsMenuProps) {
   const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
+  const actionsRef = useRef<MenuActions>(null)
 
   const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
+    (nextOpen: boolean, details: MenuChangeEventDetails) => {
       setOpen(nextOpen)
-      onOpenChange?.(nextOpen)
+      onOpenChange?.(nextOpen, details)
     },
     [onOpenChange],
   )
 
   const closeMenu = useCallback(() => {
-    setOpen(false)
-    onOpenChange?.(false)
-  }, [onOpenChange])
+    actionsRef.current?.close()
+  }, [])
 
   return (
-    <Menu modal={false} open={open} onOpenChange={handleOpenChange}>
+    <Menu modal={false} open={open} actionsRef={actionsRef} onOpenChange={handleOpenChange}>
       <MenuTrigger
         render={
           <IconButton

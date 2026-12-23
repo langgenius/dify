@@ -6,7 +6,7 @@ import type { RefObject } from 'react'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
 import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   createDialogHandle,
@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
@@ -158,6 +159,20 @@ function KnowledgePickerRow({
   )
 }
 
+function KnowledgePickerRowSkeleton() {
+  return (
+    <div className="-mx-2 flex min-h-13 items-center px-2 py-1.5">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5 py-0.5">
+        <CheckboxSkeleton className="mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <SkeletonText className="w-1/2 system-sm-medium" />
+          <SkeletonText className="w-3/4 system-xs-regular" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function CatalogState({
   query,
   loadingLabel,
@@ -183,21 +198,10 @@ function CatalogState({
   return (
     <>
       {query.isPending && (
-        <div className="space-y-1">
-          <span className="sr-only">{loadingLabel}</span>
-          {Array.from({ length: 3 }, (_, index) => (
-            <div
-              key={index}
-              aria-hidden
-              className="flex h-13 items-center gap-2.5 motion-safe:animate-pulse"
-            >
-              <span className="size-4 rounded-sm bg-background-section" />
-              <div className="flex-1 space-y-1.5">
-                <span className="block h-3.5 w-1/2 rounded bg-background-section" />
-                <span className="block h-2.5 w-3/4 rounded bg-background-section" />
-              </div>
-            </div>
-          ))}
+        <div role="status" aria-label={loadingLabel} className="space-y-0.5">
+          <KnowledgePickerRowSkeleton />
+          <KnowledgePickerRowSkeleton />
+          <KnowledgePickerRowSkeleton />
         </div>
       )}
       {query.isError && (

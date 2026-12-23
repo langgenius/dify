@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "सक्रिय ऐप्स और एजेंटों की संयुक्त सीमा पूरी हो गई है",
   "studio.allApps": "सभी ऐप्स",
   "studio.filters.creators": "निर्माता",
-  "studio.filters.publishStatus": "प्रकाशन स्थिति",
-  "studio.filters.publishStatusScope": "केवल वर्कफ़्लो और चैटफ़्लो के लिए",
   "studio.filters.reset": "रीसेट करें",
   "studio.filters.searchCreators": "निर्माता खोजें...",
   "studio.filters.types": "प्रकार",

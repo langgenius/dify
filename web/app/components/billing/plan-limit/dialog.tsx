@@ -26,7 +26,6 @@ type PlanLimitDialogProps = {
   title: string
   description: ReactNode
   dismissLabel?: string
-  backdropProps?: DialogContentProps['backdropProps']
   finalFocus?: DialogContentProps['finalFocus']
   upgradeLabelKey?: I18nKeysWithPrefix<'billing', 'upgradeBtn.'> | null
 } & PlanLimitDialogControlProps
@@ -39,7 +38,6 @@ export function PlanLimitDialog({
   handle,
   defaultOpen,
   dismissLabel,
-  backdropProps,
   finalFocus,
   upgradeLabelKey = 'upgradeBtn.plan',
 }: PlanLimitDialogProps) {
@@ -53,11 +51,7 @@ export function PlanLimitDialog({
       defaultOpen={defaultOpen}
       onOpenChange={(nextOpen) => !nextOpen && onClose?.()}
     >
-      <DialogContent
-        aria-describedby={descriptionId}
-        backdropProps={backdropProps}
-        finalFocus={finalFocus}
-      >
+      <DialogContent aria-describedby={descriptionId} finalFocus={finalFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <p id={descriptionId} className="system-md-regular text-text-secondary">

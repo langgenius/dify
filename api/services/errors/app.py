@@ -44,6 +44,14 @@ class ConsoleResourceQuotaDisabledError(ConsoleResourceLookupError):
         super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 
+class AppStillDeployedError(Exception):
+    """The app is deployed, or being deployed, to an environment, which would lose its source."""
+
+
+class AppDeploymentCheckError(Exception):
+    """Whether the app is still deployed could not be determined."""
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
@@ -105,6 +113,10 @@ class WorkflowNotPublishedError(ValueError):
 
 class WorkflowIdFormatError(Exception):
     pass
+
+
+class PinnedWorkflowVersionNotAllowedError(Exception):
+    """The workspace's plan runs only the current publication, not a chosen published version."""
 
 
 TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE = "trigger_workflow_service_mode_unavailable"

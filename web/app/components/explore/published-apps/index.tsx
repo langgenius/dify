@@ -6,7 +6,6 @@ import { useAtomValue } from 'jotai'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppCardSkeleton } from '@/app/components/apps/app-card-skeleton'
 import { APP_LIST_GRID_CLASS_NAME } from '@/app/components/apps/constants'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import InstalledAppDialogContent from '@/app/components/explore/installed-app/dialog'
@@ -15,7 +14,7 @@ import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { AppPlanLockDialog } from '@/features/subscription-downgrade/app-plan-lock-dialog'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { hasPermission } from '@/utils/permission'
-import PublishedAppCard from './app-card'
+import PublishedAppCard, { PublishedAppCardSkeleton } from './app-card'
 import { publishedAppsInfiniteOptions, publishedAppsQueryParsers } from './queries'
 import PublishedAppsToolbar from './toolbar'
 
@@ -65,13 +64,15 @@ function PublishedAppsList() {
         }}
       />
       {loading ? (
-        <ul
-          className={APP_LIST_GRID_CLASS_NAME}
+        <div
+          role="status"
           aria-label={t(($) => $.loading, { ns: 'common' })}
-          aria-busy="true"
+          className={APP_LIST_GRID_CLASS_NAME}
         >
-          <AppCardSkeleton count={4} />
-        </ul>
+          {Array.from({ length: 4 }, (_, index) => (
+            <PublishedAppCardSkeleton key={index} />
+          ))}
+        </div>
       ) : visibleApps.length ? (
         <ul className={APP_LIST_GRID_CLASS_NAME}>
           {visibleApps.map((app) => (

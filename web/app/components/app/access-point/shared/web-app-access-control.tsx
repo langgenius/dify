@@ -1,5 +1,6 @@
 'use client'
 
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useTranslation } from 'react-i18next'
 
 type WebAppAccessControlEntryProps = {
@@ -19,10 +20,10 @@ export function WebAppAccessControlEntrySkeleton({ loading }: { loading: boolean
         role={loading ? 'status' : undefined}
         aria-label={loading ? t(($) => $.loading, { ns: 'common' }) : undefined}
         aria-hidden={loading ? undefined : true}
-        className="flex h-9 w-full items-center gap-2 rounded-lg border-[0.5px] border-divider-subtle bg-background-section px-2.5"
+        className="flex h-9 w-full items-center gap-1.5 rounded-lg border-[0.5px] border-divider-subtle bg-background-section ps-2.5 pe-2"
       >
         <span aria-hidden className="i-ri-global-line size-4 shrink-0 text-text-disabled" />
-        <span aria-hidden className="h-2 w-[42%] rounded-full bg-text-quaternary opacity-10" />
+        {loading && <SkeletonText className="w-[42%] system-sm-regular" />}
         <span
           aria-hidden
           className="ms-auto i-ri-arrow-right-s-line size-4 shrink-0 text-text-disabled"

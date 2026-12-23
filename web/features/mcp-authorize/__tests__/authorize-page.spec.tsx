@@ -153,8 +153,8 @@ beforeEach(() => {
   api.describe.mockResolvedValue(describedKnowledge())
   api.workspaces.mockResolvedValue({
     workspaces: [
-      { id: 'tenant-1', name: 'Acme', current: true },
-      { id: 'tenant-2', name: 'Globex', current: false },
+      { id: 'tenant-1', name: 'Acme', current: true, member_status: 'active' },
+      { id: 'tenant-2', name: 'Globex', current: false, member_status: 'active' },
     ],
   })
   api.spaces.mockResolvedValue({

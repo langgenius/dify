@@ -91,8 +91,7 @@ const MessageLogModal = ({
   }
 
   return (
-    <>
-      <div ref={portalContainerRef} className="contents" />
+    <div ref={portalContainerRef} className="contents">
       <Dialog
         open={isDialogOpen && Boolean(activeLogItem)}
         modal={false}
@@ -136,7 +135,7 @@ const MessageLogModal = ({
           </DialogPopup>
         </DialogPortal>
       </Dialog>
-    </>
+    </div>
   )
 }
 

@@ -1,9 +1,10 @@
-"""Cloud member removal seat transfer through real WorkspaceMemberService and WorkspaceRepository transactions."""
+"""Cloud seat transfer through the workspace member-removal use case and transaction."""
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime, timedelta
+from functools import partial
 from threading import Barrier
 from unittest.mock import create_autospec
 
@@ -15,9 +16,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums import DeploymentEdition
 from enums.account import TenantAccountJoinStatus, TenantAccountRole
+from extensions.application_services.workspace import member_removal_transaction
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.workspace.workspace_repository import WorkspaceRepository
+from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.billing_service import BillingService
 from services.enterprise import account_deletion_sync
@@ -86,6 +88,7 @@ def service(
     links.acquire.side_effect = lambda _workspace_id: nullcontext()
     return WorkspaceMemberService(
         workspaces=WorkspaceRepository(sqlite_session_factory),
+        begin_member_removal=partial(member_removal_transaction, sqlite_session_factory),
         accounts=SQLAlchemyAccountRepository(sqlite_session_factory),
         access=DeploymentWorkspaceMemberAccessGateway(invitations=invitations),
         invitation_links=links,
@@ -403,6 +406,7 @@ def test_duplicate_or_replay_request_never_restores_extra_member(
     links.acquire.side_effect = lambda _workspace_id: nullcontext()
     service = WorkspaceMemberService(
         workspaces=WorkspaceRepository(sqlite_session_factory),
+        begin_member_removal=partial(member_removal_transaction, sqlite_session_factory),
         accounts=SQLAlchemyAccountRepository(sqlite_session_factory),
         access=DeploymentWorkspaceMemberAccessGateway(invitations=invitations),
         invitation_links=links,
@@ -435,7 +439,6 @@ def test_concurrent_removals_backfill_each_released_seat_at_most_once(
     sqlite_session_factory: sessionmaker[Session],
     same_target: bool,
 ) -> None:
-    repository = WorkspaceRepository(sqlite_session_factory)
     with sqlite_session_factory.begin() as session:
         _seed_workspace(session)
         session.add_all(
@@ -462,13 +465,14 @@ def test_concurrent_removals_backfill_each_released_seat_at_most_once(
     def remove(target_id: str) -> bool:
         barrier.wait(timeout=5)
         try:
-            repository.remove_member(
-                workspace_id=TENANT,
-                account_id=target_id,
-                operator_account_id=OWNER,
-                require_privileged_operator=True,
-                backfill=True,
-            )
+            with sqlite_session_factory.begin() as session:
+                WorkspaceMemberRemovalRepository(session).remove_member(
+                    workspace_id=TENANT,
+                    account_id=target_id,
+                    actor_account_id=OWNER,
+                    require_privileged_operator=True,
+                    backfill=True,
+                )
         except MemberNotInTenantError:
             return False
         return True
@@ -499,7 +503,6 @@ def test_remove_member_locks_workspace_account_then_memberships_in_global_order(
         )
 
     engine = sqlite_session_factory.kw["bind"]
-    repository = WorkspaceRepository(sqlite_session_factory)
     compiled_queries: list[str] = []
 
     def capture_clause(_conn: object, clauseelement: object, *_args: object) -> None:
@@ -508,13 +511,14 @@ def test_remove_member_locks_workspace_account_then_memberships_in_global_order(
 
     event.listen(engine, "before_execute", capture_clause)
     try:
-        repository.remove_member(
-            workspace_id=TENANT,
-            account_id="target",
-            operator_account_id=OWNER,
-            require_privileged_operator=True,
-            backfill=True,
-        )
+        with sqlite_session_factory.begin() as session:
+            WorkspaceMemberRemovalRepository(session).remove_member(
+                workspace_id=TENANT,
+                account_id="target",
+                actor_account_id=OWNER,
+                require_privileged_operator=True,
+                backfill=True,
+            )
     finally:
         event.remove(engine, "before_execute", capture_clause)
 

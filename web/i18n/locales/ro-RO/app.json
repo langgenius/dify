@@ -301,8 +301,6 @@
   "studio.activeAppLimit.title": "Limita de aplicații și agenți activi a fost atinsă",
   "studio.allApps": "Toate aplicațiile",
   "studio.filters.creators": "Creatori",
-  "studio.filters.publishStatus": "Stare publicare",
-  "studio.filters.publishStatusScope": "Doar pentru fluxuri de lucru și chatflow",
   "studio.filters.reset": "Resetați",
   "studio.filters.searchCreators": "Caută creator...",
   "studio.filters.types": "Tipuri",

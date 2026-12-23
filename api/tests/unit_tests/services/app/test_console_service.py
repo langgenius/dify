@@ -93,7 +93,7 @@ from services.entities.dsl_entities import (
     PackagedWorkflowTool,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import AppImportListModeMismatchError
+from services.errors.app import AppDeploymentCheckError, AppImportListModeMismatchError, AppStillDeployedError
 from services.errors.base import NoPermissionError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -136,8 +136,8 @@ class Apps:
         self.calls.append(("create", context, params))
         return RECORD
 
-    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference:
-        self.calls.append(("export_reference" if for_export else "get_reference", context, app_id))
+    def get_reference(self, context: RequestContext, app_id: str, *, include_disabled: bool = False) -> AppReference:
+        self.calls.append(("export_reference" if include_disabled else "get_reference", context, app_id))
         return self.source
 
     def get_trace(self, context: RequestContext, app_id: str) -> AppTraceSettings:
@@ -162,6 +162,7 @@ class Access:
     paid: bool = True
     can_export_disabled: bool = True
     deny_disabled_identity: bool = False
+    deployment_refusal: Exception | None = None
     calls: list[tuple[object, ...]] = field(default_factory=list)
 
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
@@ -171,10 +172,6 @@ class Access:
     def imported_permissions(self, context: RequestContext, app_id: str) -> list[str]:
         del context, app_id
         pytest.fail("Unexpected import permissions lookup")
-
-    def initialize_import_access(self, app_id: str) -> None:
-        del app_id
-        pytest.fail("Unexpected import access initialization")
 
     def permissions(self, context: RequestContext, *, app_id: str | None = None) -> Permissions:
         self.calls.append(("permissions", context, app_id))
@@ -197,6 +194,11 @@ class Access:
     def access_mode(self, app_id: str) -> str | None:
         del app_id
         return "private"
+
+    def require_undeployed(self, app_id: str) -> None:
+        self.calls.append(("deployed", app_id))
+        if self.deployment_refusal is not None:
+            raise self.deployment_refusal
 
     def can_export_version(self, workspace_id: str) -> bool:
         self.calls.append(("paid", workspace_id))
@@ -247,7 +249,7 @@ class Transfers:
         del source
         pytest.fail("Unexpected package read")
 
-    def confirm_import(self, context: RequestContext, import_id: str) -> tuple[Import, bool]:
+    def confirm_definition(self, context: RequestContext, import_id: str) -> Import:
         del context, import_id
         pytest.fail("Unexpected import confirmation")
 
@@ -366,6 +368,32 @@ def ports() -> Ports:
         lifecycle=Lifecycle(),
     )
     return service, apps, access, transfers, creators
+
+
+@pytest.mark.parametrize("refusal", [AppStillDeployedError(), AppDeploymentCheckError()])
+def test_an_app_that_may_still_be_deployed_is_not_deleted(ports: Ports, refusal: Exception) -> None:
+    service, _, access, _, _ = ports
+    access.deployment_refusal = refusal
+
+    # ``Lifecycle.delete`` fails the test when it is reached.
+    with pytest.raises(type(refusal)):
+        service.delete(CONTEXT, "app")
+    assert access.calls == [("deployed", "app")]
+
+
+def test_deleting_an_app_of_another_workspace_says_nothing_about_its_deployments(
+    ports: Ports, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, apps, access, _, _ = ports
+
+    def missing(_context: RequestContext, _app_id: str, *, include_disabled: bool = False) -> AppReference:
+        assert include_disabled
+        raise ConsoleAppNotFoundError("App not found")
+
+    monkeypatch.setattr(apps, "get_reference", missing)
+    with pytest.raises(ConsoleAppNotFoundError):
+        service.delete(CONTEXT, "app")
+    assert access.calls == []
 
 
 def _admit_imports(access: Access) -> list[str]:

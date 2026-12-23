@@ -708,7 +708,7 @@ describe('credentials in the model selector', () => {
     await user.click(screen.getByRole('button', { name: 'COMMON.OPERATION.ADD' }))
     const dialog = await credentialDialog()
     await user.type(
-      within(dialog).getByRole('textbox', { name: 'plugin.auth.authorizationName' }),
+      await within(dialog).findByRole('textbox', { name: 'plugin.auth.authorizationName' }),
       'New key',
     )
     await user.type(within(dialog).getByLabelText('API key', { exact: false }), 'new-secret')
@@ -721,7 +721,11 @@ describe('credentials in the model selector', () => {
       params: { provider: OPENAI },
       body: { credentials: { api_key: 'new-secret' }, name: 'New key', credential_id: undefined },
     })
-    await user.click(screen.getByRole('button', { name: 'Selected model' }))
+    // Saving inside the credential dialog is not an outside press for the selector beneath it.
+    expect(screen.getByRole('button', { name: 'Selected model' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
     expect(await screen.findByRole('button', { name: 'New key' })).toBeInTheDocument()
     expect(onSelect).not.toHaveBeenCalled()
   })

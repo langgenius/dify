@@ -29,10 +29,10 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
   const pickerActionsRef = useRef<PopoverActions>(null)
   const [selectedApp, setSelectedApp] = useState<AppPickerItem>()
   const { data } = useInfiniteQuery(appListOptions())
-  const pages = data?.pages
   const appId = value?.app_id
-  const inputs = value?.inputs
-  const files = value?.files
+  const appInputs = value?.inputs
+  const appFiles = value?.files
+  const appPages = data?.pages
 
   const { data: selectedAppDetail } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
@@ -46,23 +46,23 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
     return (
       selectedAppDetail ||
       (selectedApp?.id === appId ? selectedApp : undefined) ||
-      pages?.flatMap((page) => page.data).find((app) => app.id === appId)
+      appPages?.flatMap((page) => page.data).find((app) => app.id === appId)
     )
-  }, [appId, pages, selectedApp, selectedAppDetail])
+  }, [appPages, selectedApp, selectedAppDetail, appId])
 
   const handleSelectApp = useCallback(
     (app: AppPickerItem) => {
       setSelectedApp(app)
       pickerActionsRef.current?.close()
-      const shouldClearValue = app.id !== value?.app_id
+      const shouldClearValue = app.id !== appId
 
       onSelect({
         app_id: app.id,
-        inputs: shouldClearValue ? {} : value?.inputs || {},
-        files: shouldClearValue ? [] : value?.files || [],
+        inputs: shouldClearValue ? {} : appInputs || {},
+        files: shouldClearValue ? [] : appFiles || [],
       })
     },
-    [onSelect, value?.app_id, value?.files, value?.inputs],
+    [onSelect, appId, appFiles, appInputs],
   )
 
   const handleFormChange = useCallback(
@@ -72,20 +72,20 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
       delete nextInputs['#image#']
 
       onSelect({
-        app_id: value?.app_id || '',
+        app_id: appId || '',
         inputs: nextInputs,
-        files: newFiles ? [newFiles] : value?.files || [],
+        files: newFiles ? [newFiles] : appFiles || [],
       })
     },
-    [onSelect, value?.app_id, value?.files],
+    [onSelect, appId, appFiles],
   )
 
   const formattedInputs = useMemo(
     () => ({
-      ...inputs,
-      ...(files?.length ? { '#image#': files[0] } : {}),
+      ...appInputs,
+      ...(appFiles?.length ? { '#image#': appFiles[0] } : {}),
     }),
-    [inputs, files],
+    [appInputs, appFiles],
   )
 
   return (

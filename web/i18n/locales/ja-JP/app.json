@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "有効なアプリとエージェントの合計数が上限に達しました",
   "studio.allApps": "すべてのアプリ",
   "studio.filters.creators": "作成者",
-  "studio.filters.publishStatus": "公開ステータス",
-  "studio.filters.publishStatusScope": "ワークフローとチャットフローのみ",
   "studio.filters.reset": "リセット",
   "studio.filters.searchCreators": "クリエイターを検索...",
   "studio.filters.types": "種類",

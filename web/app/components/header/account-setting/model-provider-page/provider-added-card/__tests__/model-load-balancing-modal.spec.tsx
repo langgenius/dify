@@ -8,6 +8,8 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createHttpError } from '@/service/http-error'
+import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createProviderResponseFixture } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -21,6 +23,7 @@ import { modelProviderDetailsQueryOptions } from '../../utils'
 import ModelLoadBalancingModal from '../model-load-balancing-modal'
 
 const api = vi.hoisted(() => ({
+  features: vi.fn<typeof consoleClient.features.get>(),
   save: vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.models.post>(),
   removeModel:
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.models.delete>(),
@@ -42,6 +45,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'features.get': api.features,
       'workspaces.current.modelProviders.byProvider.models.credentials.delete': api.remove,
       'workspaces.current.modelProviders.byProvider.credentials.post': api.create,
       'workspaces.current.modelProviders.byProvider.credentials.put': api.edit,
@@ -98,6 +102,7 @@ const holdCredentialReads = (read: Promise<typeof credentialData>) =>
 const renderModal = (
   configurateMethod: ConfigurationMethodEnum = ConfigurationMethodEnum.predefinedModel,
   modelLoadBalancingEnabled = true,
+  cloud = false,
 ) => {
   const onSave = vi.fn()
   const onClose = vi.fn()
@@ -113,10 +118,6 @@ const renderModal = (
           provider={mockProvider}
           model={{ ...mockModel, fetch_from: configurateMethod }}
           configurateMethod={configurateMethod}
-          currentCustomConfigurationModelFixedFields={{
-            __model_name: mockModel.model,
-            __model_type: mockModel.model_type,
-          }}
           open
           onSave={onSave}
           onClose={onClose}
@@ -128,6 +129,7 @@ const renderModal = (
     {
       queryClient,
       features: { model_load_balancing_enabled: modelLoadBalancingEnabled },
+      systemFeatures: cloud ? { deployment_edition: 'CLOUD' } : undefined,
       workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
     },
   )
@@ -137,6 +139,9 @@ const saveButton = () => screen.getByRole('button', { name: 'common.operation.sa
 const addCredential = () =>
   screen.getByRole('button', { name: 'modelProvider.modelProvider.auth.addCredential' })
 beforeEach(() => {
+  api.features
+    .mockReset()
+    .mockResolvedValue(createFeaturesFixture({ model_load_balancing_enabled: true }))
   credentialData = zModelCredentialResponse.parse({
     credentials: {},
     load_balancing: {
@@ -205,6 +210,100 @@ beforeEach(() => {
 afterEach(() => act(() => toast.dismiss()))
 
 describe('ModelLoadBalancingModal', () => {
+  // spec: credential-management/plan-limits-reject-a-load-balancing-save-after-a-downgrade
+  it('refreshes entitlement and shows the saved configuration when a downgrade rejects Save', async () => {
+    api.save.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'paid_plan_required',
+        message: 'The workspace plan changed',
+      }),
+    )
+    api.features.mockResolvedValue(createFeaturesFixture({ model_load_balancing_enabled: false }))
+    const { user, onClose, onSave } = renderModal(
+      ConfigurationMethodEnum.predefinedModel,
+      true,
+      true,
+    )
+    await screen.findByRole('switch', { name: 'Default' })
+    await user.click(
+      screen.getByRole('button', { name: 'modelProvider.modelProvider.auth.providerManaged' }),
+    )
+    await user.click(saveButton())
+
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'requestErrors.code.paid_plan_required',
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('load-balancing-main-panel')).toHaveAttribute('inert'),
+    )
+    expect(screen.getByText('Default')).toBeVisible()
+    expect(screen.getByText('Backup')).toBeVisible()
+    expect(
+      screen.getByText('modelProvider.modelProvider.loadBalancingPlanRestriction'),
+    ).toBeVisible()
+    expect(api.features).toHaveBeenCalledOnce()
+    expect(api.save).toHaveBeenCalledOnce()
+    expect(api.save.mock.calls[0]?.[0].body.load_balancing?.enabled).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
+
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    await user.click(saveButton())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(api.save).toHaveBeenCalledOnce()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it.each(['fails', 'still grants access'])(
+    'keeps load balancing read-only when the entitlement refresh %s',
+    async (refresh) => {
+      api.save.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 403 }), { code: 'paid_plan_required' }),
+      )
+      if (refresh === 'fails') api.features.mockRejectedValue(new Error('Refresh failed'))
+      const { user, onClose, onSave } = renderModal(
+        ConfigurationMethodEnum.predefinedModel,
+        true,
+        true,
+      )
+      await screen.findByRole('switch', { name: 'Default' })
+      await user.click(saveButton())
+
+      const dialog = screen.getByRole('dialog')
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'requestErrors.code.paid_plan_required',
+      )
+      await waitFor(() =>
+        expect(
+          within(dialog).getByRole('button', { name: 'common.operation.cancel' }),
+        ).toBeEnabled(),
+      )
+      expect(screen.getByTestId('load-balancing-main-panel').closest('[inert]')).toBeInTheDocument()
+      expect(saveButton()).toBeDisabled()
+      await user.click(saveButton())
+      expect(api.features).toHaveBeenCalledOnce()
+      expect(api.save).toHaveBeenCalledOnce()
+      expect(onClose).not.toHaveBeenCalled()
+      expect(onSave).not.toHaveBeenCalled()
+    },
+  )
+
+  it('omits a disabled and empty configuration when only the default credential changes', async () => {
+    credentialData.load_balancing = { enabled: false, effective_enabled: false, configs: [] }
+    const { user } = renderModal(ConfigurationMethodEnum.customizableModel)
+    await user.click(await screen.findByRole('button', { name: 'Default' }))
+    await user.click(screen.getByRole('button', { name: 'Backup' }))
+    await user.click(saveButton())
+
+    expect(api.save).toHaveBeenCalledOnce()
+    expect(api.save.mock.calls[0]?.[0].body).toMatchObject({
+      credential_id: 'cred-2',
+      config_from: 'custom-model',
+    })
+    expect(api.save.mock.calls[0]?.[0].body).not.toHaveProperty('load_balancing')
+  })
+
   it('saves the default credential without changing retained load balancing settings', async () => {
     credentialData.load_balancing.effective_enabled = false
     const { user } = renderModal(ConfigurationMethodEnum.customizableModel, false)
@@ -440,11 +539,7 @@ describe('ModelLoadBalancingModal', () => {
     expect(screen.getByRole('switch', { name: 'Backup' })).not.toBeChecked()
     expect(mutation).toHaveBeenCalledExactlyOnceWith({
       params: { provider: mockProvider.provider },
-      body: expect.objectContaining({
-        name: newName,
-        model: mockModel.model,
-        model_type: mockModel.model_type,
-      }),
+      body: expect.objectContaining({ name: newName }),
     })
     // Provider-managed mode permits saving even with fewer than two enabled keys.
     await user.click(
@@ -613,24 +708,34 @@ describe('ModelLoadBalancingModal', () => {
     expect(api.save).not.toHaveBeenCalled()
   })
 
-  it('does not start a save while the model is being removed', async () => {
+  it('blocks dismissal and saving while the model is being removed', async () => {
     const request = createDeferred<Awaited<ReturnType<typeof api.removeModel>>>()
     api.removeModel.mockReturnValueOnce(request.promise)
     const { user, onClose } = renderModal(ConfigurationMethodEnum.customizableModel)
     await screen.findByRole('switch', { name: 'Default' })
     await user.click(screen.getByRole('button', { name: /removeModel$/ }))
+    const alertDialog = screen.getByRole('alertdialog')
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', {
+      within(alertDialog).getByRole('button', {
         name: 'common.operation.confirm',
       }),
     )
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(api.removeModel).toHaveBeenCalledTimes(1)
-    expect(saveButton()).toBeDisabled()
-    await user.click(saveButton())
+    expect(
+      within(alertDialog).getByRole('button', { name: 'common.operation.cancel' }),
+    ).toBeDisabled()
+    expect(
+      within(alertDialog).getByRole('button', { name: 'common.operation.confirm' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'common.operation.save', hidden: true }),
+    ).toBeDisabled()
     expect(api.save).not.toHaveBeenCalled()
     await act(async () => request.resolve({ result: 'success' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

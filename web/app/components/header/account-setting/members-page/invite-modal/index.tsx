@@ -312,7 +312,6 @@ export function InviteModal({ seatAllowance, fallbackFocus, onSend }: InviteModa
       >
         {!inviteUnavailable && <DialogTrigger className="shrink-0" render={<InviteButton />} />}
         <DialogContent
-          backdropProps={{ forceRender: true }}
           finalFocus={inviteUnavailable ? fallbackFocus : undefined}
           initialFocus={() => {
             const emailInput = formRef.current?.elements.namedItem('emails')

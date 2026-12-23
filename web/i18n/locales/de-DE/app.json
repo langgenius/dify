@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "Limit für aktive Apps und Agenten erreicht",
   "studio.allApps": "Alle Apps",
   "studio.filters.creators": "Ersteller",
-  "studio.filters.publishStatus": "Veröffentlichungsstatus",
-  "studio.filters.publishStatusScope": "Nur für Workflows und Chatflows",
   "studio.filters.reset": "Zurücksetzen",
   "studio.filters.searchCreators": "Suchersteller...",
   "studio.filters.types": "Typen",

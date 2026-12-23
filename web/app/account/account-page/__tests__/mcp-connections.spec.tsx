@@ -51,7 +51,7 @@ const rowOf = (name: string) => {
 beforeEach(() => {
   vi.clearAllMocks()
   api.workspaces.mockResolvedValue({
-    workspaces: [{ id: 'tenant-1', name: 'Acme', current: true }],
+    workspaces: [{ id: 'tenant-1', name: 'Acme', current: true, member_status: 'active' }],
   })
 })
 

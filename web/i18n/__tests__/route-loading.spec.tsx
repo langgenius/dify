@@ -6,9 +6,9 @@ import userEvent from '@testing-library/user-event'
 import { lazy, startTransition, Suspense, useState } from 'react'
 import { renderToString } from 'react-dom/server'
 import { useTranslation } from 'react-i18next'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import { I18nServerProvider } from '@/app/components/provider/i18n-server'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import { changeLanguage } from '../client'
 import { useLocale } from '../lib.client'
 
@@ -16,10 +16,6 @@ vi.unmock('react-i18next')
 const mocks = vi.hoisted(() => ({
   pathname: '/signin',
   loadResource: vi.fn<(locale: string, namespace: string) => Promise<unknown>>(),
-}))
-vi.mock('@/next/headers', () => ({
-  headers: async () => new Headers(),
-  cookies: async () => ({ get: () => ({ value: 'zh-Hans' }) }),
 }))
 vi.mock('../load-resource', () => ({ loadI18nResource: mocks.loadResource }))
 
@@ -89,13 +85,15 @@ describe('on-demand translation loading', () => {
   })
 
   it('starts the root provider without preloading and loads common only when rendered', async () => {
-    const page = await I18nServerProvider({
-      children: (
+    // The web server matches the request to a locale and sets it here.
+    document.documentElement.lang = 'zh-Hans'
+    const page = (
+      <I18nServerProvider>
         <Suspense fallback={<span>Loading</span>}>
           <Label />
         </Suspense>
-      ),
-    })
+      </I18nServerProvider>
+    )
     expect(mocks.loadResource).not.toHaveBeenCalled()
     render(page)
     expect(await screen.findByText('保存 / Cancel')).toBeVisible()

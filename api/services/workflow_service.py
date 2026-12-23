@@ -120,8 +120,8 @@ from repositories.workflow.version_repository import (
     update_workflow,
 )
 from services.app.access import AppRunAccessFilter
+from services.app.initial_access import start_like_source
 from services.app_quota_service import AppQuotaService
-from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import (
     IsDraftWorkflowError,
     TriggerNodeLimitExceededError,
@@ -2329,7 +2329,7 @@ class WorkflowService:
             # opening another database transaction before calling Enterprise.
             identity = inspect(new_app).identity
             assert identity is not None
-            EnterpriseService.WebAppAuth.inherit_app_access_mode(source_app_id, str(identity[0]))
+            start_like_source(source_app_id, str(identity[0]))
 
         return new_app
 

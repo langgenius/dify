@@ -301,8 +301,6 @@
   "studio.activeAppLimit.title": "Se ha alcanzado el límite de aplicaciones y agentes activos",
   "studio.allApps": "Todas las aplicaciones",
   "studio.filters.creators": "Creadores",
-  "studio.filters.publishStatus": "Estado de publicación",
-  "studio.filters.publishStatusScope": "Solo para flujos de trabajo y chatflows",
   "studio.filters.reset": "Reiniciar",
   "studio.filters.searchCreators": "Creador de búsqueda...",
   "studio.filters.types": "Tipos",

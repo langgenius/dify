@@ -1,8 +1,8 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import dynamic from 'next/dynamic'
-import { memo, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import {
@@ -20,6 +20,7 @@ import {
   difyBuilderStartRunFixAtom,
 } from '@/features/dify-builder/state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import dynamic from '@/next/dynamic'
 import { consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 
@@ -145,11 +146,29 @@ const WorkflowPanel = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
+  const { exportAppDsl } = useExportAppDsl()
+  const isExportingRef = useRef(false)
+  const handleExportDSL = useCallback(
+    (workflowId: string) => {
+      if (isExportingRef.current) return
+      isExportingRef.current = true
+      void exportAppDsl({
+        appId: appDetail.id,
+        appName: appDetail.name,
+        includeSecret: false,
+        workflowId,
+      }).finally(() => {
+        isExportingRef.current = false
+      })
+    },
+    [appDetail.id, appDetail.name, exportAppDsl],
+  )
   const versionHistoryPanelProps = useMemo(() => {
     return {
       latestVersionId: appDetail.workflow?.id,
+      onExportDSL: handleExportDSL,
     }
-  }, [appDetail.workflow?.id])
+  }, [appDetail.workflow?.id, handleExportDSL])
 
   const panelProps: PanelProps = useMemo(() => {
     return {

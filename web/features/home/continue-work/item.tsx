@@ -2,8 +2,10 @@
 
 import type { RecentAppResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useId, useState } from 'react'
@@ -28,6 +30,30 @@ const appModeLabelKeys = {
   completion: 'types.completion',
   workflow: 'types.workflow',
 } as const satisfies Record<RecentAppResponse['mode'], string>
+
+function ContinueWorkCard({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      className={cn(
+        'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export function ContinueWorkItemSkeleton() {
+  return (
+    <ContinueWorkCard>
+      <Skeleton className="size-10 rounded-[10px]" />
+      <div className="min-w-0 flex-1 py-px">
+        <SkeletonText className="w-2/3 system-md-semibold" />
+        <SkeletonText className="w-1/2 system-xs-regular" />
+      </div>
+    </ContinueWorkCard>
+  )
+}
 
 type ContinueWorkItemProps = {
   app: RecentAppResponse
@@ -58,24 +84,19 @@ export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps)
     workspacePermissionKeys,
     isRbacEnabled,
   })
-  const cardClassName = cn(
-    'relative flex min-w-0 items-center gap-3 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg px-4 pt-4 pb-4 text-start shadow-xs shadow-shadow-shadow-3',
-    isPreviewOnly && !isLocked && 'cursor-not-allowed opacity-60',
-  )
 
   const showPreviewOnlyAccessWarning = () => {
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
   const intentHandlers = usePrefetchOnIntent({
+    href,
     enabled: !isPreviewOnly && !isLocked && Boolean(app.id),
-    onPrefetch: (prefetch) => {
-      prefetch(
-        consoleQuery.apps.byAppId.get.queryOptions({
-          input: { params: { app_id: app.id } },
-        }),
-      )
-    },
+    getQueries: () => [
+      consoleQuery.apps.byAppId.get.queryOptions({
+        input: { params: { app_id: app.id } },
+      }),
+    ],
   })
 
   const cardContent = (
@@ -84,7 +105,7 @@ export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps)
         <AppIcon size="large" icon={app} />
         <AppTypeIcon
           type={app.mode}
-          wrapperClassName="absolute -right-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-3"
+          wrapperClassName="absolute -inset-e-0.5 -bottom-0.5 size-4 rounded-sm border-components-panel-on-panel-item-bg shadow-xs shadow-shadow-shadow-3"
           className="size-3"
         />
       </div>
@@ -132,7 +153,7 @@ export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps)
       />
     )
     return (
-      <div className={cardClassName}>
+      <ContinueWorkCard className={!isLocked ? 'cursor-not-allowed opacity-60' : undefined}>
         {isLocked ? (
           <DialogTrigger handle={planLockDialog} render={unavailableButton} />
         ) : (
@@ -145,12 +166,12 @@ export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps)
             className="pointer-events-none absolute inset-e-4 top-5 i-ri-lock-line size-4 text-text-tertiary"
           />
         )}
-      </div>
+      </ContinueWorkCard>
     )
   }
 
   return (
-    <div className={cardClassName}>
+    <ContinueWorkCard>
       <Link
         href={href}
         prefetch={isPrefetchEnabled ? null : false}
@@ -167,6 +188,6 @@ export function ContinueWorkItem({ app, planLockDialog }: ContinueWorkItemProps)
         className="absolute inset-0 z-10 touch-manipulation rounded-xl outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       />
       {cardContent}
-    </div>
+    </ContinueWorkCard>
   )
 }

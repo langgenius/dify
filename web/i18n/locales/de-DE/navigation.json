@@ -26,8 +26,6 @@
   "menus.appDetail": "App-Details",
   "menus.apps": "Studio",
   "menus.datasets": "Wissen",
-  "menus.exploreMarketplace": "Marketplace erkunden",
-  "menus.plugins": "Integrationen",
   "menus.status": "Beta",
   "menus.tools": "Werkzeuge",
   "settings.accessToken": "Zugriffstoken",

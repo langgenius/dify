@@ -107,6 +107,10 @@ class AgentApiAccessService:
 class AgentAppDeletionStore(Protocol):
     """Persist deletion of a tenant-owned Agent App."""
 
+    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str, include_disabled: bool = False) -> str:
+        """Return the tenant's Agent App ID, including a quota-disabled Agent when requested."""
+        ...
+
     def delete_agent(self, context: RequestContext, agent_id: str, *, backfill: bool) -> AppDeletion:
         """Commit deletion and optional Cloud backfill or raise AgentAppNotFoundError for an absent target."""
         ...
@@ -119,15 +123,22 @@ class AgentAppDeletionService:
         self,
         *,
         store: AgentAppDeletionStore,
+        require_undeployed: Callable[[str], None],
         notify_deleted: Callable[[RequestContext, AppDeletion], None],
         backfill: bool,
     ) -> None:
         self._store = store
+        self._require_undeployed = require_undeployed
         self._notify_deleted = notify_deleted
         self._backfill = backfill
 
     def delete(self, context: RequestContext, agent_id: str) -> None:
-        """Publish cleanup only after deletion and any slot transfer commit."""
+        """Delete the admitted workspace's Agent App that no environment runs, then publish its cleanup."""
+        self._require_undeployed(
+            self._store.resolve_roster_app_id(
+                tenant_id=context.active_workspace_id, agent_id=agent_id, include_disabled=True
+            )
+        )
         deleted = self._store.delete_agent(context, agent_id, backfill=self._backfill)
         self._notify_deleted(context, deleted)
 

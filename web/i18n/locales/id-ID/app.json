@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "Batas aplikasi dan agen aktif tercapai",
   "studio.allApps": "Semua Aplikasi",
   "studio.filters.creators": "Pembuat",
-  "studio.filters.publishStatus": "Status publikasi",
-  "studio.filters.publishStatusScope": "Hanya untuk alur kerja dan chatflow",
   "studio.filters.reset": "Setel ulang",
   "studio.filters.searchCreators": "Penelusuran pencipta...",
   "studio.filters.types": "Jenis",

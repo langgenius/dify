@@ -38,6 +38,16 @@ from models.account import AccountStatus
 from services.system_feature_service import SystemFeatureService
 
 
+def _refuse_unless_browser_session() -> None:
+    """Raise Unauthorized for the admin API key and for any request without the Console session cookie.
+
+    Generic Console login also admits admin-key impersonation. A credential that acts as an account must only be
+    issued to, or managed by, that account's own browser session.
+    """
+    if is_admin_api_key_request(request) or not extract_console_cookie_token(request):
+        raise Unauthorized("This action requires a browser session.")
+
+
 def console_personal_account_admission[T, **P, R](
     view: Callable[Concatenate[T, AccountRequestContext, P], R],
 ) -> Callable[Concatenate[T, P], R | Response]:
@@ -55,14 +65,11 @@ def console_personal_account_admission[T, **P, R](
         )
         return view(self, context, *args, **kwargs)
 
-    authenticated = login_required(inject_account_context)
+    authenticated = login_required_allowing_disabled_member(inject_account_context)
 
     @wraps(view)
     def require_browser_session(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
-        # Generic Console login also admits admin-key impersonation. Personal
-        # credentials must only be managed by the holder's browser session.
-        if is_admin_api_key_request(request) or not extract_console_cookie_token(request):
-            raise Unauthorized("Personal access tokens require a browser session.")
+        _refuse_unless_browser_session()
         return authenticated(self, *args, **kwargs)
 
     admitted = setup_required(require_browser_session)
@@ -117,13 +124,14 @@ def console_account_admission[T, **P, R](
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
     allow_disabled_workspace_member: bool = False,
+    require_browser_session: bool = False,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
 ]:
     """Declare Console account admission and inject a stable RequestContext.
 
-    Checks run in a fixed order: setup, login/CSRF (and active workspace seat unless
+    Checks run in a fixed order: setup, optional browser-session admission, login/CSRF (and active workspace seat unless
     ``allow_disabled_workspace_member=True`` or ``require_active_workspace=False``), optional
     account initialization and active status, edition, license, feature and billing/rate-limit checks, role/RBAC
     checks, then context construction.
@@ -131,6 +139,8 @@ def console_account_admission[T, **P, R](
     With ``require_active_workspace=False`` an account without a current workspace (or with a
     disabled seat in its current workspace) is admitted via the account-only loader with an empty
     ``active_workspace_id``; role and RBAC checks cannot be combined with it.
+
+    ``require_browser_session=True`` refuses the admin API key right after setup, before any login is resolved.
     """
     if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None):
         raise ValueError("Workspace role checks require an active workspace.")
@@ -197,11 +207,23 @@ def console_account_admission[T, **P, R](
             admitted = login_required_allowing_disabled_member(admitted)
         else:
             admitted = login_required(admitted)
+        if require_browser_session:
+            admitted = browser_session_only(admitted)
         admitted = setup_required(admitted)
         if not require_active_workspace:
             setattr(admitted, ACCOUNT_ONLY_ADMISSION_ATTR, True)
 
         return admitted
+
+    def browser_session_only(
+        admitted: Callable[Concatenate[T, P], R | Response],
+    ) -> Callable[Concatenate[T, P], R | Response]:
+        @wraps(admitted)
+        def checked(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
+            _refuse_unless_browser_session()
+            return admitted(self, *args, **kwargs)
+
+        return checked
 
     def enforce_feature(
         admitted: Callable[Concatenate[T, P], R | Response],

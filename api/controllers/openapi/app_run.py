@@ -68,6 +68,7 @@ from controllers.service_api.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
+    WorkflowVersionExecutionNotAllowedError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -86,6 +87,7 @@ from services.app_task_service import WorkflowStopOutcome
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
     WorkflowNotPublishedError,
@@ -115,6 +117,8 @@ def _translate_service_errors(*, resource_token: bool = False) -> Generator[None
         raise NotFound("app not found") from ex
     except WorkflowNotFoundError as ex:
         raise NotFound(str(ex)) from ex
+    except PinnedWorkflowVersionNotAllowedError as ex:
+        raise WorkflowVersionExecutionNotAllowedError() from ex
     except (IsDraftWorkflowError, WorkflowIdFormatError) as ex:
         raise BadRequest(str(ex)) from ex
     except TriggerWorkflowServiceModeUnavailableServiceError as caught_error:
@@ -543,8 +547,8 @@ class AppTaskStopApi(Resource):
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
         summary=(
-            "Stop a streaming reply of a chat, agent-chat or completion app; "
-            "`task_id` is the stream's task_id. An unknown task id is accepted"
+            "Stop your own streaming reply of a chat, agent-chat or completion app; `task_id` is the stream's "
+            "task_id. A reply that is not yours or has ended is not found"
         ),
         examples=(Example(title="Stop a streaming reply", input={"app_id": "<app_id>", "task_id": "<task_id>"}),),
         requirements=RUN_GUARDS,
@@ -552,8 +556,6 @@ class AppTaskStopApi(Resource):
     )
     def post(self, ctx: Context, app_id: str, task_id: str):
         require_mode(ctx.app, *MESSAGE_MODES)
-        if not application_services().app_tasks.stop_message_task(
-            task_id=task_id, caller_role=ctx.subject.caller_role, caller_id=ctx.caller.id
-        ):
+        if not application_services().app_tasks.stop_task(task_id, InvokeFrom.OPENAPI, ctx.caller.id):
             raise NotFound("Task not found")
         return TaskStopResponse(result="success")

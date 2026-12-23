@@ -76,7 +76,7 @@ async function renderScopeDetailsTable(resources: PersonalAccessTokenResourceRes
     <QueryClientTestProvider queryClient={queryClient}>
       <Dialog defaultOpen>
         <DialogContent>
-          <ScopeDetails tokenId={detail.token.id} />
+          <ScopeDetails token={detail.token} />
         </DialogContent>
       </Dialog>
     </QueryClientTestProvider>,
@@ -244,6 +244,44 @@ it('explains cross-workspace deployment access without labeling it revoked or ex
   await expect.element(dialog.getByText(/Expired on/)).not.toBeInTheDocument()
 })
 
+it('shows the plan limit for a disabled workspace and its selected resources', async () => {
+  const { token, tokenList, renderTokenPage } = await import('./browser-test-env')
+  const disabledGrant = { available: false, reason: 'workspace_member_disabled' } as const
+  onTestFinished(
+    installFakeApi({
+      console: {
+        account: {
+          personalAccessTokens: {
+            get: () => tokenList([token]),
+            byTokenId: {
+              get: () => ({
+                token,
+                resources: [{ ...production, ...disabledGrant }],
+                workspaces: [
+                  {
+                    ...disabledGrant,
+                    workspace_id: production.workspace_id,
+                    display_name: production.workspace_name,
+                    role: 'normal',
+                  },
+                ],
+              }),
+            },
+          },
+        },
+      },
+    }),
+  )
+  const { screen } = await renderTokenPage()
+  await screen.getByRole('button', { name: token.name }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Access scope' })
+  const reason = 'Your access to this workspace is disabled due to plan limits.'
+  await expect
+    .element(dialog.getByRole('row', { name: /Assistant \/ Production/ }))
+    .toMatchTextContent(reason)
+  await expect.element(dialog.getByRole('row', { name: /^Acme/ })).toMatchTextContent(reason)
+})
+
 it('reports that the saved scope could not load', async () => {
   onTestFinished(
     installFakeApi({
@@ -260,13 +298,14 @@ it('reports that the saved scope could not load', async () => {
       },
     }),
   )
+  const { token } = await import('./browser-test-env')
   const queryClient = createTestQueryClient()
   seedSystemFeatures(queryClient)
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
       <Dialog defaultOpen>
         <DialogContent>
-          <ScopeDetails tokenId="019a0000-0000-7000-8000-000000000001" />
+          <ScopeDetails token={token} />
         </DialogContent>
       </Dialog>
     </QueryClientTestProvider>,

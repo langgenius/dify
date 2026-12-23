@@ -5,13 +5,13 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryTestingAdapter } from '@/test/query-state-testing-adapter'
 import InstallPluginMenu from '../install-plugin-menu'
 
-async function renderMenu(options: ConsoleQueryTestOptions) {
+async function renderMenu(options: ConsoleQueryTestOptions, marketplaceHref?: string) {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper(options)
   const onUrlUpdate = vi.fn()
   await render(
     <ConsoleProvider>
       <QueryTestingAdapter onUrlUpdate={onUrlUpdate}>
-        <InstallPluginMenu onSwitchToMarketplaceTab={() => {}} />
+        <InstallPluginMenu marketplaceHref={marketplaceHref} />
       </QueryTestingAdapter>
     </ConsoleProvider>,
   )
@@ -23,6 +23,7 @@ const upgradeItem = (source: string) =>
   page.getByRole('menuitem', {
     name: `plugin.source.${source} billing.upgradeBtn.encourageShort`,
   })
+const marketplaceHref = 'https://marketplace.dify.ai/plugins/tool'
 const unavailable = {
   plugin_github_install_enabled: false,
   plugin_local_package_install_enabled: false,
@@ -47,10 +48,13 @@ it.each(['github', 'local'])('opens pricing from the restricted Cloud %s entry',
 
 // spec: plugin-management/non-cloud-deployments-hide-unavailable-plugin-sources
 it('offers only Marketplace when custom sources are unavailable outside Cloud', async () => {
-  await renderMenu({
-    systemFeatures: { deployment_edition: 'ENTERPRISE', enable_marketplace: true },
-    features: unavailable,
-  })
+  await renderMenu(
+    {
+      systemFeatures: { deployment_edition: 'ENTERPRISE', enable_marketplace: true },
+      features: unavailable,
+    },
+    marketplaceHref,
+  )
   await trigger.click()
   await expect.element(page.getByRole('menuitem')).toHaveAccessibleName('plugin.source.marketplace')
 })
@@ -79,14 +83,17 @@ it('honors a system package restriction even when both workspace sources are ena
 })
 
 it('keeps Marketplace-only policy ahead of Cloud upgrade offers', async () => {
-  await renderMenu({
-    systemFeatures: {
-      deployment_edition: 'CLOUD',
-      enable_marketplace: true,
-      plugin_installation_permission: { restrict_to_marketplace_only: true },
+  await renderMenu(
+    {
+      systemFeatures: {
+        deployment_edition: 'CLOUD',
+        enable_marketplace: true,
+        plugin_installation_permission: { restrict_to_marketplace_only: true },
+      },
+      features: unavailable,
     },
-    features: unavailable,
-  })
+    marketplaceHref,
+  )
   await trigger.click()
   await expect.element(page.getByRole('menuitem')).toHaveAccessibleName('plugin.source.marketplace')
 })

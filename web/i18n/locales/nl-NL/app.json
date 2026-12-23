@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "Limiet voor actieve apps en agenten bereikt",
   "studio.allApps": "Alle apps",
   "studio.filters.creators": "Makers",
-  "studio.filters.publishStatus": "Publicatiestatus",
-  "studio.filters.publishStatusScope": "Alleen voor workflows en chatflows",
   "studio.filters.reset": "Opnieuw instellen",
   "studio.filters.searchCreators": "Zoekmaker...",
   "studio.filters.types": "Soorten",

@@ -320,6 +320,13 @@ export const zSetContactImOverrideRequest = z.object({
 })
 
 /**
+ * WorkspaceMemberContactCountResponse
+ */
+export const zWorkspaceMemberContactCountResponse = z.object({
+  total: z.int().gte(0),
+})
+
+/**
  * ForbiddenError
  *
  * You don't have the permission to access the requested resource.
@@ -2946,22 +2953,6 @@ export const zI18nObject = z.object({
 })
 
 /**
- * PluginParameterOption
- */
-export const zPluginParameterOption = z.object({
-  icon: z.string().nullish(),
-  label: zI18nObject,
-  value: z.string(),
-})
-
-/**
- * PluginDynamicOptionsResponse
- */
-export const zPluginDynamicOptionsResponse = z.object({
-  options: z.array(zPluginParameterOption),
-})
-
-/**
  * ToolLabel
  *
  * Tool label
@@ -4283,6 +4274,36 @@ export const zPluginTasksResponse = z.object({
  */
 export const zPluginTaskResponse = z.object({
   task: zPluginInstallTask,
+})
+
+/**
+ * PluginParameterShowOnCondition
+ *
+ * YAML ``show_on`` entry: AND-joined sibling parameter visibility.
+ *
+ * The field (or select option) is shown only when every listed sibling's
+ * configured value equals the given string literal.
+ */
+export const zPluginParameterShowOnCondition = z.object({
+  value: z.string(),
+  variable: z.string(),
+})
+
+/**
+ * PluginParameterOption
+ */
+export const zPluginParameterOption = z.object({
+  icon: z.string().nullish(),
+  label: zI18nObject,
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
+  value: z.string(),
+})
+
+/**
+ * PluginDynamicOptionsResponse
+ */
+export const zPluginDynamicOptionsResponse = z.object({
+  options: z.array(zPluginParameterOption),
 })
 
 /**
@@ -5884,6 +5905,7 @@ export const zToolParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zToolParameterType,
 })
@@ -6100,6 +6122,7 @@ export const zAgentStrategyParameter = z.object({
   precision: z.int().nullish(),
   required: z.boolean().optional().default(false),
   scope: z.string().nullish(),
+  show_on: z.array(zPluginParameterShowOnCondition).optional(),
   template: zPluginParameterTemplate.nullish(),
   type: zAgentStrategyParameterType,
 })
@@ -7439,6 +7462,12 @@ export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery = z.o
 export const zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse =
   zListLatestImSyncRunResultsResponse
 
+/**
+ * Success
+ */
+export const zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse =
+  zWorkspaceMemberContactCountResponse
+
 export const zPostWorkspacesCurrentHumanInputV2NodeDataMigrationBody = zNodeDataMigrationPayload
 
 /**
@@ -7549,6 +7578,10 @@ export const zPostWorkspacesCurrentMembersSendOwnerTransferConfirmEmailResponse 
 
 export const zDeleteWorkspacesCurrentMembersByMemberIdPath = z.object({
   member_id: z.uuid(),
+})
+
+export const zDeleteWorkspacesCurrentMembersByMemberIdQuery = z.object({
+  keep_as_platform_contact: z.boolean().optional().default(false),
 })
 
 /**
@@ -8287,6 +8320,10 @@ export const zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse = zAccess
 
 export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath = z.object({
   policy_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery = z.object({
+  language: z.enum(['en', 'ja', 'zh']).optional(),
 })
 
 /**

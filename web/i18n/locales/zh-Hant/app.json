@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "已達使用中應用程式和 Agent 的數量上限",
   "studio.allApps": "所有應用",
   "studio.filters.creators": "建立者",
-  "studio.filters.publishStatus": "發佈狀態",
-  "studio.filters.publishStatusScope": "僅適用於工作流與 Chatflow 應用",
   "studio.filters.reset": "重設",
   "studio.filters.searchCreators": "搜尋創作者...",
   "studio.filters.types": "類型",

@@ -1,4 +1,5 @@
 'use client'
+import type { IconButtonProps } from '@langgenius/dify-ui/icon-button'
 import type { MenuContentProps } from '@langgenius/dify-ui/menu'
 import type { MarketplacePluginRef } from '@/features/marketplace/links'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -27,7 +28,7 @@ type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
   onRemove: () => void
   onViewReadme?: () => void
   popupClassName?: string
-  triggerSize?: 'm' | 'xs'
+  triggerSize?: IconButtonProps['size']
   triggerAriaLabel?: string
   destructiveRemove?: boolean
   showCheckVersion?: boolean
@@ -46,7 +47,7 @@ export function OperationMenu({
   side,
   align,
   popupClassName,
-  triggerSize = 'm',
+  triggerSize = 'md',
   triggerAriaLabel,
   destructiveRemove = false,
   showCheckVersion = true,
@@ -80,7 +81,7 @@ export function OperationMenu({
             aria-label={
               triggerAriaLabel ?? t(($) => $['detailPanel.operation.moreActions'], { ns: 'plugin' })
             }
-            size={triggerSize === 'xs' ? 'xs' : 'md'}
+            size={triggerSize}
             className="data-popup-open:bg-state-base-hover"
           >
             <span aria-hidden className="i-ri-more-fill size-4" />

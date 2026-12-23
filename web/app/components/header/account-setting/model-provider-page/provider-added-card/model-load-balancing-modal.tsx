@@ -1,6 +1,6 @@
+import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type {
   Credential,
-  CustomConfigurationModelFixedFields,
   ModelCredential,
   ModelItem,
   ModelLoadBalancingConfig,
@@ -15,6 +15,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -27,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { ORPCError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -36,17 +38,16 @@ import SwitchCredentialInLoadBalancing from '@/app/components/header/account-set
 import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
+import { useRevealProviderModels } from '../atoms'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
-import { useRefreshModel } from '../hooks'
-import { useAuth } from '../model-auth/hooks/use-auth'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
+import { modelProviderWrite } from '../write-options'
 import ModelLoadBalancingConfigs from './model-load-balancing-configs'
 
 export type ModelLoadBalancingModalProps = {
   provider: ModelProvider
   configurateMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   model: ModelItem
   credential?: Credential
   open?: boolean
@@ -57,30 +58,37 @@ export type ModelLoadBalancingModalProps = {
 const ModelLoadBalancingModal = ({
   provider,
   configurateMethod,
-  currentCustomConfigurationModelFixedFields,
   model,
   credential,
   open = false,
   onClose,
   onSave,
 }: ModelLoadBalancingModalProps) => {
-  const { t } = useTranslation(['common', 'modelProvider'])
+  const { t } = useTranslation(['common', 'modelProvider', 'requestErrors'])
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const modelCredentialLabelId = useId()
-  const { doingAction, deleteModel, openConfirmDelete, closeConfirmDelete, handleConfirmDelete } =
-    useAuth(provider, configurateMethod, currentCustomConfigurationModelFixedFields, {
-      isModelCredential: true,
-    })
+  const revealProviderModels = useRevealProviderModels()
+  const deleteActionsRef = useRef<AlertDialogActions>(null)
+  const modelDeletion = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions(
+      modelProviderWrite,
+    ),
+  )
+  const isDeletingModel = modelDeletion.isPending
   const [loading, setLoading] = useState(false)
+  const [showPlanSaveError, setShowPlanSaveError] = useState(false)
   const [pendingDraftSyncs, setPendingDraftSyncs] = useState(0)
   const [removedCredentialIds, setRemovedCredentialIds] = useState<string[]>([])
   const providerFormSchemaPredefined = configurateMethod === ConfigurationMethodEnum.predefinedModel
   const configFrom = providerFormSchemaPredefined ? 'predefined-model' : 'custom-model'
-  const { data: hasLoadBalancingEntitlement } = useQuery(
+  const { data: hasLoadBalancingEntitlement, refetch: refreshEntitlement } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (features) => features.model_load_balancing_enabled,
     }),
   )
+  const canEditLoadBalancing = hasLoadBalancingEntitlement === true && !showPlanSaveError
+  const restrictStaleLoadBalancingControls =
+    showPlanSaveError && hasLoadBalancingEntitlement !== false
   const { data, refetch } = useQuery({
     ...consoleQuery.workspaces.current.modelProviders.byProvider.models.credentials.get.queryOptions(
       {
@@ -143,36 +151,37 @@ const ModelLoadBalancingModal = ({
   useEffect(() => {
     const changed = previousDraftIdentity.current !== draftIdentity
     previousDraftIdentity.current = draftIdentity
+    if (changed) setShowPlanSaveError(false)
     // Credential edits refetch the server configuration, but must preserve local edits.
     setDraftConfig((previous) => (changed ? originalConfig : (previous ?? originalConfig)))
   }, [originalConfig, draftIdentity])
   const toggleModalBalancing = useCallback(
     (enabled: boolean) => {
-      if (hasLoadBalancingEntitlement && draftConfig) {
+      if (canEditLoadBalancing && draftConfig) {
         setDraftConfig({
           ...draftConfig,
           enabled,
         })
       }
     },
-    [draftConfig, hasLoadBalancingEntitlement],
+    [draftConfig, canEditLoadBalancing],
   )
   const extendedSecretFormSchemas = useMemo(() => {
     if (providerFormSchemaPredefined) {
       return (
-        provider?.provider_credential_schema?.credential_form_schemas?.filter(
+        provider.provider_credential_schema?.credential_form_schemas?.filter(
           ({ type }) => type === FormTypeEnum.secretInput,
         ) ?? []
       )
     }
     return (
-      provider?.model_credential_schema?.credential_form_schemas?.filter(
+      provider.model_credential_schema?.credential_form_schemas?.filter(
         ({ type }) => type === FormTypeEnum.secretInput,
       ) ?? []
     )
   }, [
-    provider?.model_credential_schema?.credential_form_schemas,
-    provider?.provider_credential_schema?.credential_form_schemas,
+    provider.model_credential_schema?.credential_form_schemas,
+    provider.provider_credential_schema?.credential_form_schemas,
     providerFormSchemaPredefined,
   ])
   const encodeConfigEntrySecretValues = useCallback(
@@ -205,25 +214,31 @@ const ModelLoadBalancingModal = ({
     initialCustomModelCredential,
   )
   const credentialIdToSave = customModelCredential?.credential_id || current_credential_id
+  const loadBalancingReadOnly = hasLoadBalancingEntitlement === false || showPlanSaveError
   const loadBalancingSelected =
-    hasLoadBalancingEntitlement === true &&
+    canEditLoadBalancing &&
     (draftConfig === originalConfig ? data?.load_balancing.effective_enabled : draftConfig?.enabled)
   const canSaveModelSettings =
-    hasLoadBalancingEntitlement === true ||
-    (hasLoadBalancingEntitlement === false && !providerFormSchemaPredefined)
+    canEditLoadBalancing || (loadBalancingReadOnly && !providerFormSchemaPredefined)
   const saveClosesDialog =
     deploymentEdition === 'CLOUD' &&
     hasLoadBalancingEntitlement === false &&
     providerFormSchemaPredefined
   const saveLabel = t(($) => $['operation.save'], { ns: 'common' })
   const saveBlockedByCredentialChange =
-    doingAction ||
+    isDeletingModel ||
     pendingDraftSyncs > 0 ||
     (!providerFormSchemaPredefined && !credentialIdToSave) ||
     Boolean(credentialIdToSave && removedCredentialIds.includes(credentialIdToSave))
-  const { handleRefreshModel } = useRefreshModel()
   const handleSave = async () => {
     if (!canSaveModelSettings || saveBlockedByCredentialChange || loading || !draftConfig) return
+    const shouldSaveLoadBalancing =
+      canEditLoadBalancing &&
+      (providerFormSchemaPredefined ||
+        draftConfig.enabled ||
+        draftConfig.configs.length > 0 ||
+        originalConfig?.enabled ||
+        Boolean(originalConfig?.configs.length))
     try {
       setLoading(true)
       const res = await updateModelLoadBalancingConfig({
@@ -233,7 +248,7 @@ const ModelLoadBalancingModal = ({
           config_from: configFrom,
           model: model.model,
           model_type: model.model_type,
-          ...(hasLoadBalancingEntitlement && {
+          ...(shouldSaveLoadBalancing && {
             load_balancing: {
               configs: draftConfig.configs.map(encodeConfigEntrySecretValues),
               enabled: Boolean(draftConfig.enabled),
@@ -243,7 +258,6 @@ const ModelLoadBalancingModal = ({
       })
       if (res.result === 'success') {
         toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-        handleRefreshModel(provider, currentCustomConfigurationModelFixedFields, false)
         onSave?.(provider.provider)
         onClose?.()
       } else {
@@ -256,6 +270,17 @@ const ModelLoadBalancingModal = ({
         )
       }
     } catch (error) {
+      if (
+        shouldSaveLoadBalancing &&
+        error instanceof ORPCError &&
+        error.status === 403 &&
+        error.code === 'paid_plan_required'
+      ) {
+        setShowPlanSaveError(true)
+        setDraftConfig(originalConfig)
+        await refreshEntitlement()
+        return
+      }
       toast.error(
         error instanceof Error
           ? error.message
@@ -265,10 +290,6 @@ const ModelLoadBalancingModal = ({
       setLoading(false)
     }
   }
-  const handleDeleteModel = useCallback(async () => {
-    await handleConfirmDelete()
-    onClose?.()
-  }, [handleConfirmDelete, onClose])
   const syncCredentialDraft = useCallback(async (sync: () => Promise<void>) => {
     setPendingDraftSyncs((count) => count + 1)
     try {
@@ -278,11 +299,11 @@ const ModelLoadBalancingModal = ({
     }
   }, [])
   const handleUpdate = useCallback(
-    (modelCredential?: Credential, formValues?: Record<string, unknown>) =>
+    (modelCredential?: Credential, saved?: { name?: string | null }) =>
       syncCredentialDraft(async () => {
         const result = await refetch()
         const available_credentials = result.data?.available_credentials || []
-        const credentialName = formValues?.__authorization_name__
+        const credentialName = saved?.name
         if (!available_credentials.length) {
           onClose?.()
           return
@@ -399,7 +420,7 @@ const ModelLoadBalancingModal = ({
               <DialogBody inert={loading}>
                 <div
                   className={cn(
-                    'relative min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
+                    'relative isolate min-h-16 rounded-xl border bg-components-panel-bg transition-colors',
                     loading && 'opacity-60',
                     loadBalancingSelected
                       ? 'border-components-panel-border'
@@ -462,43 +483,87 @@ const ModelLoadBalancingModal = ({
                   </div>
                 </div>
                 {modelCredential && (
-                  <ModelLoadBalancingConfigs
-                    {...{
-                      draftConfig,
-                      setDraftConfig,
-                      provider,
-                      currentCustomConfigurationModelFixedFields: {
-                        __model_name: model.model,
-                        __model_type: model.model_type,
-                      },
-                      configurationMethod: model.fetch_from,
-                      className: cn('mt-2', loading && 'opacity-60'),
-                      modelCredential,
-                      onUpdate: handleUpdate,
-                      onRemove: handleRemoveCredential,
-                      model: {
-                        model: model.model,
-                        model_type: model.model_type,
-                      },
-                    }}
-                  />
+                  <div inert={restrictStaleLoadBalancingControls}>
+                    <ModelLoadBalancingConfigs
+                      {...{
+                        draftConfig,
+                        setDraftConfig,
+                        provider,
+                        configurationMethod: model.fetch_from,
+                        className: cn(
+                          'mt-2',
+                          (loading || restrictStaleLoadBalancingControls) && 'opacity-60',
+                        ),
+                        modelCredential,
+                        onUpdate: handleUpdate,
+                        onRemove: handleRemoveCredential,
+                        model: {
+                          model: model.model,
+                          model_type: model.model_type,
+                        },
+                      }}
+                    />
+                  </div>
                 )}
               </DialogBody>
 
+              {showPlanSaveError && (
+                <p role="alert" className="px-6 system-sm-regular text-text-destructive">
+                  {t(($) => $['code.paid_plan_required'], { ns: 'requestErrors' })}
+                </p>
+              )}
               <DialogFooter>
                 {!providerFormSchemaPredefined && (
-                  <Button
-                    disabled={loading}
-                    onClick={() =>
-                      openConfirmDelete(undefined, {
-                        model: model.model,
-                        model_type: model.model_type,
-                      })
-                    }
-                    className="me-auto text-components-button-destructive-secondary-text"
+                  <AlertDialog
+                    actionsRef={deleteActionsRef}
+                    onOpenChange={(open, details) => {
+                      if (!open && isDeletingModel && details.reason !== 'imperative-action')
+                        details.cancel()
+                    }}
                   >
-                    {t(($) => $['modelProvider.auth.removeModel'], { ns: 'modelProvider' })}
-                  </Button>
+                    <AlertDialogTrigger
+                      render={
+                        <Button
+                          disabled={loading}
+                          className="me-auto text-components-button-destructive-secondary-text"
+                        />
+                      }
+                    >
+                      {t(($) => $['modelProvider.auth.removeModel'], { ns: 'modelProvider' })}
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>
+                          {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
+                        </AlertDialogTitle>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancelButton disabled={isDeletingModel}>
+                          {t(($) => $['operation.cancel'], { ns: 'common' })}
+                        </AlertDialogCancelButton>
+                        <AlertDialogConfirmButton
+                          loading={isDeletingModel}
+                          onClick={() =>
+                            modelDeletion.mutate(
+                              {
+                                params: { provider: provider.provider },
+                                query: { model: model.model, model_type: model.model_type },
+                              },
+                              {
+                                onSuccess: () => {
+                                  revealProviderModels(provider)
+                                  deleteActionsRef.current?.close()
+                                  onClose?.()
+                                },
+                              },
+                            )
+                          }
+                        >
+                          {t(($) => $['operation.confirm'], { ns: 'common' })}
+                        </AlertDialogConfirmButton>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 )}
                 <DialogClose render={<Button />} disabled={loading}>
                   {t(($) => $['operation.cancel'], { ns: 'common' })}
@@ -514,7 +579,7 @@ const ModelLoadBalancingModal = ({
                     loading={loading}
                     disabled={
                       !canSaveModelSettings ||
-                      (hasLoadBalancingEntitlement &&
+                      (canEditLoadBalancing &&
                         draftConfig.enabled &&
                         (draftConfig?.configs.filter((config) => config.enabled).length ?? 0) <
                           2) ||
@@ -527,23 +592,6 @@ const ModelLoadBalancingModal = ({
               </DialogFooter>
             </>
           )}
-          <AlertDialog open={!!deleteModel} onOpenChange={(open) => !open && closeConfirmDelete()}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t(($) => $['modelProvider.confirmDelete'], { ns: 'modelProvider' })}
-                </AlertDialogTitle>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancelButton>
-                  {t(($) => $['operation.cancel'], { ns: 'common' })}
-                </AlertDialogCancelButton>
-                <AlertDialogConfirmButton disabled={doingAction} onClick={handleDeleteModel}>
-                  {t(($) => $['operation.confirm'], { ns: 'common' })}
-                </AlertDialogConfirmButton>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
         </DialogContent>
       </Dialog>
     </>

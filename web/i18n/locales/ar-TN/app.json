@@ -307,8 +307,6 @@
   "studio.activeAppLimit.title": "تم بلوغ الحد الأقصى للتطبيقات والوكلاء النشطين",
   "studio.allApps": "كل التطبيقات",
   "studio.filters.creators": "المنشئون",
-  "studio.filters.publishStatus": "حالة النشر",
-  "studio.filters.publishStatusScope": "للسير العمل ومخططات المحادثة فقط",
   "studio.filters.reset": "إعادة تعيين",
   "studio.filters.searchCreators": "بحث عن المبدع...",
   "studio.filters.types": "أنواع",

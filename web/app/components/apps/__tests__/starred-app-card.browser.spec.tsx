@@ -3,7 +3,7 @@ import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
-import { cdp, page } from 'vite-plus/test/browser'
+import { cdp, page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import appMessages from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
@@ -173,4 +173,19 @@ it('keeps the lock visible next to the touch menu on an unpublished starred app'
   expect(lock.element().getBoundingClientRect().right).toBeLessThanOrEqual(
     menu.element().getBoundingClientRect().left,
   )
+})
+
+it('tabs from the catalog card link to its actions and then its tags', async () => {
+  const screen = await renderCard('catalog')
+  const link = screen.getByRole('link', { name: longName })
+  await expect.element(link).toBeVisible()
+  link.element().focus()
+  for (const stop of [
+    screen.getByRole('button', { name: `Star app: ${longName}` }),
+    screen.getByRole('button', { name: `More actions for ${longName}` }),
+    screen.getByRole('combobox', { name: new RegExp(`: ${longName}$`) }),
+  ]) {
+    await userEvent.keyboard('{Tab}')
+    await expect.element(stop).toHaveFocus()
+  }
 })

@@ -90,6 +90,16 @@ export type AgentInviteOptionsResponse = {
   total: number
 }
 
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
+}
+
 export type AgentDisabledError = ErrorResponse & {
   code: 'agent_disabled'
   details?: QuotaDisabledResourceDetails
@@ -1324,6 +1334,7 @@ export type AgentLogConversationItemResponse = {
   conversation_id: string
   created_at?: number | null
   end_user_id?: string | null
+  end_user_session_id?: string | null
   id: string
   message_count: number
   operation_rate?: number | null
@@ -2991,6 +3002,8 @@ export type DeleteAgentByAgentIdData = {
 export type DeleteAgentByAgentIdErrors = {
   403: ErrorResponse
   404: AgentNotFoundError | ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 

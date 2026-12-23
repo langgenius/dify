@@ -1317,7 +1317,7 @@ export type MemberInvitePayload = {
 
 export type MemberInviteResponse = {
   email: string
-  invite_url: string
+  invite_url: string | null
   member_id: string
   result?: 'success'
   role: string
@@ -1503,7 +1503,10 @@ export type NodeTypeRow = {
 }
 
 export type OpenApiErrorCode =
+  | 'agent_access_disabled'
   | 'agent_not_published'
+  | 'app_deploy_unavailable'
+  | 'app_in_use'
   | 'app_mode_mismatch'
   | 'app_not_published'
   | 'app_unavailable'
@@ -1533,6 +1536,7 @@ export type OpenApiErrorCode =
   | 'invalid_param'
   | 'job_not_found'
   | 'job_not_supported'
+  | 'knowledge_base_agent_access_blocked'
   | 'knowledge_fs_access_denied'
   | 'knowledge_fs_conflict'
   | 'knowledge_fs_invalid_request'
@@ -1628,22 +1632,6 @@ export type ParagraphInputConfig = {
   type?: 'paragraph'
 }
 
-export type PermittedExternalAppsListQuery = {
-  limit?: number
-  mode?: SupportedAppType | null
-  name?: string | null
-  page?: number
-}
-
-export type PermittedExternalAppsListResponse = {
-  data: Array<AppListRow>
-  has_more: boolean
-  hints?: Array<Hint>
-  limit: number
-  page: number
-  total: number
-}
-
 export type PluginCategory =
   | 'agent-strategy'
   | 'datasource'
@@ -1706,7 +1694,13 @@ export type PluginParameterAutoGenerateType = 'prompt_instruction'
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
 }
 
 export type PluginParameterTemplate = {
@@ -2106,6 +2100,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -4564,59 +4559,6 @@ export type PostOauthDeviceTokenResponses = {
 
 export type PostOauthDeviceTokenResponse =
   PostOauthDeviceTokenResponses[keyof PostOauthDeviceTokenResponses]
-
-export type GetPermittedExternalAppsData = {
-  body?: never
-  path?: never
-  query?: {
-    limit?: number
-    mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
-    name?: string
-    page?: number
-  }
-  url: '/permitted-external-apps'
-}
-
-export type GetPermittedExternalAppsErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsError =
-  GetPermittedExternalAppsErrors[keyof GetPermittedExternalAppsErrors]
-
-export type GetPermittedExternalAppsResponses = {
-  200: PermittedExternalAppsListResponse
-}
-
-export type GetPermittedExternalAppsResponse =
-  GetPermittedExternalAppsResponses[keyof GetPermittedExternalAppsResponses]
-
-export type GetPermittedExternalAppsByAppIdData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    fields?: string
-  }
-  url: '/permitted-external-apps/{app_id}'
-}
-
-export type GetPermittedExternalAppsByAppIdErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsByAppIdError =
-  GetPermittedExternalAppsByAppIdErrors[keyof GetPermittedExternalAppsByAppIdErrors]
-
-export type GetPermittedExternalAppsByAppIdResponses = {
-  200: AppDescribeResponse
-}
-
-export type GetPermittedExternalAppsByAppIdResponse =
-  GetPermittedExternalAppsByAppIdResponses[keyof GetPermittedExternalAppsByAppIdResponses]
 
 export type PostTransfersData = {
   body: UploadPreparePayload

@@ -9,9 +9,9 @@ import { API_PREFIX } from '@/config'
 import { request } from '@/service/base'
 import { reportClientError } from '@/service/client-error'
 import { markErrorHandled } from '@/service/handled-error'
-import { createConsoleContractLink } from './contract-loader'
 import { validateDefinedErrors } from './defined-errors'
 import { normalizeConsoleOpenAPIURL } from './openapi-url'
+import { consoleRouteContract, loadRouteErrors } from './route-contract'
 
 type ConsoleTransportOptions = {
   handleUnauthorizedLocally?: boolean
@@ -31,6 +31,12 @@ export function subscribeToWorkspaceAccessRejection(listener: () => void) {
   return () => workspaceAccessEvents.removeEventListener(WORKSPACE_MEMBER_DISABLED, handleRejection)
 }
 
+export function notifyWorkspaceAccessRejection() {
+  return !workspaceAccessEvents.dispatchEvent(
+    new Event(WORKSPACE_MEMBER_DISABLED, { cancelable: true }),
+  )
+}
+
 /** Sends a same-origin request using the Console CSRF, refresh-token, and error transport. */
 export function fetchWithConsoleSession(
   input: Request,
@@ -46,7 +52,10 @@ export function fetchWithConsoleSession(
   })
 }
 
-export function createBrowserLink(contract: AnyContractRouter): ClientLink<ConsoleClientContext> {
+export function createBrowserLink(
+  contract: AnyContractRouter,
+  errors: Parameters<typeof validateDefinedErrors>[0] = contract,
+): ClientLink<ConsoleClientContext> {
   return new OpenAPILink<ConsoleClientContext>(contract, {
     url: () => new URL(API_PREFIX, window.location.origin),
     fetch: async (input, init, options) => {
@@ -67,17 +76,14 @@ export function createBrowserLink(contract: AnyContractRouter): ClientLink<Conso
       return response
     },
     interceptors: [
-      validateDefinedErrors(contract),
+      validateDefinedErrors(errors),
       onError((error) => {
         if (
           error instanceof ORPCError &&
           error.status === 403 &&
           error.code === WORKSPACE_MEMBER_DISABLED
         ) {
-          const needsFeedback = workspaceAccessEvents.dispatchEvent(
-            new Event(WORKSPACE_MEMBER_DISABLED, { cancelable: true }),
-          )
-          if (!needsFeedback) markErrorHandled(error)
+          if (notifyWorkspaceAccessRejection()) markErrorHandled(error)
         }
         reportClientError(error)
       }),
@@ -85,4 +91,4 @@ export function createBrowserLink(contract: AnyContractRouter): ClientLink<Conso
   })
 }
 
-export const consoleBrowserLink = createConsoleContractLink(createBrowserLink)
+export const consoleBrowserLink = createBrowserLink(consoleRouteContract, loadRouteErrors)

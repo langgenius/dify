@@ -1481,10 +1481,16 @@ class AgentAppRepository:
                 access=replace(access, enabled=bool(enabled and access.access_ready)), changed=changed
             )
 
-    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str) -> str:
-        """Resolve a roster Agent's configuration owner without materializing inline Apps."""
+    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str, include_disabled: bool = False) -> str:
+        """Resolve a tenant's roster Agent configuration owner without materializing inline Apps.
+
+        Authorized deletion preflight may include a quota-disabled Agent. Other callers
+        keep the normal restriction, and archived, missing or foreign Agents are excluded.
+        """
         with self._session_factory() as session:
-            app_id = find_roster_agent_app_id(session, tenant_id=tenant_id, agent_id=agent_id)
+            app_id = find_roster_agent_app_id(
+                session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+            )
             if app_id is None:
                 raise AgentAppNotFoundError
             return app_id

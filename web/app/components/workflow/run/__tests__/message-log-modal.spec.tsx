@@ -104,7 +104,7 @@ it.each([false, true])(
       )
     }
     render(<Viewer />)
-    expect(screen.getByRole('tab', { name: 'runLog.tracing' })).toHaveAttribute(
+    expect(await screen.findByRole('tab', { name: 'runLog.tracing' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -117,3 +117,38 @@ it.each([false, true])(
     expect(screen.queryByText('Message execution')).not.toBeInTheDocument()
   },
 )
+
+it('dismisses the fixed viewer on an outside click but not an inside click', async () => {
+  const user = userEvent.setup()
+  const onCancel = vi.fn()
+  render(
+    <>
+      <button type="button">Outside viewer</button>
+      <MessageLogModal
+        appId="app-1"
+        width={800}
+        onCancel={onCancel}
+        currentLogItem={log}
+        fixedWidth
+      />
+    </>,
+  )
+  await user.click(await screen.findByRole('heading', { name: 'appLog.runDetail.title' }))
+  expect(onCancel).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Outside viewer' }))
+  expect(onCancel).toHaveBeenCalledTimes(1)
+})
+
+it('renders the fixed viewer in place inside its own container', async () => {
+  const { container } = render(
+    <MessageLogModal
+      appId="app-1"
+      width={800}
+      onCancel={vi.fn()}
+      currentLogItem={log}
+      fixedWidth
+    />,
+  )
+  const dialog = await screen.findByRole('dialog', { name: 'appLog.runDetail.title' })
+  expect(container).toContainElement(dialog)
+})

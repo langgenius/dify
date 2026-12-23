@@ -21,7 +21,7 @@ export default function TokenActions({
     <div className="flex items-center justify-end gap-1">
       <DialogTrigger
         handle={formDialogHandle}
-        payload={{ tokenId: token.id, duplicate: false }}
+        payload={{ token, duplicate: false }}
         render={
           <IconButton
             aria-label={t(($) => $['operation.edit'])}
@@ -34,7 +34,7 @@ export default function TokenActions({
       />
       <DialogTrigger
         handle={formDialogHandle}
-        payload={{ tokenId: token.id, duplicate: true }}
+        payload={{ token, duplicate: true }}
         render={
           <IconButton aria-label={t(($) => $['operation.duplicate'])} size="sm">
             <span aria-hidden="true" className="i-ri-file-copy-line size-4" />

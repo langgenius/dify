@@ -7,9 +7,16 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { GetCodeGeneratorResModal } from '@/app/components/app/configuration/config/code-generator/get-code-generator-res'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import dynamic from '@/next/dynamic'
+
+// Web apps render the code editor too, and the modal imports the prompt editor and collaboration code.
+const GetCodeGeneratorResModal = dynamic(() =>
+  import('@/app/components/app/configuration/config/code-generator/get-code-generator-res').then(
+    (module) => module.GetCodeGeneratorResModal,
+  ),
+)
 
 type Props = {
   nodeId: string

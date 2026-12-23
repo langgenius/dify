@@ -3,7 +3,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { MouseEvent, ReactElement } from 'react'
 import type { AppListDialogHandles } from '../app-list-dialogs'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -27,6 +26,7 @@ import { useAtomValue } from 'jotai'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl, useExportWorkflowAppDsl } from '@/app/components/app/use-export-app-dsl'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import { buildInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import {
   getStepByStepTourMenuContentProps,
@@ -49,7 +49,7 @@ import {
 } from '@/service/optimistic-sequence'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import { showsAppPublishStatus } from '../app-type'
+import { AppPublishStatus } from '../app-publish-status'
 
 const OPERATIONS_MENU_POPUP_CLASS_NAME = 'min-w-[216px]'
 const APP_MODES_REQUIRING_PUBLISHED_WORKFLOW_IN_EXPLORE = new Set<AppPartial['mode']>([
@@ -403,8 +403,6 @@ export function AppCardInteractions({
     onAccessConfig: () => push(`/app/${app.id}/access-config`),
   }
 
-  if (isLocked && !shouldShowOperationsMenu) return children
-
   return (
     <>
       {shouldShowOperationsMenu ? (
@@ -417,23 +415,11 @@ export function AppCardInteractions({
       ) : (
         children
       )}
-      <div
-        data-testid="app-card-actions"
-        className={cn(
-          'pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)]',
-          isOperationsMenuOpen || isExporting
-            ? 'opacity-100'
-            : 'group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 [@media(hover:none)]:opacity-100',
-          showsAppPublishStatus(app) && '[@media(hover:none)]:top-5 [@media(hover:none)]:h-auto',
-        )}
-      >
-        <div
-          className={cn(
-            'flex items-center overflow-hidden rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs',
-            isOperationsMenuOpen || isExporting
-              ? 'pointer-events-auto'
-              : 'pointer-events-none group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto',
-          )}
+      <AppPublishStatus app={app} />
+      {(!isLocked || shouldShowOperationsMenu) && (
+        <ResourceCardActions
+          data-testid="app-card-actions"
+          open={isOperationsMenuOpen || isExporting}
         >
           {!isLocked && (
             <Tooltip>
@@ -492,8 +478,8 @@ export function AppCardInteractions({
               </MenuContent>
             </Menu>
           )}
-        </div>
-      </div>
+        </ResourceCardActions>
+      )}
     </>
   )
 }

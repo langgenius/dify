@@ -19,6 +19,18 @@ groups are omitted from the URL pattern. Parallel slots include all built branch
 because their active page can depend on navigation history. Interception segments
 remain visible in labels; the source page disambiguates entries with the same URL.
 
+## Skipping the analysis
+
+The analysis takes longer than bundling and does not change the emitted assets.
+`web/vite.config.ts` leaves the plugin out when `DIFY_SKIP_I18N_ANALYSIS=true`; any
+other value keeps it, and `.env` files are not read for it. A skipped build writes no
+`dist/i18n-routes.json` and does not fail on unused keys.
+
+Set it only for a build whose revision is checked elsewhere. In pull requests and the
+merge queue, the merge build of `.github/workflows/web-bundle-size.yml` must keep the
+check, because every other build there skips it. `web/Dockerfile` also skips it, so a
+branch that is pushed without a pull request to `main` is not checked by its image build.
+
 ## Module resolution
 
 Vite owns module identity and runtime import resolution. Each completed environment
@@ -72,7 +84,7 @@ Route reports are then merged by source page. A group can differ across environm
 This is not a client-only bundle analysis. Custom environment names or other
 framework-specific cross-environment reference mechanisms are not inferred.
 
-When build output writing is enabled, `<build.outDir>/i18n-routes.json` contains
+When build output writing is enabled, `dist/i18n-routes.json` contains
 `{ version: 3, routes, modules, paths, evidence, metrics }`, including when no routes were detected.
 Every route retains `route`, `page` and `namespaces`, with `groups` mapping each
 category to `{ namespace, sources, dependencyPaths }` entries. Each dependency
@@ -135,7 +147,7 @@ same module; other functions remain analyzed. Keep contract tests for registered
 wrappers and update the configuration if their behavior changes.
 
 Dify's registrations live in `web/vite.config.ts`, including the server hook's
-private `getI18nConfig` and the locale-first `getTranslation` helper. The plugin
+private `getI18nConfig` and the `getTranslation` helper. The plugin
 contains no Dify wrapper paths or names. Dynamic namespace arguments are diagnosed
 at call sites and fail opted-in strict validation. Runtime route Providers are not
 registered as adapters. This does not infer arbitrary wrapper implementations.

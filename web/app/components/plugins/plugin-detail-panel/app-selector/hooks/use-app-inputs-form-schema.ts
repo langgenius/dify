@@ -190,8 +190,8 @@ export function useAppInputsFormSchema({
   const workflowQuery = useQuery(appWorkflowQueryOptions(isBasicApp ? '' : appDetail.id))
   const { data: currentWorkflow } = workflowQuery
 
-  const isLoading = appQuery.isFetching || workflowQuery.isFetching
-  const isError = appQuery.isError || workflowQuery.isError
+  const isLoading = appQuery.isLoading || workflowQuery.isLoading
+  const isError = appQuery.isLoadingError || workflowQuery.isLoadingError
 
   const inputFormSchema = useMemo(() => {
     if (!currentApp) return []

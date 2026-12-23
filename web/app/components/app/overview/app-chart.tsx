@@ -1,18 +1,22 @@
 'use client'
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
+import type { QueryKey } from '@tanstack/react-query'
 import type { Dayjs } from 'dayjs'
 import type { SelectorParam } from 'i18next'
 import type { ReactNode } from 'react'
 import type { ChartRow } from './app-chart-utils'
 import type { BizChartConfig, ChartResponse } from './chart-queries'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { useQueries } from '@tanstack/react-query'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react/lib/core'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from '@/app/components/base/line-chart/echarts'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import {
   buildChartOptions,
   CHART_TYPE_CONFIG,
@@ -23,11 +27,7 @@ import {
   getTokenSummary,
   hasNonZeroChartData,
 } from './app-chart-utils'
-import {
-  CHART_TRANSLATION_SELECTOR_MAP,
-  getOverviewChartConfigs,
-  getOverviewChartQueryOptions,
-} from './chart-queries'
+import { CHART_TRANSLATION_SELECTOR_MAP, getOverviewChartConfigs } from './chart-queries'
 
 export type PeriodParams = {
   name: string
@@ -55,6 +55,7 @@ type AppChartsProps = {
 
 type IChartProps = {
   className?: string
+  busy?: boolean
   basicInfo: { title: string; explanation: string; timePeriod: string }
   valueKey?: string
   isAvg?: boolean
@@ -119,6 +120,7 @@ const Chart = ({
   unit = '',
   yMax,
   className,
+  busy,
 }: IChartProps) => {
   const { t } = useTranslation(['appOverview'])
   const statistics = chartData.data
@@ -142,8 +144,13 @@ const Chart = ({
   const isZeroSummary = !hasNonZeroChartData(statistics, yField)
 
   return (
-    <ChartFrame title={title} explanation={explanation} className={className}>
-      <div className="flex h-8 shrink-0 items-baseline gap-1 px-6 py-1">
+    <ChartFrame title={title} explanation={explanation} className={className} busy={busy}>
+      <div
+        className={cn(
+          'flex h-8 shrink-0 items-baseline gap-1 px-6 py-1',
+          busy && 'opacity-60 transition-opacity',
+        )}
+      >
         <div
           className={`shrink-0 title-3xl-semi-bold ${isZeroSummary ? 'text-text-quaternary' : 'text-text-primary'}`}
         >
@@ -158,7 +165,7 @@ const Chart = ({
           </div>
         )}
       </div>
-      <div className="h-60 shrink-0 px-6 pb-4">
+      <div className={cn('h-60 shrink-0 px-6 pb-4', busy && 'opacity-60 transition-opacity')}>
         <ReactECharts
           echarts={echarts}
           option={options}
@@ -171,12 +178,12 @@ const Chart = ({
 }
 
 function ChartCard({
-  response,
-  pending,
-  failed,
+  appId,
+  statisticsKey,
   retry,
   period,
   config: {
+    queryOptions,
     chartType,
     titleKey,
     explanationKey,
@@ -189,13 +196,22 @@ function ChartCard({
   },
 }: {
   config: BizChartConfig<ChartResponse>
-  response: ChartResponse | undefined
-  pending: boolean
-  failed: boolean
+  appId: string
+  /** Matches the statistics of this app only. */
+  statisticsKey: QueryKey
   retry: () => void
   period: PeriodParams
 }) {
   const { t } = useTranslation(['appOverview', 'common'])
+  const {
+    data: response,
+    isError,
+    isPending,
+    isPlaceholderData,
+  } = useQuery({
+    ...queryOptions(appId, period.query),
+    placeholderData: keepPreviousDataForKey(statisticsKey),
+  })
   const fallbackKey = emptyValueKey ?? valueKey
   const titleSelector: SelectorParam<'appOverview'> = CHART_TRANSLATION_SELECTOR_MAP[titleKey]
   const explanationSelector: SelectorParam<'appOverview'> =
@@ -206,10 +222,18 @@ function ChartCard({
   const title = t(titleSelector, { ns: 'appOverview', defaultValue: titleKey })
   const explanation = t(explanationSelector, { ns: 'appOverview', defaultValue: explanationKey })
 
-  if (pending || !response) {
+  const noDataFlag = !response?.data?.length
+
+  // An empty previous time range would draw zeros for the one that is loading.
+  if (!response || (isPlaceholderData && noDataFlag)) {
     return (
-      <ChartFrame title={title} explanation={explanation} className={className} busy={pending}>
-        {!pending && failed ? (
+      <ChartFrame
+        title={title}
+        explanation={explanation}
+        className={className}
+        busy={isPending || isPlaceholderData}
+      >
+        {isError ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6">
             <p role="alert" className="system-sm-regular text-text-tertiary">
               {t(($) => $['api.actionFailed'], { ns: 'common' })}
@@ -219,20 +243,19 @@ function ChartCard({
             </Button>
           </div>
         ) : (
-          <div
-            role="status"
-            aria-label={t(($) => $.loading, { ns: 'common' })}
-            className="flex flex-1 flex-col gap-4 px-6 pt-1 pb-4"
-          >
-            <SkeletonRectangle className="h-6 w-16" />
-            <SkeletonRectangle className="w-full flex-1" />
-          </div>
+          <>
+            <div className="flex h-8 shrink-0 items-center px-6 py-1">
+              <SkeletonText className="w-16 title-3xl-semi-bold" />
+            </div>
+            <div className="h-60 shrink-0 px-6 pb-4">
+              <Skeleton className="size-full" />
+            </div>
+          </>
         )}
       </ChartFrame>
     )
   }
 
-  const noDataFlag = !response.data || response.data.length === 0
   const fallbackData = {
     data: getDefaultChartData({
       ...(period.query ?? getDefaultPeriod()),
@@ -257,6 +280,7 @@ function ChartCard({
           : undefined
       }
       className={className}
+      busy={isPlaceholderData}
       {...(noDataFlag && { yMax: yMaxWhenEmpty })}
     />
   )
@@ -264,33 +288,29 @@ function ChartCard({
 
 export function AppCharts({ id, period, appMode }: AppChartsProps) {
   const configs = getOverviewChartConfigs(appMode)
-  const queries = useQueries({
-    queries: getOverviewChartQueryOptions(id, appMode, period.query),
-  })
-  const pending = queries.some((query) => query.isPending)
+  const queryClient = useQueryClient()
+  const { statistics } =
+    appMode === 'workflow' ? consoleQuery.apps.byAppId.workflow : consoleQuery.apps.byAppId
+  const statisticsKey = statistics.key({ input: { params: { app_id: id } }, type: 'query' })
   const retryFailedQueries = () => {
-    queries
-      .filter((query) => query.isError && !query.data)
-      .forEach((query) => {
-        void query.refetch()
-      })
+    void queryClient.refetchQueries({
+      queryKey: statisticsKey,
+      type: 'active',
+      predicate: ({ state }) => state.status === 'error' && state.data === undefined,
+    })
   }
   return (
-    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2" aria-busy={pending || undefined}>
-      {configs.map((config, index) => {
-        const query = queries[index]!
-        return (
-          <ChartCard
-            key={config.titleKey}
-            config={config}
-            response={query.data}
-            pending={pending}
-            failed={query.isError}
-            retry={retryFailedQueries}
-            period={period}
-          />
-        )
-      })}
+    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
+      {configs.map((config) => (
+        <ChartCard
+          key={config.titleKey}
+          config={config}
+          appId={id}
+          statisticsKey={statisticsKey}
+          retry={retryFailedQueries}
+          period={period}
+        />
+      ))}
     </div>
   )
 }

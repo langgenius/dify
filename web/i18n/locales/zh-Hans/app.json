@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "已达到活跃应用和 Agent 数量上限",
   "studio.allApps": "所有应用",
   "studio.filters.creators": "创建者",
-  "studio.filters.publishStatus": "发布状态",
-  "studio.filters.publishStatusScope": "仅适用于工作流与 Chatflow 应用",
   "studio.filters.reset": "重置",
   "studio.filters.searchCreators": "搜索创作者...",
   "studio.filters.types": "类型",

@@ -1,15 +1,10 @@
-import type { LegacyToolsSearchParams } from '@/app/components/integrations/routes'
+import { Navigate } from 'react-router'
 import { getIntegrationRedirectPathByLegacyToolsSearchParams } from '@/app/components/integrations/routes'
-import { redirect } from '@/next/navigation'
+import { useSearchParams } from '@/next/navigation'
+import { searchParamsToRecord } from '@/utils/url-path'
 
-type ToolsPageProps = {
-  searchParams?: Promise<LegacyToolsSearchParams>
+export default function ToolsPage() {
+  const searchParams = searchParamsToRecord(useSearchParams())
+
+  return <Navigate to={getIntegrationRedirectPathByLegacyToolsSearchParams(searchParams)} replace />
 }
-
-const ToolsPage = async ({ searchParams }: ToolsPageProps) => {
-  const resolvedSearchParams = await searchParams
-
-  redirect(getIntegrationRedirectPathByLegacyToolsSearchParams(resolvedSearchParams))
-}
-
-export default ToolsPage

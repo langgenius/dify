@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "ถึงขีดจำกัดจำนวนแอปและตัวแทนที่เปิดใช้งานแล้ว",
   "studio.allApps": "แอปทั้งหมด",
   "studio.filters.creators": "ผู้สร้าง",
-  "studio.filters.publishStatus": "สถานะการเผยแพร่",
-  "studio.filters.publishStatusScope": "ใช้กับเวิร์กโฟลว์และแชทโฟลว์เท่านั้น",
   "studio.filters.reset": "รีเซ็ต",
   "studio.filters.searchCreators": "ผู้สร้างการค้นหา...",
   "studio.filters.types": "ประเภทต่าง ๆ",

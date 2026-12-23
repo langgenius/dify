@@ -1,5 +1,6 @@
 'use client'
 
+import type { SelectChangeEventDetails } from '@langgenius/dify-ui/select'
 import type { AppListUrlQuery } from './query-params'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -20,7 +21,7 @@ type AppListCategory = AppListUrlQuery['category']
 
 type AppTypeFilterProps = {
   value: AppListCategory
-  onValueChange: (value: AppListCategory) => void
+  onValueChange: (value: AppListCategory, eventDetails: SelectChangeEventDetails) => void
   categories?: readonly AppListCategory[]
 }
 
@@ -72,8 +73,8 @@ export function AppTypeFilter({
     <Select<AppListCategory>
       items={options}
       value={value}
-      onValueChange={(nextValue) => {
-        if (nextValue !== null) onValueChange(nextValue)
+      onValueChange={(nextValue, eventDetails) => {
+        if (nextValue !== null) onValueChange(nextValue, eventDetails)
       }}
     >
       <SelectTrigger aria-label={typesLabel} className="w-auto">

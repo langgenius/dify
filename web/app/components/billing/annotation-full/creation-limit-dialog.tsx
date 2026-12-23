@@ -24,7 +24,6 @@ export function AnnotationCreationLimitDialog({
   return (
     <PlanLimitDialog
       handle={handle}
-      backdropProps={{ forceRender: true }}
       finalFocus={finalFocus}
       title={t(($) => $['planLimit.annotationTitle'])}
       description={

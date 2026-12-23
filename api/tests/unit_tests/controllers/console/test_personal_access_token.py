@@ -291,6 +291,26 @@ def test_retrying_create_with_the_same_key_returns_the_original_pat(client: Flas
     assert changed.status_code == 409
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/openapi/v1/oauth/device/approve",
+        "/openapi/v1/oauth/device/deny",
+        "/console/api/mcp/authorize",
+        "/console/api/knowledge-fs/agent-access/tokens",
+    ],
+)
+def test_admin_api_key_cannot_get_a_credential_for_an_account(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    apply_config_overrides(monkeypatch, ADMIN_API_KEY_ENABLE=True, ADMIN_API_KEY="test-admin-key")
+
+    response = client.post(path, json={}, headers={"Authorization": "Bearer test-admin-key"})
+
+    assert response.status_code == 401
+    assert response.get_json()["message"] == "This action requires a browser session."
+
+
 def test_admin_api_key_cannot_bypass_personal_pat_browser_admission(
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -742,7 +762,7 @@ def test_create_retry_after_membership_loss_returns_the_existing_pat_and_issue_s
 
 
 @pytest.mark.parametrize("mode", ["chat", "agent-chat", "completion"])
-def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_access(
+def test_pat_stops_only_its_own_replies_and_only_in_its_apps(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
     redis_transport: tuple[RedisClientWrapper, MagicMock],
@@ -754,7 +774,12 @@ def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_acces
     workspace = make_tenant(tenant_id=str(uuid4()))
     app = make_app(app_id=str(uuid4()), tenant_id=workspace.id, mode=AppMode.value_of(mode))
     other_app = make_app(app_id=str(uuid4()), tenant_id=workspace.id, mode=AppMode.value_of(mode))
-    redis_transport[1].side_effect = lambda *_args, **_kwargs: None
+    own_task, others_task = str(uuid4()), str(uuid4())
+    owners = {
+        f"generate_task_belong:{own_task}": f"end-user-{account.id}".encode(),
+        f"generate_task_belong:{others_task}": f"end-user-{uuid4()}".encode(),
+    }
+    redis_transport[1].side_effect = lambda command, *args, **_: owners.get(args[0]) if command == "GET" else None
     with sqlite_session_factory.begin() as session:
         session.add_all(
             [
@@ -782,10 +807,10 @@ def test_pat_with_app_access_can_stop_message_tasks_but_still_requires_app_acces
         "Authorization": f"Bearer {secret}",
         CATALOG_HEADER: client.get("/openapi/v1/_catalog").headers[CATALOG_HEADER],
     }
-    stopped = client.post(f"/openapi/v1/apps/{app.id}/tasks/{uuid4()}:stop", headers=headers)
+    stopped = client.post(f"/openapi/v1/apps/{app.id}/tasks/{own_task}:stop", headers=headers)
     assert stopped.status_code == 200, stopped.get_json()
-    assert client.post(f"/openapi/v1/apps/{app.id}/tasks/{uuid4()}:stop", headers=headers).status_code == 200
-    assert client.post(f"/openapi/v1/apps/{other_app.id}/tasks/{uuid4()}:stop", headers=headers).status_code == 403
+    assert client.post(f"/openapi/v1/apps/{app.id}/tasks/{others_task}:stop", headers=headers).status_code == 404
+    assert client.post(f"/openapi/v1/apps/{other_app.id}/tasks/{own_task}:stop", headers=headers).status_code == 403
     edited = client.patch(
         f"{BASE}/{token['id']}",
         json={
@@ -1225,7 +1250,7 @@ def test_expiration_rejects_new_business_requests_at_the_exact_boundary(
 
 @pytest.mark.parametrize("rbac_enabled", [True], indirect=True)
 @pytest.mark.parametrize("operation", ["workflow:run", "chat:run", "advanced-chat:run", "completion:run"])
-def test_enterprise_private_app_permission_is_rechecked_on_each_business_request(
+def test_enterprise_app_access_is_rechecked_on_each_business_request(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -1255,18 +1280,19 @@ def test_enterprise_private_app_permission_is_rechecked_on_each_business_request
         )
     token = client.post(BASE, json={"name": "private-app"}).get_json()
     secret = token["secret"]
-    permission: dict[str, object] = {"allowed": True, "mode": "private"}
+    permission: dict[str, object] = {"allowed": True}
 
     def send(_method: str, endpoint: str, **_kwargs: object) -> dict[str, object]:
         if endpoint == "/info":
             return {}
-        if endpoint == "/webapp/access-mode/id":
-            return {"accessMode": permission["mode"]}
         if endpoint == "/webapp/permission":
             return {"result": permission["allowed"]}
         raise AssertionError(f"Unexpected Enterprise request: {endpoint}")
 
     monkeypatch.setattr(EnterpriseRequest, "send_request", send)
+    # The composition root binds this to the edition; the fixture composes for Community.
+    services = client.application.extensions["application_services"]
+    monkeypatch.setattr(services.webapp_access, "_webapp_auth_enabled", True)
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     headers = {
         "Authorization": f"Bearer {secret}",
@@ -1278,13 +1304,13 @@ def test_enterprise_private_app_permission_is_rechecked_on_each_business_request
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 403
     permission["allowed"] = True
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
-    permission["mode"] = "public"
     permission["allowed"] = False
+    domain.transport.response = {"allowed": True}
     assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
-    permission["mode"] = "unknown-mode"
-    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 403
-
-    assert domain.transport.requests == []
+    permission["allowed"] = "not-a-decision"
+    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 422
+    domain.transport.response = {"allowed": False}
+    assert client.post(url, json={"inputs": "invalid"}, headers=headers).status_code == 503
 
 
 def test_workspace_candidates_are_searchable_and_paginated_across_current_memberships(

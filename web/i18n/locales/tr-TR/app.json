@@ -299,8 +299,6 @@
   "studio.activeAppLimit.title": "Etkin uygulama ve ajan sınırına ulaşıldı",
   "studio.allApps": "Tüm Uygulamalar",
   "studio.filters.creators": "Oluşturanlar",
-  "studio.filters.publishStatus": "Yayın durumu",
-  "studio.filters.publishStatusScope": "Yalnızca iş akışları ve sohbet akışları için",
   "studio.filters.reset": "Sıfırla",
   "studio.filters.searchCreators": "Yaratıcıyı ara...",
   "studio.filters.types": "Türler",

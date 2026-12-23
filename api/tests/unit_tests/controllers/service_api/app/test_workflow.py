@@ -16,7 +16,7 @@ Focus on:
 import json
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
@@ -24,7 +24,6 @@ from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import Mock
 
-import httpx
 import pytest
 from flask import Flask
 from pytest_mock import MockerFixture
@@ -50,7 +49,6 @@ from controllers.service_api.app.workflow import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from enums import (
-    CloudPlan,
     DeploymentEdition,
 )
 from enums.creator import CreatorUserRole
@@ -61,16 +59,15 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
-from services.billing_client import transport
 from services.billing_service import BillingService
 from services.errors.app import (
     IsDraftWorkflowError,
+    PinnedWorkflowVersionNotAllowedError,
     WorkflowNotFoundError,
 )
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
-from services.errors.billing import BillingUpstreamInvalidResponseError
 from services.errors.llm import InvokeRateLimitError
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tests.helpers import billing_builders as builders
@@ -175,16 +172,6 @@ def _make_end_user(user_id: str = "end-user-1") -> EndUser:
     end_user = EndUser()
     end_user.id = user_id
     return end_user
-
-
-def _bind_sqlite_database(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-) -> None:
-    """Bind controller- and model-owned database access to the test engine."""
-    database = SimpleNamespace(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(sys.modules["controllers.service_api.app.workflow"], "db", database)
 
 
 def _persist_workflow_log(
@@ -447,26 +434,27 @@ class TestWorkflowRunDetailApi:
             with pytest.raises(NotWorkflowAppError):
                 handler(api, app_model=app_model, workflow_run_id="run")
 
-    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
-    def test_success(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
-        sqlite_session: Session,
-    ) -> None:
+    def test_success(self, sqlite_session: Session) -> None:
         run = _make_workflow_run(run_id="run", tenant_id="t1", app_id="a1")
         sqlite_session.add(run)
         sqlite_session.commit()
-        _bind_sqlite_database(monkeypatch, sqlite_engine, sqlite_session)
 
         api = WorkflowRunDetailApi()
         handler = unwrap(api.get)
         app_model = _make_app_model(app_id="a1", tenant_id="t1")
 
-        result = handler(api, app_model=app_model, workflow_run_id="run")
-        assert result["id"] == "run"
-        assert result["workflow_id"] == "wf-1"
-        assert result["status"] == "succeeded"
+        result = WorkflowRunResponse.model_validate(handler(api, app_model=app_model, workflow_run_id="run"))
+        assert result.id == "run"
+        assert result.workflow_id == "wf-1"
+        assert result.status == "succeeded"
+
+    def test_not_found(self) -> None:
+        api = WorkflowRunDetailApi()
+        handler = unwrap(api.get)
+        app_model = _make_app_model(app_id="a1", tenant_id="t1")
+
+        with pytest.raises(NotFound):
+            handler(api, app_model=app_model, workflow_run_id="missing-run")
 
 
 class TestWorkflowRunApi:
@@ -593,39 +581,6 @@ class TestWorkflowRunApi:
 
 
 class TestWorkflowRunByIdApi:
-    def test_missing_billing_plan_cannot_bypass_sandbox_restriction(
-        self,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
-    ) -> None:
-        """Reject malformed Cloud billing data before the injected generation boundary is invoked."""
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, BILLING_API_URL="http://billing/v1")
-        payload = builders.subscription_info().model_dump()
-        del payload["subscription"]["plan"]
-
-        def unexpected_generation(**_kwargs: object) -> object:
-            """Fail if invalid billing data reaches execution; otherwise this callback has no side effects."""
-            pytest.fail("Invalid billing data must be rejected before workflow execution")
-
-        monkeypatch.setattr(app_generation, "generate", unexpected_generation)
-        api = WorkflowRunByIdApi()
-        with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))) as client:
-            monkeypatch.setattr(transport, "_http_client", client)
-            with (
-                app.test_request_context("/workflows/w1/run", method="POST", json={"inputs": {}}),
-                pytest.raises(BillingUpstreamInvalidResponseError),
-            ):
-                unwrap(api.post)(
-                    api,
-                    session=sqlite_session,
-                    app_model=_make_app_model(),
-                    end_user=_make_end_user(),
-                    workflow_id="w1",
-                )
-
     def test_trigger_workflow_version_returns_stable_unavailable_error(
         self,
         app: Flask,
@@ -654,100 +609,40 @@ class TestWorkflowRunByIdApi:
         assert exc_info.value.code == 403
         assert exc_info.value.error_code == "trigger_workflow_service_mode_unavailable"
 
-    def test_rejects_sandbox_plan_with_upgrade_error(
+    def test_a_version_the_plan_does_not_allow_returns_the_upgrade_error(
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
         sqlite_session: Session,
-        config_overrides: Callable[..., None],
         app_generation: _AppGenerationBoundary,
     ) -> None:
-        """Reject a versioned sandbox run before the injected generation boundary is invoked."""
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        sys.modules["controllers.service_api.app.workflow"]
+        asked: list[object] = []
 
-        billing_get_info = mocker.patch.object(
-            BillingService, "get_info", return_value=builders.subscription_info("sandbox")
-        )
-        generate = Mock()
-        monkeypatch.setattr(app_generation, "generate", generate)
+        def refuse(*, args: Mapping[str, object], **_kwargs: object) -> None:
+            asked.append(args["workflow_id"])
+            raise PinnedWorkflowVersionNotAllowedError
 
+        monkeypatch.setattr(app_generation, "generate", refuse)
         api = WorkflowRunByIdApi()
-        handler = unwrap(api.post)
-        app_model = _make_app_model()
+        workflow_id = str(uuid.uuid4())
 
         with app.test_request_context("/workflows/w1/run", method="POST", json={"inputs": {}}):
             with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
-                handler(
+                unwrap(api.post)(
                     api,
                     session=sqlite_session,
-                    app_model=app_model,
+                    app_model=_make_app_model(),
                     end_user=_make_end_user(),
-                    workflow_id="w1",
+                    workflow_id=workflow_id,
                 )
 
-        billing_get_info.assert_called_once_with(app_model.tenant_id, exclude_vector_space=True)
-        generate.assert_not_called()
-        assert exc_info.value.code == 403
-        assert exc_info.value.error_code == "workflow_version_execution_not_allowed"
-        assert exc_info.value.description == (
-            "Workflow version execution is not available on your current plan. Please upgrade to a paid plan."
-        )
+        assert asked == [workflow_id]
         assert exc_info.value.data == {
             "code": "workflow_version_execution_not_allowed",
-            "message": exc_info.value.description,
+            "message": "Workflow version execution is not available on your current plan. "
+            "Please upgrade to a paid plan.",
             "status": 403,
         }
-
-    @pytest.mark.parametrize(
-        ("deployment_edition", "plan"),
-        [
-            (DeploymentEdition.COMMUNITY, CloudPlan.SANDBOX),
-            (DeploymentEdition.ENTERPRISE, CloudPlan.SANDBOX),
-            (DeploymentEdition.CLOUD, CloudPlan.PROFESSIONAL),
-        ],
-    )
-    def test_allows_execution_outside_enabled_sandbox_plan(
-        self,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
-        deployment_edition: DeploymentEdition,
-        plan: CloudPlan,
-        sqlite_session: Session,
-        config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
-    ) -> None:
-        """Execute once when deployment or typed billing data permits versioned workflows."""
-        config_overrides(DEPLOYMENT_EDITION=deployment_edition)
-
-        billing_get_info = mocker.patch.object(
-            BillingService, "get_info", return_value=builders.subscription_info(plan)
-        )
-        generate = Mock(return_value={"result": "ok"})
-        monkeypatch.setattr(app_generation, "generate", generate)
-
-        api = WorkflowRunByIdApi()
-        handler = unwrap(api.post)
-        app_model = _make_app_model()
-
-        with app.test_request_context("/workflows/w1/run", method="POST", json={"inputs": {}}):
-            response = handler(
-                api,
-                session=sqlite_session,
-                app_model=app_model,
-                end_user=_make_end_user(),
-                workflow_id="w1",
-            )
-
-        assert response.get_json() == {"result": "ok"}
-        generate.assert_called_once()
-        assert "external_retrieval" not in generate.call_args.kwargs
-        if deployment_edition == DeploymentEdition.CLOUD:
-            billing_get_info.assert_called_once_with(app_model.tenant_id, exclude_vector_space=True)
-        else:
-            billing_get_info.assert_not_called()
 
     @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
     def test_not_found(
@@ -887,13 +782,10 @@ class TestWorkflowRunDetailApiGet:
     and we call the unwrapped method directly in tests.
     """
 
-    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
     def test_get_workflow_run_success(
         self,
         app: Flask,
         workflow_app: App,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
         sqlite_session: Session,
     ) -> None:
         """Test successful workflow run detail retrieval."""
@@ -904,7 +796,6 @@ class TestWorkflowRunDetailApiGet:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        _bind_sqlite_database(monkeypatch, sqlite_engine, sqlite_session)
 
         from controllers.service_api.app.workflow import WorkflowRunDetailApi
 

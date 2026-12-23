@@ -441,15 +441,15 @@ describe('web app access policy', () => {
 
     await expectAwaitedRefresh(invalidateQueries, () =>
       success(
-        consoleQuery.enterprise.webAppAuth.updateWebAppWhitelistSubjects.mutationOptions(),
-        { message: 'updated' },
-        { body: { appId: 'app-1', accessMode: 'private' } },
+        consoleQuery.apps.byAppId.webappAccess.put.mutationOptions(),
+        { result: 'success' },
+        { params: { app_id: 'app-1' }, body: { access_mode: 'private' } },
       ),
     )
 
     expect(invalidatedKeys()).toEqual([
       consoleQuery.enterprise.webAppAuth.getWebAppAccessMode.key(),
-      consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.key(),
+      consoleQuery.apps.byAppId.webappAccess.subjects.get.key(),
       consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.key(),
       consoleQuery.apps.byAppId.get.key(),
       consoleQuery.agent.byAgentId.get.key(),
