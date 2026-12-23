@@ -16,7 +16,11 @@ export const useToolMarketplace = (
   filterPluginTags: string[],
   enabled = true,
 ) => {
-  const { data: installedPluginIds, isSuccess } = useQuery(
+  const {
+    data: installedPluginIds,
+    isLoading: isLoadingInstalledPluginIds,
+    isSuccess,
+  } = useQuery(
     consoleQuery.workspaces.current.plugin.installedIds.get.queryOptions({
       input: { query: { category: 'tool' } },
       enabled,
@@ -79,7 +83,9 @@ export const useToolMarketplace = (
   )
 
   return {
-    isLoading: enabled && (collectionsQuery.isLoading || pluginsQuery.isLoading),
+    isLoading:
+      enabled &&
+      (isLoadingInstalledPluginIds || collectionsQuery.isLoading || pluginsQuery.isLoading),
     marketplaceCollections: collectionsQuery.data?.marketplaceCollections,
     marketplaceCollectionPluginsMap: collectionsQuery.data?.marketplaceCollectionPluginsMap,
     plugins,

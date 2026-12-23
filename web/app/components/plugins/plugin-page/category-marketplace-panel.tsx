@@ -10,17 +10,18 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import ProviderCard from '@/app/components/plugins/provider-card'
+import ProviderCard, { ProviderCardListSkeleton } from '@/app/components/plugins/provider-card'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleQuery } from '@/service/console'
 import { getCategoryMarketplaceId } from './category-marketplace'
 import { usePluginSettingsAccess } from './use-reference-setting'
 
 const MARKETPLACE_PAGE_SIZE = 30
+const CARD_CLASS_NAME = 'h-36.5'
+const CARD_CONTAINER_CLASS_NAME = 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
 
 const CategoryMarketplacePanel = ({
   marketplace,
@@ -64,8 +65,14 @@ const CategoryMarketplacePanel = ({
       type: 'plugin',
     }
   }, [category, collapsed, hasLoadedInstalledPluginIds, installedPluginIds, searchText, tags])
-  const { data, isPending, isFetchingNextPage, fetchNextPage, hasNextPage } =
-    useMarketplacePlugins(marketplaceSearchParams)
+  const {
+    data,
+    isPending,
+    isPlaceholderData: isRefreshing,
+    isFetchingNextPage,
+    fetchNextPage,
+    hasNextPage,
+  } = useMarketplacePlugins(marketplaceSearchParams)
   const plugins = useMemo(
     () =>
       data?.pages
@@ -76,7 +83,11 @@ const CategoryMarketplacePanel = ({
 
   const marketplaceLink = marketplace.category(category, { theme })
   const showInstalledPluginIdsError = hasInstalledPluginIdsError && !hasLoadedInstalledPluginIds
-  const showLoading = isLoadingInstalledPluginIds || !!(marketplaceSearchParams && isPending)
+  const showLoading =
+    isLoadingInstalledPluginIds ||
+    !!(marketplaceSearchParams && isPending) ||
+    // An empty previous search says nothing about the next one.
+    (isRefreshing && plugins?.length === 0)
   const cardRender = useCallback(
     (plugin: Plugin) => {
       if (plugin.type === 'bundle') return null
@@ -84,7 +95,7 @@ const CategoryMarketplacePanel = ({
       return (
         <ProviderCard
           key={plugin.plugin_id}
-          className="h-36.5"
+          className={CARD_CLASS_NAME}
           marketplace={marketplace}
           payload={plugin}
         />
@@ -123,7 +134,12 @@ const CategoryMarketplacePanel = ({
       </div>
       {!collapsed && (
         <div>
-          {showLoading && <LoadingPlaceholder />}
+          {showLoading && (
+            <ProviderCardListSkeleton
+              cardClassName={CARD_CLASS_NAME}
+              cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+            />
+          )}
           {showInstalledPluginIdsError && (
             <div className="flex flex-col items-center gap-2 py-4">
               <span className="system-sm-regular text-text-tertiary" role="alert">
@@ -138,15 +154,20 @@ const CategoryMarketplacePanel = ({
             </div>
           )}
           {!showLoading && !showInstalledPluginIdsError && (
-            <List
-              cardContainerClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-              emptyClassName="h-auto"
-              marketplaceCollections={[]}
-              marketplaceCollectionPluginsMap={{}}
-              plugins={plugins ?? []}
-              showInstallButton={canInstallPlugin}
-              cardRender={cardRender}
-            />
+            <div
+              aria-busy={isRefreshing || undefined}
+              className={cn(isRefreshing && 'opacity-60 transition-opacity')}
+            >
+              <List
+                cardContainerClassName={CARD_CONTAINER_CLASS_NAME}
+                emptyClassName="h-auto"
+                marketplaceCollections={[]}
+                marketplaceCollectionPluginsMap={{}}
+                plugins={plugins ?? []}
+                showInstallButton={canInstallPlugin}
+                cardRender={cardRender}
+              />
+            </div>
           )}
           {!showLoading && hasNextPage && (
             <div className="flex justify-center py-4">

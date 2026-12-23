@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import type { Plugin } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from '#i18n'
@@ -247,6 +248,24 @@ const Card = ({
           </p>
         </div>
       )}
+    </CardFrame>
+  )
+}
+
+export function MarketplaceCardSkeleton() {
+  return (
+    <CardFrame className="h-37">
+      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+        <Skeleton className="size-10 rounded-[10px]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <SkeletonText className="w-3/5 system-md-medium" />
+          <SkeletonText className="w-2/5 system-xs-regular" />
+        </div>
+      </div>
+      <div className="mx-4 mt-1">
+        <SkeletonText className="w-full system-xs-regular" />
+        <SkeletonText className="w-4/5 system-xs-regular" />
+      </div>
     </CardFrame>
   )
 }
