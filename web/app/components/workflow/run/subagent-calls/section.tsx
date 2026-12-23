@@ -286,10 +286,8 @@ export function SubagentCallsSection({
     </>
   )
 
-  const entryClassName = cn(
-    'w-full justify-start ps-3 pe-2 text-start text-text-secondary',
-    nested ? 'system-xs-semibold-uppercase' : 'system-sm-medium',
-  )
+  const entryClassName =
+    'w-full justify-start ps-3 pe-2 text-start system-sm-medium text-text-secondary'
   const entry = (
     <>
       <span aria-hidden className="me-0.5 i-ri-node-tree size-4 shrink-0" />

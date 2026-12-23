@@ -18,6 +18,8 @@ import runLog from '@/i18n/locales/en-US/run-log.json'
 import share from '@/i18n/locales/en-US/share.json'
 import workflowLogic from '@/i18n/locales/en-US/workflow-logic.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
+import agentV2Ja from '@/i18n/locales/ja-JP/agent-v-2.json'
+import agentV2Zh from '@/i18n/locales/zh-Hans/agent-v-2.json'
 import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -138,19 +140,22 @@ const fake = setupFakeApi({
   },
 })
 
-function renderTracing(props: ComponentProps<typeof TracingPanel>) {
-  return renderWithProviders(<TracingPanel {...props} />)
+function renderTracing(props: ComponentProps<typeof TracingPanel>, language = 'en-US') {
+  return renderWithProviders(<TracingPanel {...props} />, language)
 }
 
-async function renderWithProviders(ui: ReactNode) {
+async function renderWithProviders(ui: ReactNode, language = 'en-US') {
   await page.viewport(1000, 800)
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
   onTestFinished(() => queryClient.clear())
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
+    lng: language,
+    fallbackLng: 'en-US',
     keySeparator: false,
     resources: {
+      'ja-JP': { agentV2: agentV2Ja },
+      'zh-Hans': { agentV2: agentV2Zh },
       'en-US': {
         agentRoster,
         agentV2,
@@ -314,20 +319,42 @@ it('opens a failed subagent call for the exact recorded Agent node execution', a
     .not.toBeInTheDocument()
 })
 
-function renderPublishedAgent() {
-  return renderTracing({
-    workflowLogRun: { appId: TEST_APP_ID, workflowRunId },
-    list: [
-      createNodeTracing({
-        id: nodeExecutionId,
-        node_id: 'agent-node',
-        node_type: BlockEnum.Agent,
-        title: 'Research agent',
-        status: NodeRunningStatus.Succeeded,
-      }),
-    ],
-  })
+function renderPublishedAgent(language = 'en-US') {
+  return renderTracing(
+    {
+      workflowLogRun: { appId: TEST_APP_ID, workflowRunId },
+      list: [
+        createNodeTracing({
+          id: nodeExecutionId,
+          node_id: 'agent-node',
+          node_type: BlockEnum.Agent,
+          title: 'Research agent',
+          status: NodeRunningStatus.Succeeded,
+        }),
+      ],
+    },
+    language,
+  )
 }
+
+it.each([
+  ['zh-Hans', '子 Agent 调用'],
+  ['ja-JP', 'サブエージェント呼び出し'],
+])('keeps the localized call label casing at both levels in %s', async (language, label) => {
+  const screen = await renderPublishedAgent(language)
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  const entry = screen.getByRole('button', { name: new RegExp(label, 'i') })
+  await expect.element(entry).toBeVisible()
+  expect(getComputedStyle(entry.element()).textTransform).toBe('none')
+  await entry.click()
+  await screen
+    .getByRole('button', { name: /Schedule analyst/i })
+    .first()
+    .click()
+  await expect.element(entry).toBeVisible()
+  expect(getComputedStyle(entry.element()).textTransform).toBe('none')
+  expect((entry.element() as HTMLElement).textContent).toContain(label)
+})
 
 it('opens nested calls under their own source execution and hides empty child lists', async () => {
   const screen = await renderPublishedAgent()
