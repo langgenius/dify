@@ -49,6 +49,7 @@ from services.app.query_service import AppDiscoveryService
 from services.app.run_access import AppRunAccessService
 from services.app.run_access_gateway import MemberAppPermissions
 from services.app.step_tool_gateway import StepToolGateway
+from services.app.usable_model_gateway import UsableModelGateway
 from services.app.webapp_access_settings import WebAppAccessSettingsService
 from services.app.workflow_folder import WorkflowFolder
 from services.app_dsl_service import AppDslService
@@ -172,6 +173,7 @@ def build_app_services(
                     SearchedKnowledge(knowledge_bases=KnowledgeBaseGateway(datasets=datasets)),
                 ),
                 plugins=InstalledPluginGateway(),
+                models=UsableModelGateway(),
                 open_editors=open_editors,
             ),
             limits=app_folder_limits(),

@@ -226,6 +226,14 @@ class _Plugins:
         return None if self.absent is None else [plugin_id for plugin_id in plugin_ids if plugin_id in self.absent]
 
 
+class _Models:
+    """The workspace has every model but ``gone``."""
+
+    def problem(self, context: RequestContext, *, provider: str, model: str) -> str | None:
+        assert context == _CONTEXT
+        return f"Model {model} of {provider} is not available" if model == "gone" else None
+
+
 @dataclass
 class _OpenEditors:
     told: list[str] = field(default_factory=list)
@@ -263,6 +271,7 @@ def _service(
             SearchedKnowledge(knowledge_bases=_KnowledgeBases()),
         ),
         plugins=plugins or _Plugins(),
+        models=_Models(),
         open_editors=open_editors or _OpenEditors(),
     )
     return AppPackageFolderService(kind=kind, limits=limits)
@@ -1146,6 +1155,23 @@ def test_each_step_and_agent_that_needs_a_missing_plugin_is_an_error_that_can_be
     assert check.missing_plugins == ("acme/chat", "acme/search")
     assert not check.valid
     assert check.savable
+
+
+def test_a_steps_own_agent_is_checked_for_its_model_and_its_mentions() -> None:
+    soul: dict[str, object] = {
+        "schema_version": 1,
+        "prompt": {"system_prompt": "Use [§skill:research:research§] and [§skill:absent:Absent§]."},
+        "config_skills": [{"name": "research"}],
+        "config_files": [],
+        "model": {"plugin_id": "acme/chat", "model_provider": "acme/chat/chat", "model": "gone"},
+    }
+
+    check = _check(_folder(soul=soul))
+
+    messages = {issue.code: issue.message for issue in check.issues}
+    assert messages[IssueCode.RESOURCE_UNAVAILABLE] == ("Agent 'helper': Model gone of acme/chat/chat is not available")
+    assert "absent" in messages[FolderIssueCode.MENTION_MISSING]
+    assert len(check.issues) == 2
 
 
 def test_an_unanswered_plugin_lookup_is_a_warning() -> None:

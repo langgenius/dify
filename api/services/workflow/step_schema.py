@@ -3,15 +3,27 @@
 from collections.abc import Collection
 from typing import Any, override
 
+from pydantic import ValidationError
+
 from core.agent.workflow_references import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
 )
 from domain.app_folder.document import JsonMapping
 from domain.app_folder.steps import StepSchema
+from domain.workflow.agent_job import AGENT_OUTPUTS_KEY
+from models.agent_config_entities import DeclaredOutputConfig
 from services.workflow.node_defaults import complete_new_node_data, current_shape, fill_node_data
 from services.workflow.tool_credentials import ToolCredentialConfig
 from services.workflow_variable_reference_validator import branch_handles
+
+
+def _whole_output(output: object) -> object:
+    """An output an Agent step declares, with every default a save writes; one that is refused stays as sent."""
+    try:
+        return DeclaredOutputConfig.model_validate(output).model_dump(mode="json")
+    except ValidationError:
+        return output
 
 
 class NodeStepSchema(StepSchema):
@@ -22,7 +34,11 @@ class NodeStepSchema(StepSchema):
 
     @override
     def current_shape(self, data: JsonMapping) -> JsonMapping:
-        return current_shape(data)
+        shape = current_shape(data)
+        outputs = shape.get(AGENT_OUTPUTS_KEY)
+        if not isinstance(outputs, list):
+            return shape
+        return {**shape, AGENT_OUTPUTS_KEY: [_whole_output(output) for output in outputs]}
 
     @override
     def filled(self, data: JsonMapping) -> dict[str, Any]:

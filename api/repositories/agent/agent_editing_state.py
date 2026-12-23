@@ -26,7 +26,7 @@ def agent_editing_token(session: Session, *, agent: Agent, app: App) -> str:
         WorkspaceSkillSelection(
             tenant_id=agent.tenant_id,
             agent_id=agent.id,
-            include_draft=draft is not None,
+            include_draft=True,
             config_snapshot_id=agent.active_config_snapshot_id,
         ),
     )

@@ -1190,7 +1190,7 @@ class WorkflowService:
 
                 model_config = agent_params.get("model", {}).get("value", {})
                 if model_config.get("provider") and model_config.get("model"):
-                    self._validate_llm_model_config(tenant_id, model_config["provider"], model_config["model"])
+                    self.validate_llm_model_config(tenant_id, model_config["provider"], model_config["model"])
 
                     # Validate load balancing credentials for agent model if load balancing is enabled
                     agent_model_node_data = {"model": model_config}
@@ -1234,7 +1234,7 @@ class WorkflowService:
 
                 if provider and model_name:
                     # Validate that the provider+model combination can fetch valid credentials
-                    self._validate_llm_model_config(tenant_id, provider, model_name)
+                    self.validate_llm_model_config(tenant_id, provider, model_name)
                     # Validate load balancing credentials if load balancing is enabled
                     self._validate_load_balancing_credentials(tenant_id, validation_node_data, node_id, session=session)
                 else:
@@ -1246,7 +1246,7 @@ class WorkflowService:
             else:
                 raise ValueError(f"Node {node_id} ({node_type}): {str(e)}") from e
 
-    def _validate_llm_model_config(self, tenant_id: str, provider: str, model_name: str) -> None:
+    def validate_llm_model_config(self, tenant_id: str, provider: str, model_name: str) -> None:
         """
         Validate that an LLM model configuration can fetch valid credentials and has active status.
 

@@ -25,7 +25,7 @@ from services.app.package_folder_issues import FolderIssue, FolderIssueCode
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 
 # An Agent's skills and files are listed by name only in a folder, and need no plugin.
-_ASSET_LISTS: Final = frozenset({"config_skills", "config_files"})
+ASSET_LISTS: Final = frozenset({"config_skills", "config_files"})
 
 
 class InstalledPlugins(Protocol):
@@ -109,7 +109,7 @@ def _of_step(data: Mapping[str, Any], app: _App) -> list[str]:
 
 def _of_agent(package: Mapping[str, Any], app: _App) -> list[str]:
     soul = AgentSoulConfig.model_validate(
-        {key: value for key, value in package["soul"].items() if key not in _ASSET_LISTS}
+        {key: value for key, value in package["soul"].items() if key not in ASSET_LISTS}
     )
     soul.tools.dify_tools = [
         tool for tool in soul.tools.dify_tools if tool.enabled and not app.ships(tool.provider_id or "")

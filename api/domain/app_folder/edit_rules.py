@@ -56,8 +56,9 @@ def edit_problems(
         *(
             FolderProblem(
                 APP_FILE,
-                f"Agent {name!r}: {setting} cannot be set in the folder. Accounts, secret values, approvals and "
-                "settings this folder does not show stay as they are; a person changes them in Dify",
+                f"Agent {name!r}: {setting} cannot be set in the folder. Check the spelling. Accounts, secret "
+                "values, approvals and other settings an export leaves out stay as they are; a person changes them in "
+                "Dify",
             )
             for name, package in sent.agent_packages.items()
             for setting in hidden_settings(mapping(mapping(package).get(SOUL_KEY)))

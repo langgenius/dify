@@ -119,7 +119,8 @@ class StandaloneAgentForm(AppForm):
             for refused, message in (
                 (
                     _changes_shared_skills(mapping(current.agent_packages.get(ref)), mapping(package)),
-                    f"{WORKSPACE_SKILLS_KEY} is read only here; a person chooses an Agent's shared skills in Dify",
+                    f"{WORKSPACE_SKILLS_KEY} is read only here. Keep it as exported, and export again if the "
+                    "skills were changed since; set.roster_agent.skill chooses them",
                 ),
                 (
                     METADATA_KEY in mapping(package),

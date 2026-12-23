@@ -92,6 +92,7 @@ from services.app.initial_access import start_like_source
 from services.app.installed_plugin_gateway import InstalledPluginGateway
 from services.app.package_folder_service import AppPackageFolderService, FolderLimits
 from services.app.roster_agent_folder import RosterAgentFolder
+from services.app.usable_model_gateway import UsableModelGateway
 from services.app_generate_service import AppGenerateService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
@@ -339,6 +340,7 @@ def build_agent_app_services(
                     notify_updated=notify_agent_app_updated,
                 ),
                 plugins=InstalledPluginGateway(),
+                models=UsableModelGateway(),
             ),
             limits=app_folder_limits(),
         ),

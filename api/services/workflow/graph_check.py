@@ -194,7 +194,7 @@ def _mode_issues(graph: GraphView, mode: AppMode) -> Iterable[GraphIssue]:
         if node.type in refused:
             yield GraphIssue(
                 IssueCode.MODE_INCOMPATIBLE,
-                f"A {mode} app can't hold a {node.type} node",
+                f"The step type {node.type!r} does not exist in an app of mode {mode}",
                 node.id,
                 _data_loc(node.id, "type"),
             )

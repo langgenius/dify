@@ -2650,7 +2650,7 @@ class TestWorkflowServiceCases:
 
         These helpers gate `publish_workflow` when `PluginManager` is enabled.
         Each test focuses on a distinct branch inside `_validate_workflow_credentials`,
-        `_validate_llm_model_config`, `_check_default_tool_credential`, and the
+        `validate_llm_model_config`, `_check_default_tool_credential`, and the
         load-balancing path.
         """
 
@@ -2743,7 +2743,7 @@ class TestWorkflowServiceCases:
 
             # Act
             with (
-                patch.object(service, "_validate_llm_model_config") as mock_llm,
+                patch.object(service, "validate_llm_model_config") as mock_llm,
                 patch.object(service, "_validate_load_balancing_credentials"),
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
@@ -2784,7 +2784,7 @@ class TestWorkflowServiceCases:
             ]
 
             with (
-                patch.object(service, "_validate_llm_model_config") as validate_model,
+                patch.object(service, "validate_llm_model_config") as validate_model,
                 patch.object(service, "_validate_load_balancing_credentials") as validate_load_balancing,
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
@@ -2875,7 +2875,7 @@ class TestWorkflowServiceCases:
             workflow = self._make_workflow(nodes)
 
             # Act + Assert
-            with patch.object(service, "_validate_llm_model_config", side_effect=RuntimeError("boom")):
+            with patch.object(service, "validate_llm_model_config", side_effect=RuntimeError("boom")):
                 with pytest.raises(ValueError, match="boom"):
                     service._validate_workflow_credentials(workflow, session=sqlite_session)
 
@@ -2899,7 +2899,7 @@ class TestWorkflowServiceCases:
 
             # Act
             with (
-                patch.object(service, "_validate_llm_model_config") as mock_llm,
+                patch.object(service, "validate_llm_model_config") as mock_llm,
                 patch.object(service, "_validate_load_balancing_credentials"),
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
@@ -2942,7 +2942,7 @@ class TestWorkflowServiceCases:
             mock_check.assert_called_once()  # provider-a has credential_id
             mock_default.assert_called_once_with("tenant-1", "provider-b", session=sqlite_session)
 
-        # --- _validate_llm_model_config ---
+        # --- validate_llm_model_config ---
 
         def test_validate_llm_model_config_should_raise_value_error_on_failure(self, service: WorkflowService) -> None:
             """If ModelManager raises any exception it must be wrapped into ValueError."""
@@ -2953,7 +2953,7 @@ class TestWorkflowServiceCases:
             with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
                 # Act + Assert
                 with pytest.raises(ValueError, match="Failed to validate LLM model configuration"):
-                    service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+                    service.validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
         def test_validate_llm_model_config_success(self, service: WorkflowService) -> None:
             """Test success path with ProviderManager and Model entities."""
@@ -2968,7 +2968,7 @@ class TestWorkflowServiceCases:
 
             with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
                 # Act
-                service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+                service.validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
                 # Assert
                 mock_model.raise_for_status.assert_called_once()
@@ -2989,7 +2989,7 @@ class TestWorkflowServiceCases:
             with patch("services.workflow_service.create_plugin_model_assembly", return_value=assembly):
                 # Act + Assert
                 with pytest.raises(ValueError, match="Model gpt-4 not found for provider openai"):
-                    service._validate_llm_model_config("tenant-1", "openai", "gpt-4")
+                    service.validate_llm_model_config("tenant-1", "openai", "gpt-4")
 
         # --- _check_default_tool_credential ---
 

@@ -11,6 +11,7 @@ from typing import Any, Final
 
 from domain.workflow.agent_node import AGENT_NODE_JOB_DSL_KEY, is_dify_agent_node_data
 
+AGENT_OUTPUTS_KEY: Final = "agent_declared_outputs"
 _PROMPT_KEY: Final = "workflow_prompt"
 _REFS_KEY: Final = "previous_node_output_refs"
 # Made by the server for each chat history an Agent step starts, on the step and in its job.
@@ -19,7 +20,7 @@ _JOB_GENERATION_KEY: Final = "session_generation"
 # Step setting to job setting.
 _TWINS: Final[Mapping[str, str]] = {
     "agent_task": _PROMPT_KEY,
-    "agent_declared_outputs": "declared_outputs",
+    AGENT_OUTPUTS_KEY: "declared_outputs",
     "agent_output_routes": "output_routes",
     "continue_agent_session": "continue_agent_session",
 }
