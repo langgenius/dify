@@ -172,7 +172,7 @@ class KnowledgeBases(Protocol):
     def usable(self, context: RequestContext, references: Collection[str]) -> Mapping[str, str]:
         """Those of ``references`` that name a knowledge base the caller may use, each with the form an export writes.
 
-        A reference is a plain id, as ``get.knowledge_base`` lists it, or already that form.
+        A reference is a plain id, as ``get.dataset`` lists it, or already that form.
         """
         ...
 
@@ -215,7 +215,7 @@ class SearchedKnowledge(ReferenceKind):
                 FolderIssue.of_step(
                     FolderIssueCode.KNOWLEDGE_BASE_UNUSABLE,
                     f"Step {step_id!r} searches knowledge base {reference!r}, which is not in this workspace or is not "
-                    "shared with you; get.knowledge_base lists the ones you can use",
+                    "shared with you; get.dataset lists the ones you can use",
                     step_id,
                     _DATASET_IDS_KEY,
                     index,

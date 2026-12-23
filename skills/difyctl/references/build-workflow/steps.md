@@ -75,7 +75,7 @@ A new Workflow is empty. A new Chatflow is `start` → `llm` (no model yet) → 
 - An LLM step's `model` is the `node_model` of a row from `difyctl get model --model-type llm`, as the plan names it.
 - Write `reasoning_format: separated` on a new LLM step. Without it, a model that thinks first puts its thinking into `text`, and your users see it.
 - To get structured output from an LLM step, write `structured_output_enabled: true` next to `structured_output`. The schema calls it `structured_output_switch_on`; the server accepts both, but the console reads only `structured_output_enabled`.
-- A knowledge-retrieval step starts from a row's `node_data` in `difyctl get knowledge_base`. Add `query_variable_selector`, the text to search for. An export writes the ids in `dataset_ids` in another form; both mean the same.
+- A knowledge-retrieval step starts from a row's `node_data` in `difyctl get dataset --for-workflow`. Add `query_variable_selector`, the text to search for. An export writes the ids in `dataset_ids` in another form; both mean the same.
 - For an LLM step to use what a knowledge-retrieval step found, write `context: { enabled: true, variable_selector: [<node_id>, result] }` and put `{{#context#}}` in its prompt.
 - `contains` in an if-else is case sensitive. Write its `value` as a text, also for a number: `'200'`.
 - If-else cases are tried in order, and the first that matches wins.

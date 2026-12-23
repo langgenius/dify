@@ -546,13 +546,14 @@ export type DatasetDetailResponse = {
 export type DatasetIndexingTechnique = 'economy' | 'high_quality'
 
 export type DatasetListQuery = {
+  for_workflow?: boolean
   limit?: number
   page?: number
   query?: string
 }
 
 export type DatasetListResponse = {
-  data: Array<DatasetResponse>
+  data: Array<DatasetWorkflowRow | DatasetRow>
   has_more: boolean
   hints?: Array<Hint>
   limit: number
@@ -586,6 +587,26 @@ export type DatasetResponse = {
   updated_at: number
 }
 
+export type DatasetRow = {
+  created_at: number
+  description: string | null
+  document_count: number
+  embedding_model: string | null
+  embedding_model_provider: string | null
+  external_knowledge_api_id: string | null
+  external_knowledge_id: string | null
+  id: string
+  indexing_technique: string | null
+  name: string
+  permission: string
+  provider: string
+  retrieval_model: {
+    [key: string]: unknown
+  } | null
+  updated_at: number
+  usable: boolean
+}
+
 export type DatasetUpdatePayload = {
   description?: string | null
   external_knowledge_api_id?: string
@@ -605,6 +626,27 @@ export type DatasetUpdatePayload = {
   summary_index_setting?: {
     [key: string]: unknown
   } | null
+}
+
+export type DatasetWorkflowRow = {
+  created_at: number
+  description: string | null
+  document_count: number
+  embedding_model: string | null
+  embedding_model_provider: string | null
+  external_knowledge_api_id: string | null
+  external_knowledge_id: string | null
+  id: string
+  indexing_technique: string | null
+  name: string
+  node_data: KnowledgeRetrievalFragment
+  permission: string
+  provider: string
+  retrieval_model: {
+    [key: string]: unknown
+  } | null
+  updated_at: number
+  usable: boolean
 }
 
 export type DefaultModelPayload = {
@@ -5270,6 +5312,7 @@ export type GetWorkspacesByWorkspaceIdDatasetsData = {
     workspace_id: string
   }
   query?: {
+    for_workflow?: boolean
     limit?: number
     page?: number
     query?: string

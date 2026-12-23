@@ -40,9 +40,10 @@ def knowledge_base_row(record: Mapping[str, Any]) -> KnowledgeBaseRow:
 class KnowledgeBasesApi(Resource):
     @endpoint(
         op="get.knowledge_base",
+        deprecated=True,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
-        summary="Knowledge bases you can use, each with the knowledge-retrieval node data to paste",
+        summary="Knowledge bases with knowledge-retrieval node data; use get.dataset with for_workflow instead",
         examples=(Example(title="Find product docs", input={"query": "product"}),),
         requirements=WORKSPACE_READ_GUARDS,
         query=KnowledgeBaseListQuery,

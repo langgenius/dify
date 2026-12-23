@@ -4,7 +4,7 @@
 
 1. `difyctl get tool --query <service>` lists tools the workspace can use: built-in and plugin tools, workflows published as tools, API tools and MCP tools. Each row has `configured` (a key is saved; it may still be refused); `--brief` keeps the list short. `difyctl describe tool --provider <provider> --name <tool>` then gives one tool's inputs, outputs and a ready step.
 2. `difyctl get model --model-type llm` lists models across providers (`--provider <id>` for one). Use one whose `status` is `active`. Paste the row's `node_model` as the LLM node's `model` block; don't build it by hand.
-3. For knowledge bases: `difyctl get knowledge_base --query <words>`. A knowledge-retrieval node needs a row's `node_data`. To make a new one, see [below](#make-a-knowledge-base).
+3. For knowledge bases: `difyctl get dataset --query <words>`. For a workflow, add `--for-workflow`: each row then has the `node_data` a knowledge-retrieval node needs. An Agent needs only the `id`. To make a new one, see [below](#make-a-knowledge-base).
 4. Nothing fits: `difyctl get marketplace plugin --query <service> --category tool` (or `--category model`).
 5. When building an app, rank the options by the tool rule in [build-workflow.md](build-workflow.md).
 
@@ -20,7 +20,7 @@ difyctl get dataset_document --dataset-id <id> --json
 
 - `high_quality` finds text by meaning. It needs a default embedding model in the workspace, also when you name a model yourself; without one the server answers `Default model not found`. Only a person sets it, in Dify. `economy` finds text by keywords and needs no model. It can miss words that are in the text, and the step still says `succeeded` with an empty `result`: test it with several wordings. Ask the human which one.
 - Indexing goes on in the background. Wait until the document's `display_status` is `available`.
-- Then `difyctl get knowledge_base --query <name>` has its `node_data`.
+- Then `difyctl get dataset --query <name> --for-workflow` has its `node_data`.
 
 ## Missing plugins in an app
 

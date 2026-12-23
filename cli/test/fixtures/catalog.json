@@ -1676,8 +1676,9 @@
       "path": "/openapi/v1/apps/{app_id}/release:check",
       "summary": "Check whether an app draft is ready to publish and what changed"
     },
-    "get.knowledge_base": {
+    "get.dataset": {
       "bind": {
+        "for_workflow": "query",
         "limit": "query",
         "page": "query",
         "query": "query",
@@ -1687,6 +1688,7 @@
       "input": {
         "type": "object",
         "properties": {
+          "for_workflow": { "type": "boolean" },
           "limit": {},
           "page": {},
           "query": {},
@@ -1697,7 +1699,7 @@
       "internal": false,
       "kind": "list",
       "method": "GET",
-      "path": "/openapi/v1/workspaces/{workspace_id}/knowledge-bases",
+      "path": "/openapi/v1/workspaces/{workspace_id}/datasets",
       "summary": "List knowledge bases"
     },
     "describe.service_api": {

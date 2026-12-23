@@ -1524,6 +1524,12 @@ class KnowledgeRetrievalFragment(BaseModel):
     multiple_retrieval_config: MultipleRetrievalFragment = Field(default_factory=MultipleRetrievalFragment)
 
 
+_KNOWLEDGE_NODE_DATA: Final = (
+    "Merge into a knowledge-retrieval node's data and set query_variable_selector; "
+    "to search several bases, join their dataset_ids. For rerank or weights read describe node_type"
+)
+
+
 class KnowledgeBaseListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
@@ -1538,12 +1544,7 @@ class KnowledgeBaseRow(BaseModel):
     indexing_technique: str | None
     document_count: int
     usable: bool = Field(description="false when its embedding model isn't available in this workspace")
-    node_data: KnowledgeRetrievalFragment = Field(
-        description=(
-            "Merge into a knowledge-retrieval node's data and set query_variable_selector; "
-            "to search several bases, join their dataset_ids. For rerank or weights read describe node_type"
-        )
-    )
+    node_data: KnowledgeRetrievalFragment = Field(description=_KNOWLEDGE_NODE_DATA)
 
 
 class KnowledgeBaseListResponse(PaginationEnvelope[KnowledgeBaseRow]):
@@ -2088,6 +2089,7 @@ class DatasetListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field("", description="Words to match in the knowledge base name")
+    for_workflow: bool = Field(False, description="Add each row's `node_data`, for a workflow's knowledge step")
 
 
 class DatasetResponse(BaseModel):
@@ -2113,7 +2115,16 @@ class DatasetDetailResponse(DatasetResponse):
     )
 
 
-class DatasetListResponse(PaginationEnvelope[DatasetResponse]):
+class DatasetRow(DatasetResponse):
+    document_count: int
+    usable: bool = Field(description="false when its embedding model isn't available in this workspace")
+
+
+class DatasetWorkflowRow(DatasetRow):
+    node_data: KnowledgeRetrievalFragment = Field(description=_KNOWLEDGE_NODE_DATA)
+
+
+class DatasetListResponse(PaginationEnvelope[DatasetWorkflowRow | DatasetRow]):
     pass
 
 
