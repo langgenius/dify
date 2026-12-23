@@ -5,6 +5,7 @@ execute real SQL. Model providers and Redis are external I/O: providers answer o
 Redis is an in-memory dictionary.
 
 Provider vectors are chosen so that their normalized form is exact: [3, 4] has length 5 and becomes [0.6, 0.8].
+[-33, 56] has length 65; its signed, repeating decimals also reveal a lost sign or lost precision.
 """
 
 import base64
@@ -202,12 +203,12 @@ def query_cache(monkeypatch: pytest.MonkeyPatch) -> _QueryCache:
 
 class TestEmbedDocuments:
     def test_cache_miss_normalizes_and_persists(self, sqlite_session: Session, model_instance: Mock) -> None:
-        _serve_texts(model_instance, {"new text": [3.0, 4.0]})
+        _serve_texts(model_instance, {"new text": [-33.0, 56.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["new text"])
 
-        assert result == [[0.6, 0.8]]
-        assert _saved_rows(sqlite_session) == {_text_key("new text"): [0.6, 0.8]}
+        assert result == [[-33 / 65, 56 / 65]]
+        assert _saved_rows(sqlite_session) == {_text_key("new text"): [-33 / 65, 56 / 65]}
 
     def test_model_call_holds_no_database_connection(
         self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
@@ -226,24 +227,24 @@ class TestEmbedDocuments:
         assert _saved_rows(sqlite_session) == {_text_key("first"): [0.6, 0.8], _text_key("second"): [0.8, 0.6]}
 
     def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
-        _save_row(sqlite_session, _text_key("cached"), [0.25, 0.75])
+        _save_row(sqlite_session, _text_key("cached"), [-0.123456789, 0.987654321])
 
         result = CacheEmbedding(model_instance).embed_documents(["cached"])
 
-        assert result == [[0.25, 0.75]]
-        assert _saved_rows(sqlite_session) == {_text_key("cached"): [0.25, 0.75]}
+        assert result == [[-0.123456789, 0.987654321]]
+        assert _saved_rows(sqlite_session) == {_text_key("cached"): [-0.123456789, 0.987654321]}
 
     def test_partial_hit_preserves_input_order(self, sqlite_session: Session, model_instance: Mock) -> None:
-        _save_row(sqlite_session, _text_key("cached one"), [0.25, 0.75])
-        _save_row(sqlite_session, _text_key("cached two"), [0.75, 0.25])
+        _save_row(sqlite_session, _text_key("cached one"), [-0.123456789, 0.987654321])
+        _save_row(sqlite_session, _text_key("cached two"), [0.987654321, -0.123456789])
         _serve_texts(model_instance, {"new one": [3.0, 4.0], "new two": [4.0, 3.0]})
 
         result = CacheEmbedding(model_instance).embed_documents(["cached one", "new one", "cached two", "new two"])
 
-        assert result == [[0.25, 0.75], [0.6, 0.8], [0.75, 0.25], [0.8, 0.6]]
+        assert result == [[-0.123456789, 0.987654321], [0.6, 0.8], [0.987654321, -0.123456789], [0.8, 0.6]]
         assert _saved_rows(sqlite_session) == {
-            _text_key("cached one"): [0.25, 0.75],
-            _text_key("cached two"): [0.75, 0.25],
+            _text_key("cached one"): [-0.123456789, 0.987654321],
+            _text_key("cached two"): [0.987654321, -0.123456789],
             _text_key("new one"): [0.6, 0.8],
             _text_key("new two"): [0.8, 0.6],
         }
@@ -392,36 +393,36 @@ class TestEmbedDocuments:
 class TestEmbedMultimodalDocuments:
     def test_miss_normalizes_and_persists_and_hit_reuses(self, sqlite_session: Session, model_instance: Mock) -> None:
         document = {"file_id": "file-1", "content": "test content"}
-        _serve_files(model_instance, [document], [[3.0, 4.0]])
+        _serve_files(model_instance, [document], [[-33.0, 56.0]])
         cache = CacheEmbedding(model_instance)
 
         generated = cache.embed_multimodal_documents([document])
         model_instance.invoke_multimodal_embedding.side_effect = AssertionError("the saved vector must be reused")
         cached = cache.embed_multimodal_documents([document])
 
-        assert generated == [[0.6, 0.8]]
-        assert cached == [[0.6, 0.8]]
-        assert _saved_rows(sqlite_session) == {_file_key("file-1"): [0.6, 0.8]}
+        assert generated == [[-33 / 65, 56 / 65]]
+        assert cached == [[-33 / 65, 56 / 65]]
+        assert _saved_rows(sqlite_session) == {_file_key("file-1"): [-33 / 65, 56 / 65]}
 
     def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
-        _save_row(sqlite_session, _file_key("file-1"), [0.25, 0.75])
+        _save_row(sqlite_session, _file_key("file-1"), [-0.123456789, 0.987654321])
 
         result = CacheEmbedding(model_instance).embed_multimodal_documents([{"file_id": "file-1"}])
 
-        assert result == [[0.25, 0.75]]
+        assert result == [[-0.123456789, 0.987654321]]
 
     def test_partial_hit_preserves_input_order(self, sqlite_session: Session, model_instance: Mock) -> None:
-        _save_row(sqlite_session, _file_key("cached-1"), [0.25, 0.75])
-        _save_row(sqlite_session, _file_key("cached-2"), [0.75, 0.25])
+        _save_row(sqlite_session, _file_key("cached-1"), [-0.123456789, 0.987654321])
+        _save_row(sqlite_session, _file_key("cached-2"), [0.987654321, -0.123456789])
         documents = [{"file_id": "cached-1"}, {"file_id": "new-1"}, {"file_id": "cached-2"}, {"file_id": "new-2"}]
         _serve_files(model_instance, [{"file_id": "new-1"}, {"file_id": "new-2"}], [[3.0, 4.0], [4.0, 3.0]])
 
         result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
 
-        assert result == [[0.25, 0.75], [0.6, 0.8], [0.75, 0.25], [0.8, 0.6]]
+        assert result == [[-0.123456789, 0.987654321], [0.6, 0.8], [0.987654321, -0.123456789], [0.8, 0.6]]
         assert _saved_rows(sqlite_session) == {
-            _file_key("cached-1"): [0.25, 0.75],
-            _file_key("cached-2"): [0.75, 0.25],
+            _file_key("cached-1"): [-0.123456789, 0.987654321],
+            _file_key("cached-2"): [0.987654321, -0.123456789],
             _file_key("new-1"): [0.6, 0.8],
             _file_key("new-2"): [0.8, 0.6],
         }
@@ -527,31 +528,31 @@ class TestEmbedQuery:
     CACHE_KEY = f"{PROVIDER}_{MODEL}_{helper.generate_text_hash(QUERY)}"
 
     def test_cached_query_can_be_read_without_model_instance(self, query_cache: _QueryCache) -> None:
-        query_cache.entries[self.CACHE_KEY] = (_redis_value([0.25, 0.75]), 30)
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
 
         result = CacheEmbedding.get_cached_query_embedding(PROVIDER, MODEL, self.QUERY)
 
-        assert result == [0.25, 0.75]
-        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
+        assert result == [-0.123456789, 0.987654321]
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
 
     @pytest.mark.parametrize(("provider", "model"), [(PROVIDER, MODEL), ("other-provider", "other-model")])
     def test_cache_miss_normalizes_and_stores(self, query_cache: _QueryCache, provider: str, model: str) -> None:
         model_instance = _build_model_instance(provider, model)
-        _serve_query(model_instance, self.QUERY, [3.0, 4.0])
+        _serve_query(model_instance, self.QUERY, [-33.0, 56.0])
 
         result = CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-        assert result == [0.6, 0.8]
+        assert result == [-33 / 65, 56 / 65]
         cache_key = f"{provider}_{model}_{helper.generate_text_hash(self.QUERY)}"
-        assert query_cache.entries == {cache_key: (_redis_value([0.6, 0.8]), 600)}
+        assert query_cache.entries == {cache_key: (_redis_value([-33 / 65, 56 / 65]), 600)}
 
     def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
-        query_cache.entries[self.CACHE_KEY] = (_redis_value([0.25, 0.75]), 30)
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
 
         result = CacheEmbedding(model_instance).embed_query(self.QUERY)
 
-        assert result == [0.25, 0.75]
-        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
+        assert result == [-0.123456789, 0.987654321]
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
 
     def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
         _serve_query(model_instance, self.QUERY, [math.nan, 1.0])
@@ -630,20 +631,20 @@ class TestEmbedMultimodalQuery:
         self, query_cache: _QueryCache, provider: str, model: str, cache_key: str
     ) -> None:
         model_instance = _build_model_instance(provider, model)
-        _serve_file_query(model_instance, self.DOCUMENT, [3.0, 4.0])
+        _serve_file_query(model_instance, self.DOCUMENT, [-33.0, 56.0])
 
         result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
-        assert result == [0.6, 0.8]
-        assert query_cache.entries == {cache_key: (_redis_value([0.6, 0.8]), 600)}
+        assert result == [-33 / 65, 56 / 65]
+        assert query_cache.entries == {cache_key: (_redis_value([-33 / 65, 56 / 65]), 600)}
 
     def test_cache_hit_refreshes_ttl(self, query_cache: _QueryCache, model_instance: Mock) -> None:
-        query_cache.entries[self.CACHE_KEY] = (_redis_value([0.25, 0.75]), 30)
+        query_cache.entries[self.CACHE_KEY] = (_redis_value([-0.123456789, 0.987654321]), 30)
 
         result = CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
-        assert result == [0.25, 0.75]
-        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([0.25, 0.75]), 600)}
+        assert result == [-0.123456789, 0.987654321]
+        assert query_cache.entries == {self.CACHE_KEY: (_redis_value([-0.123456789, 0.987654321]), 600)}
 
     def test_nan_is_rejected(self, query_cache: _QueryCache, model_instance: Mock) -> None:
         _serve_file_query(model_instance, self.DOCUMENT, [math.nan, math.nan])
