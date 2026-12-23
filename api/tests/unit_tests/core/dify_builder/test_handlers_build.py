@@ -41,6 +41,7 @@ from tests.unit_tests.core.dify_builder.fakes import (
     InMemoryRepository,
     SessionOverrides,
     StubAgent,
+    endpoint_graph,
     failed_verification,
     successful_verification,
 )
@@ -1298,29 +1299,6 @@ def test_run_test_still_asks_when_a_file_is_declared_among_other_variables() -> 
 # ---- ESQ1-302: "mock data" must not invent the endpoint ------------------------
 
 
-def _endpoint_graph() -> Graph:
-    """What ``_ground_placeholder_endpoints`` leaves of the ESQ1-302 draft: its
-    invented ``https://api.example.com/ppt/generate`` re-pointed at a required
-    start variable."""
-    return {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "topic", "type": "text-input", "required": True},
-                        {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
-                    ],
-                },
-            },
-            {"id": "h", "data": {"type": "http-request", "title": "Call PPT API", "url": "{{#s.h_url#}}"}},
-            {"id": "e", "data": {"type": "end", "outputs": []}},
-        ],
-        "edges": [],
-    }
-
-
 def _mock_with_an_invented_endpoint(
     schema: StartSchema, prior_failed: Inputs, *, business_context: str = ""
 ) -> dict[str, str]:
@@ -1330,7 +1308,7 @@ def _mock_with_an_invented_endpoint(
 
 
 class _EngineRunDraft:
-    """``run_draft`` as the engine behaves on ``_endpoint_graph``: a missing
+    """``run_draft`` as the engine behaves on ``endpoint_graph``: a missing
     required start variable is rejected at launch
     (``base_app_generator._validate_inputs``), while ANY supplied URL -- a mocked
     one included -- is accepted and the http-request node then fails on
@@ -1371,7 +1349,7 @@ def test_mock_inputs_route_a_missing_endpoint_back_to_the_testdata_gate(monkeypa
 
     env, _ = _new_env()
     env.fake_dify = FakeBuildDifyPort()
-    env.fake_dify.graph = _endpoint_graph()
+    env.fake_dify.graph = endpoint_graph()
     engine = _EngineRunDraft(env.fake_dify.graph)
     monkeypatch.setattr(env.fake_dify, "run_draft", engine)
     monkeypatch.setattr(env.agent, "generate_mock_inputs", _mock_with_an_invented_endpoint)

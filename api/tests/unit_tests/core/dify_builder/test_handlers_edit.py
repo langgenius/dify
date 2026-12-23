@@ -39,6 +39,7 @@ from tests.unit_tests.core.dify_builder.fakes import (
     InMemoryRepository,
     SessionOverrides,
     StubAgent,
+    endpoint_graph,
     successful_verification,
 )
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
@@ -736,29 +737,6 @@ def test_continue_adjusting_then_reapprove_is_idempotent() -> None:
     assert len(dify.graph["nodes"]) == 4  # no duplicate nodes; config-only edits
 
 
-def _endpoint_graph() -> Graph:
-    """What ``_ground_placeholder_endpoints`` leaves of the ESQ1-302 draft: its
-    invented ``https://api.example.com/ppt/generate`` re-pointed at a required
-    start variable."""
-    return {
-        "nodes": [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {"variable": "topic", "type": "text-input", "required": True},
-                        {"variable": "h_url", "type": "text-input", "required": True, "max_length": 2048},
-                    ],
-                },
-            },
-            {"id": "h", "data": {"type": "http-request", "title": "Call PPT API", "url": "{{#s.h_url#}}"}},
-            {"id": "e", "data": {"type": "end", "outputs": []}},
-        ],
-        "edges": [],
-    }
-
-
 def _mock_with_an_invented_endpoint(
     schema: StartSchema, prior_failed: Inputs, *, business_context: str = ""
 ) -> dict[str, str]:
@@ -774,7 +752,7 @@ def test_edit_await_testdata_mock_leaves_the_endpoint_for_the_form(monkeypatch: 
     from services.dify_builder.application.handlers_edit import handle_await_testdata
 
     env, _ = _new_env()
-    env.fake_dify.graph = _endpoint_graph()
+    env.fake_dify.graph = endpoint_graph()
     monkeypatch.setattr(env.agent, "generate_mock_inputs", _mock_with_an_invented_endpoint)
     s = _session(entry_mode=EntryMode.EDIT, current_state=PcState.EDIT_AWAIT_TESTDATA)
 
