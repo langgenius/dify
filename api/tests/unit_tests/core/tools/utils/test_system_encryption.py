@@ -365,10 +365,10 @@ class TestSystemEncrypter:
 
         assert "Encryption failed" in str(exc_info.value)
 
-    @patch("core.tools.utils.system_encryption.TypeAdapter")
-    def test_encrypt_params_serialization_error(self, mock_type_adapter: MagicMock) -> None:
+    @patch("core.tools.utils.system_encryption._DICT_ADAPTER")
+    def test_encrypt_params_serialization_error(self, mock_dict_adapter: MagicMock) -> None:
         """Test encryption when JSON serialization fails"""
-        mock_type_adapter.return_value.dump_json.side_effect = Exception("Serialization error")
+        mock_dict_adapter.dump_json.side_effect = Exception("Serialization error")
 
         encrypter = SystemEncrypter("test_secret")
         params = {"client_id": "test_id"}
