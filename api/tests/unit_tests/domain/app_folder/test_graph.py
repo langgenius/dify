@@ -1,5 +1,6 @@
 import copy
 from collections.abc import Callable, Mapping
+from itertools import starmap
 from pathlib import Path
 
 import pytest
@@ -154,64 +155,61 @@ def test_a_new_loop_gets_its_start_its_marks_and_a_size_that_holds_its_steps() -
     assert (_data(completed, "loop")["width"], _data(completed, "loop")["height"]) == (684.0, 188.0)
 
 
-def test_a_loop_whose_first_step_is_unclear_is_left_for_the_check() -> None:
-    sent = _graph([_step("loop", "loop"), _step("a", parentId="loop"), _step("b", parentId="loop")])
-
-    assert complete_graph(sent, shown={})["edges"] == []
-
-
 def _links(graph: JsonMapping) -> list[tuple[object, object]]:
     edges = graph["edges"]
     assert isinstance(edges, list)
     return [(edge["source"], edge["target"]) for edge in edges]
 
 
-def test_the_entry_step_of_a_loop_never_takes_the_id_of_another_step() -> None:
-    sent = _graph([_step("loop", "loop"), _step("loopstart"), _step("a", parentId="loop")], _link("loop", "loopstart"))
+def _loop(**data: object) -> dict[str, object]:
+    return _step("loop", "loop", data=data)
 
-    completed = complete_graph(sent, shown={})
 
-    assert _data(completed, "loop")["start_node_id"] == "loopstart-1"
-    assert _data(completed, "loopstart")["type"] == "template-transform"
-    assert _links(completed) == [("loop", "loopstart"), ("loopstart-1", "a")]
+_A, _B = _step("a", parentId="loop"), _step("b", parentId="loop")
+_ENTRY = _step("first", "loop-start", parentId="loop")
+
+
+@pytest.mark.parametrize(
+    ("nodes", "edges", "start_id", "links"),
+    [
+        ([_loop(), _A], [], "loopstart", [("loopstart", "a")]),
+        ([_loop(), _A, _B], [("b", "a")], "loopstart", [("b", "a"), ("loopstart", "b")]),
+        ([_loop(), _A, _B], [], "loopstart", []),
+        ([_loop(), _step("loopstart"), _A], [], "loopstart-1", [("loopstart-1", "a")]),
+        ([_loop(), _ENTRY, _A], [], "first", [("first", "a")]),
+        ([_loop(), _ENTRY, _A, _B], [("first", "a")], "first", [("first", "a")]),
+        ([_loop(), _ENTRY, _A, _step("end", "end")], [("first", "end")], "first", [("first", "end"), ("first", "a")]),
+        ([_loop(start_node_id="x"), _A], [], "x", [("x", "a")]),
+        ([_loop(start_node_id="x"), _step("x"), _A], [], "x", []),
+        ([_loop(start_node_id="a"), _A, _B], [("a", "b")], "a", [("a", "b")]),
+    ],
+    ids=[
+        "no entry",
+        "the step no other leads to",
+        "two first steps are left for the check",
+        "its usual id is taken",
+        "an entry the loop does not name",
+        "a stray step",
+        "a connection out of the loop is not the entry's own",
+        "a named entry that is not there",
+        "a named entry elsewhere is left for the check",
+        "an old loop that starts at an ordinary step",
+    ],
+)
+def test_a_loop_gets_the_entry_step_it_lacks(
+    nodes: list[dict[str, object]], edges: list[tuple[str, str]], start_id: str, links: list[tuple[str, str]]
+) -> None:
+    completed = complete_graph(_graph(nodes, *starmap(_link, edges)), shown={})
+
+    assert _data(completed, "loop")["start_node_id"] == start_id
+    assert _links(completed) == links
 
 
 def test_the_first_step_put_into_an_empty_saved_loop_is_connected() -> None:
-    shown = complete_graph(_graph([_step("loop", "loop")]), shown={})
-    sent = _graph([_step("loop", "loop"), _step("a", parentId="loop")])
+    shown = complete_graph(_graph([_loop()]), shown={})
+    sent = {**shown, "nodes": [*shown["nodes"], _A]}
 
     assert _links(complete_graph(sent, shown=shown)) == [("loopstart", "a")]
-
-
-def test_a_new_first_step_is_connected_and_a_stray_step_leaves_the_saved_entry_alone() -> None:
-    inner = [_step("loop", "loop"), _step("a", parentId="loop")]
-    shown = complete_graph(_graph(inner), shown={})
-    more = [*inner, _step("b", parentId="loop")]
-
-    before = complete_graph(_graph(more, _link("b", "a")), shown=shown)
-    stray = complete_graph(_graph(more), shown=shown)
-
-    assert sorted(_links(before)) == [("b", "a"), ("loopstart", "b")]
-    assert _links(stray) == [("loopstart", "a")]
-
-
-def test_an_entry_the_agent_named_wrongly_stays_for_the_check_to_report() -> None:
-    sent = _graph([_step("loop", "loop", data={"start_node_id": "x"}), _step("x"), _step("a", parentId="loop")])
-
-    completed = complete_graph(sent, shown={})
-
-    assert _data(completed, "loop")["start_node_id"] == "x"
-    assert _links(completed) == []
-
-
-def test_an_old_loop_that_starts_at_an_ordinary_step_keeps_it() -> None:
-    loop = _step("loop", "loop", data={"start_node_id": "a"})
-    sent = _graph([loop, _step("a", parentId="loop"), _step("b", parentId="loop")], _link("a", "b"))
-
-    completed = complete_graph(sent, shown={})
-
-    assert sorted(_by_id(completed)) == ["a", "b", "loop"]
-    assert _links(completed) == [("a", "b")]
 
 
 def test_a_saved_loop_without_an_entry_stays_unfinished_until_it_is_edited() -> None:
@@ -220,17 +218,6 @@ def test_a_saved_loop_without_an_entry_stays_unfinished_until_it_is_edited() -> 
     assert complete_graph(copy.deepcopy(shown), shown=shown) == shown
     edited = complete_graph(_graph([_step("loop", "loop", data={"loop_count": 4})]), shown=shown)
     assert _data(edited, "loop")["start_node_id"] == "loopstart"
-
-
-def test_an_entry_the_loop_does_not_name_is_used() -> None:
-    sent = _graph(
-        [_step("loop", "loop"), _step("first", "loop-start", parentId="loop"), _step("a", parentId="loop")],
-    )
-
-    completed = complete_graph(sent, shown={})
-
-    assert _data(completed, "loop")["start_node_id"] == "first"
-    assert _links(completed) == [("first", "a")]
 
 
 def test_a_connection_with_empty_handles_is_the_same_as_one_without() -> None:
@@ -528,15 +515,6 @@ def test_a_new_entry_never_takes_the_id_another_container_names() -> None:
     assert {node["id"] for node in completed["nodes"]} == {"K", "L", "Lstart", "Lstart-1"}
 
 
-def test_a_connection_out_of_the_container_does_not_stand_in_for_the_entrys_own() -> None:
-    inner = [{**_step("X", "loop-start"), "parentId": "L"}, {**_step("a"), "parentId": "L"}]
-    sent = _graph([_step("end", "end"), _step("L", "loop", data={"start_node_id": "X"}), *inner], _link("X", "end"))
-
-    edges = {(edge["source"], edge["target"]) for edge in complete_graph(sent, shown={})["edges"]}
-
-    assert edges == {("X", "end"), ("X", "a")}
-
-
 def test_a_saved_connection_out_of_the_container_is_neither_doubled_nor_brought_back() -> None:
     inner = [{**_step("X", "loop-start"), "parentId": "L"}, {**_step("a"), "parentId": "L"}]
     steps = [_step("end", "end"), _step("L", "loop", data={"start_node_id": "X"}), *inner]
@@ -586,26 +564,20 @@ def test_completing_changes_neither_argument() -> None:
 
 
 _APPS = sorted((Path(__file__).parents[3] / "fixtures" / "workflow").glob("*.yml"))
-_STARTS = ("iteration-start", "loop-start")
 _MANAGED_DATA = ("start_node_id", "width", "height", "isInIteration", "isInLoop", "iteration_id", "loop_id")
 
 
 def _as_an_agent_keeps_it(graph: dict[str, list[dict[str, object]]]) -> dict[str, object]:
     """Only what an agent writes: each step's own settings and its container, and which step leads to which."""
     nodes: list[dict[str, object]] = []
-    starts: set[object] = set()
     for node in graph["nodes"]:
         data = node["data"]
         assert isinstance(data, dict)
-        if data.get("type") in _STARTS:
-            starts.add(node["id"])
-        else:
-            own = {key: value for key, value in data.items() if key not in _MANAGED_DATA}
-            nodes.append({key: node[key] for key in ("id", "parentId") if key in node} | {"data": own})
+        own = {key: value for key, value in data.items() if key not in _MANAGED_DATA}
+        nodes.append({key: node[key] for key in ("id", "parentId") if key in node} | {"data": own})
     edges = [
         {key: edge[key] for key in ("source", "sourceHandle", "target") if edge.get(key) not in (None, "source")}
         for edge in graph["edges"]
-        if edge["source"] not in starts
     ]
     return {"nodes": nodes, "edges": edges}
 

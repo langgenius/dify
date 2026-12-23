@@ -10,7 +10,7 @@ Invariants:
 """
 
 import copy
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Self
 
@@ -110,25 +110,28 @@ class _Drawing:
         return cls({node["id"]: node for node in nodes}, edges, read_scopes(nodes).owners)
 
     def inside(self, container_id: str) -> tuple[frozenset[str], frozenset[tuple[str, str]]]:
-        """The steps of a container other than its entry step, and the connections between them."""
+        """The steps of a container, its entry step included, and the connections between them."""
         steps = frozenset(
             node_id
             for node_id, owner in self.owners.items()
-            if owner == container_id
-            and _type_of(self.nodes[node_id]) not in START_CANVAS_TYPES
-            and not is_canvas_note(self.nodes[node_id])
+            if owner == container_id and not is_canvas_note(self.nodes[node_id])
         )
         links = ((str(edge.get("source")), str(edge.get("target"))) for edge in self.edges)
         return steps, frozenset((source, target) for source, target in links if source in steps and target in steps)
 
-    def first_steps(self, container_id: str) -> frozenset[str]:
-        """The inner steps nothing in the container leads to."""
-        steps, links = self.inside(container_id)
-        return steps - {target for _, target in links}
+    def entry_of(self, container_id: str) -> str | None:
+        """The entry step a container holds."""
+        steps, _ = self.inside(container_id)
+        return next((step_id for step_id in sorted(steps) if self._is_entry(step_id)), None)
 
-    def is_entry_of(self, step_id: str, container_id: str, kind: Container) -> bool:
-        node = self.nodes.get(step_id)
-        return node is not None and _type_of(node) == kind.start_type and self.owners.get(step_id) == container_id
+    def first_step(self, container_id: str) -> str | None:
+        """The one inner step no other leads to, None when that is not exactly one."""
+        steps, links = self.inside(container_id)
+        first = [step_id for step_id in steps - {target for _, target in links} if not self._is_entry(step_id)]
+        return first[0] if len(first) == 1 else None
+
+    def _is_entry(self, step_id: str) -> bool:
+        return _type_of(self.nodes[step_id]) in START_CANVAS_TYPES
 
 
 def _type_of(node: Mapping[str, Any]) -> str:
@@ -143,89 +146,41 @@ def _marked_inside(node: Node, owner: str | None, kinds: Mapping[str, Container]
 
 
 def _with_container_starts(sent: _Drawing, saved: _Drawing) -> _Drawing:
-    """Give each container the entry step the engine starts it from, connected where the run has to begin.
+    """Give each container the entry step the engine starts it from, connected to the step the run begins with.
 
-    An entry the agent named stays as named, and a saved container left as it was stays as unfinished as it was.
+    An entry the agent named stays as named, and a container sent as it was shown stays as unfinished as it was.
     """
     nodes = dict(sent.nodes)
-    starts: list[Node] = []
-    links: list[dict[str, Any]] = []
+    edges = list(sent.edges)
     # A container whose entry is not named by a string is left alone for the check to report.
     containers = {
         node_id: kind
-        for node_id, node in nodes.items()
+        for node_id, node in sent.nodes.items()
         if (kind := CONTAINERS.get(_type_of(node))) and isinstance(_named_start(node), str | None)
     }
-    taken = {*nodes, *saved.nodes, *(_named_start(nodes[container_id]) for container_id in containers)}
-    for container_id, kind in containers.items():
+    taken = {*sent.nodes, *saved.nodes, *(_named_start(sent.nodes[container_id]) for container_id in containers)}
+    edited = {
+        container_id: kind
+        for container_id, kind in containers.items()
+        if sent.nodes[container_id] != saved.nodes.get(container_id)
+        or sent.inside(container_id) != saved.inside(container_id)
+    }
+    for container_id, kind in edited.items():
         container = nodes[container_id]
-        edited = container != saved.nodes.get(container_id) or sent.inside(container_id) != saved.inside(container_id)
-        start_id = _known_start_id(container, sent, kind) or (
-            _free_id(f"{container_id}start", taken) if edited else None
-        )
+        start_id = _named_start(container) or sent.entry_of(container_id) or _free_id(f"{container_id}start", taken)
         taken.add(start_id)
-        if edited and start_id is not None and _named_start(container) != start_id:
-            nodes[container_id] = {**container, "data": {**container["data"], "start_node_id": start_id}}
-        if start_id is not None and start_id not in nodes:
-            restored = saved.is_entry_of(start_id, container_id, kind)
-            if restored or edited:
-                start = copy.deepcopy(saved.nodes[start_id]) if restored else _start_node(start_id, container_id, kind)
-                starts.append(start)
-        placed = {start["id"] for start in starts}
-        if start_id is not None and (start_id in placed or sent.is_entry_of(start_id, container_id, kind)):
-            links.extend(_entry_links(start_id, container_id, sent, saved))
-    node_places = {node_id: index for index, node_id in enumerate(saved.nodes)}
-    edge_places = {_ends(edge): index for index, edge in enumerate(saved.edges)}
-    return _Drawing.of(
-        _put_back(nodes.values(), starts, lambda node: node_places.get(node["id"])),
-        _put_back(sent.edges, links, lambda edge: edge_places.get(_ends(edge))),
-    )
-
-
-def _known_start_id(container: Node, sent: _Drawing, kind: Container) -> str | None:
-    """The entry step a container names, or the one it holds without naming it."""
-    held = (node_id for node_id in sent.nodes if sent.is_entry_of(node_id, container["id"], kind))
-    return _named_start(container) or next(held, None)
+        nodes[container_id] = {**container, "data": {**container["data"], "start_node_id": start_id}}
+        start = nodes.setdefault(start_id, _start_node(start_id, container_id, kind))
+        steps, links = sent.inside(container_id)
+        first = sent.first_step(container_id)
+        is_own_entry = _type_of(start) == kind.start_type and (start_id in steps or start_id not in sent.nodes)
+        if first is not None and is_own_entry and all(source != start_id for source, _ in links):
+            edges.append({"source": start_id, "target": first})
+    return _Drawing.of(list(nodes.values()), edges)
 
 
 def _named_start(container: Mapping[str, Any]) -> Any:
     return container["data"].get("start_node_id")
-
-
-def _entry_links(start_id: str, container_id: str, sent: _Drawing, saved: _Drawing) -> list[dict[str, Any]]:
-    """The connections out of an entry step that nothing leaves yet: the saved ones that still fit, or a new one."""
-    if any(
-        edge.get("source") == start_id and sent.owners.get(str(edge.get("target"))) == container_id
-        for edge in sent.edges
-    ):
-        return []
-    before = [
-        copy.deepcopy(edge)
-        for edge in saved.edges
-        if edge.get("source") == start_id and saved.owners.get(str(edge.get("target"))) == container_id
-    ]
-    if container_id in saved.nodes and sent.inside(container_id) == saved.inside(container_id):
-        return before
-    first = sent.first_steps(container_id)
-    kept = [edge for edge in before if edge.get("target") in first]
-    return kept or [{"source": start_id, "target": step_id} for step_id in first if len(first) == 1]
-
-
-def _put_back[T](items: Iterable[T], returned: Iterable[T], place_of: Callable[[T], int | None]) -> list[T]:
-    """``items`` with each returned one where it was saved, before the first item saved after it; a new one is last."""
-    placed = list(items)
-    for item in returned:
-        place = place_of(item)
-        places = [place_of(other) for other in placed] if place is not None else []
-        later = [
-            index for index, other in enumerate(places) if place is not None and other is not None and other > place
-        ]
-        placed.insert(min(later, default=len(placed)), item)
-    return placed
-
-
-def _ends(edge: Mapping[str, Any]) -> tuple[object, ...]:
-    return edge.get("source"), edge.get("sourceHandle") or SOURCE_HANDLE, edge.get("target")
 
 
 def _start_node(start_id: str, container_id: str, kind: Container) -> Node:
