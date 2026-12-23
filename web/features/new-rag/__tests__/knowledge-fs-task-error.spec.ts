@@ -37,6 +37,16 @@ describe('KnowledgeFS task error presentation', () => {
     expect(t(($) => $[messageKey])).toBe('原始文件已无法读取，请重新上传。')
   })
 
+  it('does not suggest retrying a disabled document', () => {
+    const key = knowledgeFsTaskFailureMessageKey(
+      failure({ category: 'conflict', code: 'DOCUMENT_DISABLED', retryPolicy: 'never' }),
+    )
+    expect(key).toBe('taskFailure.documentDisabled')
+    expect(knowledgeFsTaskFailureMessageKey(undefined, 'DOCUMENT_DISABLED')).toBe(key)
+    expect(enErrors['taskFailure.documentDisabled']).toBe('The document is disabled.')
+    expect(zhHansErrors['taskFailure.documentDisabled']).toBe('文档已停用。')
+  })
+
   it('distinguishes source grounding failures from generic model response failures', () => {
     expect(knowledgeFsTaskFailureMessageKey(undefined, 'DOCUMENT_SEMANTIC_GROUNDING_FAILED')).toBe(
       'taskFailure.semanticGrounding',

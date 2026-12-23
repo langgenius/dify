@@ -32,7 +32,7 @@ from repositories.sqlalchemy_knowledge_fs_capability_issuance_reservation_reposi
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppPrincipalProfile
 from services.knowledge_fs.cutover_runtime_gate import KnowledgeFSWorkspaceRuntimeGatePort
 from services.knowledge_fs.operation_specs import KnowledgeFSProductOperation
-from services.knowledge_fs.operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSOperation, KnowledgeFSProductPermission
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.product_service import KnowledgeFSProductService
@@ -397,12 +397,21 @@ def _lock_authorization_revision(
     control_space_id: str,
     operation: KnowledgeFSProductOperation,
 ) -> KnowledgeFSAuthorizationSnapshot:
-    # Uploaded/imported documents publish enabled in KFS. No caller may query an upgrade
-    # destination until every legacy-disabled document has a durable availability checkpoint,
-    # even if the parent job failed or its post-success reconciliation has not run yet.
+    # Uploaded/imported documents publish enabled in KFS. No caller may query or
+    # search the agent-facing file system of an upgrade destination until every
+    # legacy-disabled document has a durable availability checkpoint. Processing
+    # may finish before that checkpoint; document management remains available.
     if operation.permission is KnowledgeFSProductPermission.QUERY or operation.capability_operation_id in {
-        "createQualityReplay",
-        "matchGoldenQuestionEvidence",
+        KnowledgeFSOperation.CREATE_QUALITY_REPLAY,
+        KnowledgeFSOperation.MATCH_GOLDEN_QUESTION_EVIDENCE,
+        KnowledgeFSOperation.LIST_KNOWLEDGE_FS,
+        KnowledgeFSOperation.TREE_KNOWLEDGE_FS,
+        KnowledgeFSOperation.GREP_KNOWLEDGE_FS,
+        KnowledgeFSOperation.FIND_KNOWLEDGE_FS,
+        KnowledgeFSOperation.DIFF_KNOWLEDGE_FS,
+        KnowledgeFSOperation.CAT_KNOWLEDGE_FS,
+        KnowledgeFSOperation.STAT_KNOWLEDGE_FS,
+        KnowledgeFSOperation.OPEN_NODE_KNOWLEDGE_FS,
     }:
         pending = session.scalar(
             sa.select(KnowledgeFSUpgradeDocument.id)
