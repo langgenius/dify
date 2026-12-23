@@ -1,3 +1,4 @@
+from functools import partial
 from unittest.mock import patch
 
 import pytest
@@ -31,9 +32,10 @@ class _OfflineEmbeddingModel:
 
 
 class _OfflineModelManager:
-    """Select a model whose token counts identify the requested tenant, provider and model."""
+    """Select the one model of the requested tenant, provider and model."""
 
-    def __init__(self, *, tenant_id: str) -> None:
+    def __init__(self, models: dict[tuple[str, str, str], _OfflineEmbeddingModel], *, tenant_id: str) -> None:
+        self._models = models
         self._tenant_id = tenant_id
 
     def get_model_instance(
@@ -41,7 +43,7 @@ class _OfflineModelManager:
     ) -> _OfflineEmbeddingModel:
         assert tenant_id == self._tenant_id
         assert model_type == ModelType.TEXT_EMBEDDING
-        return _OfflineEmbeddingModel(TOKENS_PER_CHARACTER[tenant_id, provider, model])
+        return self._models[tenant_id, provider, model]
 
 
 @pytest.mark.parametrize(
@@ -66,7 +68,10 @@ def test_high_quality_counts_each_document_once(tenant_id: str, provider: str, m
         Document(page_content="ccc", metadata={}),
     ]
 
-    with patch("core.rag.embedding.token_counter.ModelManager.for_tenant", _OfflineModelManager):
+    # Every selection returns the same model, so counting again after a second selection fails too.
+    models = {selection: _OfflineEmbeddingModel(tokens) for selection, tokens in TOKENS_PER_CHARACTER.items()}
+
+    with patch("core.rag.embedding.token_counter.ModelManager.for_tenant", partial(_OfflineModelManager, models)):
         result = calculate_segment_token_counts(dataset=dataset, documents=documents)
 
     assert result == expected

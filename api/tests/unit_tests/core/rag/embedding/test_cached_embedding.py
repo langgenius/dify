@@ -393,16 +393,17 @@ class TestEmbedDocuments:
 class TestEmbedMultimodalDocuments:
     def test_miss_normalizes_and_persists_and_hit_reuses(self, sqlite_session: Session, model_instance: Mock) -> None:
         document = {"file_id": "file-1", "content": "test content"}
-        _serve_files(model_instance, [document], [[-33.0, 56.0]])
+        _serve_files(model_instance, [document], [[0.0, -33.0, 0.0, 56.0]])
         cache = CacheEmbedding(model_instance)
 
         generated = cache.embed_multimodal_documents([document])
         model_instance.invoke_multimodal_embedding.side_effect = AssertionError("the saved vector must be reused")
         cached = cache.embed_multimodal_documents([document])
 
-        assert generated == [[-33 / 65, 56 / 65]]
-        assert cached == [[-33 / 65, 56 / 65]]
-        assert _saved_rows(sqlite_session) == {_file_key("file-1"): [-33 / 65, 56 / 65]}
+        vector = [0.0, -33 / 65, 0.0, 56 / 65]
+        assert generated == [vector]
+        assert cached == [vector]
+        assert _saved_rows(sqlite_session) == {_file_key("file-1"): vector}
 
     def test_cache_hit_uses_persisted_vector(self, sqlite_session: Session, model_instance: Mock) -> None:
         _save_row(sqlite_session, _file_key("file-1"), [-0.123456789, 0.987654321])
