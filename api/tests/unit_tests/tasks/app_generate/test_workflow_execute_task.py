@@ -432,7 +432,10 @@ def _pause_run(
     *,
     conversation_id: str | None = None,
 ) -> list[tuple[str, Mapping[str, object]]]:
-    """Persist a paused run "run-id" and record its cancellation reset and app resume in call order."""
+    """Persist a paused run "run-id" and record its cancellation reset and app resume in call order.
+
+    Each reset also records the committed run status, which must still be paused while the claim is pending.
+    """
     _persist_resumption_models(session_factory, workflow_run_id="run-id", conversation_id=conversation_id)
     with session_factory.begin() as session:
         session.add(_make_account())
@@ -447,9 +450,13 @@ def _pause_run(
     module = workflow_execute_task_module
     monkeypatch.setattr(module, "db", _DatabaseStub(engine=engine))
     calls: list[tuple[str, Mapping[str, object]]] = []
-    monkeypatch.setattr(
-        module, "clear_app_task_cancellation_signals", lambda task_id: calls.append(("clear", {"task_id": task_id}))
-    )
+
+    def record_clear(task_id: str) -> None:
+        with session_factory() as session:
+            run = session.get_one(WorkflowRun, "run-id")
+            calls.append(("clear", {"task_id": task_id, "run_status": run.status}))
+
+    monkeypatch.setattr(module, "clear_app_task_cancellation_signals", record_clear)
     monkeypatch.setattr(module, "_resume_advanced_chat", lambda **kwargs: calls.append(("chat", kwargs)))
     monkeypatch.setattr(module, "_resume_workflow", lambda **kwargs: calls.append(("workflow", kwargs)))
     return calls
@@ -1429,6 +1436,7 @@ def test_resume_app_execution_queries_message_by_conversation_and_workflow_run(
 
     _assert_run_claimed(sqlite_session_factory, claimed=True)
     assert [name for name, _ in calls] == ["clear", "chat"]
+    assert calls[0][1] == {"task_id": "task-id", "run_status": WorkflowExecutionStatus.PAUSED}
     resumed = calls[1][1]
     conversation, message = resumed["conversation"], resumed["message"]
     assert isinstance(conversation, Conversation)
@@ -1501,7 +1509,8 @@ def test_resume_app_execution_clears_stale_cancellation_signals_before_resuming(
     _assert_run_claimed(sqlite_session_factory, claimed=True)
     # Clearing after the engine started would let it observe the stale abort first.
     assert [name for name, _ in calls] == ["clear", "workflow"]
-    assert calls[0][1] == {"task_id": "task-id"}
+    # Clearing after the claim could drop a stop request that arrived once the run was active.
+    assert calls[0][1] == {"task_id": "task-id", "run_status": WorkflowExecutionStatus.PAUSED}
     assert calls[1][1]["knowledge_retrieval"] is knowledge_retrieval
 
 
@@ -1588,7 +1597,8 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
     ) -> None:
         resumed_entities.append(generate_entity)
 
-    monkeypatch.setattr(module, "clear_app_task_cancellation_signals", lambda _: None)
+    cleared_task_ids: list[str] = []
+    monkeypatch.setattr(module, "clear_app_task_cancellation_signals", cleared_task_ids.append)
     monkeypatch.setattr(
         module, "_resume_advanced_chat" if entry_point == "chat" else "_resume_workflow", record_app_resume
     )
@@ -1634,11 +1644,14 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
             assert resumed_pause_runs == [workflow_run_id]
             assert len(resumed_entities) == 1
             assert resumed_entities[0].task_id == task_id
+            assert cleared_task_ids == [task_id]
         elif scenario == "concurrent-stop":
             assert persisted.task_id == task_id
             assert persisted.status == WorkflowExecutionStatus.STOPPED
             assert resumed_pause_runs == [workflow_run_id]
             assert resumed_entities == []
+            # The stop won the race, so its signals must survive the rejected claim.
+            assert cleared_task_ids == []
         else:
             assert persisted.task_id is None
             assert persisted.status == WorkflowExecutionStatus.PAUSED
@@ -1647,6 +1660,7 @@ def test_resume_recovers_legacy_task_before_claiming_pause(
             assert persisted_pause.resumed_at is None
             assert resumed_pause_runs == []
             assert resumed_entities == []
+            assert cleared_task_ids == []
 
 
 def test_triggered_workflow_resume_accepts_community_edition_logical_team_queue(
@@ -1714,13 +1728,24 @@ def _resume_workflow_stream(
     pause: WorkflowPause,
     layers: tuple[Layer, ...] = (),
 ) -> Mapping[str, object]:
-    """Resume an originally blocking workflow whose generator emits events, and return what the generator received."""
-    received: dict[str, object] = {}
+    """Resume an originally blocking workflow whose generator emits events.
+
+    Return what the generator received, plus the pause IDs whose deletion was attempted as "deleted_pauses".
+    """
+    deleted_pauses: list[str] = []
+    received: dict[str, object] = {"deleted_pauses": deleted_pauses}
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(session_factory)
+    delete_pause = repository.delete_workflow_pause
+
+    def record_delete_pause(pause_entity: WorkflowPauseEntity) -> None:
+        deleted_pauses.append(pause_entity.id)
+        delete_pause(pause_entity)
 
     def resume(generator: WorkflowAppGenerator, **kwargs: object) -> Generator[Mapping[str, object]]:
         received.update(kwargs, knowledge_retrieval=generator._knowledge_retrieval)
         return (event for event in events)
 
+    monkeypatch.setattr(repository, "delete_workflow_pause", record_delete_pause)
     monkeypatch.setattr(WorkflowAppGenerator, "resume", resume)
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _key: None)
     entity = _build_workflow_generate_entity(stream=False)
@@ -1737,18 +1762,20 @@ def _resume_workflow_stream(
         pause_state_config=PauseStateLayerConfig(session_factory=session_factory, state_owner_user_id="account-id"),
         workflow_run_id="workflow-run-id",
         workflow_run=_make_workflow_run(),
-        workflow_run_repo=DifyAPISQLAlchemyWorkflowRunRepository(session_factory),
+        workflow_run_repo=repository,
         pause_entity=_PrivateWorkflowPauseEntity(pause_model=pause),
         graph_engine_layers=layers,
     )
     return received
 
 
+@pytest.mark.parametrize("triggered", [False, True], ids=["app-run", "triggered-run"])
 def test_resume_workflow_publishes_events_for_originally_blocking_runs(
     monkeypatch: pytest.MonkeyPatch,
     response_publisher: _ResponsePublisher,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
+    triggered: bool,
 ) -> None:
     pause = WorkflowPause(workflow_id="workflow-id", workflow_run_id="workflow-run-id", state_object_key="state")
     with sqlite_session_factory.begin() as session:
@@ -1760,21 +1787,23 @@ def test_resume_workflow_publishes_events_for_originally_blocking_runs(
         "publish_pending_terminal",
         lambda: events_before_terminal.append(len(response_publisher.attempts)),
     )
+    layers = (trigger_layer,) if triggered else ()
 
     received = _resume_workflow_stream(
-        monkeypatch, sqlite_session_factory, knowledge_retrieval, [{"event": "message"}], pause, (trigger_layer,)
+        monkeypatch, sqlite_session_factory, knowledge_retrieval, [{"event": "message"}], pause, layers
     )
 
     resumed_entity = received["application_generate_entity"]
     assert isinstance(resumed_entity, WorkflowAppGenerateEntity)
     assert resumed_entity.stream is True
-    assert received["graph_engine_layers"] == (trigger_layer,)
+    assert received["graph_engine_layers"] == layers
     assert received["knowledge_retrieval"] is knowledge_retrieval
     _assert_incomplete_stream_published(
         response_publisher, AppMode.WORKFLOW, {"topic": "resume"}, WorkflowStartReason.RESUMPTION
     )
-    # The trigger result is published once, after all three stream events.
-    assert events_before_terminal == [3]
+    # A trigger result is published once, after all three stream events.
+    assert events_before_terminal == ([3] if triggered else [])
+    assert received["deleted_pauses"] == [pause.id]
     with sqlite_session_factory() as session:
         assert session.scalar(select(WorkflowPause.id)) is None
 
@@ -1795,6 +1824,7 @@ def test_resume_workflow_ignores_missing_old_pause_after_repause(
         monkeypatch, sqlite_session_factory, knowledge_retrieval, [{"event": "workflow_paused"}], old_pause
     )
 
+    assert received["deleted_pauses"] == [old_pause.id]
     assert received["knowledge_retrieval"] is knowledge_retrieval
     assert [json.loads(payload) for payload in response_publisher.attempts] == [{"event": "workflow_paused"}]
     with sqlite_session_factory() as session:
