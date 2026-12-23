@@ -156,6 +156,7 @@ function ChangeEmailDialogContent({
   }
 
   const operation = useMutation({
+    meta: { errorToast: false },
     mutationFn: async (command: Operation) => {
       if (command === 'sendOrigin') {
         await sendCode(email, 'old_email')

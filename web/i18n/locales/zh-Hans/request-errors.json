@@ -190,6 +190,7 @@
   "generic.server": "服务器出现问题，请稍后重试。",
   "generic.timeout": "请求超时，请重试。",
   "generic.unknown": "出了点问题，请重试。",
+  "offline.paused": "当前处于离线状态，恢复连接后会继续执行。",
   "planLimit.annotation": "已达到套餐的标注配额上限。升级套餐以添加更多标注。",
   "planLimit.apps": "已达到套餐的应用数量上限。升级套餐以创建更多应用。",
   "planLimit.documents": "已达到套餐的文档数量上限。升级套餐以上传更多文档。",

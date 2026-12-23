@@ -187,6 +187,19 @@ describe('on-demand translation loading', () => {
     expect(mocks.loadResource).toHaveBeenCalledExactlyOnceWith('en-US', 'workflow')
   })
 
+  it('loads the failure texts up front without holding back the page', async () => {
+    mocks.loadResource.mockImplementation(() => new Promise(() => {}))
+    render(
+      <I18nClientProvider locale="en-US" resource={{ 'en-US': resources['en-US'] }}>
+        <AppToaster toastManager={createToastManager()} />
+        <Label />
+      </I18nClientProvider>,
+    )
+
+    expect(await screen.findByText('Save / Cancel')).toBeVisible()
+    expect(mocks.loadResource.mock.calls).toEqual([['en-US', 'requestErrors']])
+  })
+
   it('retains committed content and shared state until destination translations are ready', async () => {
     const user = userEvent.setup()
     const manager = createToastManager()

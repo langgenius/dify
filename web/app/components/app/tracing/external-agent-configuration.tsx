@@ -11,6 +11,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { TracingConfigPanel, TracingProviderGroups } from './config-panel'
 import { TracingConfigTrigger } from './config-trigger'
 import { ProviderConfigurationDialog } from './external-agent-provider-dialog'
@@ -108,11 +109,9 @@ function ExternalAgentTracingConfigurationSession({
   const popupError = update.error ?? (!readEditor.variables?.refresh ? readEditor.error : null)
   const editorError = (readEditor.variables?.refresh ? readEditor.error : null) ?? save.error
   const errorMessage = (error: unknown) =>
-    error instanceof Error
-      ? error.message
-      : error
-        ? t(($) => $['external.api.saveFailed'], { ns: 'agentRoster' })
-        : undefined
+    error
+      ? (getErrorMessage(error) ?? t(($) => $['external.api.saveFailed'], { ns: 'agentRoster' }))
+      : undefined
 
   function readProviderConfig(provider: ConfigurableTracingProvider) {
     return queryClient.query(

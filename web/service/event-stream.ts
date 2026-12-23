@@ -29,6 +29,7 @@ import type {
 } from '@/types/workflow'
 import { ORPCError } from '@orpc/client'
 import { toast } from '@/app/notifications'
+import { withRequestErrorMessage } from '@/app/query-error-toast'
 import { isAppAccessError } from '@/features/app-access-error/state'
 import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
@@ -233,6 +234,12 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
   else toast.error(message)
 }
 
+/** A failure in the browser, whose own text is not for users. */
+const notifyBrowserFailure = (callbacks: StreamCallbacks, error: unknown, code?: string) => {
+  if (shouldNotifyStreamError(error))
+    withRequestErrorMessage(error, (message) => notify(callbacks, message, code))
+}
+
 /** Maps a failed request (before the stream starts) to the callbacks `ssePost` used. */
 const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
   const { onError, onCompleted } = callbacks
@@ -261,9 +268,8 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
     notify(callbacks, message, code)
     return
   }
-  const errorMessage = String(error)
-  if (shouldNotifyStreamError(error)) notify(callbacks, errorMessage)
-  onError?.(errorMessage)
+  notifyBrowserFailure(callbacks, error)
+  onError?.(String(error))
 }
 
 const consumeFrames = async (
@@ -290,6 +296,13 @@ const consumeFrames = async (
   const fail = (moreInfo: IOnDataMoreInfo & { errorMessage: string }) => {
     onData('', false, moreInfo)
     void onCompleted?.(true, moreInfo.errorMessage)
+  }
+
+  const failInBrowser = (error: unknown, moreInfo: IOnDataMoreInfo) => {
+    const errorMessage = String(error)
+    callbacks.onError?.(errorMessage, moreInfo.errorCode, { ...moreInfo, errorMessage })
+    notifyBrowserFailure(callbacks, error, moreInfo.errorCode)
+    void onCompleted?.(true, errorMessage)
   }
 
   /** Returns false when the frame ends the stream with an error. */
@@ -383,10 +396,9 @@ const consumeFrames = async (
         retireStream()
         return
       }
-      fail({
+      failInBrowser(error, {
         conversationId: field(lastFrame, 'conversation_id'),
         messageId: field(lastFrame, 'message_id') ?? '',
-        errorMessage: String(error),
         errorCode: CLIENT_STREAM_ERROR_CODES.streamRead,
       })
       return
@@ -400,7 +412,7 @@ const consumeFrames = async (
     try {
       shouldContinue = dispatch(result.value)
     } catch (error) {
-      fail({ conversationId: undefined, messageId: '', errorMessage: String(error) })
+      failInBrowser(error, { conversationId: undefined, messageId: '' })
       shouldContinue = false
     }
     if (!shouldContinue) {

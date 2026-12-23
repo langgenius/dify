@@ -4,12 +4,12 @@ import type { AccountPasswordPayload } from '@dify/contracts/api/console/account
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { ORPCError } from '@orpc/client'
 import { useMutation } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChangePasswordForm } from '@/app/components/account/change-password-form'
 import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 
 export function ChangePasswordDialog({ isPasswordSet }: { isPasswordSet: boolean }) {
@@ -23,10 +23,8 @@ export function ChangePasswordDialog({ isPasswordSet }: { isPasswordSet: boolean
       toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
       actionsRef.current?.close()
     } catch (error) {
-      // The mutation cache reports HTTP errors.
-      // Only report a failure that never produced a response.
-      if (!(error instanceof ORPCError) && error instanceof Error && error.message)
-        toast.error(error.message)
+      // Silent for a failure the mutation cache already reported.
+      reportRequestError(error)
     }
   }
 

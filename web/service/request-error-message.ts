@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { CatalogedRequestErrorCode, TemplatedRequestErrorCode } from './request-error-codes'
 import { ORPCError } from '@orpc/client'
+import { isNetworkError, isTimeoutError } from './client-error'
 import { getHttpErrorStatus, getRequestErrorMessage } from './http-error'
 import {
   catalogedRequestErrorCodes,
@@ -179,10 +180,8 @@ const isCatalogedCode = (
   | DetailedRequestErrorCode => code !== undefined && cataloged.has(code)
 
 function genericMessage(error: unknown, t: RequestErrorTranslator) {
-  if (error instanceof DOMException && error.name === 'TimeoutError')
-    return t(($) => $['generic.timeout'])
-  if (error instanceof Error && error.name === 'TimeoutError') return t(($) => $['generic.timeout'])
-  if (error instanceof TypeError) return t(($) => $['generic.network'])
+  if (isTimeoutError(error)) return t(($) => $['generic.timeout'])
+  if (isNetworkError(error)) return t(($) => $['generic.network'])
   const status = getHttpErrorStatus(error)
   if (status === 429) return t(($) => $['generic.rateLimited'])
   if (status !== undefined && status >= 500) return t(($) => $['generic.server'])

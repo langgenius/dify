@@ -47,6 +47,7 @@ import {
   isLatestOptimisticSequence,
   subscribeOptimisticSequence,
 } from '@/service/optimistic-sequence'
+import { getErrorMessage } from '@/utils/error-message'
 import { getAppACLCapabilities, hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 import { AppPublishStatus } from '../app-publish-status'
@@ -258,9 +259,7 @@ export function AppCardInteractions({
   const { push } = useRouter()
   const handleStarError = useCallback(
     (error: unknown) => {
-      toast.error(
-        error instanceof Error ? error.message : t(($) => $['studio.starFailed'], { ns: 'app' }),
-      )
+      toast.error(getErrorMessage(error) ?? t(($) => $['studio.starFailed'], { ns: 'app' }))
     },
     [t],
   )

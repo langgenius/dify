@@ -26,7 +26,6 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { ORPCError } from '@orpc/client'
 import { memo, useCallback, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
@@ -36,11 +35,10 @@ import { TextLink } from '@/app/components/base/text-link'
 import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
 import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
-import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
-import { isAbortError } from '@/utils/is-abort-error'
 import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
 import CredentialSelector from '../model-auth/credential-selector'
@@ -123,15 +121,13 @@ const ModelModal = ({
       try {
         await request
       } catch (error) {
-        // The mutation cache reports failed requests; only a request that never got a response
-        // is reported here.
-        if (isAbortError(error) || error instanceof ORPCError) return
-        toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
+        // Silent for a failure the mutation cache already reported.
+        reportRequestError(error)
         return
       }
       onSuccess(values)
     },
-    [onSuccess, t],
+    [onSuccess],
   )
 
   const handleSave = useCallback(() => {

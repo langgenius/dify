@@ -270,7 +270,7 @@ describe('streamEvents', () => {
       'stream_read_error',
       expect.anything(),
     )
-    expect(toast.error).toHaveBeenCalledWith('TypeError: network error')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network')
   })
 
   it('reports HTTP errors with the body message and code, then notifies', async () => {
@@ -355,11 +355,36 @@ describe('streamEvents', () => {
     expect(toast.error).toHaveBeenCalledWith('No')
   })
 
+  it('passes the text for a failed connection to an owner with its own toast', async () => {
+    const onNotifyError = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    void sendCompletionMessage(
+      'app-1',
+      {},
+      {
+        onData: vi.fn(),
+        onCompleted: vi.fn(),
+        onError: vi.fn(),
+        onMessageReplace: vi.fn(),
+        onNotifyError,
+      },
+    )
+
+    await vi.waitFor(() =>
+      expect(onNotifyError).toHaveBeenCalledExactlyOnceWith(
+        'requestErrors.generic.network',
+        undefined,
+      ),
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('reports network errors and stays quiet about aborts', async () => {
     const onError = vi.fn()
     streamEvents(() => Promise.reject(new TypeError('Failed to fetch')), { onError })
     await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('TypeError: Failed to fetch'))
-    expect(toast.error).toHaveBeenCalledWith('TypeError: Failed to fetch')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network')
 
     vi.mocked(toast.error).mockClear()
     const onAbortError = vi.fn()

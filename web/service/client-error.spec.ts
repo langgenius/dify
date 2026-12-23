@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { isNetworkError, isTimeoutError } from './client-error'
+
+describe('isNetworkError', () => {
+  it.each([
+    'Failed to fetch',
+    'Failed to fetch (cloud.dify.ai)',
+    'network error',
+    'NetworkError when attempting to fetch resource.',
+    'Error in input stream',
+    'Load failed',
+    'The Internet connection appears to be offline.',
+    'The network connection was lost.',
+    'Could not connect to the server.',
+    'A server with the specified hostname could not be found.',
+  ])('recognizes the browser error "%s"', (message) => {
+    expect(isNetworkError(new TypeError(message))).toBe(true)
+  })
+
+  it('recognizes the errors that Ky and oRPC wrap around it', () => {
+    const cause = new TypeError('network error')
+
+    expect(isNetworkError(Object.assign(new Error('GET /apps'), { name: 'NetworkError' }))).toBe(
+      true,
+    )
+    expect(isNetworkError(new Error('Cannot parse response body', { cause }))).toBe(true)
+  })
+
+  it.each([
+    new TypeError("Cannot read properties of undefined (reading 'id')"),
+    new Error('Failed to fetch app detail'),
+    new DOMException('Signal timed out.', 'TimeoutError'),
+    'Failed to fetch',
+    undefined,
+  ])('does not blame the connection for %s', (error) => {
+    expect(isNetworkError(error)).toBe(false)
+  })
+})
+
+describe('isTimeoutError', () => {
+  it('recognizes an aborted deadline and the timeout Ky throws', () => {
+    expect(isTimeoutError(new DOMException('Signal timed out.', 'TimeoutError'))).toBe(true)
+    expect(isTimeoutError(Object.assign(new Error('GET /apps'), { name: 'TimeoutError' }))).toBe(
+      true,
+    )
+    expect(isTimeoutError(new DOMException('Aborted', 'AbortError'))).toBe(false)
+  })
+})
