@@ -12,7 +12,7 @@ import logging
 import math
 from collections.abc import Callable
 from decimal import Decimal
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -127,6 +127,21 @@ def _serve_files(
     model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
 
 
+def _batch_vector(index: int, position: int, batch_size: int) -> list[float]:
+    """Return a vector that identifies an input, its place in the provider call and the size of that call."""
+    return [index + 1.0, position + 1.0, float(batch_size)]
+
+
+def _expected_batch_vectors(batch_sizes: list[int]) -> list[list[float]]:
+    """Return the normalized vectors when the inputs are sent in order in calls of exactly these sizes."""
+    expected: list[list[float]] = []
+    for batch_size in batch_sizes:
+        for position in range(batch_size):
+            vector = np.array(_batch_vector(len(expected), position, batch_size))
+            expected.append((vector / np.linalg.norm(vector)).tolist())
+    return expected
+
+
 def _redis_value(vector: list[float]) -> bytes:
     return base64.b64encode(np.array(vector, dtype=float).tobytes())
 
@@ -214,17 +229,20 @@ class TestEmbedDocuments:
 
     def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
         texts = [f"text-{index}" for index in range(25)]
-        vectors: list[list[float]] = np.eye(25).tolist()
-        _serve_texts(model_instance, dict(zip(texts, vectors, strict=True)))
+        all_texts = tuple(texts)
+
+        def invoke_text_embedding(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
+            assert input_type == EmbeddingInputType.DOCUMENT
+            return _result(
+                *(_batch_vector(all_texts.index(text), position, len(texts)) for position, text in enumerate(texts))
+            )
+
+        model_instance.invoke_text_embedding.side_effect = invoke_text_embedding
 
         result = CacheEmbedding(model_instance).embed_documents(texts)
 
+        vectors = _expected_batch_vectors([10, 10, 5])
         assert result == vectors
-        assert model_instance.invoke_text_embedding.call_args_list == [
-            call(texts=texts[:10], input_type=EmbeddingInputType.DOCUMENT),
-            call(texts=texts[10:20], input_type=EmbeddingInputType.DOCUMENT),
-            call(texts=texts[20:], input_type=EmbeddingInputType.DOCUMENT),
-        ]
         assert _saved_rows(sqlite_session) == {
             _text_key(text): vector for text, vector in zip(texts, vectors, strict=True)
         }
@@ -391,17 +409,25 @@ class TestEmbedMultimodalDocuments:
 
     def test_large_batch_respects_model_chunk_limit(self, sqlite_session: Session, model_instance: Mock) -> None:
         documents = [{"file_id": f"file-{index}"} for index in range(25)]
-        vectors: list[list[float]] = np.eye(25).tolist()
-        _serve_files(model_instance, documents, vectors)
+
+        def invoke_multimodal_embedding(
+            *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
+        ) -> EmbeddingResult:
+            assert input_type == EmbeddingInputType.DOCUMENT
+            batch_size = len(multimodel_documents)
+            return _result(
+                *(
+                    _batch_vector(documents.index(document), position, batch_size)
+                    for position, document in enumerate(multimodel_documents)
+                )
+            )
+
+        model_instance.invoke_multimodal_embedding.side_effect = invoke_multimodal_embedding
 
         result = CacheEmbedding(model_instance).embed_multimodal_documents(documents)
 
+        vectors = _expected_batch_vectors([10, 10, 5])
         assert result == vectors
-        assert model_instance.invoke_multimodal_embedding.call_args_list == [
-            call(multimodel_documents=documents[:10], input_type=EmbeddingInputType.DOCUMENT),
-            call(multimodel_documents=documents[10:20], input_type=EmbeddingInputType.DOCUMENT),
-            call(multimodel_documents=documents[20:], input_type=EmbeddingInputType.DOCUMENT),
-        ]
         assert _saved_rows(sqlite_session) == {
             _file_key(document["file_id"]): vector for document, vector in zip(documents, vectors, strict=True)
         }
