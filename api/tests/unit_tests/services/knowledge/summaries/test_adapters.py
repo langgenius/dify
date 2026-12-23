@@ -434,6 +434,32 @@ class TestBatchAndGeneration:
 
         assert generate_mock.call_count == (0 if foreign_document else 1)
 
+    def test_task_propagates_document_failure_and_persists_segment_failure(
+        self,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from tasks.generate_summary_index_task import generate_summary_index_task
+
+        dataset, document, segment = _graph(sqlite_session)
+        dataset.summary_index_setting = {"enable": True}
+        document.need_summary = True
+        sqlite_session.commit()
+        monkeypatch.setattr(
+            SummaryIndexAdapter,
+            "generate_summaries_for_document",
+            MagicMock(side_effect=RuntimeError("summary backend failed")),
+        )
+
+        with pytest.raises(RuntimeError, match="summary backend failed"):
+            generate_summary_index_task(dataset.id, document.id)
+
+        generate_summary_index_task(dataset.id, document.id, [segment.id])
+
+        sqlite_session.expire_all()
+        stored = sqlite_session.get_one(DocumentSegment, segment.id)
+        assert stored.error == "Summary generation failed: summary backend failed"
+
     def test_batch_create_no_segments_is_noop(self, sqlite_session: Session) -> None:
         dataset = _persist_dataset(sqlite_session)
 

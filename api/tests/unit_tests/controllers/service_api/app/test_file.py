@@ -402,6 +402,33 @@ class TestFileApiPost:
             "message": "File size exceeded. The limit is 1 MiB.",
         }
 
+    def test_upload_exceeding_limit_rejects_before_service_call(
+        self,
+        app: Flask,
+        mock_app_model: App,
+        mock_end_user: EndUser,
+    ) -> None:
+        from io import BytesIO
+
+        from controllers.service_api.app.file import FileApi
+        from tests.helpers.unit.config_override import config_overrides_context
+
+        with (
+            config_overrides_context(UPLOAD_FILE_SIZE_LIMIT=1),
+            patch("controllers.service_api.app.file.application_services") as services,
+            app.test_request_context(
+                "/files/upload",
+                method="POST",
+                content_type="multipart/form-data",
+                data={"file": (BytesIO(b"x" * (1024 * 1024 + 1)), "big.pdf", "application/pdf")},
+            ),
+        ):
+            with pytest.raises(FileTooLargeError) as raised:
+                unwrap(FileApi.post)(FileApi(), app_model=mock_app_model, end_user=mock_end_user)
+
+        assert raised.value.code == 413
+        services.return_value.files.upload_file.assert_not_called()
+
     @patch("controllers.service_api.app.file.application_services")
     def test_upload_file_too_large(
         self,

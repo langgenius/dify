@@ -220,6 +220,7 @@ def _add_document_to_index(dataset_document_id: str, *, lease: KnowledgeIndexing
             session.rollback()
             raise
         except Exception as e:
+            session.rollback()
             logger.exception("add document to index failed")
             dataset_document.enabled = False
             dataset_document.disabled_at = naive_utc_now()

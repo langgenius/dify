@@ -526,6 +526,39 @@ def test_extract_images_accepts_content_type_with_parameters(monkeypatch: pytest
     assert writer.calls == [ExtractedImage(content=b"ext-bytes", extension="png", mime_type="image/png")]
 
 
+def test_extract_images_skips_external_image_over_size_limit(monkeypatch: pytest.MonkeyPatch, local_docx: Path) -> None:
+    """An oversized external image is not downloaded in full or persisted."""
+    from tests.helpers.unit.config_override import apply_config_overrides
+
+    apply_config_overrides(monkeypatch, ATTACHMENT_IMAGE_FILE_SIZE_LIMIT=0)
+    calls: list[dict[str, object]] = []
+
+    def fake_make_request(method: str, url: str, **kwargs: object) -> Response:
+        assert method == "GET"
+        calls.append({"url": url, **kwargs})
+        return Response(200, headers={"Content-Type": "image/png"}, content=b"ext-bytes")
+
+    monkeypatch.setattr(we.remote_fetcher, "make_request", fake_make_request)
+    doc = Document()
+    doc.part.rels.add_relationship(RT.IMAGE, "https://example.com/logo.png", "rId1", is_external=True)
+
+    writer = _ImageWriter()
+    extractor = WordExtractor(str(local_docx), image_writer=writer)
+
+    assert extractor._extract_images_from_docx(doc) == {}
+    assert writer.calls == []
+    assert calls == [{"url": "https://example.com/logo.png", "stream_response": True}]
+
+
+def test_table_to_markdown_handles_table_without_rows(local_docx: Path) -> None:
+    extractor = WordExtractor(str(local_docx))
+    doc = Document()
+    table = doc.add_table(rows=1, cols=1)
+    table._tbl.remove(table.rows[0]._tr)
+
+    assert extractor._table_to_markdown(table, {}) == ""
+
+
 def test_table_to_markdown_and_parse_helpers(monkeypatch: pytest.MonkeyPatch, local_docx: Path) -> None:
     extractor = WordExtractor(str(local_docx))
 
