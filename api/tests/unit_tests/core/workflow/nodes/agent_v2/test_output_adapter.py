@@ -470,3 +470,15 @@ def test_failure_output_adapter_maps_cancelled_to_failure_code() -> None:
     assert result.error_type == "agent_backend_run_cancelled"
     assert result.llm_usage.total_tokens == 8
     assert result.metadata[WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS] == 8
+
+
+def test_stream_exhausted_result_is_failed_with_stream_error() -> None:
+    result = WorkflowAgentOutputAdapter().build_stream_exhausted_result(
+        inputs={},
+        process_data={},
+        metadata={"agent_backend": {"run_id": "run-1"}},
+    )
+
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error_type == "agent_backend_stream_error"
+    assert result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]["run_id"] == "run-1"

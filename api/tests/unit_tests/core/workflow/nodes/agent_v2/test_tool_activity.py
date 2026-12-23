@@ -354,6 +354,40 @@ def test_duplicate_start_and_terminal_events_do_not_duplicate_or_regress() -> No
     assert projector.finish("succeeded") == []
 
 
+def test_unrelated_text_and_output_tool_events_are_ignored() -> None:
+    projector = _projector()
+
+    assert projector.handle(_internal("part_delta", {"delta": "hi"})) == []
+    assert projector.handle(_internal("part_start", {"part": {"part_kind": "text", "content": "hi"}})) == []
+    assert (
+        projector.handle(
+            _internal(
+                "output_tool_call",
+                {"part": {"part_kind": "tool-call", "tool_call_id": "out-1", "tool_name": "final", "args": {}}},
+            )
+        )
+        == []
+    )
+    assert (
+        projector.handle(
+            _internal(
+                "output_tool_result",
+                {
+                    "part": {
+                        "part_kind": "tool-return",
+                        "tool_call_id": "out-1",
+                        "tool_name": "final",
+                        "content": "done",
+                        "outcome": "success",
+                    }
+                },
+            )
+        )
+        == []
+    )
+    assert projector.finish("succeeded") == []
+
+
 def test_retry_prompt_result_marks_call_failed() -> None:
     projector = _projector()
 
@@ -390,6 +424,32 @@ def test_generic_tool_call_has_no_early_started_phase() -> None:
 
     finished = projector.handle(_tool_result("call-1", tool_name="web_search", content="docs"))
     assert finished[0].status == "succeeded"
+
+
+def test_early_part_start_rejects_non_shell_and_incomplete_payloads() -> None:
+    projector = _projector()
+
+    assert projector.handle(_part_start("call-1", tool_name="web_search")) == []
+    assert projector.handle(_part_start("call-2", part_kind="text")) == []
+    assert (
+        projector.handle(
+            _internal(
+                "part_start",
+                {"part": {"part_kind": "tool-call", "tool_name": "shell_run", "args": {}}},
+            )
+        )
+        == []
+    )
+    assert (
+        projector.handle(
+            _internal(
+                "part_start",
+                {"part": {"part_kind": "tool-call", "tool_call_id": "call-3", "args": {}}},
+            )
+        )
+        == []
+    )
+    assert projector.finish("succeeded") == []
 
 
 def test_late_early_start_does_not_regress_running_or_terminal() -> None:
@@ -769,6 +829,20 @@ def test_action_logs_are_redacted_in_call_order_without_changing_stream_snapshot
     assert "private" in live.data.tool_input
 
 
+def test_action_log_budget_applies_across_attempts() -> None:
+    """Multiple runs must share a bounded history even when outputs are large."""
+    metadata = {}
+    for attempt in range(2):
+        projector = _projector()
+        for index in range(32):
+            projector.handle(_tool_result(str(index), run_id=str(attempt), content="x" * 16384))
+        projector.finish("succeeded")
+        projector.append_action_logs(metadata)
+    assert metadata["action_logs_truncated"] is True
+    assert 0 < len(json.dumps(metadata["action_logs"])) <= 256 * 1024
+    assert metadata["action_logs"][0]["message_id"] == "0:0"
+
+
 def test_action_logs_redact_prefixed_headers_and_quoted_credentials_in_errors() -> None:
     """Header aliases and JSON inside diagnostic text must be safe in both persisted error fields."""
     projector = _projector()
@@ -1006,6 +1080,13 @@ def test_elapsed_time_is_recorded_when_finish_closes_unfinished_calls(
     (closed,) = projector.finish(finish_status)
     assert closed.status == finish_status
     assert closed.metadata.elapsed_time == 0.0
+
+
+def test_unmatched_result_has_zero_elapsed_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A result without a seen call starts and ends at the same event."""
+    _clock(monkeypatch, 7.0, 7.0)
+    (terminal,) = _projector().handle(_tool_result("orphan"))
+    assert terminal.metadata.elapsed_time == 0.0
 
 
 def test_prepared_icons_appear_on_every_snapshot_and_in_history() -> None:

@@ -1414,6 +1414,24 @@ def test_agent_node_records_truncations_only_for_accepted_debugger_requests(
     assert result.process_data.get(AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY) == expected_carried_diagnostics
 
 
+def test_agent_node_saves_success_snapshot_and_reuses_existing_snapshot():
+    existing_snapshot = SessionSnapshot(layers={})
+    store = FakeSessionStore(snapshot=existing_snapshot)
+    client = FakeAgentBackendRunClient()
+    node = _node(agent_backend_client=client, session_store=store)
+
+    events = list(node._run())
+
+    assert len(events) == 1
+    assert store.saved
+    scope, binding_id, saved_snapshot = store.saved[0]
+    assert scope.workflow_run_id == "workflow-run-1"
+    assert binding_id == "binding-1"
+    assert saved_snapshot is not None
+    assert client.request is not None
+    assert client.request.session_snapshot is existing_snapshot
+
+
 def test_agent_node_run_when_session_store_save_raises_records_persist_error_in_metadata():
     """A DB-side write failure must not crash the node; it should set
     ``session_snapshot_persist_error`` in the agent_backend metadata so the
