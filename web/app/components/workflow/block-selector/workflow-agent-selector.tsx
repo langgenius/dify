@@ -4,10 +4,12 @@ import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/exte
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
@@ -16,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
+import { useNodePlanLimitMessage } from '@/app/components/billing/plan-limit/use-node-plan-limit-message'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { ExternalAgentOptions } from '@/features/agent-v2/external-agent/workflow-preview/agent-options'
 import { CompactTagFilter } from '@/features/tag-management/tag-filter'
@@ -45,6 +48,7 @@ export function WorkflowAgentSelectorContent({
   onRequestClose,
 }: WorkflowAgentSelectorContentProps) {
   const { t } = useTranslation(['agentRoster', 'workflow', 'common', 'navigation'])
+  const planLimitMessage = useNodePlanLimitMessage()
   const externalBetaId = useId()
   const appId = useAtomValue(editorAppIdAtom)
   const [selectedSource, setSelectedSource] = useState<AgentSource>('all')
@@ -116,7 +120,7 @@ export function WorkflowAgentSelectorContent({
   const sources: AgentSource[] = ['all', 'dify', 'external']
 
   const selectDifyAgent = (agent: AgentInviteOptionResponse) => {
-    if (!agent.active_config_snapshot_id) return
+    if (!agent.active_config_snapshot_id || agent.status === 'disabled') return
     onRequestClose()
     onSelect(toAgentRosterNodeData(agent))
   }
@@ -130,38 +134,60 @@ export function WorkflowAgentSelectorContent({
         </p>
       )}
       {!hasDifyError &&
-        difyAgents.map((agent) => (
-          <Button
-            key={agent.id}
-            variant="ghost"
-            disabled={!agent.active_config_snapshot_id}
-            focusableWhenDisabled
-            className="h-auto min-h-8 w-full shrink-0 justify-start gap-2 rounded-lg py-1.5 ps-3 pe-2"
-            onClick={() => selectDifyAgent(agent)}
-          >
-            <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
-            <span className="flex min-w-0 flex-1 flex-col text-start">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate system-sm-medium text-text-secondary">{agent.name}</span>
-                {canShowExternal && source === 'all' && (
-                  <span className="shrink-0 system-xs-regular text-text-quaternary">
-                    {t(($) => $['roster.nodeSelector.source.dify'])}
+        difyAgents.map((agent) => {
+          const isPlanDisabled = agent.status === 'disabled'
+          const row = (
+            <Button
+              key={agent.id}
+              variant="ghost"
+              aria-description={isPlanDisabled ? planLimitMessage : undefined}
+              disabled={isPlanDisabled || !agent.active_config_snapshot_id}
+              focusableWhenDisabled
+              className="h-auto min-h-8 w-full shrink-0 justify-start gap-2 rounded-lg py-1.5 ps-3 pe-2"
+              onClick={() => selectDifyAgent(agent)}
+            >
+              <AppIcon
+                size="small"
+                className={cn(isPlanDisabled && 'opacity-50')}
+                icon={{ ...agent, icon_url: agent.icon }}
+              />
+              <span
+                className={cn(
+                  'flex min-w-0 flex-1 flex-col text-start',
+                  isPlanDisabled && 'opacity-50',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate system-sm-medium text-text-secondary">
+                    {agent.name}
+                  </span>
+                  {canShowExternal && source === 'all' && (
+                    <span className="shrink-0 system-xs-regular text-text-quaternary">
+                      {t(($) => $['roster.nodeSelector.source.dify'])}
+                    </span>
+                  )}
+                </span>
+                {(agent.role || agent.description) && (
+                  <span className="truncate system-xs-regular text-text-tertiary">
+                    {agent.role || agent.description}
+                  </span>
+                )}
+                {!agent.active_config_snapshot_id && (
+                  <span className="system-xs-regular text-text-tertiary">
+                    {t(($) => $['nodes.agent.modelNotSelected'], { ns: 'workflow' })}
                   </span>
                 )}
               </span>
-              {(agent.role || agent.description) && (
-                <span className="truncate system-xs-regular text-text-tertiary">
-                  {agent.role || agent.description}
-                </span>
-              )}
-              {!agent.active_config_snapshot_id && (
-                <span className="system-xs-regular text-text-tertiary">
-                  {t(($) => $['nodes.agent.modelNotSelected'], { ns: 'workflow' })}
-                </span>
-              )}
-            </span>
-          </Button>
-        ))}
+            </Button>
+          )
+          if (!isPlanDisabled) return row
+          return (
+            <Tooltip key={agent.id}>
+              <TooltipTrigger render={row} />
+              <TooltipContent role="tooltip">{planLimitMessage}</TooltipContent>
+            </Tooltip>
+          )
+        })}
       {source !== 'external' && agentsQuery.hasNextPage && (
         <Button
           variant="ghost"

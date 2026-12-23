@@ -8,6 +8,7 @@ import { useDefaultModel } from '@/app/components/header/account-setting/model-p
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
 import { useInlineAgentScope } from '@/features/agent-v2/analytics'
+import { retryConsoleResourceDetail } from '@/features/subscription-downgrade/locked-resource-error'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getDefaultAgentSoul } from './agent-soul-config'
@@ -35,6 +36,8 @@ export function useAgentRosterDetail(agentId?: string) {
             },
           }
         : skipToken,
+      retry: retryConsoleResourceDetail,
+      meta: { errorToast: false },
     }),
   )
 }

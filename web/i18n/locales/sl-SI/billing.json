@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Dosežena je omejitev števila opomb",
   "planLimit.annotationUpgradeDescription": "Ta delovni prostor je dosegel omejitev števila opomb v trenutnem paketu. Za dodajanje dodatnih opomb nadgradite paket.",
   "planLimit.contactWorkspaceAdmin": "Za nadgradnjo paketa se obrnite na lastnika ali skrbnika delovnega prostora.",
+  "planLimit.nodeContactAdminDescription": "To vozlišče zaradi omejitev paketa ni na voljo. Za nadgradnjo paketa se obrnite na lastnika delovnega prostora ali skrbnika.",
+  "planLimit.nodeUpgradeDescription": "To vozlišče zaradi omejitev paketa ni na voljo. Nadgradite paket, da obnovite dostop.",
   "plans.professional.description": "Za neodvisne razvijalce in majhne ekipe, ki so pripravljeni graditi produkcijske aplikacije umetne inteligence.",
   "plans.professional.for": "Za neodvisne razvijalce/male ekipe",
   "plans.professional.name": "Professional",

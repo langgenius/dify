@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Annotasiya limitinə çatılıb",
   "planLimit.annotationUpgradeDescription": "Bu iş sahəsi cari plan üzrə annotasiya limitinə çatıb. Daha çox annotasiya əlavə etmək üçün planı yüksəldin.",
   "planLimit.contactWorkspaceAdmin": "Planı yüksəltmək üçün iş sahəsinin sahibi və ya administratoru ilə əlaqə saxlayın.",
+  "planLimit.nodeContactAdminDescription": "Bu qovşaq plan məhdudiyyətlərinə görə əlçatan deyil. Planı yüksəltmək üçün iş sahəsinin sahibi və ya administratorla əlaqə saxlayın.",
+  "planLimit.nodeUpgradeDescription": "Bu qovşaq plan məhdudiyyətlərinə görə əlçatan deyil. Girişi bərpa etmək üçün planınızı yüksəldin.",
   "plans.professional.description": "İstismara hazır süni intellekt tətbiqləri yaratmaq istəyən müstəqil proqramçılar və kiçik komandalar üçün.",
   "plans.professional.for": "Müstəqil proqramçılar/kiçik komandalar üçün",
   "plans.professional.name": "Professional",

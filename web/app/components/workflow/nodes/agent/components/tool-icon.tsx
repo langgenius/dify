@@ -5,6 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useQuery } from '@tanstack/react-query'
 import { memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNodePlanLimitMessage } from '@/app/components/billing/plan-limit/use-node-plan-limit-message'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { findToolProvider, getToolProviders } from '@/app/components/workflow/utils/tool-provider'
@@ -12,7 +13,7 @@ import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'
 import { correctToolProvider } from '@/utils'
 
-type Status = 'not-installed' | 'not-authorized' | undefined
+type Status = 'not-installed' | 'not-authorized' | 'plan-disabled' | undefined
 
 export type ToolIconProps = {
   id: string
@@ -82,15 +83,17 @@ export const ToolIcon = memo(
     const status: Status = useMemo(() => {
       if (!isDataReady) return undefined
       if (!currentProvider) return 'not-installed'
+      if (currentProvider.workflow_app_status === 'disabled') return 'plan-disabled'
       if (currentProvider.is_team_authorization === false) return 'not-authorized'
       return undefined
     }, [currentProvider, isDataReady])
     const indicator =
       status === 'not-installed' ? 'error' : status === 'not-authorized' ? 'warning' : undefined
-    const notSuccess = (['not-installed', 'not-authorized'] as Array<Status>).includes(status)
+    const notSuccess = status !== undefined
     const { t } = useTranslation(['workflow'])
+    const planLimitMessage = useNodePlanLimitMessage()
     const tooltip = useMemo(() => {
-      if (!notSuccess) return undefined
+      if (status === 'plan-disabled') return planLimitMessage
       if (status === 'not-installed')
         return t(($) => $['nodes.agent.toolNotInstallTooltip'], { ns: 'workflow', tool: name })
       if (status === 'not-authorized')
@@ -98,10 +101,18 @@ export const ToolIcon = memo(
           ns: 'workflow',
           tool: name,
         })
-      throw new Error('Unknown status')
-    }, [name, notSuccess, status, t])
+      return undefined
+    }, [name, planLimitMessage, status, t])
     const iconNode = (
-      <div className="relative" ref={containerRef}>
+      <div
+        role={status === 'plan-disabled' ? 'group' : undefined}
+        tabIndex={status === 'plan-disabled' ? 0 : undefined}
+        aria-label={status === 'plan-disabled' ? name : undefined}
+        aria-description={status === 'plan-disabled' ? planLimitMessage : undefined}
+        aria-disabled={status === 'plan-disabled' || undefined}
+        className="relative rounded-sm focus-visible:outline-2 focus-visible:outline-state-accent-solid"
+        ref={containerRef}
+      >
         <PluginIdentityIcon
           size={20}
           src={icon}

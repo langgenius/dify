@@ -472,6 +472,7 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
               'apps.starred.get',
               'apps.recent.get',
               'apps.byAppId.get',
+              'workspaces.current.tools.workflow.get',
             ],
           },
           onSuccess: async (_data, variables, _onMutateResult, context) => {

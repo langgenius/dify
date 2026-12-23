@@ -77,6 +77,7 @@ import { AgentProviderToolItem } from './provider-tool/item'
 
 type DisplayAgentProviderTool = AgentProviderTool & {
   isInstalled?: boolean
+  isPlanLocked?: boolean
 }
 
 type DisplayAgentTool = AgentCliTool | DisplayAgentProviderTool
@@ -136,6 +137,7 @@ const AgentToolItem = memo(
         <AgentProviderToolItem
           tool={tool}
           isInstalled={tool.isInstalled}
+          isPlanLocked={tool.isPlanLocked}
           isExpanded={isExpanded}
           onOpenChange={setIsExpanded}
           onConfigureAction={onConfigureAction}
@@ -209,6 +211,9 @@ function useDisplayTools(
       return {
         ...tool,
         isInstalled: true,
+        isPlanLocked:
+          tool.providerType === CollectionType.workflow &&
+          provider.workflow_app_status === 'disabled',
         displayName: getAgentProviderToolDisplayName({ language, provider, tool }),
         icon: getAgentProviderToolIcon(tool, provider),
         iconDark: tool.iconDark ?? provider.icon_dark,
@@ -611,7 +616,9 @@ export function AgentTools() {
         )}
       </AlertDialog>
       <ProviderToolSettingsDialog
-        settingTarget={settingTarget}
+        settingTarget={
+          settingTargetCollection?.workflow_app_status === 'disabled' ? null : settingTarget
+        }
         collection={settingTargetCollection}
         onClose={closeProviderSettingsDialog}
       />

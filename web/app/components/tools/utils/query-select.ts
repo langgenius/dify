@@ -110,6 +110,7 @@ const toCollection = (provider: ToolProviderApiEntityResponse): Collection => ({
   configuration: provider.configuration ?? undefined,
   identity_mode: toIdentityMode(provider.identity_mode),
   workflow_app_id: provider.workflow_app_id ?? undefined,
+  workflow_app_status: provider.workflow_app_status ?? undefined,
 })
 
 export const selectToolProvider = (provider: ToolProviderApiEntityResponse): ToolWithProvider => ({

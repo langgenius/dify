@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "ຮອດຂີດຈຳກັດໝາຍເຫດແລ້ວ",
   "planLimit.annotationUpgradeDescription": "ພື້ນທີ່ເຮັດວຽກນີ້ໄດ້ຮອດຂີດຈຳກັດໝາຍເຫດຂອງແຜນປັດຈຸບັນແລ້ວ. ອັບເກຣດແຜນເພື່ອເພີ່ມໝາຍເຫດອີກ.",
   "planLimit.contactWorkspaceAdmin": "ຕິດຕໍ່ເຈົ້າຂອງ ຫຼືຜູ້ດູແລພື້ນທີ່ເຮັດວຽກເພື່ອອັບເກຣດແຜນ.",
+  "planLimit.nodeContactAdminDescription": "ໂນດນີ້ບໍ່ສາມາດໃຊ້ໄດ້ເນື່ອງຈາກຂີດຈຳກັດຂອງແພັກເກດ. ຕິດຕໍ່ເຈົ້າຂອງພື້ນທີ່ເຮັດວຽກ ຫຼື ຜູ້ດູແລເພື່ອອັບເກຣດແພັກເກດ.",
+  "planLimit.nodeUpgradeDescription": "ໂນດນີ້ບໍ່ສາມາດໃຊ້ໄດ້ເນື່ອງຈາກຂີດຈຳກັດຂອງແພັກເກດ. ອັບເກຣດແພັກເກດເພື່ອເຂົ້າໃຊ້ໄດ້ອີກຄັ້ງ.",
   "plans.professional.description": "ສຳລັບນັກພັດທະນາອິດສະຫຼະ ແລະ ທິມງານຂະໜາດນ້ອຍທີ່ພ້ອມຈະສ້າງແອັບຯ AI ທີ່ໃຊ້ງານຈິງ.",
   "plans.professional.for": "ສຳລັບນັກພັດທະນາອິດສະຫຼະ/ທິມງານຂະໜາດນ້ອຍ",
   "plans.professional.name": "Professional",

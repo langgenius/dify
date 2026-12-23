@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Limit für Anmerkungen erreicht",
   "planLimit.annotationUpgradeDescription": "Dieser Arbeitsbereich hat das Limit für Anmerkungen im aktuellen Tarif erreicht. Führen Sie ein Tarifupgrade durch, um weitere Anmerkungen hinzuzufügen.",
   "planLimit.contactWorkspaceAdmin": "Wenden Sie sich für ein Tarifupgrade an den Besitzer oder einen Administrator des Arbeitsbereichs.",
+  "planLimit.nodeContactAdminDescription": "Dieser Knoten ist aufgrund von Tariflimits nicht verfügbar. Wende dich an den Inhaber des Arbeitsbereichs oder einen Administrator, um den Tarif zu wechseln.",
+  "planLimit.nodeUpgradeDescription": "Dieser Knoten ist aufgrund von Tariflimits nicht verfügbar. Wechsle zu einem höheren Tarif, um den Zugriff wiederherzustellen.",
   "plans.professional.description": "Für unabhängige Entwickler und kleine Teams, die produktionsreife KI-Anwendungen entwickeln möchten.",
   "plans.professional.for": "Für unabhängige Entwickler/kleine Teams",
   "plans.professional.name": "Professional",

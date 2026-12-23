@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Batas anotasi tercapai",
   "planLimit.annotationUpgradeDescription": "Ruang kerja ini telah mencapai batas anotasi pada paketnya saat ini. Tingkatkan paket untuk menambahkan lebih banyak anotasi.",
   "planLimit.contactWorkspaceAdmin": "Hubungi pemilik atau admin ruang kerja untuk meningkatkan paket.",
+  "planLimit.nodeContactAdminDescription": "Node ini tidak tersedia karena batas paket. Hubungi pemilik ruang kerja atau admin untuk meningkatkan paket.",
+  "planLimit.nodeUpgradeDescription": "Node ini tidak tersedia karena batas paket. Tingkatkan paket Anda untuk memulihkan akses.",
   "plans.professional.description": "Untuk pengembang independen dan tim kecil yang siap membangun aplikasi AI produksi.",
   "plans.professional.for": "Untuk Pengembang Independen/Tim Kecil",
   "plans.professional.name": "Professional",

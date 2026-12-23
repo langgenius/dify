@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Đã đạt giới hạn chú thích",
   "planLimit.annotationUpgradeDescription": "Không gian làm việc này đã đạt giới hạn chú thích của gói hiện tại. Hãy nâng cấp gói để thêm chú thích.",
   "planLimit.contactWorkspaceAdmin": "Hãy liên hệ với chủ sở hữu hoặc quản trị viên không gian làm việc để nâng cấp gói.",
+  "planLimit.nodeContactAdminDescription": "Nút này không khả dụng do giới hạn của gói. Liên hệ với chủ sở hữu không gian làm việc hoặc quản trị viên để nâng cấp gói.",
+  "planLimit.nodeUpgradeDescription": "Nút này không khả dụng do giới hạn của gói. Nâng cấp gói để khôi phục quyền truy cập.",
   "plans.professional.description": "Dành cho nhà phát triển độc lập và nhóm nhỏ sẵn sàng xây dựng ứng dụng AI cho môi trường production.",
   "plans.professional.for": "Dành cho các nhà phát triển độc lập/nhóm nhỏ",
   "plans.professional.name": "Professional",

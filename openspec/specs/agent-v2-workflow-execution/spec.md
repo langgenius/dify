@@ -31,6 +31,23 @@ The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version
 - **WHEN** the global New Agent setting is disabled
 - **THEN** the node selector offers Classic Agent in both Workflow and Chatflow
 
+### Requirement: Preserve Quota-disabled Roster Agent References
+
+The editor SHALL retain an existing binding to a quota-disabled Roster Agent and its Workflow connections. It SHALL mute the bound node and prevent a single-node run while allowing an editor to repair the reference. A quota-disabled Agent that is otherwise listed in the binding picker SHALL remain visible and unavailable for selection. The editor SHALL explain the restriction on hover or keyboard focus and direct users with plan management access to upgrade or other users to contact a Workspace manager.
+
+#### Scenario: Open a Workflow with a quota-disabled Roster Agent
+
+- **GIVEN** a Workflow references a Roster Agent that has been disabled because of Workspace plan limits
+- **WHEN** an editor opens the Workflow
+- **THEN** the Agent node remains visible with its connections in a muted state and cannot be run on its own
+- **AND** the disabled node explains how the editor can restore access
+
+#### Scenario: Pick a Roster Agent disabled by plan limits
+
+- **GIVEN** a quota-disabled Roster Agent otherwise qualifies for the binding picker
+- **WHEN** an editor opens the picker
+- **THEN** the Agent is visible with a plan limit explanation and cannot be selected
+
 ### Requirement: Resolve an Owned Configuration Snapshot
 
 Execution SHALL resolve a binding owned by the workspace, app, Workflow version, and node. Without a pinned configuration, a roster binding SHALL use the Agent's active Workflow-callable snapshot, and an inline binding SHALL use its current bound snapshot. Execution SHALL fail instead of falling back to a draft or another snapshot when the required binding or snapshot is unavailable.

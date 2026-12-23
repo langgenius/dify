@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "تم بلوغ الحد الأقصى للتعليقات التوضيحية",
   "planLimit.annotationUpgradeDescription": "بلغت مساحة العمل هذه الحد الأقصى للتعليقات التوضيحية في خطتها الحالية. قم بترقية الخطة لإضافة المزيد من التعليقات التوضيحية.",
   "planLimit.contactWorkspaceAdmin": "تواصل مع مالك مساحة العمل أو أحد مسؤوليها لترقية الخطة.",
+  "planLimit.nodeContactAdminDescription": "هذه العقدة غير متاحة بسبب حدود الخطة. تواصل مع مالك مساحة العمل أو أحد المسؤولين لترقية الخطة.",
+  "planLimit.nodeUpgradeDescription": "هذه العقدة غير متاحة بسبب حدود الخطة. قم بترقية خطتك لاستعادة إمكانية الوصول.",
   "plans.professional.description": "للمطورين المستقلين والفرق الصغيرة المستعدة لبناء تطبيقات الذكاء الاصطناعي الإنتاجية.",
   "plans.professional.for": "للمطورين المستقلين / الفرق الصغيرة",
   "plans.professional.name": "Professional",

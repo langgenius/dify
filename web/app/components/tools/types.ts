@@ -1,4 +1,5 @@
 import type {
+  AppStatus,
   ToolParameter as ContractToolParameter,
   DatasourceProviderType,
   ToolProviderType,
@@ -99,6 +100,7 @@ export type Collection = {
   identity_mode?: 'off' | 'idp_token'
   // Workflow
   workflow_app_id?: string
+  workflow_app_status?: AppStatus
 }
 
 export type ToolParameterShowOnCondition = {

@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "Ek açıklama sınırına ulaşıldı",
   "planLimit.annotationUpgradeDescription": "Bu çalışma alanı mevcut planındaki ek açıklama sınırına ulaştı. Daha fazla ek açıklama eklemek için planı yükseltin.",
   "planLimit.contactWorkspaceAdmin": "Planı yükseltmek için çalışma alanı sahibi veya bir yöneticiyle iletişime geçin.",
+  "planLimit.nodeContactAdminDescription": "Bu düğüm, plan sınırları nedeniyle kullanılamıyor. Planı yükseltmek için çalışma alanı sahibiyle veya bir yöneticiyle iletişime geçin.",
+  "planLimit.nodeUpgradeDescription": "Bu düğüm, plan sınırları nedeniyle kullanılamıyor. Erişimi geri kazanmak için planınızı yükseltin.",
   "plans.professional.description": "Üretimde kullanılacak yapay zeka uygulamaları geliştirmeye hazır bağımsız geliştiriciler ve küçük ekipler için.",
   "plans.professional.for": "Bağımsız Geliştiriciler/Küçük Takımlar için",
   "plans.professional.name": "Professional",

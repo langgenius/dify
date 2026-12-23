@@ -454,6 +454,8 @@ export function appPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['apps']
               'billing.appRetentionAdjustment.get',
               'agent.get',
               'agent.byAgentId.get',
+              'agent.inviteOptions.get',
+              'workspaces.current.tools.workflow.get',
             ],
           },
           onMutate: ({ params }) => markAppDeletionStarted(params.app_id),

@@ -16,6 +16,8 @@
   "planLimit.annotationTitle": "注釈の上限に達しました",
   "planLimit.annotationUpgradeDescription": "このワークスペースは、現在のプランで追加できる注釈の上限に達しました。さらに注釈を追加するには、プランをアップグレードしてください。",
   "planLimit.contactWorkspaceAdmin": "プランのアップグレードについては、ワークスペースのオーナーまたは管理者にお問い合わせください。",
+  "planLimit.nodeContactAdminDescription": "プランの制限により、このノードは利用できません。プランのアップグレードについて、ワークスペースのオーナーまたは管理者にお問い合わせください。",
+  "planLimit.nodeUpgradeDescription": "プランの制限により、このノードは利用できません。アクセスを復元するには、プランをアップグレードしてください。",
   "plans.professional.description": "個人開発者・小規模チームに最適",
   "plans.professional.for": "個人開発者/小規模チーム向け",
   "plans.professional.name": "Professional",

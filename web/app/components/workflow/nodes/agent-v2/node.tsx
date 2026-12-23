@@ -1,11 +1,16 @@
 import type { NodeProps } from '../../types'
 import type { AgentV2NodeType } from './types'
+import type { AppIconProps } from '@/app/components/base/app-icon'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUpdateNodeInternals } from 'reactflow'
 import AppIcon from '@/app/components/base/app-icon'
+import {
+  getQuotaLockedConsoleResourceDetails,
+  isQuotaLockedConsoleResource,
+} from '@/features/subscription-downgrade/locked-resource-error'
 import { NodeBranches } from '../_base/components/branch-list/node-branches'
 import { SettingItem } from '../_base/components/setting-item'
 import { useAgentRosterDetail } from './hooks'
@@ -27,7 +32,7 @@ function AgentNodeModel({
   isPending,
 }: {
   data: AgentV2NodeType
-  agent?: ReturnType<typeof useAgentRosterDetail>['data']
+  agent?: NonNullable<AppIconProps['icon']> & { name: string }
   isPending: boolean
 }) {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
@@ -55,7 +60,7 @@ function AgentNodeModel({
             </>
           ) : agent ? (
             <>
-              <AppIcon size="small" icon={{ ...agent, icon_url: agent.icon }} />
+              <AppIcon size="small" icon={agent} />
               <div className="min-w-0 flex-1 truncate system-xs-regular text-text-secondary">
                 {agent.name}
               </div>
@@ -92,15 +97,21 @@ export function AgentV2Node(props: NodeProps<AgentV2NodeType>) {
   const rosterAgentId =
     data.agent_binding?.binding_type === 'roster_agent' ? data.agent_binding.agent_id : undefined
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
+  const lockedAgent = rosterAgentId
+    ? getQuotaLockedConsoleResourceDetails(rosterAgentQuery.error, 'agent_disabled', rosterAgentId)
+    : undefined
+  const isLockedAgent =
+    isQuotaLockedConsoleResource(rosterAgentQuery.error) &&
+    rosterAgentQuery.error.code === 'agent_disabled'
+  const agent =
+    lockedAgent ??
+    (rosterAgentQuery.data && { ...rosterAgentQuery.data, icon_url: rosterAgentQuery.data.icon }) ??
+    (isLockedAgent ? { name: data.title } : undefined)
 
   if (isInlineAgent || hasValidAgent)
     return (
       <>
-        <AgentNodeModel
-          data={data}
-          agent={rosterAgentQuery.data}
-          isPending={rosterAgentQuery.isPending}
-        />
+        <AgentNodeModel data={data} agent={agent} isPending={rosterAgentQuery.isPending} />
         {data.agent_output_routes?.enabled && (
           <div className="px-3 pb-2">
             <NodeBranches

@@ -24,6 +24,16 @@ Composer SHALL distinguish saving a draft from checking whether it is publishabl
 - **WHEN** a caller checks publication readiness for a configuration that still references a missing asset
 - **THEN** validation rejects it without changing the saved draft or publishing a new snapshot
 
+### Requirement: Preserve Quota-disabled Workflow Tool References
+
+The Agent editor SHALL retain an existing Workflow tool reference when its Workflow becomes unavailable because of plan limits. It SHALL show the reference as unavailable, explain how access can be restored according to the editor's Workspace role, and preserve the ability to remove the reference. A Workflow disabled because of plan limits SHALL remain visible in the tool picker and SHALL be unavailable for selection.
+
+#### Scenario: Review a Workflow tool disabled by plan limits
+
+- **GIVEN** an Agent is configured with a Workflow tool that has been disabled because of Workspace plan limits
+- **WHEN** an editor views its tools
+- **THEN** the tool is still present with a plan limit explanation and the editor can remove it
+
 ### Requirement: Keep Roster Configuration Separate From the Node Job
 
 Saving only the node job on a Roster-bound node, without requesting a binding conversion, SHALL update the draft node job without editing the shared Roster Agent configuration or replacing its binding.
