@@ -44,7 +44,6 @@ from services.dify_builder.application.handlers_fix import (
     handle_propose,
     handle_verify,
     is_input_failure,
-    testdata_form_fields,
 )
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.run_mapping import TRUNCATED_STREAM_ERROR
@@ -527,6 +526,8 @@ def test_is_input_failure_does_not_misclassify_a_config_required_field_error() -
 
 
 def test_testdata_form_fields_copies_start_input_constraints() -> None:
+    from services.dify_builder.application.handlers_fix import testdata_form_fields
+
     schema = {
         "variables": [
             {
@@ -581,6 +582,8 @@ def test_testdata_form_fields_copies_start_input_constraints() -> None:
 
 
 def test_testdata_form_fields_drops_malformed_constraints() -> None:
+    from services.dify_builder.application.handlers_fix import testdata_form_fields
+
     fields = testdata_form_fields(
         {
             "variables": [
