@@ -270,7 +270,7 @@ const ChatWrapper = ({
           isResponding={isResponding}
           chatContainerClassName="px-3"
           chatContainerInnerClassName="pt-6 w-full max-w-full mx-auto"
-          chatFooterClassName="px-4 rounded-bl-2xl"
+          chatFooterClassName="px-4 rounded-es-2xl"
           chatFooterInnerClassName="pb-0"
           readonly={!!warning}
           showFileUpload
@@ -304,7 +304,7 @@ const ChatWrapper = ({
           suggestedQuestions={suggestedQuestions}
           onOpenLog={setMessageLogItem}
           canOpenLog={(item) => !!item.workflow_run_id}
-          chatAnswerContainerInner="pr-2!"
+          chatAnswerContainerInner="pe-2!"
           switchSibling={doSwitchSibling}
           inputDisabled={!!warning || inputDisabled || testConnections.checking}
           footerNotice={

@@ -19,7 +19,7 @@ import {
 import { expectTypeOf } from 'vite-plus/test'
 
 export function numberFieldTypeContracts(optionalSize?: NumberFieldSize) {
-  expectTypeOf<NumberFieldSize>().toEqualTypeOf<'md' | 'lg'>()
+  expectTypeOf<NumberFieldSize>().toEqualTypeOf<'sm' | 'md' | 'lg'>()
   expectTypeOf<NumberFieldGroupProps['size']>().toEqualTypeOf<NumberFieldSize | undefined>()
 
   expectTypeOf<NonNullable<NumberFieldProps['onValueChange']>>().toEqualTypeOf<

@@ -484,12 +484,17 @@ describe('CreateFromDSLDialog', () => {
     expect(
       screen.getAllByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/)[0],
     ).toBeInTheDocument()
+    expect(document.querySelectorAll('[role="presentation"][data-open]')).toHaveLength(1)
 
-    await user.click(screen.getAllByRole('button', { name: /(?:^|\.)newApp\.Confirm(?=$|:)/ })[0]!)
+    const confirm = screen.getAllByRole('button', { name: /(?:^|\.)newApp\.Confirm(?=$|:)/ })[0]!
+    fireEvent.keyDown(confirm, { key: 'Enter', ctrlKey: true })
+    await user.click(confirm)
 
     expect(mockImportDSLConfirm).toHaveBeenCalledWith({
       import_id: 'import-3',
     })
+    // The shortcut on the confirmation must not submit the import form again.
+    expect(mockImportDSL).toHaveBeenCalledOnce()
     expect(mockTrackCreateApp).toHaveBeenCalledWith({
       source: 'studio_upload',
       appMode: 'workflow' as const,

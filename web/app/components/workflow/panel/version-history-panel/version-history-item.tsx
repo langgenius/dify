@@ -2,6 +2,7 @@ import type { VersionHistoryContextMenuOptions } from '../../types'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import dayjs from 'dayjs'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -162,6 +163,30 @@ function VersionHistoryItem({
           handleClickActionMenuItem={handleClickActionMenuItem}
         />
       )}
+    </div>
+  )
+}
+
+type VersionHistoryItemSkeletonProps = {
+  isDraft: boolean
+  isLast: boolean
+}
+
+export function VersionHistoryItemSkeleton({ isDraft, isLast }: VersionHistoryItemSkeletonProps) {
+  return (
+    <div className="relative flex gap-x-1 p-2">
+      {!isLast && (
+        <div className="absolute inset-s-4 top-6 h-[calc(100%-0.75rem)] w-0.5 bg-divider-subtle" />
+      )}
+      <div className="flex h-5 w-4.5 shrink-0 items-center justify-center">
+        <div className="size-2 rounded-lg border-2 border-text-quaternary" />
+      </div>
+      <div className="flex grow flex-col gap-y-1">
+        <div className="flex h-5 items-center">
+          <SkeletonText className="w-2/5 system-sm-semibold" />
+        </div>
+        {!isDraft && <SkeletonText className="w-3/4 system-xs-regular" />}
+      </div>
     </div>
   )
 }

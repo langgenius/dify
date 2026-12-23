@@ -409,78 +409,6 @@ def _advance_to_cutover(service: KnowledgeFSWorkspaceCutoverService, payload: Wo
     return tenant_id
 
 
-def test_empty_workspace_uses_a_stable_greenfield_anchor_for_remote_freeze_and_activation(
-    cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
-) -> None:
-    _, session_maker = cutover_context
-    remote = FakeActivationRemote()
-    service = _service_with_remote(session_maker, remote)
-    payload = _empty_inventory()
-    tenant_id = str(payload.tenant_id)
-
-    service.inventory(payload, apply=True)
-    service.backfill(payload, apply=True)
-    service.begin_shadow(
-        tenant_id=tenant_id,
-        expected_cas_version=_cas(service, tenant_id),
-        started_at=_BASE_TIME,
-    )
-    service.complete_shadow(_shadow_completion(service, tenant_id, traffic_zero=True), apply=True)
-    service.legacy_dependency_dashboard(
-        tenant_id=tenant_id,
-        dependencies=(),
-        expected_cas_version=_cas(service, tenant_id),
-        checked_at=_BASE_TIME,
-        apply=True,
-    )
-    service.freeze(
-        tenant_id=tenant_id,
-        expected_cas_version=_cas(service, tenant_id),
-        freeze_at=_BASE_TIME + timedelta(minutes=1),
-    )
-    service.apply_final_delta(
-        FinalDeltaInput.model_validate(
-            {
-                "tenant_id": tenant_id,
-                "expected_cas_version": _cas(service, tenant_id),
-                "final_revision_watermark": payload.source_revision_watermark,
-                "applied_revision_watermark": payload.source_revision_watermark,
-                "final_task_watermark": 0,
-                "applied_task_watermark": 0,
-            }
-        )
-    )
-    ledger = service.cutover(
-        tenant_id=tenant_id,
-        expected_cas_version=_cas(service, tenant_id),
-        cutover_at=_BASE_TIME + timedelta(minutes=2),
-        rollback_cutoff_at=_BASE_TIME + timedelta(days=2),
-    )
-
-    assert len(remote.list_requests) == 2
-    assert remote.freeze_requests[0].control_space_id == remote.requests[0].control_space_id
-    assert remote.list_requests == [
-        (tenant_id, remote.freeze_requests[0].control_space_id),
-        (tenant_id, remote.freeze_requests[0].control_space_id),
-    ]
-    assert UUID(remote.freeze_requests[0].control_space_id)
-    assert ledger.phase is KnowledgeFSWorkspaceCutoverPhase.CUTOVER
-    assert ledger.product_routes_enabled is True
-    with session_maker() as session:
-        audit_anchor = session.scalar(
-            sa.select(KnowledgeFSControlSpace).where(
-                KnowledgeFSControlSpace.tenant_id == tenant_id,
-                KnowledgeFSControlSpace.id == remote.freeze_requests[0].control_space_id,
-            )
-        )
-        assert audit_anchor is not None
-        assert audit_anchor.state is KnowledgeFSControlSpaceState.DELETED
-        assert audit_anchor.knowledge_space_id is None
-        assert audit_anchor.owner_account_id == str(
-            service.status(tenant_id=tenant_id)["shadow_completed_by_account_id"]
-        )
-
-
 def test_greenfield_initialization_advances_an_empty_workspace_idempotently(
     cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
 ) -> None:
@@ -507,11 +435,16 @@ def test_greenfield_initialization_advances_an_empty_workspace_idempotently(
     assert replay.cas_version == ledger.cas_version
     assert len(remote.freeze_requests) == 1
     assert len(remote.requests) == 1
+    anchor_id = remote.freeze_requests[0].control_space_id
+    assert remote.requests[0].control_space_id == anchor_id
+    assert remote.list_requests == [(tenant_id, anchor_id), (tenant_id, anchor_id)]
     with session_maker() as session:
         audit_anchor = session.scalar(
             sa.select(KnowledgeFSControlSpace).where(KnowledgeFSControlSpace.tenant_id == tenant_id)
         )
         assert audit_anchor is not None
+        assert audit_anchor.id == anchor_id
+        assert audit_anchor.knowledge_space_id is None
         assert audit_anchor.owner_account_id == owner_account_id
         assert audit_anchor.state is KnowledgeFSControlSpaceState.DELETED
 
@@ -1716,19 +1649,7 @@ def test_cutover_uses_one_cas_update_for_all_feature_switches_and_rejects_stale_
     cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
 ) -> None:
     service, session_maker = cutover_context
-    tenant_id = _advance_to_frozen(service, _inventory())
-    service.apply_final_delta(
-        FinalDeltaInput.model_validate(
-            {
-                "tenant_id": tenant_id,
-                "expected_cas_version": _cas(service, tenant_id),
-                "final_revision_watermark": _FINAL_REVISION,
-                "applied_revision_watermark": _FINAL_REVISION,
-                "final_task_watermark": 12,
-                "applied_task_watermark": 12,
-            }
-        )
-    )
+    tenant_id = _advance_to_activation_ready(service, _inventory())
     expected_version = _cas(service, tenant_id)
     updates: list[str] = []
 
@@ -1781,41 +1702,29 @@ def test_cutover_uses_one_cas_update_for_all_feature_switches_and_rejects_stale_
         )
 
 
-def test_rollback_honors_cutoff_and_never_restores_legacy_authority(
-    cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
-) -> None:
-    service, _ = cutover_context
-    tenant_id = _advance_to_cutover(service, _inventory())
-    activation_before_rollback = cast(str, service.status(tenant_id=tenant_id)["remote_activation_id"])
-
-    ledger = service.rollback(
-        tenant_id=tenant_id,
-        expected_cas_version=_cas(service, tenant_id),
-        rolled_back_at=_BASE_TIME + timedelta(hours=1),
-    )
-
-    assert ledger.phase is KnowledgeFSWorkspaceCutoverPhase.FROZEN
-    assert ledger.product_routes_enabled is False
-    assert ledger.capability_v2_enabled is True
-    assert ledger.integrated_mode_enabled is True
-    assert ledger.legacy_acl_read_only is True
-    assert ledger.remote_activation_id == activation_before_rollback
-    assert ledger.remote_activation_revision is not None
-    assert ledger.remote_activation_digest is not None
-    assert ledger.remote_activation_acknowledged_at is not None
-
-
-def test_cutover_after_rollback_resumes_runtime_traffic(
+def test_rollback_never_restores_legacy_authority_and_a_new_cutover_resumes_traffic(
     cutover_context: tuple[KnowledgeFSWorkspaceCutoverService, sessionmaker[Session]],
 ) -> None:
     service, session_maker = cutover_context
     tenant_id = _advance_to_cutover(service, _inventory())
     gate = SQLKnowledgeFSWorkspaceRuntimeGate(session_maker)
-    service.rollback(
+    activation_before_rollback = cast(str, service.status(tenant_id=tenant_id)["remote_activation_id"])
+
+    rolled_back = service.rollback(
         tenant_id=tenant_id,
         expected_cas_version=_cas(service, tenant_id),
         rolled_back_at=_BASE_TIME + timedelta(hours=1),
     )
+
+    assert rolled_back.phase is KnowledgeFSWorkspaceCutoverPhase.FROZEN
+    assert rolled_back.product_routes_enabled is False
+    assert rolled_back.capability_v2_enabled is True
+    assert rolled_back.integrated_mode_enabled is True
+    assert rolled_back.legacy_acl_read_only is True
+    assert rolled_back.remote_activation_id == activation_before_rollback
+    assert rolled_back.remote_activation_revision is not None
+    assert rolled_back.remote_activation_digest is not None
+    assert rolled_back.remote_activation_acknowledged_at is not None
     with pytest.raises(KnowledgeFSOperationUnavailableError, match="not cut over"):
         gate.require_product_routes(tenant_id=tenant_id)
 

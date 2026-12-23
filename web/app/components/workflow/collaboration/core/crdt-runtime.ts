@@ -1,5 +1,3 @@
-'use client'
-
 import { LoroDoc, LoroList, LoroMap, UndoManager } from 'loro-crdt'
 import { CRDTProvider } from './crdt-provider'
 

@@ -1,5 +1,3 @@
-'use client'
-
 import { DocumentMetadataDrawer } from './metadata/drawer'
 import { DocumentModelRuntimeController } from './model-runtime-boundary'
 import { DocumentPermissionRuntimeController } from './permission-recovery/runtime-boundary'

@@ -1,4 +1,3 @@
-'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
@@ -139,7 +138,7 @@ const CSVUploader = ({ file, updateFile }: Props) => {
               <span aria-hidden className="i-custom-public-files-csv h-8.5 w-8 shrink-0" />
               <div className="text-text-secondary">
                 {t(($) => $['list.batchModal.csvUploadTitle'], { ns: 'datasetDocuments' })}
-                <FileDropTrigger className="inline rounded-sm border-none bg-transparent p-0 text-start text-text-accent">
+                <FileDropTrigger className="rounded-sm text-text-accent hover:not-data-disabled:underline active:not-data-disabled:opacity-80 data-disabled:text-text-disabled">
                   {t(($) => $['list.batchModal.browse'], { ns: 'datasetDocuments' })}
                 </FileDropTrigger>
               </div>

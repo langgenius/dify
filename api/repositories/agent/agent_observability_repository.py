@@ -12,6 +12,7 @@ from enum import Enum
 from functools import partial
 from itertools import batched
 from tempfile import TemporaryFile
+from types import MappingProxyType
 from typing import Any, TextIO
 
 import sqlalchemy as sa
@@ -48,14 +49,18 @@ from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
 from services.agent.observability_contracts import (
     AGENT_LOG_DEBUGGER_SOURCE,
+    AgentDailyStatistics,
     AgentLogExportCounts,
     AgentLogExportFilters,
     AgentLogExportQuery,
     AgentLogExportRow,
     AgentLogExportSource,
+    AgentLogFeedback,
+    AgentLogMessage,
     AgentLogMessagePage,
     AgentLogQuery,
     AgentObservabilityNotFoundError,
+    AgentStatisticsAggregate,
     AgentStatisticsQuery,
     normalize_agent_log_export_source,
 )
@@ -80,14 +85,6 @@ class AgentLogQueryParams:
     end: datetime | None = None
     end_user_ids: tuple[str, ...] = ()
     account_ids: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class _LogMessageRow:
-    """Keep the invocation source with its row through deduplication. Workflow rows have none."""
-
-    payload: dict[str, Any]
-    invoke_from: str | None
 
 
 @dataclass(frozen=True)
@@ -193,42 +190,38 @@ class AgentObservabilityQueries:
             return "paused"
         return "success"
 
-    @staticmethod
-    def _total_tokens(message: Message) -> int:
-        return int(message.message_tokens or 0) + int(message.answer_tokens or 0)
-
     @classmethod
-    def serialize_log_message(
+    def _webapp_message(
         cls,
         message: Message,
-        conversation: Conversation | None = None,
-        feedbacks: Sequence[MessageFeedback] = (),
-    ) -> dict[str, Any]:
-        invoke_from = message.invoke_from.value if message.invoke_from else None
-        return {
-            "id": message.id,
-            "message_id": message.id,
-            "conversation_id": message.conversation_id,
-            "conversation_name": conversation.name if conversation else None,
-            "query": message.query,
-            "answer": message.answer,
-            "status": cls._message_status(message),
-            "error": message.error,
-            "source": invoke_from,
-            "from_source": message.from_source.value if message.from_source else None,
-            "from_end_user_id": message.from_end_user_id,
-            "from_account_id": message.from_account_id,
-            "feedback_enabled": True,
-            "feedbacks": [cls._serialize_message_feedback(feedback) for feedback in feedbacks],
-            "message_tokens": int(message.message_tokens or 0),
-            "answer_tokens": int(message.answer_tokens or 0),
-            "total_tokens": cls._total_tokens(message),
-            "total_price": str(message.total_price or Decimal(0)),
-            "currency": message.currency,
-            "latency": float(message.provider_response_latency or 0),
-            "created_at": to_timestamp(message.created_at),
-            "updated_at": to_timestamp(message.updated_at),
-        }
+        feedbacks: Sequence[MessageFeedback],
+        thoughts: Sequence[MessageAgentThoughtRecord],
+    ) -> AgentLogMessage:
+        """Detach one selected message with its ordered feedback and tool activity without further queries."""
+        return AgentLogMessage(
+            message_id=message.id,
+            conversation_id=message.conversation_id,
+            query=message.query,
+            answer=message.answer,
+            status=cls._message_status(message),
+            error=message.error,
+            from_end_user_id=message.from_end_user_id,
+            from_account_id=message.from_account_id,
+            feedback_enabled=True,
+            feedbacks=tuple(
+                AgentLogFeedback(rating=item.rating.value, content=item.content, from_source=item.from_source.value)
+                for item in feedbacks
+            ),
+            agent_thoughts=tuple(thoughts),
+            message_tokens=message.message_tokens,
+            answer_tokens=message.answer_tokens,
+            total_tokens=message.message_tokens + message.answer_tokens,
+            total_price=str(message.total_price or Decimal(0)),
+            currency=message.currency,
+            latency=message.provider_response_latency,
+            created_at=message.created_at,
+            updated_at=message.updated_at,
+        )
 
     def list_logs(self, *, app: App, agent_id: str, params: AgentLogQueryParams) -> dict[str, Any]:
         """Page the admitted Agent's logs and resolve display labels without changing the IDs used for filtering."""
@@ -497,68 +490,150 @@ class AgentObservabilityQueries:
     def list_log_messages(
         self, *, app: App, agent_id: str, conversation_id: str, params: AgentLogQueryParams
     ) -> AgentLogMessagePage:
-        """Return the filtered message page and its invocation sources with one page-scoped thought read.
+        """Read one page for the admitted runtime App, batching feedback and tool activity only for its messages.
 
-        The caller must supply the admitted Agent's runtime App. Native tool
-        activity is read from persisted thoughts independently of Tracing; its
-        presence does not change message status, ownership or source filters.
-        No thought queries are issued per message, and an empty page adds none.
+        Workflow executions do not contribute invocation sources or trigger read receipts.
+        Invalid selectors raise ValueError before the caller can mark the page read.
         """
-        source_filters = self.resolve_source_filters(params.sources)
-        rows: dict[str, _LogMessageRow] = {}
-        for source_filter in source_filters:
-            if source_filter.kind in {"all", "webapp"} and source_filter.app_id in {None, app.id}:
-                messages = self._list_webapp_messages(
-                    app=app,
-                    conversation_id=conversation_id,
-                    params=params,
-                    source_filter=source_filter,
-                )
-                feedbacks_by_message = self._list_message_feedbacks(app=app, messages=messages)
-                for message in messages:
-                    rows[message.id] = _LogMessageRow(
-                        payload=self.serialize_log_message(message, feedbacks=feedbacks_by_message.get(message.id, ())),
-                        invoke_from=message.invoke_from.value if message.invoke_from is not None else None,
-                    )
-            if source_filter.kind in {"all", "workflow"}:
-                for row in self._list_workflow_messages(
-                    app=app,
-                    agent_id=agent_id,
-                    conversation_id=conversation_id,
-                    params=params,
-                    source_filter=source_filter,
-                ):
-                    rows[row["id"]] = _LogMessageRow(payload=row, invoke_from=None)
-
-        sort_key = "created_at" if params.sort_by == "created_at" else "updated_at"
-        sorted_rows = sorted(
-            rows.values(),
-            key=lambda row: (row.payload[sort_key] or 0, row.payload["id"]),
-            reverse=params.sort_order != "asc",
-        )
-        total = len(sorted_rows)
-        start = (params.page - 1) * params.limit
-        end = start + params.limit
-        page_rows = sorted_rows[start:end]
-        thoughts_by_message = self._list_agent_thoughts(
-            app=app,
-            conversation_id=conversation_id,
-            message_ids=[row.payload["message_id"] for row in page_rows if row.invoke_from is not None],
+        rows, total = self._message_page(app=app, agent_id=agent_id, conversation_id=conversation_id, params=params)
+        messages = [row for row in rows if isinstance(row, Message)]
+        feedbacks = self._list_message_feedbacks(app=app, messages=messages)
+        thoughts = self._list_agent_thoughts(
+            app=app, conversation_id=conversation_id, message_ids=[message.id for message in messages]
         )
         return AgentLogMessagePage(
             agent_id=agent_id,
             app_id=app.id,
             conversation_id=conversation_id,
-            webapp_sources=frozenset(row.invoke_from for row in page_rows if row.invoke_from is not None),
+            webapp_sources=frozenset(
+                message.invoke_from.value for message in messages if message.invoke_from is not None
+            ),
             data=tuple(
-                row.payload | {"agent_thoughts": thoughts_by_message.get(row.payload["message_id"], [])}
-                for row in page_rows
+                self._webapp_message(row, feedbacks.get(row.id, ()), thoughts.get(row.id, ()))
+                if isinstance(row, Message)
+                else self._workflow_message(row)
+                for row in rows
             ),
             page=params.page,
             limit=params.limit,
             total=total,
-            has_more=end < total,
+            has_more=params.page * params.limit < total,
         )
+
+    def _message_page(
+        self, *, app: App, agent_id: str, conversation_id: str, params: AgentLogQueryParams
+    ) -> tuple[list[Message | WorkflowNodeExecutionModel], int]:
+        """Match each source once within the admitted App or the Agent's bound Workflow executions.
+
+        An execution ID is also its log ID, so at most one Workflow row can
+        match a detail request. For a shared message ID the last matching
+        selector wins, with Workflow taking precedence within "all".
+        """
+        sources = [
+            source
+            for source in self.resolve_source_filters(params.sources)
+            if source.kind != "webapp" or source.app_id in {None, app.id}
+        ]
+        if not sources:
+            return [], 0
+
+        webapp = select(Message).where(Message.app_id == app.id, Message.conversation_id == conversation_id)
+        webapp = self._apply_message_filters(webapp, params=params)
+        webapp_sources: list[sa.ColumnElement[bool]] = []
+        workflow_sources: list[sa.ColumnElement[bool]] = []
+        for source in dict.fromkeys(reversed(sources)):
+            if source.kind in {"all", "workflow"}:
+                match = self._workflow_source_condition(source)
+                if webapp_sources:
+                    collision = webapp.where(Message.id == conversation_id, or_(*webapp_sources))
+                    match = and_(match, ~collision.exists())
+                workflow_sources.append(match)
+            if source.kind in {"all", "webapp"}:
+                webapp_sources.append(self._message_source_condition(source.invoke_from))
+
+        execution = None
+        if workflow_sources:
+            node = self._select_workflow_log_rows(
+                app=app,
+                agent_id=agent_id,
+                workflow_app=aliased(App),
+                params=params,
+                source_filter=AgentSourceFilter(kind="workflow"),
+            ).where(WorkflowNodeExecutionModel.id == conversation_id, or_(*workflow_sources))
+            execution = self._session.scalar(node.limit(1))
+
+        if not webapp_sources:
+            return ([execution] if execution is not None and params.page == 1 else []), int(execution is not None)
+
+        return self._page_webapp_messages(webapp.where(or_(*webapp_sources)), execution, params)
+
+    def _page_webapp_messages(
+        self, webapp: Select[tuple[Message]], execution: WorkflowNodeExecutionModel | None, params: AgentLogQueryParams
+    ) -> tuple[list[Message | WorkflowNodeExecutionModel], int]:
+        """Page a filtered conversation, reserving a slot for a matching execution if present.
+
+        Count preceding messages in the same aggregate as the total. An execution
+        before the page shifts the offset by one, and one on the page uses one
+        slot. Neither case requires fetching any off-page WebApp messages.
+        """
+        ascending = params.sort_order == "asc"
+        timestamp = Message.created_at if params.sort_by == "created_at" else Message.updated_at
+        # Console sorts by the serialized second, then by ID, even for subsecond writes.
+        postgres = self._session.get_bind().dialect.name == "postgresql"
+        second = func.date_trunc("second", timestamp) if postgres else func.substr(timestamp, 1, 19)
+        offset = (params.page - 1) * params.limit
+        limit = params.limit
+        insertion = None
+        if execution is None:
+            message_count = self._session.scalar(webapp.with_only_columns(func.count(Message.id))) or 0
+        else:
+            webapp = webapp.where(Message.id != execution.id)
+            time = (
+                execution.created_at
+                if params.sort_by == "created_at"
+                else execution.finished_at or execution.created_at
+            )
+            pivot = ensure_naive_utc(time).replace(microsecond=0)
+            key = sa.tuple_(second, Message.id)
+            boundary = (pivot if postgres else pivot.isoformat(sep=" "), execution.id)
+            before = key < boundary if ascending else key > boundary
+            message_count, position = self._session.execute(
+                webapp.with_only_columns(func.count(Message.id), func.count(sa.case((before, 1))))
+            ).one()
+            if position < offset:
+                offset -= 1
+            elif position < offset + limit:
+                insertion = position - offset
+                limit -= 1
+
+        rows: list[Message | WorkflowNodeExecutionModel] = []
+        if limit and offset < message_count:
+            order = sa.asc if ascending else sa.desc
+            # Skip the full prompt JSON, model configuration and other unused payloads.
+            columns = load_only(
+                Message.id,
+                Message.conversation_id,
+                Message.query,
+                Message.answer,
+                Message.status,
+                Message.error,
+                Message.invoke_from,
+                Message.from_end_user_id,
+                Message.from_account_id,
+                Message.message_tokens,
+                Message.answer_tokens,
+                Message.total_price,
+                Message.currency,
+                Message.provider_response_latency,
+                Message.created_at,
+                Message.updated_at,
+                raiseload=True,
+            )
+            stmt = webapp.options(columns).order_by(order(second), order(Message.id)).offset(offset).limit(limit)
+            rows.extend(self._session.scalars(stmt))
+        if insertion is not None and execution is not None:
+            rows.insert(insertion, execution)
+        return rows, message_count + int(execution is not None)
 
     def _list_agent_thoughts(
         self, *, app: App, conversation_id: str, message_ids: Sequence[str]
@@ -744,14 +819,7 @@ class AgentObservabilityQueries:
         if identities:
             statement = statement.where(or_(*identities))
         statement = self._apply_workflow_node_filters(statement, params=params, workflow_app=workflow_app)
-        return self._apply_workflow_source_filter(statement, source_filter)
-
-    def _list_webapp_messages(
-        self, *, app: App, conversation_id: str, params: AgentLogQueryParams, source_filter: AgentSourceFilter
-    ) -> list[Message]:
-        stmt = select(Message).where(Message.app_id == app.id, Message.conversation_id == conversation_id)
-        stmt = self._apply_message_filters(stmt, params=params, source_filter=source_filter)
-        return list(self._session.scalars(stmt.order_by(Message.created_at.desc(), Message.id.desc())).all())
+        return statement.where(self._workflow_source_condition(source_filter))
 
     def _list_message_feedbacks(self, *, app: App, messages: Sequence[Message]) -> dict[str, list[MessageFeedback]]:
         message_ids = [message.id for message in messages]
@@ -807,46 +875,6 @@ class AgentObservabilityQueries:
         if total == 0:
             return None
         return int(like_count or 0) / total
-
-    def _list_workflow_messages(
-        self,
-        *,
-        app: App,
-        agent_id: str,
-        conversation_id: str,
-        params: AgentLogQueryParams,
-        source_filter: AgentSourceFilter,
-    ) -> list[dict[str, Any]]:
-        workflow_app = aliased(App)
-        stmt = (
-            select(WorkflowNodeExecutionModel)
-            .select_from(WorkflowNodeExecutionModel)
-            .join(WorkflowRun, WorkflowRun.id == WorkflowNodeExecutionModel.workflow_run_id)
-            .join(
-                WorkflowAgentNodeBinding,
-                and_(
-                    WorkflowAgentNodeBinding.tenant_id == app.tenant_id,
-                    WorkflowAgentNodeBinding.agent_id == agent_id,
-                    self._workflow_node_binding_condition(),
-                ),
-            )
-            .join(
-                workflow_app,
-                and_(workflow_app.id == WorkflowAgentNodeBinding.app_id, workflow_app.tenant_id == app.tenant_id),
-            )
-            .where(
-                WorkflowNodeExecutionModel.id == conversation_id,
-                WorkflowNodeExecutionModel.tenant_id == app.tenant_id,
-            )
-        )
-        stmt = self._apply_workflow_node_filters(stmt, params=params, workflow_app=workflow_app)
-        stmt = self._apply_workflow_source_filter(stmt, source_filter)
-        executions = list(
-            self._session.scalars(
-                stmt.order_by(WorkflowNodeExecutionModel.created_at.desc(), WorkflowNodeExecutionModel.id.desc())
-            ).all()
-        )
-        return [self.serialize_workflow_node_message(execution) for execution in executions]
 
     def _workflow_node_binding_condition(self, *, statistics: bool = False) -> sa.ColumnElement[bool]:
         """Resolve source ownership independently of a Tool's outer lifecycle run."""
@@ -925,7 +953,8 @@ class AgentObservabilityQueries:
 
     @classmethod
     def _apply_observability_filters(cls, stmt, *, params: AgentLogQueryParams, source_filter: AgentSourceFilter):
-        stmt = cls._apply_message_filters(stmt, params=params, source_filter=source_filter, include_keyword=False)
+        stmt = stmt.where(cls._message_source_condition(source_filter.invoke_from))
+        stmt = cls._apply_message_filters(stmt, params=params, include_keyword=False)
         if params.keyword:
             escaped_keyword = escape_like_pattern(params.keyword)
             pattern = f"%{escaped_keyword}%"
@@ -939,10 +968,8 @@ class AgentObservabilityQueries:
         return stmt
 
     @classmethod
-    def _apply_message_filters(
-        cls, stmt, *, params: AgentLogQueryParams, source_filter: AgentSourceFilter, include_keyword: bool = True
-    ):
-        stmt = cls._apply_source_filter(stmt, source_filter.invoke_from)
+    def _apply_message_filters(cls, stmt, *, params: AgentLogQueryParams, include_keyword: bool = True):
+        """Apply the shared time, status and optional text filters to an already scoped message query."""
         if params.start:
             stmt = stmt.where(Message.created_at >= ensure_naive_utc(params.start))
         if params.end:
@@ -1017,22 +1044,25 @@ class AgentObservabilityQueries:
         return stmt.where(or_(*conditions))
 
     @staticmethod
-    def _apply_workflow_source_filter(stmt, source_filter: AgentSourceFilter):
+    def _workflow_source_condition(source_filter: AgentSourceFilter) -> sa.ColumnElement[bool]:
+        """Constrain a bound execution to the requested App, workflow revision and node when supplied."""
+        conditions = []
         if source_filter.app_id:
-            stmt = stmt.where(WorkflowAgentNodeBinding.app_id == source_filter.app_id)
+            conditions.append(WorkflowAgentNodeBinding.app_id == source_filter.app_id)
         if source_filter.workflow_id:
-            stmt = stmt.where(WorkflowAgentNodeBinding.workflow_id == source_filter.workflow_id)
+            conditions.append(WorkflowAgentNodeBinding.workflow_id == source_filter.workflow_id)
         if source_filter.workflow_version:
-            stmt = stmt.where(WorkflowAgentNodeBinding.workflow_version == source_filter.workflow_version)
+            conditions.append(WorkflowAgentNodeBinding.workflow_version == source_filter.workflow_version)
         if source_filter.node_id:
-            stmt = stmt.where(WorkflowAgentNodeBinding.node_id == source_filter.node_id)
-        return stmt
+            conditions.append(WorkflowAgentNodeBinding.node_id == source_filter.node_id)
+        return and_(sa.true(), *conditions)
 
-    @classmethod
-    def _apply_source_filter(cls, stmt, source: InvokeFrom | None):
+    @staticmethod
+    def _message_source_condition(source: InvokeFrom | None) -> sa.ColumnElement[bool]:
+        """Match one explicit invocation source, excluding debugger rows from the default selection."""
         if source is None:
-            return stmt.where(Message.invoke_from != InvokeFrom.DEBUGGER)
-        return stmt.where(Message.invoke_from == source)
+            return Message.invoke_from != InvokeFrom.DEBUGGER
+        return Message.invoke_from == source
 
     @staticmethod
     def _apply_status_filter(stmt, statuses: tuple[str, ...]):
@@ -1114,7 +1144,8 @@ class AgentObservabilityQueries:
         }
 
     @classmethod
-    def serialize_workflow_node_message(cls, node_execution: WorkflowNodeExecutionModel) -> dict[str, Any]:
+    def _workflow_message(cls, node_execution: WorkflowNodeExecutionModel) -> AgentLogMessage:
+        """Project a bound node execution as a single message, falling back to legacy usage metadata."""
         inputs = cls._json_mapping(node_execution.inputs)
         outputs = cls._json_mapping(node_execution.outputs)
         metadata = cls._json_mapping(node_execution.execution_metadata)
@@ -1129,39 +1160,27 @@ class AgentObservabilityQueries:
             total_tokens = prompt_tokens + completion_tokens
         created_by_role = cls._enum_value(node_execution.created_by_role)
 
-        return {
-            "id": node_execution.id,
-            "message_id": node_execution.id,
-            "conversation_id": node_execution.id,
-            "query": cls._workflow_node_query(inputs, fallback=node_execution.title),
-            "answer": cls._workflow_node_answer(outputs),
-            "status": cls._workflow_node_status(node_execution.status),
-            "error": node_execution.error,
-            "from_end_user_id": (
-                node_execution.created_by if created_by_role == CreatorUserRole.END_USER.value else None
-            ),
-            "from_account_id": (
-                node_execution.created_by if created_by_role == CreatorUserRole.ACCOUNT.value else None
-            ),
-            "feedback_enabled": False,
-            "feedbacks": [],
-            "message_tokens": prompt_tokens,
-            "answer_tokens": completion_tokens,
-            "total_tokens": total_tokens,
-            "total_price": str(usage.get("total_price") or metadata.get("total_price") or Decimal(0)),
-            "currency": str(usage.get("currency") or metadata.get("currency") or ""),
-            "latency": float(usage.get("latency") or node_execution.elapsed_time or 0),
-            "created_at": to_timestamp(node_execution.created_at),
-            "updated_at": to_timestamp(node_execution.finished_at or node_execution.created_at),
-        }
-
-    @classmethod
-    def _serialize_message_feedback(cls, feedback: MessageFeedback) -> dict[str, Any]:
-        return {
-            "rating": cls._enum_value(feedback.rating),
-            "content": feedback.content,
-            "from_source": cls._enum_value(feedback.from_source),
-        }
+        return AgentLogMessage(
+            message_id=node_execution.id,
+            conversation_id=node_execution.id,
+            query=cls._workflow_node_query(inputs, fallback=node_execution.title),
+            answer=cls._workflow_node_answer(outputs),
+            status=cls._workflow_node_status(node_execution.status),
+            error=node_execution.error,
+            from_end_user_id=node_execution.created_by if created_by_role == CreatorUserRole.END_USER.value else None,
+            from_account_id=node_execution.created_by if created_by_role == CreatorUserRole.ACCOUNT.value else None,
+            feedback_enabled=False,
+            feedbacks=(),
+            agent_thoughts=(),
+            message_tokens=prompt_tokens,
+            answer_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            total_price=str(usage.get("total_price") or metadata.get("total_price") or Decimal(0)),
+            currency=str(usage.get("currency") or metadata.get("currency") or ""),
+            latency=float(usage.get("latency") or node_execution.elapsed_time or 0),
+            created_at=node_execution.created_at,
+            updated_at=node_execution.finished_at or node_execution.created_at,
+        )
 
     @staticmethod
     def _json_mapping(value: object) -> Mapping[str, Any]:
@@ -1306,37 +1325,47 @@ class AgentObservabilityQueries:
             "node_id": node_id,
         }
 
-    def get_statistics_summary(self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams) -> dict[str, Any]:
+    def load_daily_statistics(
+        self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams
+    ) -> AgentDailyStatistics:
+        """Read the scoped sources in the caller's session, retaining separate aggregates for each local day."""
         source_filter = self.resolve_source_filter(params.source)
-        rows = self._load_daily_statistics(app=app, agent_id=agent_id, params=params, source_filter=source_filter)
-        charts = self._build_charts(rows)
-        summary = self._build_summary(rows)
-        return {
-            "source": params.source or "all",
-            "summary": summary,
-            "charts": charts,
-        }
-
-    def _load_daily_statistics(
-        self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
-    ) -> list[dict[str, Any]]:
-        rows: list[dict[str, Any]] = []
+        webapp: dict[str, AgentStatisticsAggregate] = {}
+        workflow: dict[str, AgentStatisticsAggregate] = {}
+        chatflow: dict[str, AgentStatisticsAggregate] = {}
         if source_filter.kind in {"all", "webapp"}:
-            rows.extend(self._load_webapp_daily_statistics(app=app, params=params, source_filter=source_filter))
+            webapp = self._load_webapp_daily_statistics(app=app, params=params, source_filter=source_filter)
         if source_filter.kind in {"all", "workflow"}:
-            rows.extend(
-                self._load_workflow_daily_statistics(
-                    app=app,
-                    agent_id=agent_id,
-                    params=params,
-                    source_filter=source_filter,
-                )
+            workflow = self._load_workflow_daily_statistics(
+                app=app, agent_id=agent_id, params=params, source_filter=source_filter
             )
-        return self._merge_daily_statistics(rows)
+            chatflow = self._load_workflow_chat_daily_context(
+                app=app, agent_id=agent_id, params=params, source_filter=source_filter
+            )
+        return AgentDailyStatistics(
+            webapp=MappingProxyType(webapp), workflow=MappingProxyType(workflow), chatflow=MappingProxyType(chatflow)
+        )
+
+    def _read_statistics_rows(self, sql: str, args: Mapping[str, object]) -> dict[str, AgentStatisticsAggregate]:
+        """Normalize SQL dates and numeric types from a query grouped by local date."""
+        return {
+            str(row.date): AgentStatisticsAggregate(
+                message_count=int(row.message_count),
+                conversation_count=int(row.conversation_count),
+                end_user_count=int(row.end_user_count),
+                token_count=int(row.token_count),
+                total_price=Decimal(str(row.total_price or 0)),
+                avg_latency=float(row.avg_latency),
+                latency_sum=float(row.latency_sum),
+                answer_tokens=int(row.answer_tokens),
+                like_count=int(row.like_count),
+            )
+            for row in self._session.execute(sa.text(sql), args)
+        }
 
     def _load_webapp_daily_statistics(
         self, *, app: App, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, AgentStatisticsAggregate]:
         converted_created_at = convert_datetime_to_date("m.created_at")
         message_scope = self._statistics_webapp_message_scope_sql(source_filter)
         sql_query = f"""SELECT
@@ -1369,7 +1398,7 @@ WHERE
             args["end"] = params.end
         sql_query += " GROUP BY date ORDER BY date"
 
-        return [row._asdict() for row in self._session.execute(sa.text(sql_query), args).all()]
+        return self._read_statistics_rows(sql_query, args)
 
     @staticmethod
     def _statistics_webapp_message_scope_sql(source_filter: AgentSourceFilter) -> str:
@@ -1385,7 +1414,7 @@ WHERE
         agent_id: str,
         params: AgentStatisticsQueryParams,
         source_filter: AgentSourceFilter,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, AgentStatisticsAggregate]:
         converted_run_created_at = convert_datetime_to_date("aru.created_at")
         total_tokens = self._workflow_execution_metadata_numeric_sql(("total_tokens",), "BIGINT")
         nested_total_tokens = self._workflow_execution_metadata_numeric_sql(
@@ -1461,16 +1490,7 @@ SELECT
 FROM agent_run_usage aru
 GROUP BY date
 ORDER BY date"""
-        rows = [row._asdict() for row in self._session.execute(sa.text(run_query), args).all()]
-        rows.extend(
-            self._load_workflow_chat_daily_context(
-                app=app,
-                agent_id=agent_id,
-                params=params,
-                source_filter=source_filter,
-            )
-        )
-        return self._merge_daily_statistics(rows)
+        return self._read_statistics_rows(run_query, args)
 
     def _load_workflow_chat_daily_context(
         self,
@@ -1479,7 +1499,7 @@ ORDER BY date"""
         agent_id: str,
         params: AgentStatisticsQueryParams,
         source_filter: AgentSourceFilter,
-    ) -> list[dict[str, Any]]:
+    ) -> dict[str, AgentStatisticsAggregate]:
         converted_created_at = convert_datetime_to_date("m.created_at")
         workflow_scope = self._statistics_workflow_message_scope_sql(source_filter)
         sql_query = f"""SELECT
@@ -1520,7 +1540,7 @@ WHERE
             args["end"] = params.end
         sql_query += " GROUP BY date ORDER BY date"
 
-        return [row._asdict() for row in self._session.execute(sa.text(sql_query), args).all()]
+        return self._read_statistics_rows(sql_query, args)
 
     @staticmethod
     def _statistics_workflow_binding_filters_sql(source_filter: AgentSourceFilter) -> str:
@@ -1567,128 +1587,6 @@ WHERE
             value = f"JSON_UNQUOTE(JSON_EXTRACT(wne.execution_metadata, '{json_path}'))"
             return f"CAST(NULLIF(NULLIF({value}, ''), 'null') AS {mysql_numeric_type})"
         raise NotImplementedError(f"Unsupported database type: {dify_config.DB_TYPE}")
-
-    @staticmethod
-    def _merge_daily_statistics(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        merged: dict[Any, dict[str, Any]] = {}
-        weighted_latency: dict[Any, float] = {}
-        for row in rows:
-            date = row["date"]
-            target = merged.setdefault(
-                date,
-                {
-                    "date": date,
-                    "message_count": 0,
-                    "conversation_count": 0,
-                    "end_user_count": 0,
-                    "token_count": 0,
-                    "total_price": Decimal(0),
-                    "avg_latency": 0.0,
-                    "latency_sum": 0.0,
-                    "answer_tokens": 0,
-                    "like_count": 0,
-                },
-            )
-            message_count = int(row.get("message_count") or 0)
-            target["message_count"] += message_count
-            target["conversation_count"] += int(row.get("conversation_count") or 0)
-            target["end_user_count"] += int(row.get("end_user_count") or 0)
-            target["token_count"] += int(row.get("token_count") or 0)
-            target["total_price"] += Decimal(str(row.get("total_price") or 0))
-            target["latency_sum"] += float(row.get("latency_sum") or 0)
-            target["answer_tokens"] += int(row.get("answer_tokens") or 0)
-            target["like_count"] += int(row.get("like_count") or 0)
-            weighted_latency[date] = (
-                weighted_latency.get(date, 0.0) + float(row.get("avg_latency") or 0) * message_count
-            )
-
-        for date, row in merged.items():
-            message_count = int(row["message_count"])
-            row["avg_latency"] = weighted_latency[date] / message_count if message_count else 0.0
-        return sorted(merged.values(), key=lambda row: str(row["date"]))
-
-    @staticmethod
-    def _build_charts(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-        messages = []
-        conversations = []
-        end_users = []
-        token_usage = []
-        average_session_interactions = []
-        average_response_time = []
-        tokens_per_second = []
-        user_satisfaction_rate = []
-
-        for row in rows:
-            date = str(row["date"])
-            message_count = int(row["message_count"] or 0)
-            conversation_count = int(row["conversation_count"] or 0)
-            token_count = int(row["token_count"] or 0)
-            total_price = row["total_price"] or Decimal(0)
-            avg_latency = float(row["avg_latency"] or 0)
-            latency_sum = float(row["latency_sum"] or 0)
-            answer_tokens = int(row["answer_tokens"] or 0)
-            like_count = int(row["like_count"] or 0)
-
-            messages.append({"date": date, "message_count": message_count})
-            conversations.append({"date": date, "conversation_count": conversation_count})
-            end_users.append({"date": date, "terminal_count": int(row["end_user_count"] or 0)})
-            token_usage.append(
-                {
-                    "date": date,
-                    "token_count": token_count,
-                    "total_price": str(total_price),
-                    "currency": "USD",
-                }
-            )
-            average_session_interactions.append(
-                {
-                    "date": date,
-                    "interactions": round(message_count / conversation_count, 2) if conversation_count else 0,
-                }
-            )
-            average_response_time.append({"date": date, "latency": round(avg_latency * 1000, 4)})
-            tokens_per_second.append({"date": date, "tps": round(answer_tokens / latency_sum, 4) if latency_sum else 0})
-            user_satisfaction_rate.append(
-                {"date": date, "rate": round(like_count * 100 / message_count, 2) if message_count else 0}
-            )
-
-        return {
-            "daily_messages": messages,
-            "daily_conversations": conversations,
-            "daily_end_users": end_users,
-            "token_usage": token_usage,
-            "average_session_interactions": average_session_interactions,
-            "average_response_time": average_response_time,
-            "tokens_per_second": tokens_per_second,
-            "user_satisfaction_rate": user_satisfaction_rate,
-        }
-
-    @staticmethod
-    def _build_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
-        total_messages = sum(int(row["message_count"] or 0) for row in rows)
-        total_conversations = sum(int(row["conversation_count"] or 0) for row in rows)
-        total_end_users = sum(int(row["end_user_count"] or 0) for row in rows)
-        total_tokens = sum(int(row["token_count"] or 0) for row in rows)
-        total_price = sum(Decimal(str(row["total_price"] or 0)) for row in rows)
-        total_answer_tokens = sum(int(row["answer_tokens"] or 0) for row in rows)
-        total_latency = sum(float(row["latency_sum"] or 0) for row in rows)
-        weighted_latency = sum(float(row["avg_latency"] or 0) * int(row["message_count"] or 0) for row in rows)
-        total_likes = sum(int(row["like_count"] or 0) for row in rows)
-
-        return {
-            "total_messages": total_messages,
-            "total_conversations": total_conversations,
-            "total_end_users": total_end_users,
-            "total_tokens": total_tokens,
-            "total_price": str(total_price),
-            "currency": "USD",
-            "average_session_interactions": round(total_messages / total_conversations, 2)
-            if total_conversations
-            else 0,
-            "average_response_time": round((weighted_latency / total_messages) * 1000, 4) if total_messages else 0,
-            "tokens_per_second": round(total_answer_tokens / total_latency, 4) if total_latency else 0,
-            "user_satisfaction_rate": round(total_likes * 100 / total_messages, 2) if total_messages else 0,
-        }
 
 
 class SQLAlchemyAgentObservabilityRepository:
@@ -1929,12 +1827,14 @@ class SQLAlchemyAgentObservabilityRepository:
         with self._runtime(context, agent_id) as (session, app):
             return AgentObservabilityQueries(session).list_log_sources(app=app, agent_id=agent_id)
 
-    def statistics(self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery) -> dict[str, object]:
-        """Return the Agent's account-timezone summary after closing its session."""
+    def read_daily_statistics(
+        self, context: RequestContext, agent_id: str, query: AgentStatisticsQuery
+    ) -> AgentDailyStatistics:
+        """Resolve the admitted runtime and local time range, then close the session before returning the rows."""
         with self._runtime(context, agent_id) as (session, app):
             timezone = self._timezone(session, context)
             start, end = parse_time_range(query.start, query.end, timezone)
-            return AgentObservabilityQueries(session).get_statistics_summary(
+            return AgentObservabilityQueries(session).load_daily_statistics(
                 app=app,
                 agent_id=agent_id,
                 params=AgentStatisticsQueryParams(source=query.source, start=start, end=end, timezone=timezone),

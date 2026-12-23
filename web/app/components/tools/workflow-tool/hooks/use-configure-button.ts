@@ -19,6 +19,7 @@ import {
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { getErrorMessage } from '@/utils/error-message'
 
 // region Pure helpers
 
@@ -208,7 +209,7 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       onConfigured?.()
     } catch (e) {
-      toast.error((e as Error).message)
+      toast.error(getErrorMessage(e))
     }
   }
 
@@ -226,7 +227,7 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
       toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
       onConfigured?.()
     } catch (e) {
-      toast.error((e as Error).message)
+      toast.error(getErrorMessage(e))
     }
   }
 

@@ -1,5 +1,3 @@
-'use client'
-
 import type { SceneScript } from './scene-context'
 import type { ExternalAgentGuideSceneProps } from './scene-frame'
 import { Badge } from '@langgenius/dify-ui/badge'

@@ -187,52 +187,62 @@ describe('NumberField wrapper', () => {
   })
 
   describe('Group size propagation', () => {
-    it('should size the input, unit, and stepper buttons from a lg group', async () => {
-      const screen = await render(
-        <React.Fragment>
+    it.each([
+      {
+        size: 'sm' as const,
+        height: 24,
+        controlsWidth: 20,
+        unitGap: 5,
+        unitEnd: 7,
+        inputFont: '12px',
+      },
+      {
+        size: 'md' as const,
+        height: 32,
+        controlsWidth: 24,
+        unitGap: 6,
+        unitEnd: 10,
+        inputFont: '13px',
+      },
+      {
+        size: 'lg' as const,
+        height: 36,
+        controlsWidth: 24,
+        unitGap: 8,
+        unitEnd: 14,
+        inputFont: '14px',
+      },
+    ])(
+      'should be $height px tall with $controlsWidth px steppers and a $unitGap px unit gap at size $size',
+      async ({ size, height, controlsWidth, unitGap, unitEnd, inputFont }) => {
+        const screen = await render(
           <NumberField defaultValue={8}>
-            <NumberFieldGroup data-testid="md-group">
-              <NumberFieldInput aria-label="Medium amount" />
-              <NumberFieldUnit data-testid="md-unit">ms</NumberFieldUnit>
-              <NumberFieldControls>
-                <NumberFieldIncrement aria-label="Increment medium" />
-                <NumberFieldDecrement aria-label="Decrement medium" />
+            <NumberFieldGroup size={size} data-testid="group">
+              <NumberFieldInput aria-label="Amount" />
+              <NumberFieldUnit data-testid="unit">ms</NumberFieldUnit>
+              <NumberFieldControls data-testid="controls">
+                <NumberFieldIncrement />
+                <NumberFieldDecrement />
               </NumberFieldControls>
             </NumberFieldGroup>
-          </NumberField>
-          <NumberField defaultValue={8}>
-            <NumberFieldGroup size="lg" data-testid="lg-group">
-              <NumberFieldInput aria-label="Large amount" />
-              <NumberFieldUnit data-testid="lg-unit">ms</NumberFieldUnit>
-              <NumberFieldControls>
-                <NumberFieldIncrement aria-label="Increment large" />
-                <NumberFieldDecrement aria-label="Decrement large" />
-              </NumberFieldControls>
-            </NumberFieldGroup>
-          </NumberField>
-        </React.Fragment>,
-      )
-      const styleOf = (element: Element) => getComputedStyle(element)
-      const px = (value: string) => Number.parseFloat(value)
-      const textbox = (name: string) => screen.getByRole('textbox', { name }).element()
-      const button = (name: string) => screen.getByRole('button', { name }).element()
+          </NumberField>,
+        )
 
-      expect(
-        screen.getByTestId('lg-group').element().getBoundingClientRect().height,
-      ).toBeGreaterThan(screen.getByTestId('md-group').element().getBoundingClientRect().height)
-      expect(px(styleOf(textbox('Large amount')).fontSize)).toBeGreaterThan(
-        px(styleOf(textbox('Medium amount')).fontSize),
-      )
-      expect(px(styleOf(screen.getByTestId('lg-unit').element()).paddingRight)).toBeGreaterThan(
-        px(styleOf(screen.getByTestId('md-unit').element()).paddingRight),
-      )
-      expect(px(styleOf(button('Increment large')).paddingTop)).toBeGreaterThan(
-        px(styleOf(button('Increment medium')).paddingTop),
-      )
-      expect(px(styleOf(button('Decrement large')).paddingBottom)).toBeGreaterThan(
-        px(styleOf(button('Decrement medium')).paddingBottom),
-      )
-    })
+        expect(screen.getByTestId('group').element().getBoundingClientRect().height).toBe(height)
+        expect(screen.getByTestId('controls').element().getBoundingClientRect().width).toBe(
+          controlsWidth,
+        )
+        const input = screen.getByRole('textbox', { name: 'Amount' }).element()
+        const unit = screen.getByTestId('unit').element()
+        const inputTextEnd =
+          input.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(input).paddingRight)
+        expect(unit.getBoundingClientRect().left - inputTextEnd).toBe(unitGap)
+        expect(Number.parseFloat(getComputedStyle(unit).paddingRight)).toBe(unitEnd)
+        expect(getComputedStyle(input).fontSize).toBe(inputFont)
+        expect(getComputedStyle(unit).fontSize).toBe('13px')
+      },
+    )
   })
 })
 

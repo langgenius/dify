@@ -1,4 +1,3 @@
-'use client'
 import type { SetStateAction } from 'react'
 import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'

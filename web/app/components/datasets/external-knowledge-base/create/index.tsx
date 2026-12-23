@@ -1,5 +1,3 @@
-'use client'
-
 import type { CreateKnowledgeBaseReq } from './declarations'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

@@ -1,4 +1,3 @@
-'use client'
 import type { MenuContentProps } from '@langgenius/dify-ui/menu'
 import type { ThemePreference } from '@/features/theme/theme'
 import type { SiteInfo } from '@/models/share'

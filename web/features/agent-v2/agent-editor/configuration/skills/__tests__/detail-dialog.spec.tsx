@@ -48,7 +48,7 @@ const previewTree = (
 ) => (
   <QueryClientTestProvider queryClient={queryClient}>
     <Dialog open>
-      <DialogContent backdropProps={{ forceRender: true }} className="h-180 w-240 overflow-hidden">
+      <DialogContent className="h-180 w-240 overflow-hidden">
         <AgentSkillDetailBody
           skillName="demo"
           detail={{

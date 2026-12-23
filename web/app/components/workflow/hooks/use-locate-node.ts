@@ -1,5 +1,3 @@
-'use client'
-
 import type { Node } from '../types'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'

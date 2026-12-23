@@ -12,7 +12,11 @@ import {
   modalSurfaceClassName,
   modalTitleClassName,
 } from '../internal/overlay'
-import { OverlayModalityProvider, useOverlayModality } from '../internal/overlay-modality'
+import {
+  OverlayModalityProvider,
+  SharedBackdropProvider,
+  useOverlayModality,
+} from '../internal/overlay-modality'
 import { resolveClassName } from '../internal/resolve-class-name'
 
 const DialogPortal = BaseDialog.Portal
@@ -81,11 +85,11 @@ type DialogCloseProps = BaseDialog.Close.Props
 type DialogBackdropProps = BaseDialog.Backdrop.Props
 
 function DialogBackdrop({ className, forceRender, ...props }: DialogBackdropProps) {
-  const { modal, nestedInNonModal } = useOverlayModality()
+  const { needsBackdrop } = useOverlayModality()
 
   return (
     <BaseDialog.Backdrop
-      forceRender={forceRender ?? (modal && nestedInNonModal)}
+      forceRender={forceRender ?? needsBackdrop}
       {...props}
       className={(state) => cn(modalBackdropClassName, resolveClassName(className, state))}
     />
@@ -119,10 +123,6 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
    * The dialog content, rendered inside the popup.
    */
   children: React.ReactNode
-  /**
-   * Props for the backdrop rendered behind the popup.
-   */
-  backdropProps?: DialogBackdropProps
 }
 
 /**
@@ -131,7 +131,7 @@ type DialogContentProps = Omit<DialogPopupProps, 'children'> & {
  * `DialogPopup` for non-modal dialogs.
  * Renders a `<div>` element.
  */
-function DialogContent({ children, className, backdropProps, ...props }: DialogContentProps) {
+function DialogContent({ children, className, ...props }: DialogContentProps) {
   const { modal } = useOverlayModality()
 
   if (!modal) {
@@ -142,7 +142,7 @@ function DialogContent({ children, className, backdropProps, ...props }: DialogC
 
   return (
     <DialogPortal>
-      <DialogBackdrop {...backdropProps} />
+      <DialogBackdrop />
       <DialogPopup
         className={(state) =>
           cn(
@@ -155,7 +155,7 @@ function DialogContent({ children, className, backdropProps, ...props }: DialogC
         }
         {...props}
       >
-        {children}
+        <SharedBackdropProvider>{children}</SharedBackdropProvider>
       </DialogPopup>
     </DialogPortal>
   )

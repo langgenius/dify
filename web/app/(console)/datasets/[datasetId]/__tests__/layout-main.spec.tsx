@@ -14,6 +14,7 @@ import DatasetDetailLayout from '../layout-main'
 const mockReplace = vi.fn()
 let mockIsRbacEnabled = true
 const mockNavigation = vi.hoisted(() => ({
+  useParams: () => ({ datasetId: 'dataset-1' }),
   usePathname: vi.fn(),
   useRouter: vi.fn(),
 }))
@@ -173,11 +174,11 @@ describe('DatasetDetailLayout', () => {
         is_published: true,
         permission_keys: Object.values(DatasetACLPermission),
       })
-      const page = await CreateDocumentsPage({
-        params: Promise.resolve({ datasetId: 'dataset-1' }),
-      })
-
-      render(<DatasetDetailLayout datasetId="dataset-1">{page}</DatasetDetailLayout>)
+      render(
+        <DatasetDetailLayout datasetId="dataset-1">
+          <CreateDocumentsPage />
+        </DatasetDetailLayout>,
+      )
 
       expect(screen.getByText('Create knowledge content')).toBeInTheDocument()
       await waitFor(() => {

@@ -19,19 +19,15 @@ vi.mock('@/features/contacts/management/directory-page', () => ({
   ContactsDirectoryPage: () => <h1>Contacts directory</h1>,
 }))
 
-vi.mock('@/next/navigation', () => ({
-  notFound: () => {
-    throw new Error('NEXT_NOT_FOUND')
-  },
-}))
-
 describe('Contacts route release gate', () => {
   beforeEach(() => {
     mockConfig.ENABLE_HITL_IM = false
   })
 
   it('rejects direct navigation before rendering the directory when HITL IM is not released', () => {
-    expect(() => ContactsPage()).toThrow('NEXT_NOT_FOUND')
+    render(<ContactsPage />)
+
+    expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Contacts directory' })).not.toBeInTheDocument()
   })
 

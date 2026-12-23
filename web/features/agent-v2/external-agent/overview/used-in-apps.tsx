@@ -1,9 +1,9 @@
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { SkeletonRectangle, SkeletonRow } from '@/app/components/base/skeleton'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getReferencedAppPath } from '../routes'
@@ -43,22 +43,21 @@ export function ExternalAgentUsedInApps({ agentId }: { agentId: string }) {
         </Alert>
       )}
       {references.isPending ? (
-        <>
-          <span role="status" className="sr-only">
-            {t(($) => $.loading, { ns: 'common' })}
-          </span>
-          <div aria-hidden className={appListClassName}>
-            {[1, 2].map((row) => (
-              <SkeletonRow key={row} className="min-h-15.5 gap-2.5 px-4 py-3">
-                <SkeletonRectangle className="my-0 size-8 shrink-0 rounded-lg" />
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <SkeletonRectangle className="my-0 h-3 w-28 max-w-full rounded-sm" />
-                  <SkeletonRectangle className="my-0 h-2.5 w-16 max-w-full rounded-sm" />
-                </div>
-              </SkeletonRow>
-            ))}
-          </div>
-        </>
+        <div
+          role="status"
+          aria-label={t(($) => $.loading, { ns: 'common' })}
+          className={appListClassName}
+        >
+          {[1, 2].map((row) => (
+            <div key={row} className="flex items-center gap-2.5 px-4 py-3">
+              <Skeleton className="size-8 rounded-lg" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <SkeletonText className="w-28 system-md-semibold" />
+                <SkeletonText className="w-16 system-xs-regular" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : !references.data ? null : apps.length === 0 ? (
         <p className="rounded-[10px] bg-background-section p-3 text-center system-xs-regular text-text-tertiary">
           {t(($) => $['external.overview.emptyApps'])}

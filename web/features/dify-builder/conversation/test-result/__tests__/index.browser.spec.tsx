@@ -35,6 +35,8 @@ describe('Builder final result scrolling', () => {
     expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight)
     expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.clientWidth)
 
+    // ScrollArea updates its tab stop asynchronously after measuring the rendered Markdown.
+    await expect.element(output).toHaveAttribute('tabindex', '0')
     await userEvent.tab()
     await expect.element(output).toHaveFocus()
     await userEvent.keyboard('{End}')

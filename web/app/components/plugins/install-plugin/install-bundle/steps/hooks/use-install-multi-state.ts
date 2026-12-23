@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   Dependency,
   GitHubItemAndMarketPlaceDependency,
@@ -283,5 +281,6 @@ export function useInstallMultiState({
     getVersionInfo,
     installableIndexes,
     installedInfo: isLoadedAllData ? installedInfo : undefined,
+    isLoadedAllData,
   }
 }

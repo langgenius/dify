@@ -1,5 +1,3 @@
-'use client'
-
 import type { WebSiteResponse } from '@dify/contracts/api/web/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'

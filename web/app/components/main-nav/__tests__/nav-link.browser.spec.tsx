@@ -1,12 +1,11 @@
-import type { ContextType } from 'react'
 import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
-import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { useRememberStudioListHref } from '@/app/components/apps/list-navigation-state'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { setupFakeApi } from '@/test/fake-api'
+import { createTestNavigation } from '@/test/next-navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import MainNavLink from '../components/nav-link'
 
@@ -44,33 +43,15 @@ function RememberedAppsLink() {
 }
 
 it('prefetches remembered route queries on focus and navigates without scroll or focus loss', async () => {
-  const router: NonNullable<ContextType<typeof RouterContext>> = {
-    basePath: '',
-    pathname: '/datasets',
-    route: '/datasets',
-    query: {},
-    asPath: '/datasets',
-    push: vi.fn().mockResolvedValue(true),
-    replace: vi.fn().mockResolvedValue(true),
-    reload: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-    prefetch: vi.fn().mockResolvedValue(undefined),
-    beforePopState: vi.fn(),
-    events: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
-    isFallback: false,
-    isLocaleDomain: false,
-    isReady: true,
-    isPreview: false,
-  }
+  const { router, NavigationProvider } = createTestNavigation({ url: '/datasets' })
   const queryClient = createTestQueryClient()
   seedCurrentWorkspaceQuery(queryClient, { id: 'workspace-1' })
 
   const screen = await render(
     <QueryClientTestProvider queryClient={queryClient}>
-      <RouterContext value={router}>
+      <NavigationProvider>
         <RememberedAppsLink />
-      </RouterContext>
+      </NavigationProvider>
     </QueryClientTestProvider>,
   )
 
@@ -101,7 +82,6 @@ it('prefetches remembered route queries on focus and navigates without scroll or
   await userEvent.keyboard('{Enter}')
 
   expect(router.push).toHaveBeenCalledWith(
-    '/apps?category=workflow&tagIDs=tag-1',
     '/apps?category=workflow&tagIDs=tag-1',
     expect.objectContaining({ scroll: false }),
   )

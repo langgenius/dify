@@ -3,18 +3,14 @@ import type {
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Ref } from 'react'
-import { Checkbox } from '@langgenius/dify-ui/checkbox'
+import { Checkbox, CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Separator } from '@langgenius/dify-ui/separator'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChunkingMode } from '@/models/datasets'
-import { useDocumentContext } from '../context'
 import Empty from './common/empty'
 import SegmentCard from './segment-card'
+import { SegmentCardSkeleton } from './segment-card/skeleton'
 import { useSegmentListContext } from './segment-list-context'
-import GeneralListSkeleton from './skeleton/general-list-skeleton'
-import ParagraphListSkeleton from './skeleton/paragraph-list-skeleton'
+import { SegmentListRow } from './segment-list-row'
 
 type ISegmentListProps = {
   isLoading: boolean
@@ -49,19 +45,11 @@ const SegmentList = ({
   ref: Ref<HTMLDivElement>
 }) => {
   const { t } = useTranslation(['datasetDocuments'])
-  const docForm = useDocumentContext((s) => s.docForm)
-  const parentMode = useDocumentContext((s) => s.parentMode)
   const currSegment = useSegmentListContext((s) => s.currSegment)
   const currChildChunk = useSegmentListContext((s) => s.currChildChunk)
 
-  const Skeleton = useMemo(() => {
-    return docForm === ChunkingMode.parentChild && parentMode === 'paragraph'
-      ? ParagraphListSkeleton
-      : GeneralListSkeleton
-  }, [docForm, parentMode])
-
   // Loading skeleton; an empty result kept from the previous search says nothing about the next one
-  if (isLoading || (isPlaceholderData && items.length === 0)) return <Skeleton />
+  if (isLoading || (isPlaceholderData && items.length === 0)) return <SegmentListSkeleton />
   // Search result is empty
   if (items.length === 0) {
     return (
@@ -87,43 +75,35 @@ const SegmentList = ({
         const segmentIndexFocused = segmentFocused || (!currSegment && childChunkFocused)
         const segmentContentFocused = segmentFocused || childChunkFocused
         return (
-          <div key={segItem.id} className="flex items-start gap-x-2">
-            <Checkbox
-              key={`${segItem.id}-checkbox`}
-              className="mt-3.5 shrink-0"
-              value={segItem.id}
-              aria-label={`${t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })} ${segItem.position}`}
-            />
-            <div className="min-w-0 grow">
-              <SegmentCard
-                key={`${segItem.id}-card`}
-                detail={segItem}
-                onClick={() => onClickCard(segItem, true)}
-                onChangeSwitch={onChangeSwitch}
-                onClickEdit={() => onClickCard(segItem, true)}
-                onDelete={onDelete}
-                onDeleteChildChunk={onDeleteChildChunk}
-                handleAddNewChildChunk={handleAddNewChildChunk}
-                onClickSlice={onClickSlice}
-                loading={false}
-                archived={archived}
-                embeddingAvailable={embeddingAvailable}
-                focused={{
-                  segmentIndex: segmentIndexFocused,
-                  segmentContent: segmentContentFocused,
-                }}
+          <SegmentListRow
+            key={segItem.id}
+            isLast={isLast}
+            checkbox={
+              <Checkbox
+                className="mt-3.5 shrink-0"
+                value={segItem.id}
+                aria-label={`${t(($) => $['segment.chunk'], { ns: 'datasetDocuments' })} ${segItem.position}`}
               />
-              {!isLast && (
-                <div className="w-full px-3">
-                  <Separator
-                    decorative
-                    orientation="horizontal"
-                    className="my-1 h-[0.5px] bg-divider-subtle"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
+            }
+          >
+            <SegmentCard
+              detail={segItem}
+              onClick={() => onClickCard(segItem, true)}
+              onChangeSwitch={onChangeSwitch}
+              onClickEdit={() => onClickCard(segItem, true)}
+              onDelete={onDelete}
+              onDeleteChildChunk={onDeleteChildChunk}
+              handleAddNewChildChunk={handleAddNewChildChunk}
+              onClickSlice={onClickSlice}
+              loading={false}
+              archived={archived}
+              embeddingAvailable={embeddingAvailable}
+              focused={{
+                segmentIndex: segmentIndexFocused,
+                segmentContent: segmentContentFocused,
+              }}
+            />
+          </SegmentListRow>
         )
       })}
     </div>
@@ -131,5 +111,30 @@ const SegmentList = ({
 }
 
 SegmentList.displayName = 'SegmentList'
+
+const SKELETON_ROW_COUNT = 10
+
+function SegmentListSkeleton() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div
+      role="status"
+      aria-label={t(($) => $.loading, { ns: 'common' })}
+      className="relative z-10 flex grow flex-col overflow-y-hidden"
+    >
+      <div className="absolute inset-s-0 top-0 z-20 size-full bg-dataset-chunk-list-mask-bg" />
+      {Array.from({ length: SKELETON_ROW_COUNT }, (_, index) => (
+        <SegmentListRow
+          key={index}
+          checkbox={<CheckboxSkeleton className="mt-3.5" />}
+          isLast={index === SKELETON_ROW_COUNT - 1}
+        >
+          <SegmentCardSkeleton />
+        </SegmentListRow>
+      ))}
+    </div>
+  )
+}
 
 export default SegmentList

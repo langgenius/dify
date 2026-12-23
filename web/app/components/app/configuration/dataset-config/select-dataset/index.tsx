@@ -1,4 +1,3 @@
-'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
@@ -106,7 +105,7 @@ const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelec
 
   return (
     <Dialog modal={modal} open={isShow} onOpenChange={handleOpenChange}>
-      <DialogContent backdropProps={{ forceRender: true }} className="w-100">
+      <DialogContent className="w-100">
         <DialogHeader>
           <DialogTitle>
             {t(($) => $['feature.dataSet.selectTitle'], { ns: 'appDebug' })}

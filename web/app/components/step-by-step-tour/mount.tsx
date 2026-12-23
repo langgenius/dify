@@ -1,5 +1,3 @@
-'use client'
-
 import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { RefObject } from 'react'
 import type { StepByStepTourGuide } from './target-registry'

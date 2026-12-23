@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
@@ -31,14 +30,19 @@ import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
 
 type MailAndPasswordAuthProps = {
+  email: string
+  onEmailChange: (email: string) => void
   isEmailSetup: boolean
 }
 
-export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAuthProps) {
+export default function MailAndPasswordAuth({
+  email,
+  onEmailChange,
+  isEmailSetup,
+}: MailAndPasswordAuthProps) {
   const { t } = useTranslation(['login'])
   const router = useRouter()
   const searchParams = useSearchParams()
-  const emailFromLink = decodeURIComponent(searchParams.get('email') || '')
   const [isLoading, setIsLoading] = useState(false)
   const redirectUrl = searchParams.get('redirect_url')
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
@@ -106,7 +110,8 @@ export default function MailAndPasswordAuth({ isEmailSetup }: MailAndPasswordAut
         </FieldLabel>
         <div className="mt-1">
           <Input
-            defaultValue={emailFromLink}
+            defaultValue={email}
+            onValueChange={onEmailChange}
             id="email"
             type="text"
             inputMode="email"

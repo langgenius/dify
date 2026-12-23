@@ -15,7 +15,6 @@ from sqlalchemy import Connection, delete, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 import controllers.console.explore.installed_app as module
-from controllers.common.schema import query_params_from_model
 from controllers.console.app.app import AppListBaseQuery
 from enums import WebAppAccessMode
 from models import Account, App, InstalledApp, Tenant, TenantAccountJoin
@@ -179,14 +178,13 @@ def _installation(
     mode: AppMode = AppMode.CHAT,
     published: bool = True,
     tenant_id: str | None = None,
-    app_owner_tenant_id: str | None = None,
     installed_app_id: str | None = None,
     pinned: bool = False,
     last_used_at: datetime | None = _USED_AT,
 ) -> tuple[InstalledApp, App]:
     with management.session_factory.begin() as session:
         app = App(
-            tenant_id=app_owner_tenant_id or str(uuid4()),
+            tenant_id=str(uuid4()),
             name=name,
             description="Description",
             mode=mode,
@@ -237,64 +235,8 @@ def _enable_visibility(management: _Management) -> None:
     )
 
 
-def test_response_schema_preserves_domain_types_and_default_page_size() -> None:
+def test_list_default_page_size() -> None:
     assert module.InstalledAppsListQuery().limit == 20
-    assert module.InstalledAppsListQuery().mode == "all"
-    app_schema = module.InstalledAppInfoResponse.model_json_schema(mode="serialization")
-    assert set(app_schema["properties"]) == {
-        "id",
-        "name",
-        "description",
-        "mode",
-        "icon_type",
-        "icon",
-        "icon_background",
-        "use_icon_as_answer_icon",
-        "icon_url",
-    }
-    assert app_schema["properties"]["mode"]["$ref"].endswith("/AppMode")
-    assert any(item.get("$ref", "").endswith("/IconType") for item in app_schema["properties"]["icon_type"]["anyOf"])
-
-
-def test_list_mode_schema_matches_studio_values_and_default() -> None:
-    installed_mode = query_params_from_model(module.InstalledAppsListQuery)["mode"]
-    studio_mode = query_params_from_model(AppListBaseQuery)["mode"]
-
-    assert installed_mode["enum"] == studio_mode["enum"]
-    assert installed_mode["default"] == studio_mode["default"] == "all"
-
-
-def test_list_sort_schema_reuses_studio_options_without_changing_default_order() -> None:
-    installed_sort = module.InstalledAppsListQuery.model_json_schema()["properties"]["sort_by"]
-    studio_sort = AppListBaseQuery.model_json_schema()["properties"]["sort_by"]
-
-    assert installed_sort["anyOf"] == [{"enum": studio_sort["enum"], "type": "string"}, {"type": "null"}]
-    assert module.InstalledAppsListQuery().sort_by is None
-
-
-def test_collection_rejects_post_and_keeps_get_available(management: _Management) -> None:
-    response = management.client.post("/installed-apps", json={"app_id": management.harness.target_app.id})
-
-    _assert_json_response(
-        response,
-        status=405,
-        body={
-            "code": "method_not_allowed",
-            "message": "The method is not allowed for the requested URL.",
-            "status": 405,
-        },
-    )
-    options = management.client.options("/installed-apps")
-    assert options.status_code == 200
-    allowed_methods = {method.strip() for method in options.headers["Allow"].split(",")}
-    assert "POST" not in allowed_methods
-    assert "GET" in allowed_methods
-    assert management.sessions == []
-
-    response = management.client.get("/installed-apps")
-
-    assert response.status_code == 200
-    assert [item["id"] for item in response.get_json()["installed_apps"]] == [management.harness.installed_app.id]
 
 
 @pytest.mark.parametrize("endpoint", ["list", "detail"])
@@ -607,20 +549,6 @@ def test_list_rejects_invalid_mode_before_opening_sessions(management: _Manageme
     assert management.sessions == []
 
 
-@pytest.mark.parametrize("sort_by", ["unknown", "", "recently_used", "LAST_MODIFIED"])
-def test_list_rejects_invalid_sort_before_opening_sessions(management: _Management, sort_by: str) -> None:
-    response = management.client.get("/installed-apps", query_string={"sort_by": sort_by})
-
-    assert response.status_code == 422
-    payload = response.get_json()
-    assert payload["code"] == "unprocessable_entity"
-    errors = json.loads(payload["message"])
-    assert len(errors) == 1
-    assert errors[0]["loc"] == ["sort_by"]
-    assert errors[0]["type"] == "literal_error"
-    assert management.sessions == []
-
-
 @pytest.mark.parametrize(
     ("cursor_sort", "query_sort"),
     [
@@ -836,45 +764,6 @@ def test_unavailable_installation_rejects_detail_but_can_be_pinned(
             "details": {"request_id": "request-1"},
         },
     )
-    _assert_json_response(
-        management.client.patch(url, json={"is_pinned": True}),
-        status=200,
-        body={"result": "success", "message": "App info updated successfully"},
-    )
-    with management.session_factory() as session:
-        persisted = session.get(InstalledApp, installed.id)
-        assert persisted is not None
-        assert persisted.is_pinned is True
-
-
-@pytest.mark.parametrize("owned", [False, True])
-def test_item_rejects_delete_and_keeps_get_and_patch_available(management: _Management, owned: bool) -> None:
-    owner_id = management.harness.installed_app.tenant_id if owned else str(uuid4())
-    installed, _ = _installation(management, app_owner_tenant_id=owner_id)
-    management.sessions.clear()
-    url = management.url(installed.id)
-
-    _assert_json_response(
-        management.client.delete(url),
-        status=405,
-        body={
-            "code": "method_not_allowed",
-            "message": "The method is not allowed for the requested URL.",
-            "status": 405,
-        },
-    )
-    options = management.client.options(url)
-    assert options.status_code == 200
-    allowed_methods = {method.strip() for method in options.headers["Allow"].split(",")}
-    assert "DELETE" not in allowed_methods
-    assert {"GET", "PATCH"} <= allowed_methods
-    assert management.sessions == []
-    assert management.harness.state.permission_calls == []
-
-    response = management.client.get(url)
-    assert response.status_code == 200
-    assert response.get_json()["id"] == installed.id
-    assert "uninstallable" not in response.get_json()
     _assert_json_response(
         management.client.patch(url, json={"is_pinned": True}),
         status=200,

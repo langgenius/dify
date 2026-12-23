@@ -1,5 +1,3 @@
-'use client'
-
 import type { SourceEditValues } from './source-list-model'
 import type { SourceFilter } from './source-list-query-state'
 import type { Source } from './source-models'
@@ -301,7 +299,7 @@ function SourcesPageContent({
               <Link
                 href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
                 className={buttonVariants({
-                  className: 'gap-1 @min-[768px]/knowledge-content:ml-auto',
+                  className: 'gap-1 @min-[768px]/knowledge-content:ms-auto',
                   variant: 'primary',
                 })}
               >

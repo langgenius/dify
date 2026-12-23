@@ -1443,7 +1443,7 @@ const setupBindingServer = (initialBinding: AppNetworkAccessGroupBindingResponse
           ...(await request.json()),
           id: 'new-policy',
         })
-        state.groups.push(group)
+        state.groups = [...state.groups, group]
         return Response.json({ group }, { status: 201 })
       }
       return Response.json({ tenant_id: TEST_WORKSPACE_ID, entitled: true, groups: state.groups })
