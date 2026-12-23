@@ -387,11 +387,13 @@ class TestClose:
 
         with connection.subscription as subscription:
             published = run_in_thread(publish)
-            assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
-            listener = find_thread(variant.listener_name)
-            subscription.close()
-            stop.set()
-            published.result(GUARD_SECONDS)
+            try:
+                assert subscription.receive(timeout=GUARD_SECONDS) == b"event"
+                listener = find_thread(variant.listener_name)
+                subscription.close()
+            finally:
+                stop.set()
+                published.result(GUARD_SECONDS)
 
         assert not listener.is_alive()
         assert connection.pubsub.commands == variant.lifecycle
