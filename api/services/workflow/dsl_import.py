@@ -1,7 +1,7 @@
-"""The openapi DSL import rules; the console import uses none of them.
+"""Workflow DSL import checks.
 
-Before an import: refuse a stale overwrite (draft_hash), refuse a graph with errors, fill the
-defaults the editor needs, and keep the secrets the draft already stores (an export blanks them).
+Draft imports check individual node settings. OpenAPI additionally refuses stale overwrites and
+graph errors, fills editor defaults and keeps stored secrets when an export blanks them.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import yaml
+from pydantic import ValidationError
 
 from constants import HIDDEN_VALUE
 from factories import variable_factory
@@ -21,6 +22,7 @@ from machinery.context import RequestContext
 from models import AppMode, Workflow
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_source import fetch_yaml_url
+from services.entities.dsl_entities import DslImportWarning
 from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
 from services.workflow.graph_check import (
@@ -29,8 +31,89 @@ from services.workflow.graph_check import (
     IssueSeverity,
     ResourceCheck,
     check_graph,
+    is_canvas_note,
+    validate_draft_node_schema,
 )
 from services.workflow.node_defaults import fill_graph
+
+
+def _field_path(data: Mapping[str, Any], loc: tuple[str | int, ...], *, missing: bool) -> str:
+    """Follow the supplied data so union branch labels never appear as DSL keys."""
+    value: object = data
+    path = ""
+    for index, part in enumerate(loc):
+        if isinstance(value, list) and isinstance(part, int) and 0 <= part < len(value):
+            path += f"[{part}]"
+            value = value[part]
+        elif isinstance(value, Mapping) and (part in value or (missing and index == len(loc) - 1)):
+            path = f"{path}.{part}" if path else str(part)
+            value = value.get(part)
+    return path
+
+
+def _field_message(node: str, path: str, kind: str) -> str:
+    """Explain a rejected setting without echoing input values or validator diagnostics."""
+    if not path:
+        return f"{node} has invalid settings."
+    match kind:
+        case "missing":
+            return f"{node} is missing the required field {path}."
+        case "uuid_parsing" | "uuid_type" | "uuid_version":
+            return f"{node} requires a valid UUID for {path}."
+        case "literal_error" | "enum" | "union_tag_invalid":
+            return f"{node} has an unsupported value for {path}."
+        case "list_type" | "sequence_str" | "tuple_type":
+            return f"{node} requires a list for {path}."
+        case "model_type" | "dict_type":
+            return f"{node} requires an object for {path}."
+        case "int_parsing" | "int_type" | "int_from_float":
+            return f"{node} requires an integer for {path}."
+        case "float_parsing" | "float_type":
+            return f"{node} requires a number for {path}."
+        case "bool_parsing" | "bool_type":
+            return f"{node} requires true or false for {path}."
+        case "string_type":
+            return f"{node} requires text for {path}."
+        case _:
+            return f"{node} has an invalid value for {path}."
+
+
+def _check_import_node(node_id: str, data: Mapping[str, Any]) -> list[DslImportWarning]:
+    """Describe incomplete fields or raise a user-facing error for the first blocking field."""
+    title = data.get("title")
+    label = f"Node {title!r} ({node_id})" if isinstance(title, str) and title else f"Node {node_id!r}"
+    try:
+        missing = validate_draft_node_schema(node_id, data)
+    except ValidationError as error:
+        problems = error.errors(include_input=False, include_context=False, include_url=False)
+        problem = next((p for p in problems if p["type"] != "missing"), problems[0])
+        path = _field_path(data, problem["loc"], missing=problem["type"] == "missing")
+        raise ValueError(_field_message(label, path, problem["type"])) from None
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        # Some validators fail before they can attach a field location.
+        raise ValueError(f"{label} has invalid settings.") from None
+    paths = (_field_path(data, loc, missing=True) for loc in missing)
+    return [
+        DslImportWarning(
+            code="node_field_missing",
+            path=f"workflow.graph.nodes.{node_id}.data.{path}",
+            message=_field_message(label, path, "missing"),
+        )
+        for path in paths
+    ]
+
+
+def validate_import_nodes(graph: Mapping[str, Any]) -> list[DslImportWarning]:
+    """Check known node schemas before saving an imported draft, leaving the graph unchanged.
+
+    Return warnings for incomplete nodes or raise ValueError for invalid settings. Graph-wide
+    and resource checks belong to other callers.
+    """
+    warnings: list[DslImportWarning] = []
+    for node in graph.get("nodes", []):
+        if isinstance(node, Mapping) and not is_canvas_note(node) and isinstance(data := node.get("data"), Mapping):
+            warnings.extend(_check_import_node(str(node.get("id", "")), data))
+    return warnings
 
 
 class DslNotCheckableError(ValueError):

@@ -120,6 +120,8 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
+from services.workflow.dsl_import import validate_import_nodes
+from services.workflow.graph_check import GRAPH_MODES
 from services.workflow.graph_diff import draft_token
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
@@ -777,7 +779,7 @@ class AppDslService:
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
     ) -> App:
-        """Create a new app or update an existing one."""
+        """Create or overwrite an app from parsed DSL. Reject invalid node values before app or draft writes."""
         app_data = data.get("app", {})
         app_mode = app_data.get("mode")
         if not app_mode:
@@ -790,6 +792,8 @@ class AppDslService:
             self._preflight_external_references(raw_graph, tenant_id=target_tenant, account_id=account.id)
         # Check the draft before any write so a refused import leaves the app and its cached dependencies alone.
         locked_draft = self._lock_draft_matching(app=app, draft_hash=draft_hash) if draft_hash is not None else None
+        if app_mode in GRAPH_MODES and isinstance(raw_graph, Mapping):
+            self._warnings.extend(validate_import_nodes(raw_graph))
         site_data = SiteDsl.model_validate(data["site"]) if data.get("site") is not None else None
         if app_mode == AppMode.AGENT:
             self._ensure_agent_import_permission(account, app=app)

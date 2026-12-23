@@ -20,6 +20,7 @@ from services.workflow.dsl_import import (
     DslImportTarget,
     DslNotCheckableError,
     DslRefusedError,
+    validate_import_nodes,
 )
 from services.workflow.graph_check import IssueCode, IssueSeverity, ResourceCheck
 
@@ -28,6 +29,41 @@ _START: dict[str, object] = {"id": "start", "data": {"type": "start", "title": "
 _END: dict[str, object] = {"id": "end", "data": {"type": "end", "title": "End", "outputs": []}}
 _ANSWER: dict[str, object] = {"id": "a", "data": {"type": "answer", "title": "A", "answer": "hi"}}
 _TARGET = DslImportTarget(mode="workflow", draft_token="token-1", stored_secret_ids=frozenset({"s-1"}))
+
+
+def test_draft_import_checks_only_known_node_settings() -> None:
+    graph = {
+        "nodes": [
+            {"id": "note", "type": "custom-note", "data": {"type": "code", "code_language": "bad"}},
+            {"id": "future", "data": {"type": "unknown-node"}},
+            {"id": "end", "data": {"type": "end", "outputs": [{"variable": "result", "value_selector": ["x", "y"]}]}},
+        ],
+        "edges": [{"source": "missing", "target": "end"}],
+    }
+    assert validate_import_nodes(graph) == []
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ({"type": "start", "variables": "secret"}, "requires a list for variables."),
+        ({"type": "llm", "prompt_template": 42}, "has an invalid value for prompt_template."),
+        (
+            {"type": "human-input", "user_actions": [{"title": "Approve"}]},
+            "is missing the required field user_actions[0].id.",
+        ),
+        (
+            {"type": "http-request", "authorization": {"type": "unsupported", "config": {"api_key": "secret"}}},
+            "has invalid settings.",
+        ),
+    ],
+)
+def test_draft_import_reports_dsl_fields_without_internal_paths_or_values(
+    data: dict[str, object], expected: str
+) -> None:
+    with pytest.raises(ValueError, match="Node 'step'") as error:
+        validate_import_nodes({"nodes": [{"id": "step", "data": data}]})
+    assert str(error.value) == f"Node 'step' {expected}"
 
 
 class _Store(DslImportStore):

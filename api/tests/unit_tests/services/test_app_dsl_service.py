@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from io import BytesIO
 from types import SimpleNamespace
 from typing import cast
@@ -47,6 +48,7 @@ from services.errors.app import AppImportListModeMismatchError, DraftChangedErro
 from services.errors.base import NoPermissionError
 from services.workflow.agent_package_contracts import WorkflowAgentPackageImportResult
 from services.workflow.graph_diff import draft_token
+from services.workflow_service import WorkflowService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
@@ -967,6 +969,85 @@ def test_chat_dsl_import_preserves_valid_feature_fields(sqlite_session: Session)
     assert persisted is not None
     assert persisted.suggested_questions_after_answer_dict == model_config["suggested_questions_after_answer"]
     assert persisted.text_to_speech_dict == model_config["text_to_speech"]
+
+
+@pytest.fixture
+def workflow_importer(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> AppDslService:
+    """Run imports and draft writes against the same SQLite database."""
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowService", partial(WorkflowService, session_maker=sqlite_session_factory)
+    )
+    return AppDslService(sqlite_session)
+
+
+def _workflow_dsl(*nodes: dict[str, object], mode: str = "workflow") -> str:
+    """Build a current-version app with the given node settings and no graph dependencies."""
+    graph: dict[str, object] = {"nodes": [{"id": f"n{i}", "data": node} for i, node in enumerate(nodes)], "edges": []}
+    return yaml.safe_dump(
+        {
+            "version": CURRENT_APP_DSL_VERSION,
+            "app": {"mode": mode, "name": "Imported"},
+            "workflow": {"graph": graph},
+        }
+    )
+
+
+@pytest.mark.parametrize("invalid_id", ["v9-intake-webapp", "webapp", None])
+def test_import_rejects_invalid_delivery_id_before_creating_app(
+    workflow_importer: AppDslService, sqlite_session: Session, invalid_id: str | None
+) -> None:
+    methods = [{"type": "webapp"}, {"type": "webapp", "id": invalid_id}]
+    content = _workflow_dsl({"type": "human-input", "title": "Review", "delivery_methods": methods})
+    result = workflow_importer.import_app(
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=content
+    )
+    assert result.status == ImportStatus.FAILED
+    assert result.error == "Node 'Review' (n0) requires a valid UUID for delivery_methods[1].id."
+    assert sqlite_session.scalar(select(App)) is None
+    assert sqlite_session.scalar(select(Workflow)) is None
+
+
+def test_import_rejects_an_invalid_value_even_when_other_fields_are_missing(
+    workflow_importer: AppDslService, sqlite_session: Session
+) -> None:
+    target = _persist_overwrite_target(sqlite_session, maintainer=_CALLER_ID)
+    content = _workflow_dsl(
+        {"type": "llm", "title": "Incomplete"},
+        {"type": "code", "title": "Transform", "code_language": "unsupported"},
+    )
+    result = workflow_importer.import_app(
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID),
+        import_mode="yaml-content",
+        yaml_content=content,
+        app_id=target.id,
+    )
+    assert result.status == ImportStatus.FAILED
+    assert result.error == "Node 'Transform' (n1) has an unsupported value for code_language."
+    assert target.name == "Target"
+    assert sqlite_session.scalar(select(Workflow)) is None
+
+
+def test_import_warns_for_missing_fields_without_rewriting_the_draft(
+    workflow_importer: AppDslService, sqlite_session: Session
+) -> None:
+    methods = [{"type": "webapp"}, {"type": "webapp", "id": "2375BC8B-8A9E-4CE6-A87C-9354E05735B7"}]
+    content = _workflow_dsl(
+        {"type": "human-input", "title": "Review", "delivery_methods": methods},
+        {"type": "code", "title": "Transform", "code_language": "python3", "outputs": {}},
+        mode="advanced-chat",
+    )
+    result = workflow_importer.import_app(
+        account=_account(account_id=_CALLER_ID, tenant_id=_TENANT_ID), import_mode="yaml-content", yaml_content=content
+    )
+    assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS, result.error
+    (warning,) = result.warnings
+    assert warning.path == "workflow.graph.nodes.n1.data.code"
+    assert warning.message == "Node 'Transform' (n1) is missing the required field code."
+    draft = sqlite_session.scalar(select(Workflow).where(Workflow.app_id == result.app_id))
+    assert draft is not None
+    assert draft.graph_dict == yaml.safe_load(content)["workflow"]["graph"]
 
 
 def test_create_or_update_app_removes_imported_workflow_viewport(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Final
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from constants.trigger import TRIGGER_NODE_TYPES
@@ -138,12 +138,52 @@ def _references(node_class: type[Node], config: Mapping[str, Any]) -> Mapping[st
     )
 
 
-def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type[Node]) -> _Node:
-    data = editor_defaults(raw_data)
+def _node_class(data: Mapping[str, Any]) -> type[Node] | None:
+    """Resolve a node's declared type and version, returning None for an unknown implementation."""
+    try:
+        return resolve_workflow_node_class(
+            node_type=str(data.get("type", "")), node_version=str(data.get("version", "1")), node_data=data
+        )
+    except ValueError:
+        return None
+
+
+def _validate_schema(
+    node_id: str, data: Mapping[str, Any], node_class: type[Node]
+) -> tuple[type[BaseModel], dict[str, Any]]:
+    """Check defaulted editor data and return the model and adapted config for graph checks.
+
+    Schema errors propagate. Never serialize the model into the draft, which would materialize defaults.
+    """
     model = node_data_type(node_class.node_type, node_class)
     config = adapt_node_config_for_graph({"id": node_id, "data": data})
+    model.model_validate(config["data"])
+    return model, config
+
+
+def validate_draft_node_schema(node_id: str, raw_data: Mapping[str, Any]) -> list[tuple[str | int, ...]]:
+    """Return missing fields the editor can fill in later. Raise for invalid or unsavable settings.
+
+    Only the full graph check enforces node availability and reference integrity.
+    """
+    node_class = _node_class(raw_data)
+    if node_class is None:
+        return []
     try:
-        model.model_validate(config["data"])
+        _validate_schema(node_id, editor_defaults(raw_data), node_class)
+    except ValidationError as error:
+        problems = error.errors(include_url=False, include_input=False, include_context=False)
+        if any(problem["type"] != "missing" for problem in problems):
+            raise
+        WorkflowService.validate_draft_node_data(raw_data)
+        return [problem["loc"] for problem in problems]
+    return []
+
+
+def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type[Node]) -> _Node:
+    data = editor_defaults(raw_data)
+    try:
+        model, config = _validate_schema(node_id, data, node_class)
     except ValidationError as error:
         problems = error.errors(include_url=False, include_input=False, include_context=False)
         issues = tuple(
@@ -155,12 +195,9 @@ def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type
 
 def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
     raw_data: Mapping[str, Any] = raw["data"]
-    node_type = str(raw_data.get("type", ""))
-    try:
-        node_class = resolve_workflow_node_class(
-            node_type=node_type, node_version=str(raw_data.get("version", "1")), node_data=raw_data
-        )
-    except ValueError:
+    node_class = _node_class(raw_data)
+    if node_class is None:
+        node_type = str(raw_data.get("type", ""))
         issue = GraphIssue(
             IssueCode.UNKNOWN_NODE_TYPE, f"Unknown node type {node_type!r}", node_id, _data_loc(node_id, "type")
         )
