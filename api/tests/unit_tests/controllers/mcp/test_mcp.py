@@ -869,9 +869,7 @@ class TestForwardedMCPIdentity:
         return app.test_client()
 
     @pytest.fixture(autouse=True)
-    def enterprise_edition(
-        self, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def enterprise_edition(self, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
         monkeypatch.setattr(module, "ensure_built_in_not_suspended", MagicMock())
 
