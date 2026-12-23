@@ -2260,7 +2260,7 @@ class TestWorkflowServiceCases:
                 graph={"nodes": nodes, "edges": []},
             )
 
-        # --- _validate_workflow_credentials: tool node (with credential_id) ---
+        # --- _validate_workflow_credentials: tool node ---
 
         def test_validate_workflow_credentials_should_check_default_credential_when_no_credential_id(
             self, service: WorkflowService, sqlite_session: Session
@@ -2369,6 +2369,31 @@ class TestWorkflowServiceCases:
                 "mode": "chat",
                 "completion_params": {"temperature": 0.8},
             }
+
+        def test_validate_workflow_credentials_should_reject_llm_environment_variable_mode_mismatch(
+            self, service: WorkflowService, sqlite_session: Session
+        ) -> None:
+            workflow = self._make_workflow(
+                [
+                    {
+                        "id": "llm-node",
+                        "data": {
+                            "type": "llm",
+                            "model": {"provider": "provider", "name": "model", "mode": "chat"},
+                            "model_selector": ["env", "shared_model"],
+                        },
+                    }
+                ]
+            )
+            workflow.environment_variables = [
+                LLMEnvironmentVariable(
+                    name="shared_model",
+                    value={"provider": "provider", "name": "model", "mode": "completion"},
+                )
+            ]
+
+            with pytest.raises(ValueError, match="uses mode 'completion'.*uses mode 'chat'"):
+                service._validate_workflow_credentials(workflow, session=sqlite_session)
 
         def test_validate_workflow_credentials_should_raise_for_llm_node_missing_model(
             self, service: WorkflowService, sqlite_session: Session
@@ -2547,6 +2572,20 @@ class TestWorkflowServiceCases:
                     service._check_default_tool_credential("tenant-1", "some-provider", session=sqlite_session)
 
         # --- _is_load_balancing_enabled ---
+
+        def test_is_load_balancing_enabled_should_return_false_when_provider_not_found(
+            self, service: WorkflowService
+        ) -> None:
+            with patch("core.provider_manager.ProviderManager.get_configurations") as mock_get_configs:
+                mock_configs = MagicMock()
+                mock_configs.get.return_value = None  # provider not found
+                mock_get_configs.return_value = mock_configs
+
+                # Act
+                result = service._is_load_balancing_enabled("tenant-1", "openai", "gpt-4")
+
+            # Assert
+            assert result is False
 
         def test_is_load_balancing_enabled_should_return_true_when_setting_enabled(
             self, service: WorkflowService
@@ -3320,11 +3359,14 @@ class TestWorkflowServiceCases:
                 mock_repo.save_synchronously.assert_called_once()
                 mock_saver_cls.return_value.save.assert_called_once()
 
+        @pytest.mark.parametrize(("query", "expected"), [("Which plan?", "Which plan?"), ("", None)])
         def test_run_draft_workflow_node_gives_the_query_to_a_non_start_node_as_sys_query(
             self,
             service: WorkflowService,
             sqlite_engine: _workflow_service_Engine,
             monkeypatch: pytest.MonkeyPatch,
+            query: str,
+            expected: str | None,
         ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
             account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
@@ -3364,15 +3406,14 @@ class TestWorkflowServiceCases:
                     account=account,
                     node_id="classifier",
                     user_inputs={},
-                    query="Which plan?",
+                    query=query,
                     files=None,
                     knowledge_retrieval=make_knowledge_retriever(),
                     reject_unread_inputs=True,
                 )
 
-            query = run.call_args.kwargs["variable_pool"].get(["sys", "query"])
-            assert query is not None
-            assert query.value == "Which plan?"
+            sys_query = run.call_args.kwargs["variable_pool"].get(["sys", "query"])
+            assert (sys_query.value if sys_query is not None else None) == expected
             region = run.call_args.kwargs["variable_pool"].get(["env", "region"])
             assert region is not None
             assert region.value == "v"

@@ -39,6 +39,7 @@ from models.workflow import WorkflowRun
 from services.human_input_service import (
     Form,
     FormExpiredError,
+    FormSubmittedError,
     HumanInputService,
     InvalidFormDataError,
 )
@@ -500,6 +501,12 @@ def test_validate_human_input_submission_rejects_invalid_input_payloads(
 
     assert expected_message in str(exc_info.value)
     cast(MagicMock, repo.mark_submitted).assert_not_called()
+
+
+def test_form_submitted_error_init() -> None:
+    error = FormSubmittedError(form_id="test-form")
+    assert error.description == "This form has already been submitted by another user, form_id=test-form"
+    assert error.code == 412
 
 
 def test_get_form_definition_by_token_mismatch(

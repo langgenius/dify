@@ -416,8 +416,7 @@ class TestVariableTruncatorCases:
             assert isinstance(result, TruncationResult)
             assert result.truncated is True
             assert isinstance(result.result, StringSegment)
-            # Should be truncated due to string limit or final size limit
-            assert len(result.result.value) <= 1000  # Much smaller than original
+            assert result.result.value == "x" * 45 + "..."
 
     class TestEdgeCases:
         """Test edge cases and error conditions."""
@@ -484,7 +483,6 @@ class TestVariableTruncatorCases:
 
     class TestIntegrationScenarios:
         """Test realistic integration scenarios."""
-            # Should handle complex nested structure appropriately
 
         def test_mixed_data_types_scenario(self) -> None:
             """Test truncation with mixed data types in complex structure."""
