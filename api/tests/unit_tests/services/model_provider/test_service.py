@@ -975,6 +975,65 @@ class TestModelProviderServiceCases:
                     },
                     None,
                 ),
+                (
+                    ModelProviderService.create_provider_credential,
+                    ProviderConfiguration.create_provider_credential,
+                    {"credentials": {"token": "created"}, "credential_name": "A"},
+                    "new-credential-id",
+                ),
+                (
+                    ModelProviderService.update_provider_credential,
+                    ProviderConfiguration.update_provider_credential,
+                    {"credentials": {"token": "updated"}, "credential_id": "cred-update", "credential_name": "B"},
+                    None,
+                ),
+                (
+                    ModelProviderService.remove_provider_credential,
+                    ProviderConfiguration.delete_provider_credential,
+                    {"credential_id": "cred-remove"},
+                    None,
+                ),
+                (
+                    ModelProviderService.create_model_credential,
+                    ProviderConfiguration.create_custom_model_credential,
+                    {
+                        "model": "gpt-4o",
+                        "model_type": ModelType.LLM,
+                        "credentials": {"api_key": "created"},
+                        "credential_name": "cred-a",
+                    },
+                    "new-model-credential-id",
+                ),
+                (
+                    ModelProviderService.update_model_credential,
+                    ProviderConfiguration.update_custom_model_credential,
+                    {
+                        "model": "embed-1",
+                        "model_type": ModelType.TEXT_EMBEDDING,
+                        "credentials": {"api_key": "updated"},
+                        "credential_id": "cred-update",
+                        "credential_name": "cred-b",
+                    },
+                    None,
+                ),
+                (
+                    ModelProviderService.add_model_credential_to_model_list,
+                    ProviderConfiguration.add_model_credential_to_model,
+                    {"model": "gpt-4o", "model_type": ModelType.LLM, "credential_id": "cred-add"},
+                    None,
+                ),
+                (
+                    ModelProviderService.remove_model,
+                    ProviderConfiguration.delete_custom_model,
+                    {"model": "embed-1", "model_type": ModelType.TEXT_EMBEDDING},
+                    None,
+                ),
+                (
+                    ModelProviderService.disable_model,
+                    ProviderConfiguration.disable_model,
+                    {"model": "gpt-4o", "model_type": ModelType.LLM},
+                    None,
+                ),
             ],
         )
         def test_credential_methods_use_the_requested_tenant_and_provider(
