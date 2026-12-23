@@ -45,7 +45,6 @@ from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
-from services.app.mcp_server_service import DESCRIPTION_MAX_LENGTH
 from services.app.package_folder_issues import FolderIssue
 from services.app.package_folder_service import FolderCheck, FolderImport
 from services.entities.app_entities import SupportedAppType
@@ -1006,45 +1005,6 @@ class StepSubscriptionPayload(BaseModel):
 class StepAccountResponse(BaseModel):
     node_id: str
     account: str | None = Field(description="Its name; null when the step uses the workspace's default")
-
-
-class AppMcpServerResponse(BaseModel):
-    enabled: bool
-    description: str = Field("", description="What the tool does; an agent reads it to decide when to call it")
-    parameters: dict[str, Any] | list[Any] | str = Field(
-        default_factory=dict, description="What each input means, by input name; an older server may hold another shape"
-    )
-
-
-class AppMcpServerPatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-    description: str | None = Field(
-        None,
-        min_length=1,
-        max_length=DESCRIPTION_MAX_LENGTH,
-        description="What the tool does; the app's own description when never set",
-    )
-    parameters: dict[str, str] | None = Field(None, description="What each input means, by input name")
-
-
-class AppTracing(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    enabled: bool
-    tracing_provider: str | None
-    capture_content: bool = Field(description="Whether prompts, answers and tool content are sent too")
-    capture_agent: bool = Field(description="Whether an Agent's inner steps are sent too")
-
-
-class AppTracingPatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-    tracing_provider: str = Field("", description="A service whose keys are saved for this app, such as langfuse")
-    capture_content: bool = Field(False, description="Send prompts, answers and tool content too")
-    capture_agent: bool = Field(True, description="Send an Agent's inner steps too")
 
 
 class AppWebhookResponse(BaseModel):

@@ -67,7 +67,7 @@ class InMemoryStore(AppMCPServerStore):
         self.server = replace(
             self.server,
             name=update.name,
-            description=self.server.description if update.description is None else update.description,
+            description=update.description,
             status=self.server.status if update.status is None else update.status,
         )
         return self.server

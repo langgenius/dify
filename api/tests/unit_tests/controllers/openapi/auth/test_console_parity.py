@@ -8,14 +8,11 @@ from typing import Final
 import pytest
 
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACPermission
-from controllers.console.agent import roster, tracing
-from controllers.console.app import app as console_app
-from controllers.console.app import mcp_server, workflow_trigger
+from controllers.console.agent import roster
 from controllers.console.app import workflow as console_workflow
+from controllers.console.app import workflow_trigger
 from controllers.console.workspace import plugin, trigger_providers
-from controllers.openapi.app_mcp_server import AppMcpServerApi
 from controllers.openapi.app_step_accounts import StepCredentialApi, StepSubscriptionApi
-from controllers.openapi.app_tracing import AgentTracingApi, AppTracingApi
 from controllers.openapi.app_triggers import AppTriggerApi, AppTriggersApi, AppWebhookApi
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
@@ -62,12 +59,6 @@ TWINS: Final[dict[str, tuple[View, View, Roles]]] = {
     "get.console_app.trigger": (AppTriggersApi.get, workflow_trigger.AppTriggersApi.get, None),
     "set.console_app.trigger": (AppTriggerApi.patch, workflow_trigger.AppTriggerEnableApi.post, EDITOR_ROLES),
     "describe.console_app.webhook": (AppWebhookApi.get, workflow_trigger.WebhookTriggerApi.get, None),
-    "describe.console_app.mcp_server": (AppMcpServerApi.get, mcp_server.AppMCPServerController.get, None),
-    "set.console_app.mcp_server": (AppMcpServerApi.patch, mcp_server.AppMCPServerController.put, EDITOR_ROLES),
-    "describe.tracing": (AppTracingApi.get, console_app.AppTraceApi.get, None),
-    "set.tracing": (AppTracingApi.patch, console_app.AppTraceApi.post, EDITOR_ROLES),
-    "describe.tracing.agent": (AgentTracingApi.get, tracing.AgentTraceApi.get, None),
-    "set.tracing.agent": (AgentTracingApi.patch, tracing.AgentTraceApi.post, EDITOR_ROLES),
     "get.roster_agent.version": (RosterAgentVersionsApi.get, roster.AgentRosterVersionsApi.get, None),
     "restore.roster_agent.version": (
         RosterAgentVersionRestoreApi.post,
