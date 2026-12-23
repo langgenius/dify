@@ -873,6 +873,49 @@ class TestApplicationTraceServiceBoundariesCases:
         assert "encrypted-original" not in str(caught.value)
 
     @staticmethod
+    def test_new_run_freezes_updated_project_without_changing_previous_run(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        case = _application_trace_service_boundaries_seed(sqlite_session_factory, "updated-project")
+        new_id = _application_trace_service_boundaries_identifier("new-message")
+        with case.sessions.begin() as session:
+            config = session.scalar(select(TraceAppConfig).where(TraceAppConfig.app_id == case.run.app_id))
+            assert config is not None
+            config.tracing_config = {**FROZEN_LANGFUSE, "host": "https://new.example", "project_key": "new"}
+            message = session.get(Message, case.run.source_id)
+            assert message is not None
+            session.add(
+                make_message(
+                    message_id=new_id,
+                    app_id=case.run.app_id,
+                    conversation_id=message.conversation_id,
+                    inputs={},
+                    query="new run",
+                    message={},
+                    answer="done",
+                    message_unit_price=message.message_unit_price,
+                    answer_unit_price=message.answer_unit_price,
+                    currency=message.currency,
+                    from_source=message.from_source,
+                )
+            )
+        service = ServicePorts(_application_trace_service_boundaries_no_egress()).service(case)
+        new_run = service.start(
+            tenant_id=case.run.tenant_id,
+            app_id=case.run.app_id,
+            source_kind="message",
+            source_id=new_id,
+            session_id="new-session",
+            workflow_id=None,
+        )
+        assert new_run is not None
+        previous = service.status(**source(case.run), node_execution_id=None)
+        assert previous.project_url == "https://langfuse.test/project/original"
+        assert (
+            service.status(**source(new_run), node_execution_id=None).project_url == "https://new.example/project/new"
+        )
+
+    @staticmethod
     def test_status_uses_frozen_destination_and_selects_latest_node_attempt(
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
@@ -1247,6 +1290,9 @@ class TestInvalidTraceDeliveryCases:
             ("empty", "tracing_invocation_empty"),
             ("self_parent", "tracing_payload_invalid"),
             ("cycle", "tracing_payload_invalid"),
+            ("foreign_parent", "tracing_invocation_parent_invalid"),
+            ("no_invocation_root", "tracing_invocation_root_missing"),
+            ("conflicting_span", "tracing_span_conflict"),
             ("invalid_envelope", "tracing_payload_invalid"),
         ],
     )
@@ -1272,6 +1318,22 @@ class TestInvalidTraceDeliveryCases:
                         status="ok",
                     )
                 )
+        elif invalid == "foreign_parent":
+            batch.spans[0] = batch.spans[0].model_copy(update={"parent_span_id": "f" * 16})
+        elif invalid == "no_invocation_root":
+            # Every parent is a collected span, but none of them hangs from the invocation.
+            batch.spans = [
+                batch.spans[0].model_copy(update={"parent_span_id": "b" * 16}),
+                batch.spans[0].model_copy(update={"span_id": "b" * 16, "parent_span_id": "a" * 16}),
+            ]
+        elif invalid == "conflicting_span":
+            _invalid_trace_delivery_ingest(case, batch.model_copy(update={"final": False}))
+            batch = batch.model_copy(
+                update={
+                    "batch_id": uuid4(),
+                    "spans": [batch.spans[0].model_copy(update={"name": "conflicting-version"})],
+                }
+            )
         _invalid_trace_delivery_ingest(case, batch)
         _invalid_trace_delivery_terminal(case)
         if invalid == "invalid_envelope":
@@ -1816,6 +1878,29 @@ class TestExportLeaseCases:
         current = _stored(case)
         assert current.state == TraceRunState.UNCERTAIN
         assert current.export_token == leased[1]
+
+    @staticmethod
+    def test_renewal_keeps_long_export_alive_then_missing_heartbeat_expires(case: _ExportLeaseCollection) -> None:
+        now = naive_utc_now()
+        leased = _claim_at(case, lease_seconds=30, now=now)
+        assert leased is not None
+        token = leased[1]
+        now += timedelta(seconds=20)
+        assert _renew_export_lease(case, token, now)
+        now += timedelta(seconds=20)
+        assert _claim_at(case, lease_seconds=30, now=now) is None
+        current = _stored(case)
+        assert current.state == TraceRunState.EXPORTING
+        assert current.attempts == 1
+        assert current.export_started_at is not None
+        assert current.export_started_at + timedelta(seconds=30) < now
+        now += timedelta(seconds=11)
+        assert _claim_at(case, lease_seconds=30, now=now) is None
+        expired = _stored(case)
+        assert expired.state == TraceRunState.UNCERTAIN
+        assert expired.error_code == "export_lease_expired"
+        assert expired.export_token == token
+        assert not _renew_export_lease(case, token, now)
 
     @staticmethod
     def test_late_success_wins_before_manual_retry_and_is_idempotent(case: _ExportLeaseCollection) -> None:

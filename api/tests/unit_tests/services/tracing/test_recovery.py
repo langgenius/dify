@@ -1147,6 +1147,25 @@ def test_deliver_recovers_and_exports_once_after_terminal_queue_loss(case: Recov
     assert stored.attempts == 1
 
 
+def test_final_settle_window_and_all_invocations_must_finish(case: RecoveryCase) -> None:
+    with case.collection.sessions.begin() as session:
+        message = session.get(Message, case.collection.run.source_id)
+        assert message is not None
+        message.message_metadata = complete_metadata()
+        message.updated_at = case.now - timedelta(seconds=1)
+    assert case.recover(case.collection.run, now=case.now) is False
+    second = case.collection.invocation("pending-second")
+    with case.collection.sessions.begin() as session:
+        message = session.get(Message, case.collection.run.source_id)
+        assert message is not None
+        message.updated_at = case.now - timedelta(seconds=10)
+    assert case.recover(case.collection.run, now=case.now) is False
+    with case.collection.sessions() as session:
+        invocation = session.get(ApplicationTraceInvocation, second.id)
+        assert invocation is not None
+        assert invocation.finalized is False
+
+
 def test_explicit_message_failure_can_recover_without_fabricating_usage(case: RecoveryCase) -> None:
     with case.collection.sessions.begin() as session:
         message = session.get(Message, case.collection.run.source_id)

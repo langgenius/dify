@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import override
+from typing import Literal, override
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
@@ -1085,6 +1085,34 @@ class TestRuntimeBridgeCases:
             workflow_has_agent_v2('{"nodes":[{"data":{"type":"agent","version":"2","agent_node_kind":"dify_agent"}}]}')
             is True
         )
+
+    @staticmethod
+    @pytest.mark.parametrize("outcome", ["succeeded", "failed", "cancelled"])
+    def test_worker_terminal_handoff_preserves_outcome_without_sse(
+        bridge: Bridge, outcome: Literal["succeeded", "failed", "cancelled"]
+    ) -> None:
+        started = tracing_service(bridge.sessions, bridge.traces, no_egress(), [], AGENT_TRACE_SETTINGS).start(
+            tenant_id="tenant",
+            app_id="agent-app",
+            source_kind="message",
+            source_id="message-id",
+            session_id="conversation",
+            workflow_id=None,
+        )
+        assert started is not None
+        bridge.hooks.capture_agent_app_terminal(
+            tenant_id="tenant",
+            app_id="agent-app",
+            message_id="message-id",
+            output="answer",
+            outcome=outcome,
+        )
+        stored = bridge.traces.get(started.id)
+        assert stored is not None
+        root = Trace.model_validate(stored.outer_trace).root
+        assert root.attributes["message_execution_state"] == outcome
+        assert root.status is (SpanStatus.OK if outcome == "succeeded" else SpanStatus.ERROR)
+        assert root.outputs == "answer"
 
     @staticmethod
     def test_terminal_handoff_fail_open_log_redacts_sensitive_details(
