@@ -1,5 +1,5 @@
 import { EnvVarValueType } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -165,6 +165,20 @@ describe('DeploymentConfiguration query freshness', () => {
       .toBeVisible()
     await expect.element(deploy).toBeDisabled()
     await expect.element(field).toHaveValue('eu-west-1')
+  })
+
+  it('waits for a check that is paused while the connection is down', async () => {
+    onTestFinished(() => onlineManager.setOnline(true))
+    const queryClient = await renderConfiguration()
+    const deploy = page.getByRole('button', { name: 'common.appMenus.deploy' })
+    await expect.element(deploy).toBeEnabled()
+
+    onlineManager.setOnline(false)
+    void queryClient.refetchQueries()
+    await expect.element(deploy).toBeDisabled()
+
+    onlineManager.setOnline(true)
+    await expect.element(deploy).toBeEnabled()
   })
 
   it('shows the backend message when precheck fails', async () => {

@@ -259,11 +259,15 @@ describe('AgentMonitoringPage', () => {
     expect(dataButtons()[0]).toBeEnabled()
   })
 
-  it('asks again when a time range that failed before is selected again', async () => {
+  it.each([
+    { left: 'after', when: 'the failure is shown' },
+    { left: 'before', when: 'it arrives' },
+  ])('asks again for a time range left $left $when', async ({ left }) => {
     const user = userEvent.setup()
+    const failing = createDeferred<AgentStatisticSummaryEnvelopeResponse>()
     mocks.statisticsQueryFn
       .mockResolvedValueOnce(statisticsResponse)
-      .mockRejectedValueOnce(new Error('Statistics unavailable'))
+      .mockReturnValueOnce(failing.promise)
     renderPage()
     expect(await screen.findByText('1.3k')).toBeInTheDocument()
     const selectRange = async (name: RegExp) => {
@@ -272,8 +276,14 @@ describe('AgentMonitoringPage', () => {
     }
 
     await selectRange(/last7days/i)
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await waitFor(() => expect(mocks.statisticsQueryFn).toHaveBeenCalledTimes(2))
+    const fail = () => act(async () => failing.reject(new Error('Statistics unavailable')))
+    if (left === 'after') {
+      await fail()
+      await screen.findByRole('alert')
+    }
     await selectRange(/today/i)
+    if (left === 'before') await fail()
     expect(await screen.findByText('1.3k')).toBeInTheDocument()
     await selectRange(/last7days/i)
     await waitFor(() => expect(mocks.statisticsQueryFn).toHaveBeenCalledTimes(3))

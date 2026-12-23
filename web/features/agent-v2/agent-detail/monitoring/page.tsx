@@ -67,6 +67,23 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
   const shownPeriod = useDeferredValue(period)
   const shownSource = useDeferredValue(sourceFilter)
   const isRefreshing = shownPeriod !== period || shownSource !== sourceFilter
+  // Suspense throws a cached failure again. Without it, selecting that filter again asks again.
+  const forgetFailedStatistics = () =>
+    queryClient.removeQueries({
+      queryKey: consoleQuery.agent.byAgentId.statistics.summary.get.key({
+        input: { params: { agent_id: agentId } },
+        type: 'query',
+      }),
+      predicate: ({ state }) => state.status === 'error' && state.data === undefined,
+    })
+  const handlePeriodChange = (nextPeriod: AgentMonitoringPeriod) => {
+    forgetFailedStatistics()
+    setPeriod(nextPeriod)
+  }
+  const handleSourceChange = (nextSource: SourceFilterValue) => {
+    forgetFailedStatistics()
+    setSourceFilter(nextSource)
+  }
   const sources = (logSourcesQuery.data?.groups ?? []).flatMap((group) => group.sources ?? [])
   const sourceItems: SourceFilterItem[] = [
     {
@@ -99,19 +116,15 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
 
               <div className="mt-3 flex min-w-0 flex-wrap items-end justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <AgentMonitoringTimeRangePicker value={period} onChange={setPeriod} />
+                  <AgentMonitoringTimeRangePicker value={period} onChange={handlePeriodChange} />
 
                   <Chip<SourceFilterValue>
                     showLeftIcon={false}
                     value={sourceFilter}
                     items={sourceItems}
                     label={t(($) => $['agentDetail.metadata.sourceLabel'])}
-                    onSelect={(item) => {
-                      setSourceFilter(item.value)
-                    }}
-                    onClear={() => {
-                      setSourceFilter('all')
-                    }}
+                    onSelect={(item) => handleSourceChange(item.value)}
+                    onClear={() => handleSourceChange('all')}
                   />
                 </div>
                 <AgentTracingConfiguration agentId={agentId} />
@@ -120,16 +133,7 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
             <div className="px-6 pt-2">
               <ErrorBoundary
                 key={agentId}
-                // Suspense throws a cached failure again; without it, coming back asks again.
-                onError={() =>
-                  queryClient.removeQueries({
-                    queryKey: consoleQuery.agent.byAgentId.statistics.summary.get.key({
-                      input: { params: { agent_id: agentId } },
-                      type: 'query',
-                    }),
-                    predicate: ({ state }) => state.status === 'error' && state.data === undefined,
-                  })
-                }
+                onError={forgetFailedStatistics}
                 resetKeys={[shownPeriod.query.start, shownPeriod.query.end, shownSource]}
                 fallback={(_, retry) => (
                   <AgentMonitoringState>

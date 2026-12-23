@@ -33,8 +33,7 @@ export const onlineDocumentsQueryOptions = ({
   credentialId: string
 }) => {
   const input = {
-    // The run is requested even before the dataset is loaded, as it always was.
-    params: { pipeline_id: String(pipelineId), node_id: nodeId },
+    params: { pipeline_id: pipelineId ?? '', node_id: nodeId },
     body: {
       inputs: toInputs(parameters),
       credential_id: credentialId,
@@ -43,22 +42,23 @@ export const onlineDocumentsQueryOptions = ({
   }
   return queryOptions({
     queryKey: ['online-documents', { isInPipeline }, input],
-    queryFn: credentialId
-      ? async ({ signal }) => {
-          const workflows = consoleClient.rag.pipelines.byPipelineId.workflows
-          const { post } = (isInPipeline ? workflows.draft : workflows.published).datasource.nodes
-            .byNodeId.run
-          const events = await post(input, { signal, context: { stream: true } })
-          for await (const event of events as AsyncIterable<
-            DataSourceNodeCompletedResponse | DataSourceNodeErrorResponse
-          >) {
-            if (event.event === 'datasource_completed')
-              return event.data as DataSourceNotionWorkspace[]
-            if (event.event === 'datasource_error') throw new DatasourceNodeError(event.error)
+    queryFn:
+      pipelineId && credentialId
+        ? async ({ signal }) => {
+            const workflows = consoleClient.rag.pipelines.byPipelineId.workflows
+            const { post } = (isInPipeline ? workflows.draft : workflows.published).datasource.nodes
+              .byNodeId.run
+            const events = await post(input, { signal, context: { stream: true } })
+            for await (const event of events as AsyncIterable<
+              DataSourceNodeCompletedResponse | DataSourceNodeErrorResponse
+            >) {
+              if (event.event === 'datasource_completed')
+                return event.data as DataSourceNotionWorkspace[]
+              if (event.event === 'datasource_error') throw new DatasourceNodeError(event.error)
+            }
+            throw new Error('The datasource node ended without a result')
           }
-          throw new Error('The datasource node ended without a result')
-        }
-      : skipToken,
+        : skipToken,
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,

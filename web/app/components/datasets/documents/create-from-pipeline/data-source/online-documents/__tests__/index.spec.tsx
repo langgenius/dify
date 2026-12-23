@@ -100,6 +100,9 @@ const credentials: DatasourceCredentialResponse[] = [
     credential: {},
   },
 ]
+const credentialsKey = consoleQuery.auth.plugin.datasource.byProviderId.get.queryKey({
+  input: { params: { provider_id: 'plugin-123/notion' } },
+})
 function setup({
   cached = true,
   credential = 'credential-1',
@@ -122,12 +125,7 @@ function setup({
       documents,
     )
   if (seedCredentials)
-    queryClient.setQueryData(
-      consoleQuery.auth.plugin.datasource.byProviderId.get.queryOptions({
-        input: { params: { provider_id: 'plugin-123/notion' } },
-      }).queryKey,
-      { result: credential ? credentials : [] },
-    )
+    queryClient.setQueryData(credentialsKey, { result: credential ? credentials : [] })
   const onCredentialChange = vi.fn((id: string) => store.getState().setCurrentCredentialId(id))
   render(
     <DataSourceContext value={store}>
@@ -141,7 +139,7 @@ function setup({
     </DataSourceContext>,
     { queryClient },
   )
-  return { store, onCredentialChange }
+  return { store, queryClient, onCredentialChange }
 }
 type RunResult = DataSourceNodeCompletedResponse | DataSourceNodeErrorResponse
 const completed = (data: DataSourceNotionWorkspace[]): RunResult => ({
@@ -315,4 +313,15 @@ it('tells a failed credential request from having no credential', async () => {
   expect(screen.queryByText(/^datasetPipeline\.configurationTip/)).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
   expect(await screen.findByText(/^datasetPipeline\.configurationTip/)).toBeInTheDocument()
+})
+
+it('does not report a failed credential refresh while the pages can still be read', async () => {
+  getCredentials.mockRejectedValueOnce(new Error('offline'))
+  const { queryClient } = setup()
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: credentialsKey })
+  })
+  expect(queryClient.getQueryState(credentialsKey)?.status).toBe('error')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'Report' })).toBeInTheDocument()
 })

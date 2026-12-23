@@ -77,7 +77,11 @@ const OnlineDocuments = ({
     }),
   )
   const documents = documentsQuery.data
-  const failedQuery = [credentialsQuery, documentsQuery].find((query) => query.isError)
+  const failedQuery = credentialsQuery.isLoadingError
+    ? credentialsQuery
+    : documentsQuery.isError
+      ? documentsQuery
+      : undefined
   const errorMessage = useRequestErrorMessage(
     failedQuery?.error,
     failedQuery?.error instanceof DatasourceNodeError ? failedQuery.error.message : undefined,

@@ -32,6 +32,38 @@ it('reports a constant of the file once, however many elements draw with it', ()
   ).toEqual([1, 2, 3])
 })
 
+it('follows a constant through another one, an object and a callback', () => {
+  expect(
+    lint([
+      "const color = 'bg-text-quaternary/20'",
+      "const shape = cn('h-2', color)",
+      'const a = <span className={shape} />',
+      "const styles = { idle: 'h-2', loading: 'animate-pulse' } as const",
+      'const b = <span className={styles.loading} />',
+      "const pulse = 'animate-pulse'",
+      'const c = <Toggle render={<button className={(state) => cn(state.busy && pulse)} />} />',
+    ]),
+  ).toEqual([1, 4, 6])
+})
+
+it('ignores constants that never reach the class name together', () => {
+  expect(
+    lint([
+      "const styles = { idle: 'h-2', loading: 'animate-pulse' }",
+      'const a = <span className={styles.idle} />',
+      "const pulse = 'animate-pulse'",
+      "const b = <span className={kind === pulse ? 'h-2' : 'h-3'} />",
+      "const [motion] = useState('animate-pulse')",
+      'const c = <span className={motion} />',
+      "const d = <span className={active ? 'bg-text-quaternary' : 'opacity-50'} />",
+      "const e = <span className={cn({ pulse: active }, pulse && 'h-2')} />",
+      'function Row({ pulse }) {',
+      '  return <span className={pulse} />',
+      '}',
+    ]),
+  ).toEqual([])
+})
+
 it('reports an element once when it uses both', () => {
   expect(
     lint(["const a = <div className={cn('animate-pulse', 'bg-text-quaternary opacity-20')} />"]),

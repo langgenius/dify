@@ -19,11 +19,16 @@ export const MARKETPLACE_PANEL_CACHE_OPTIONS = {
   gcTime: 1000 * 60 * 10,
 } satisfies MarketplaceCacheOptions
 
-/** Whether two keys ask for one list, whichever installed plugins each of them leaves out. */
-const isSameList = (queryKey: QueryKey, otherQueryKey: QueryKey) =>
-  isEqualWith(queryKey, otherQueryKey, (_value, _otherValue, property) =>
-    property === 'exclude' ? true : undefined,
-  )
+/** Placeholder data for a list that is asked for again only because the installed plugins changed. */
+const keepListWhileExcluding =
+  (queryKey: QueryKey) =>
+  <TData>(previousData: TData | undefined, previousQuery: { queryKey: QueryKey } | undefined) =>
+    previousQuery &&
+    isEqualWith(previousQuery.queryKey, queryKey, (_value, _otherValue, property) =>
+      property === 'exclude' ? true : undefined,
+    )
+      ? previousData
+      : undefined
 
 export function useMarketplaceCollectionsAndPlugins(
   collectionsParams: MarketPlaceInputs['collections']['query'],
@@ -34,10 +39,7 @@ export function useMarketplaceCollectionsAndPlugins(
   return useQuery({
     ...queryOptions,
     enabled,
-    placeholderData: (previousData, previousQuery) =>
-      previousQuery && isSameList(previousQuery.queryKey, queryOptions.queryKey)
-        ? previousData
-        : undefined,
+    placeholderData: keepListWhileExcluding(queryOptions.queryKey),
     ...cacheOptions,
   })
 }
@@ -61,10 +63,7 @@ export function useMarketplacePlugins(
     enabled: enabled && queryOptions.enabled,
     placeholderData: keepPreviousResults
       ? queryOptions.placeholderData
-      : (previousData, previousQuery) =>
-          previousQuery && isSameList(previousQuery.queryKey, queryOptions.queryKey)
-            ? previousData
-            : undefined,
+      : keepListWhileExcluding(queryOptions.queryKey),
     ...cacheOptions,
   })
 }

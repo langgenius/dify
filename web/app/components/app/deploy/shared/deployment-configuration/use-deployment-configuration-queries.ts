@@ -45,18 +45,19 @@ export function useDeploymentConfigurationQueries({
   const deploymentOptionsQuery = useQuery(deploymentOptionsQueryOptions)
 
   // Checking again in the background keeps the form and what is filled in. Deploying waits for the
-  // check, and stays off when it fails.
+  // check, also while it is paused offline, and stays off when it fails.
   const canDeploy =
     precheckPassed &&
-    precheckQuery.isSuccess &&
-    !precheckQuery.isFetching &&
-    deploymentOptionsQuery.isSuccess &&
-    !deploymentOptionsQuery.isFetching
+    [precheckQuery, deploymentOptionsQuery].every(
+      ({ fetchStatus, isSuccess }) => isSuccess && fetchStatus === 'idle',
+    )
 
   return {
     canDeploy,
     deploymentOptions: precheckPassed ? deploymentOptionsQuery.data : undefined,
-    deploymentOptionsError: precheckPassed ? deploymentOptionsQuery.error : null,
+    // Both fail alike when the connection does.
+    deploymentOptionsError:
+      precheckPassed && !precheckQuery.error ? deploymentOptionsQuery.error : null,
     isLoadingDeploymentOptions: precheckPassed && deploymentOptionsQuery.isLoading,
     isPrecheckBlocked: Boolean(precheck?.unsupported_nodes.length),
     isPrechecking: precheckQuery.isLoading,

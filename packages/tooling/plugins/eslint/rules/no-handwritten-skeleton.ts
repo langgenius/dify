@@ -1,30 +1,44 @@
 import type { TSESLint, TSESTree } from '@typescript-eslint/utils'
 import type { Rule } from 'eslint'
 import type { CollectedClassString } from './focus-class-utils.ts'
-import { collectClassStrings, splitToken } from './focus-class-utils.ts'
+import {
+  areBranchesMutuallyExclusive,
+  collectClassStrings,
+  getPropertyKeyName,
+  splitToken,
+} from './focus-class-utils.ts'
 
-type ClassToken = { base: string; variants: string[]; node: TSESTree.Node; token: string }
+type ClassToken = Omit<CollectedClassString, 'value'> & {
+  base: string
+  token: string
+  variants: string[]
+}
 
-function toClassTokens({ node, value }: CollectedClassString): ClassToken[] {
+function toClassTokens({ branches, node, value }: CollectedClassString): ClassToken[] {
   return value
     .split(/\s+/u)
     .filter(Boolean)
     .map((token) => {
       const { base, variants } = splitToken(token)
-      return { base: base.replace(/^!|!$/gu, ''), variants, node, token }
+      return { base: base.replace(/^!|!$/gu, ''), branches, node, token, variants }
     })
 }
 
 /** The text color is a placeholder fill only once it is faded; solid, it also draws dots and icons. */
 function findPlaceholderToken(tokens: ClassToken[]) {
-  const isFaded = tokens.some(
-    ({ base, variants }) => variants.length === 0 && base.startsWith('opacity-'),
-  )
+  const isFaded = (color: ClassToken) =>
+    tokens.some(
+      ({ base, branches, variants }) =>
+        variants.length === 0 &&
+        base.startsWith('opacity-') &&
+        !areBranchesMutuallyExclusive(branches, color.branches),
+    )
   return tokens.find(
-    ({ base, variants }) =>
-      base === 'animate-pulse' ||
-      (variants.length === 0 &&
-        (base.startsWith('bg-text-quaternary/') || (base === 'bg-text-quaternary' && isFaded))),
+    (token) =>
+      token.base === 'animate-pulse' ||
+      (token.variants.length === 0 &&
+        (token.base.startsWith('bg-text-quaternary/') ||
+          (token.base === 'bg-text-quaternary' && isFaded(token)))),
   )
 }
 
@@ -45,21 +59,34 @@ const rule: TSESLint.RuleModule<'handwrittenSkeleton', []> = {
   create(context) {
     const reported = new Set<TSESTree.Node>()
 
-    /** Constants of this file used in the class name, which would otherwise hide the class. */
-    function getConstantValues(className: TSESTree.JSXAttribute) {
-      return context.sourceCode
-        .getScope(className)
-        .references.flatMap(({ identifier, resolved }) => {
-          const isInClassName =
-            identifier.range[0] >= className.range[0] && identifier.range[1] <= className.range[1]
-          const definition = resolved?.defs[0]
-          return isInClassName &&
-            definition?.type === 'Variable' &&
-            definition.parent.kind === 'const' &&
-            definition.node.init
-            ? [definition.node.init]
-            : []
-        })
+    function getConstantValue(identifier: TSESTree.Identifier) {
+      let scope: TSESLint.Scope.Scope | null = context.sourceCode.getScope(identifier)
+      while (scope && !scope.set.has(identifier.name)) scope = scope.upper
+      const definition = scope?.set.get(identifier.name)?.defs[0]
+      return definition?.type === 'Variable' &&
+        definition.parent.kind === 'const' &&
+        definition.node.id.type === 'Identifier'
+        ? (definition.node.init ?? undefined)
+        : undefined
+    }
+
+    /** Follows constants of this file, which would otherwise hide the class. */
+    function resolveClassValue(node: TSESTree.Identifier | TSESTree.MemberExpression) {
+      if (node.type === 'Identifier') return getConstantValue(node)
+      if (node.computed || node.object.type !== 'Identifier') return undefined
+      let object = getConstantValue(node.object)
+      if (object?.type === 'TSAsExpression' || object?.type === 'TSSatisfiesExpression')
+        object = object.expression
+      if (object?.type !== 'ObjectExpression') return undefined
+      const name = getPropertyKeyName(node.property, false)
+      for (const property of object.properties) {
+        if (
+          property.type === 'Property' &&
+          getPropertyKeyName(property.key, property.computed) === name
+        )
+          return property.value
+      }
+      return undefined
     }
 
     return {
@@ -72,9 +99,7 @@ const rule: TSESLint.RuleModule<'handwrittenSkeleton', []> = {
         if (!className) return
 
         const strings: CollectedClassString[] = []
-        const seen = new Set<TSESTree.Node>()
-        for (const value of [className.value, ...getConstantValues(className)])
-          collectClassStrings(value, seen, [], strings)
+        collectClassStrings(className.value, new Set(), [], strings, resolveClassValue)
         const placeholder = findPlaceholderToken(strings.flatMap(toClassTokens))
         // A constant used by several elements is one place to fix.
         if (!placeholder || reported.has(placeholder.node)) return
