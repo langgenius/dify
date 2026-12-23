@@ -46,6 +46,7 @@ _CODE_TYPE_WITH_PARTS: Final = "object"
 _ERROR_OUTPUTS: Final = frozenset({"error_message", "error_type"})
 # How the engine's own names start, such as ``__is_success``; a step's author never declares one.
 _ENGINE_PREFIX: Final = "__"
+_SWITCH: Final = TypeAdapter(bool)
 
 
 class OutputStatus(StrEnum):
@@ -97,7 +98,7 @@ def _keys(value: object) -> frozenset[str]:
 def _is_on(value: object) -> bool:
     """A switch as the step's own model reads it, so ``"false"`` is off."""
     try:
-        return TypeAdapter(bool).validate_python(value)
+        return _SWITCH.validate_python(value)
     except ValidationError:
         return False
 
