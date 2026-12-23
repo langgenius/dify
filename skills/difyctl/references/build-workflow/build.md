@@ -1,6 +1,13 @@
 # Build phase
 
-Start only when the human approved the plan and chose how to build. The commands are for a Workflow or Chatflow; `build-workflow.md` says what `<mode>` is and what to write for a standalone Agent.
+Start only when the human approved the plan and chose how to build.
+
+## Contents
+
+- [Before the first slice](#before-the-first-slice)
+- [Each slice](#each-slice)
+- [When something fails](#when-something-fails)
+- [Changes to the plan or spec](#changes-to-the-plan-or-spec)
 
 ## Before the first slice
 
@@ -17,8 +24,8 @@ Build this one app; never make copies.
 
 ## Each slice
 
-1. Edit the files for this slice from the plan. Make no new decisions. Read [folder.md](folder.md), [steps.md](steps.md) for steps, and [agent.md](agent.md) for an Agent.
-2. Check the folder. Fix every `error` and check again until `valid` is true. Read `changes` and every `warning` as [folder.md](folder.md) says.
+1. Edit the files for this slice from the plan. Make no new decisions. Read [`folder.md`](folder.md), [`steps.md`](steps.md) for steps, and [`agent.md`](agent.md) for an Agent.
+2. Check the folder. Fix every `error` and check again until `valid` is true. Read `changes` and every `warning` as [`check-package.md`](../operations/check-package.md) says.
 
    ```bash
    difyctl check console_app package --app-id <app_id> --files difyctl/<app-slug>/app --json
@@ -32,15 +39,15 @@ Build this one app; never make copies.
 
    Go on when `saved` is true and you have read its `issues`. It is false when nothing had changed; with `valid: true` you can go on then too. Keep editing the same folder; you don't need to export again. When the answer is lost (a timeout, a broken connection), check first: `valid: true` with an empty `changes` means the draft matches your folder.
 
-For a standalone Agent, test as [agent.md](agent.md) says, then go to step 6.
+For a standalone Agent, test as [`agent/standalone.md`](agent/standalone.md) says, then go to step 6.
 
-4. Test each new node alone. It reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The keys are the node's own inputs: `#<node_id>.<var>#` for a reference in a prompt, a selector or a tool input, the input's own name (such as `text`) in a Code or Template node, `query` in a question classifier. For an Agent step in a Chatflow, always pass the user's message with `--query "<message>"`: without it the test succeeds, but the Agent got no message. A wrong key is refused with the list of right ones; a server before 1.21.1 ignores it and reuses the old value, so check the inputs in the result. Give a file variable a local file with `--files '{"<variable>": "<path>"}'`.
+4. Test each new node alone, except a loop or iteration, which only a full run tests. The test reuses the last full run's values; override them with `--inputs`, all of them when the app never ran. The operation's help says what the keys are. For an Agent step in a Chatflow, always pass `--query "<message>"`: without it the test succeeds, but the Agent got no message. A server before 1.21.1 ignores a wrong key and reuses the old value, so check the inputs in the result.
 
    ```bash
    difyctl test node <mode> --app-id <app_id> --node-id <node_id> --inputs '{"#<node_id>.<var>#": "<value>"}' --json
    ```
 
-5. Run the whole draft on the slice's acceptance cases; check each by its check type. Read the outputs and which branch ran (`difyctl get run node`), not only the status. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
+5. Run the whole draft on the slice's acceptance cases (a run that pauses on a human-input step can't be resumed from here); check each by its check type. Read the outputs and which branch ran (`difyctl get run node`), not only the status. Chatflow also takes `--query "<message>"`. Leave out `--inputs` when the start node has no variables.
 
    ```bash
    difyctl test console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json

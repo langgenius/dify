@@ -1,5 +1,22 @@
 # Running operations
 
+## Contents
+
+- [Flags and inputs](#flags-and-inputs)
+- [difyctl-only flags](#difyctl-only-flags)
+- [Reading results](#reading-results)
+- [Errors and exit codes](#errors-and-exit-codes)
+
+These operations need more than `difyctl help <id>`:
+
+- [`check console_app package`](operations/check-package.md): read its answer, also of an import.
+- [`check console_app release`](operations/check-release.md): what it does not see.
+- [`set webapp_access`](operations/webapp-access.md): who may open a web app.
+- [`get console_app trigger`](operations/trigger.md): an app that a trigger starts.
+- [`create dataset`](operations/create-dataset.md): a knowledge base.
+
+## Flags and inputs
+
 `difyctl run console_app workflow --app-id <id> --inputs '{"a":1}'`. Each top-level field of `input` is a flag, dashes for underscores. Scalars take a value; objects, maps and lists of objects take a JSON literal or `@file.json`; lists of scalars repeat the flag. Fields named `input`, `stream`, `only`, `output`, `into`, `verbose`, `json` or `help` have no flag; pass them through `--input`.
 
 `--input '{"a":1}'`, `--input @file.json` or `--input @-` (stdin) sends the whole body; field flags merge over it. A dotted id is a command with the dots as spaces: `run.console_app.workflow` is `difyctl run console_app workflow`.

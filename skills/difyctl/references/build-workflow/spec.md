@@ -2,6 +2,12 @@
 
 The spec phase ends when the human approves `difyctl/<app-slug>/spec.md`. Don't plan before that.
 
+## Contents
+
+- [How to run the spec talk](#how-to-run-the-spec-talk)
+- [Template](#template)
+- [`plugins.md`](../plugins.md): find tools, models and knowledge bases.
+
 ## How to run the spec talk
 
 1. Start from intent: what the app is for, who uses it, what a good result looks like. Ask one question at a time, with choices where you can.
