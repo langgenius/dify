@@ -57,6 +57,8 @@ const HITLInputVariableBlockComponent = ({
   })()
   const [localWorkflowNodesMap, setLocalWorkflowNodesMap] =
     useState<WorkflowNodesMap>(workflowNodesMap)
+  // Lexical keeps the resolver the block was created with, which reads the graph of that moment.
+  const [localGetVarType, setLocalGetVarType] = useState(() => getVarType)
   const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
@@ -99,6 +101,8 @@ const HITLInputVariableBlockComponent = ({
         UPDATE_WORKFLOW_NODES_MAP,
         (payload: UpdateWorkflowNodesMapPayload) => {
           setLocalWorkflowNodesMap(payload.workflowNodesMap)
+          const { getVarType } = payload
+          if (getVarType) setLocalGetVarType(() => getVarType)
           // Every rendered variable block must receive this broadcast update.
           return false
         },
@@ -132,8 +136,8 @@ const HITLInputVariableBlockComponent = ({
               nodeName={node.title}
               path={variables.slice(1)}
               varType={
-                getVarType
-                  ? getVarType({
+                localGetVarType
+                  ? localGetVarType({
                       nodeId: variables[0]!,
                       valueSelector: variables,
                     })
