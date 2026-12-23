@@ -30,6 +30,7 @@ function withRevalidation(request: Request, response: Response): Response {
   if (!isUnchanged) return new Response(response.body, { headers })
 
   void response.body?.cancel()
+  headers.delete('Content-Encoding')
   headers.delete('Content-Length')
   headers.delete('Content-Type')
   return new Response(null, { status: 304, headers })
@@ -54,6 +55,8 @@ export function createNodeWebApp(options: NodeWebAppOptions): Hono {
   const staticFiles = serveStatic({
     root: relativeClientRoot,
     rewriteRequestPath: rewritePath,
+    // Written by `scripts/precompress.ts`. `compress` handles files and clients without a match.
+    precompressed: true,
   })
 
   // Serve hashed Vite bundles with immutable caching; return 404 (never immutable SPA HTML) when absent.

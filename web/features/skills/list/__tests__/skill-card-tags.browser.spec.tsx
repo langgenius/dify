@@ -14,10 +14,12 @@ const tags: Tag[] = [
 ]
 
 it('maps skill tag names to the matching skill options while excluding other resource types', async () => {
-  await renderWithTags(<SkillCardTags skillId="skill-1" tags={['support']} />, tags, [
-    'dataset.tag.manage',
-  ])
-  await page.getByRole('combobox', { name: 'support' }).click()
+  await renderWithTags(
+    <SkillCardTags skillId="skill-1" skillName="Release writer" tags={['support']} />,
+    tags,
+    ['dataset.tag.manage'],
+  )
+  await page.getByRole('combobox', { name: 'support: Release writer' }).click()
   await expect
     .element(page.getByRole('option', { name: 'support' }))
     .toHaveAttribute('aria-selected', 'true')
@@ -35,6 +37,7 @@ it('opens real skill tag management from the selector and dismisses the selector
       <>
         <SkillCardTags
           skillId="skill-1"
+          skillName="Release writer"
           tags={[]}
           onOpenTagManagement={() => tagManagementHandle.open(null)}
         />
@@ -45,7 +48,7 @@ it('opens real skill tag management from the selector and dismisses the selector
     )
   }
   await renderWithTags(<Owner />, tags, ['dataset.tag.manage'])
-  await page.getByRole('combobox', { name: 'common.tag.addTag' }).click()
+  await page.getByRole('combobox', { name: 'common.tag.addTag: Release writer' }).click()
   await page.getByRole('button', { name: 'common.tag.manageTags' }).click()
   const dialog = page.getByRole('dialog', { name: 'common.tag.manageTags' })
   await expect.element(dialog).toBeVisible()

@@ -13,17 +13,15 @@ import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { ResourceCardGrid, ResourceCardSkeleton } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { consoleQuery } from '@/service/console'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { DeleteDatasetConfirmation } from '../delete-dataset-confirmation'
 import DatasetCard from './dataset-card'
 import { useInvalidDatasetList } from './use-dataset-list'
 
 const EMPTY_ON_OPEN_TAG_MANAGEMENT = () => {}
-
-const DATASET_GRID_CLASS_NAME = cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
 
 type DatasetListQuery = UseInfiniteQueryResult<InfiniteData<DatasetListResponse, number>>
 
@@ -109,18 +107,13 @@ const Datasets = ({
     >
       {showDatasetSkeleton ? (
         <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })}>
-          <div aria-hidden className={DATASET_GRID_CLASS_NAME}>
-            <KnowledgeCardSkeleton meta />
+          <div aria-hidden className={cn('gap-2.5', RESOURCE_CARD_GRID_CLASS_NAME)}>
+            <ResourceCardSkeleton subtitle />
           </div>
         </div>
       ) : (
         datasets.length > 0 && (
-          <ul
-            // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-            role="list"
-            aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
-            className={DATASET_GRID_CLASS_NAME}
-          >
+          <ResourceCardGrid aria-label={t(($) => $.knowledge, { ns: 'dataset' })}>
             {datasets.map((dataset, index) => (
               <DatasetCard
                 key={dataset.id}
@@ -128,9 +121,7 @@ const Datasets = ({
                 onDelete={(item) =>
                   deleteDialog.openWithPayload({
                     id: dataset.id,
-                    adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                      sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                    ),
+                    adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                     fallbackFocus: { current: null },
                   })
                 }
@@ -147,7 +138,7 @@ const Datasets = ({
                 stepByStepTourCardTarget={index === 0 ? stepByStepTourCardTarget : undefined}
               />
             ))}
-          </ul>
+          </ResourceCardGrid>
         )
       )}
       {!showDatasetSkeleton && !hasAnyDataset && emptyElement}

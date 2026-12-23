@@ -1,6 +1,5 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openapi } from '@dify/openapi-content-mapper/vite'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
 import languages from './i18n/languages.ts'
@@ -48,8 +47,6 @@ const forceRerunTriggers = [
   '**/web/scripts/check-i18n{.js,-values.ts}',
   '**/api/controllers/console/wraps.py',
   '**/api/services/knowledge_rate_limit_service.py',
-  // Tests and the Vite plugin load this workspace package from its built `dist`.
-  '**/packages/openapi-content-mapper/src/**',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
@@ -112,12 +109,7 @@ export default defineConfig(({ mode }) => {
       const { default: react } = await import('@vitejs/plugin-react')
 
       if (isTest)
-        return [
-          openapi(),
-          nextStaticImageTestPlugin({ projectRoot, isTest: true }),
-          localeBundles(),
-          react(),
-        ]
+        return [nextStaticImageTestPlugin({ projectRoot, isTest: true }), localeBundles(), react()]
 
       const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
         import('@tailwindcss/vite'),
@@ -125,7 +117,6 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        openapi(),
         nextStaticImageTestPlugin({ projectRoot, isTest: false }),
         localeBundles(),
         !skipI18nAnalysis &&
