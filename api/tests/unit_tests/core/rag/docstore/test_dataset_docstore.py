@@ -198,13 +198,12 @@ def test_add_documents_updates_in_place_and_appends_after_last_position(sqlite_s
     )
     sqlite_session.expire_all()
 
-    segments = sqlite_session.scalars(
-        select(DocumentSegment).where(DocumentSegment.document_id == DOCUMENT_ID).order_by(DocumentSegment.position)
-    ).all()
+    segments = sqlite_session.scalars(select(DocumentSegment).order_by(DocumentSegment.position)).all()
     assert [(segment.index_node_id, segment.position, segment.tokens) for segment in segments] == [
         ("doc-1", 4, 1),
         ("doc-2", 5, 2),
         ("doc-3", 6, 3),
+        ("foreign", 9, 5),
     ]
     # Children are saved only on request.
     assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 0
@@ -250,6 +249,7 @@ def test_add_documents_saves_children_of_new_segment(sqlite_session: Session) ->
 
     segment = sqlite_session.scalars(select(DocumentSegment)).one()
     assert _saved_children(sqlite_session, segment.id) == [(1, "child-1", "child-hash", "Child content", 13)]
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 1
 
 
 def test_add_documents_replaces_children_of_existing_segment(sqlite_session: Session) -> None:
@@ -276,8 +276,9 @@ def test_add_documents_replaces_children_of_existing_segment(sqlite_session: Ses
     document.children = [_child("child-1", "new-child-hash", "Updated child content")]
     store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=True)
     assert _saved_children(sqlite_session, segment_id) == [
-        (1, "child-1", "new-child-hash", "Updated child content", 21)
+        (1, "child-1", "new-child-hash", "Updated child content", 21),
     ]
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 2
 
     document.children = [_child("child-2", "hash-2", "First child"), _child("child-3", "hash-3", "Second child")]
     store.add_documents(session=sqlite_session, docs=[document], token_counts=[0], save_child=True)
@@ -286,6 +287,7 @@ def test_add_documents_replaces_children_of_existing_segment(sqlite_session: Ses
         (2, "child-3", "hash-3", "Second child", 12),
     ]
     assert _saved_children(sqlite_session, "other-segment") == [(1, "old-child", "old-child-hash", "Old child", 9)]
+    assert sqlite_session.scalar(select(func.count()).select_from(ChildChunk)) == 3
 
 
 def test_lookups_return_the_requested_segment(sqlite_session: Session) -> None:
