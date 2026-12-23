@@ -20,6 +20,7 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 from typing_extensions import TypedDict
 
+from core.helper import encrypter
 from core.repositories.celery_workflow_node_execution_repository import CeleryWorkflowNodeExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.human_input_adapter import (
@@ -64,7 +65,7 @@ from graphon.nodes.http_request import HTTP_REQUEST_CONFIG_FILTER_KEY, HttpReque
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import ObjectSegment, SecretSegment, StringVariable
+from graphon.variables import ObjectSegment, SecretSegment, SecretVariable, StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from models import Account as _workflow_human_input_delivery_Account
@@ -3940,6 +3941,94 @@ class TestWorkflowServiceCases:
                 mock_run.assert_called_once()
                 mock_repo.save_synchronously.assert_called_once()
                 mock_saver_cls.return_value.save.assert_called_once()
+
+        def test_run_draft_workflow_node_masks_secret_env_outputs_and_excludes_from_draft_vars(
+            self,
+            service: WorkflowService,
+            sqlite_engine: _workflow_service_Engine,
+            sqlite_session: Session,
+            monkeypatch: pytest.MonkeyPatch,
+        ) -> None:
+            app = make_app(mode=AppMode.WORKFLOW)
+            account = make_account()
+            node_id = "start-node"
+            draft_workflow = make_workflow(
+                app_id=app.id,
+                tenant_id=app.tenant_id,
+                graph={
+                    "nodes": [
+                        {
+                            "id": node_id,
+                            "data": {
+                                "type": BuiltinNodeTypes.START,
+                                "title": "Start",
+                                "variables": [
+                                    {
+                                        "variable": "query",
+                                        "label": "Query",
+                                        "type": "text-input",
+                                        "required": False,
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                    "edges": [],
+                },
+            )
+            draft_workflow.set_environment_variables(
+                [
+                    SecretVariable(id="env-1", name="api_key", value="sk-top-secret-123"),
+                    StringVariable(id="env-2", name="region", value="eu"),
+                ],
+                encrypt_secret=lambda token: f"ciphertext:{token}",
+            )
+
+            def decrypt_token(*, tenant_id: str, token: str) -> str:
+                del tenant_id
+                return token.removeprefix("ciphertext:")
+
+            monkeypatch.setattr(encrypter, "decrypt_token", decrypt_token)
+
+            flask_app = Flask(__name__)
+            flask_app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_engine.url
+            db.init_app(flask_app)
+            with (
+                flask_app.app_context(),
+                patch("services.workflow_service.enqueue_draft_node_execution_trace") as trace,
+            ):
+                execution = service.run_draft_workflow_node(
+                    app_model=app,
+                    draft_workflow=draft_workflow,
+                    account=account,
+                    node_id=node_id,
+                    user_inputs={"query": "hello"},
+                    query="hello",
+                    files=[],
+                    knowledge_retrieval=make_knowledge_retriever(),
+                )
+
+            stored_outputs = execution.outputs_dict or {}
+            assert stored_outputs["env.api_key"] == encrypter.full_mask_token()
+            assert stored_outputs["env.region"] == "eu"
+            assert stored_outputs["query"] == "hello"
+            assert "sk-top-secret-123" not in json.dumps(stored_outputs)
+
+            sqlite_session.expunge_all()
+            saved_vars = sqlite_session.scalars(
+                select(WorkflowDraftVariable).where(
+                    WorkflowDraftVariable.app_id == app.id,
+                    WorkflowDraftVariable.user_id == account.id,
+                )
+            ).all()
+            saved_env_names = {var.name for var in saved_vars if var.node_id == "env"}
+            assert "api_key" not in saved_env_names
+            assert "region" in saved_env_names
+            assert all("sk-top-secret-123" not in var.value for var in saved_vars)
+
+            trace_outputs = trace.call_args.kwargs["outputs"]
+            assert trace_outputs["env.api_key"] == encrypter.full_mask_token()
+            assert "sk-top-secret-123" not in json.dumps(trace_outputs)
 
         def test_run_draft_workflow_node_should_execute_non_start_node_successfully(
             self, service: WorkflowService, sqlite_engine: _workflow_service_Engine

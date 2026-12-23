@@ -16,6 +16,7 @@ from core.app.file_access import FileAccessControllerProtocol
 from core.helper import encrypter
 from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
+from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from domain.workflow.draft_variables import DraftVariableGroup
 from enums import WorkflowKind
 from extensions.ext_storage import Storage
@@ -108,7 +109,13 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     @override
     def get(self, scope: DraftVariableScope, variable_id: str) -> DraftVariableDetail:
         with self._session_factory() as session:
-            return _detail(_require(session, scope, variable_id), session)
+            variable = _require(session, scope, variable_id)
+            non_secret_env_names = (
+                _non_secret_environment_variable_names(session, scope)
+                if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID
+                else None
+            )
+            return _detail(variable, session, non_secret_env_names=non_secret_env_names)
 
     @override
     def update(self, scope: DraftVariableScope, variable_id: str, patch: DraftVariablePatch) -> DraftVariableDetail:
@@ -361,6 +368,41 @@ def _environment_value_type(variable: VariableBase, *, stored_number_types: bool
     return environment_variable_value_type(variable)
 
 
+def _non_secret_environment_variable_names(session: Session, scope: DraftVariableScope) -> frozenset[str]:
+    """Return names of non-secret environment variables on the draft without decrypting secrets.
+
+    Fails closed (returns an empty set) when no draft workflow exists so any persisted
+    ``node_id="env"`` rows remain masked.
+    """
+    serialized_variables = session.scalar(
+        select(Workflow._environment_variables)
+        .where(
+            Workflow.tenant_id == scope.workspace_id,
+            Workflow.app_id == scope.owner_id,
+            Workflow.version == Workflow.VERSION_DRAFT,
+        )
+        .limit(1)
+    )
+    if not serialized_variables:
+        return frozenset()
+    variables = load_environment_variables(
+        tenant_id=scope.workspace_id,
+        serialized_variables=serialized_variables,
+        decrypt_token=_mask_secret_token,
+    )
+    return frozenset(variable.name for variable in variables if not isinstance(variable, SecretVariable))
+
+
+def _should_mask_stored_variable(
+    variable: WorkflowDraftVariable, *, non_secret_env_names: frozenset[str] | None
+) -> bool:
+    if variable.value_type == SegmentType.SECRET:
+        return True
+    if variable.node_id == ENVIRONMENT_VARIABLE_NODE_ID:
+        return non_secret_env_names is None or variable.name not in non_secret_env_names
+    return False
+
+
 def _list_node(session: Session, scope: DraftVariableScope, node_id: str) -> tuple[DraftVariableDetail, ...]:
     variables = session.scalars(
         select(WorkflowDraftVariable)
@@ -368,7 +410,12 @@ def _list_node(session: Session, scope: DraftVariableScope, node_id: str) -> tup
         .where(*_scope_criteria(scope), WorkflowDraftVariable.node_id == node_id)
         .order_by(WorkflowDraftVariable.created_at.desc())
     ).all()
-    return tuple(_detail(variable, session) for variable in variables)
+    non_secret_env_names = (
+        _non_secret_environment_variable_names(session, scope)
+        if node_id == ENVIRONMENT_VARIABLE_NODE_ID and variables
+        else None
+    )
+    return tuple(_detail(variable, session, non_secret_env_names=non_secret_env_names) for variable in variables)
 
 
 def _require(
@@ -462,8 +509,27 @@ def _summary(variable: WorkflowDraftVariable) -> DraftVariableSummary:
     )
 
 
-def _detail(variable: WorkflowDraftVariable, session: Session) -> DraftVariableDetail:
+def _detail(
+    variable: WorkflowDraftVariable,
+    session: Session,
+    *,
+    non_secret_env_names: frozenset[str] | None = None,
+) -> DraftVariableDetail:
     summary = _summary(variable)
+    if _should_mask_stored_variable(variable, non_secret_env_names=non_secret_env_names):
+        return DraftVariableDetail(
+            id=summary.id,
+            type=summary.type,
+            name=summary.name,
+            description=summary.description,
+            selector=summary.selector,
+            value_type=summary.value_type,
+            edited=summary.edited,
+            visible=summary.visible,
+            is_truncated=False,
+            value=encrypter.full_mask_token(),
+            full_content=None,
+        )
     return DraftVariableDetail(
         id=summary.id,
         type=summary.type,
