@@ -932,27 +932,50 @@ def test_thinking_after_tool_starts_new_snapshot_row(sqlite_session: Session) ->
     assert rows[1].tool_input == '{"cmd": "date"}'
 
 
+_SHELL_CALLS = [
+    ("script", "lookup find", '{"script": "lookup find"}', "find output"),
+    ("script", "lookup out", '{"script": "lookup out"}', "out output"),
+]
+
+
 @pytest.mark.parametrize(
-    ("tool_name", "call_fields", "part_fields"),
+    ("tool_name", "calls", "call_fields", "part_fields"),
     [
-        pytest.param("knowledge_base_search", {}, {}, id="no-call-id-or-index"),
-        pytest.param("shell_run", {"index": 0}, {"tool_call_id": "None"}, id="placeholder-call-id-and-reused-index"),
+        pytest.param(
+            "knowledge_base_search",
+            [
+                ("query", "browser", '{"query": "browser"}', "Knowledge base search results: browser skill"),
+                ("query", "editor", '{"query": "editor"}', "Knowledge base search results: editor skill"),
+            ],
+            {},
+            {},
+            id="knowledge-search-without-call-id-or-index",
+        ),
+        pytest.param("shell_run", _SHELL_CALLS, {}, {}, id="shell-without-call-id-or-index"),
+        pytest.param(
+            "shell_run",
+            _SHELL_CALLS,
+            {"index": 0},
+            {"tool_call_id": "None"},
+            id="placeholder-call-id-and-reused-index",
+        ),
     ],
 )
 def test_tool_results_without_call_id_match_the_open_call_and_repeated_calls_create_rows(
     sqlite_session: Session,
     tool_name: str,
+    calls: list[tuple[str, str, str, str]],
     call_fields: dict[str, JsonValue],
     part_fields: dict[str, JsonValue],
 ) -> None:
     recorder = _recorder(_FakeQueueManager())
 
-    for ordinal, (script, output) in enumerate((("lookup find", "find output"), ("lookup out", "out output")), 1):
+    for ordinal, (argument, value, _, output) in enumerate(calls, 1):
         _record(
             recorder,
             {
                 "event_kind": "function_tool_call",
-                "part": {"part_kind": "tool-call", "tool_name": tool_name, "args": {"script": script}, **part_fields},
+                "part": {"part_kind": "tool-call", "tool_name": tool_name, "args": {argument: value}, **part_fields},
                 **call_fields,
             },
         )
@@ -966,8 +989,7 @@ def test_tool_results_without_call_id_match_the_open_call_and_repeated_calls_cre
         assert len(_thought_rows(sqlite_session)) == ordinal
 
     assert [(row.tool, row.tool_input, row.observation) for row in _thought_rows(sqlite_session)] == [
-        (tool_name, '{"script": "lookup find"}', "find output"),
-        (tool_name, '{"script": "lookup out"}', "out output"),
+        (tool_name, stored_input, output) for _, _, stored_input, output in calls
     ]
 
 
