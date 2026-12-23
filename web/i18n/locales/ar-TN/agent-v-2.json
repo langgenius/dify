@@ -418,6 +418,7 @@
   "subagentCalls.messages": "الرسائل",
   "subagentCalls.openAgentLogs": "فتح سجلات الوكيل",
   "subagentCalls.permissionDenied": "تم رفض الإذن",
+  "subagentCalls.temporaryAgentTask": "وكيل مؤقت: {{taskName}}",
   "subagentCalls.title": "استدعاءات الوكلاء الفرعيين",
   "toolCallLimit.invalid": "أدخل عددًا صحيحًا أكبر من 0.",
   "toolCallLimit.label": "حد الاستدعاءات لـ {{toolName}}",

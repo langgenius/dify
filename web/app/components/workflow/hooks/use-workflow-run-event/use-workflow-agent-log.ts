@@ -56,6 +56,7 @@ function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) 
 
   const call = {
     ...snapshot,
+    task_name: snapshot.task_name === undefined ? current?.task_name : snapshot.task_name,
     messages: [...messages.values()].sort((first, second) => first.sequence - second.sequence),
   }
   if (current) calls[index] = call

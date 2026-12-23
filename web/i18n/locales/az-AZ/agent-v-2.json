@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Mesajlar",
   "subagentCalls.openAgentLogs": "Agent jurnallarını aç",
   "subagentCalls.permissionDenied": "İcazə rədd edildi",
+  "subagentCalls.temporaryAgentTask": "Müvəqqəti agent: {{taskName}}",
   "subagentCalls.title": "Alt agent çağırışları",
   "toolCallLimit.invalid": "0-dan böyük tam ədəd daxil edin.",
   "toolCallLimit.label": "{{toolName}} üçün çağırış limiti",

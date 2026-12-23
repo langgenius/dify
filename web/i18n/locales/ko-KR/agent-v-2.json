@@ -418,6 +418,7 @@
   "subagentCalls.messages": "메시지",
   "subagentCalls.openAgentLogs": "에이전트 로그 열기",
   "subagentCalls.permissionDenied": "접근 권한 없음",
+  "subagentCalls.temporaryAgentTask": "임시 에이전트: {{taskName}}",
   "subagentCalls.title": "하위 에이전트 호출",
   "toolCallLimit.invalid": "0보다 큰 정수를 입력하세요.",
   "toolCallLimit.label": "{{toolName}} 호출 한도",

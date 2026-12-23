@@ -137,9 +137,13 @@ function SubagentCallRow({
   const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const checking = Boolean(source && loadingDetail && !detail)
   const fallback = parentFallback ?? (checking ? <CallLogLoading /> : null)
+  const taskName =
+    savedDetail?.task_name?.trim() || call.task_name?.trim() || liveDetail?.task_name?.trim()
   const agentName =
     kind === 'temporary'
-      ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
+      ? taskName
+        ? t(($) => $['subagentCalls.temporaryAgentTask'], { taskName })
+        : t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
       : agent?.name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
 
   const icon =
@@ -175,7 +179,15 @@ function SubagentCallRow({
         />
         <span className="flex min-w-0 grow items-center gap-1.5">
           {icon}
-          <span className={cn(tracingItemTitleClassName, 'grow-0')}>{agentName}</span>
+          <span
+            className={cn(
+              tracingItemTitleClassName,
+              'grow-0',
+              kind === 'temporary' && 'normal-case',
+            )}
+          >
+            {agentName}
+          </span>
           {kind === 'external' && (
             <Badge>
               <span className="uppercase">

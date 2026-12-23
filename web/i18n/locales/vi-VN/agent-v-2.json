@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Tin nhắn",
   "subagentCalls.openAgentLogs": "Mở nhật ký tác nhân",
   "subagentCalls.permissionDenied": "Không có quyền truy cập",
+  "subagentCalls.temporaryAgentTask": "Tác nhân tạm thời: {{taskName}}",
   "subagentCalls.title": "Các lệnh gọi tác nhân con",
   "toolCallLimit.invalid": "Nhập số nguyên lớn hơn 0.",
   "toolCallLimit.label": "Giới hạn gọi cho {{toolName}}",

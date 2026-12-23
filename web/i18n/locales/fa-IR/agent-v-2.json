@@ -418,6 +418,7 @@
   "subagentCalls.messages": "پیام‌ها",
   "subagentCalls.openAgentLogs": "باز کردن گزارش‌های عامل",
   "subagentCalls.permissionDenied": "دسترسی مجاز نیست",
+  "subagentCalls.temporaryAgentTask": "عامل موقت: {{taskName}}",
   "subagentCalls.title": "فراخوانی‌های عامل فرعی",
   "toolCallLimit.invalid": "یک عدد صحیح بزرگ‌تر از 0 وارد کنید.",
   "toolCallLimit.label": "محدودیت فراخوانی برای {{toolName}}",

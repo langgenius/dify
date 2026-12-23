@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Sporočila",
   "subagentCalls.openAgentLogs": "Odpri dnevnike agenta",
   "subagentCalls.permissionDenied": "Dostop zavrnjen",
+  "subagentCalls.temporaryAgentTask": "Začasni agent: {{taskName}}",
   "subagentCalls.title": "Klici podagentov",
   "toolCallLimit.invalid": "Vnesite celo število, večje od 0.",
   "toolCallLimit.label": "Omejitev klicev za {{toolName}}",

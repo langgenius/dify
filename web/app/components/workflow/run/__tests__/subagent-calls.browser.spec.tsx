@@ -551,6 +551,72 @@ it('retries a transient execution index error and discards a revoked index', asy
   await expect.element(screen.getByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 })
 
+it('shows published task names per call and uses the detail name for older summaries', async () => {
+  const calls =
+    fake.console.apps.byAppId.workflowAppLogs.byWorkflowRunId.nodeExecutions.byNodeExecutionId
+      .agentCalls.get
+  const temporary: CallLogSummary = {
+    ...failedCall,
+    target_kind: 'temporary',
+    task_name: '  Quote comparison  ',
+  }
+  const unnamed = { ...temporary, call_id: inventoryCall.call_id, task_name: null }
+  calls.mockImplementationOnce(() => ({
+    page: { items: [temporary, unnamed, { ...successfulCall, task_name: 'Ignored' }] },
+  }))
+  const screen = await renderPublishedAgent()
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*3/i }).click()
+  await expect.element(screen.getByText('Temporary agent: Quote comparison')).toBeVisible()
+  await expect.element(screen.getByText('Schedule analyst')).toBeVisible()
+  calls.mockImplementationOnce(() => ({ detail: { ...unnamed, task_name: 'Delivery estimates' } }))
+  await screen.getByText('Temporary agent').click()
+  await expect.element(screen.getByText('Temporary agent: Delivery estimates')).toBeVisible()
+})
+
+it('keeps concurrent Chatflow tasks and continuations separate and truncates long labels visually', async () => {
+  const longName = '📦核对报价和交货期'.repeat(7)
+  const task: ConsoleCallLogDetail = {
+    ...successfulCall,
+    target_execution: undefined,
+    target_kind: 'temporary',
+    task_name: 'Quote comparison',
+    context_id: 'quotes',
+  }
+  const agent = createNodeTracing({
+    id: nodeExecutionId,
+    node_id: 'agent-node',
+    node_type: BlockEnum.Agent,
+    title: 'Research agent',
+  })
+  const screen = await renderTracing({
+    list: [agent],
+    previewTracing: [
+      {
+        ...agent,
+        subagentCalls: [
+          task,
+          { ...task, context_id: 'shipping', call_id: 'parallel', task_name: longName },
+          { ...task, call_id: 'follow-up', previous_call_id: task.call_id },
+          { ...task, call_id: 'unnamed', context_id: 'old', task_name: '   ' },
+        ],
+      },
+    ],
+  })
+  await page.viewport(400, 740)
+  await screen.getByRole('button', { name: /Research agent/i }).click()
+  await screen.getByRole('button', { name: /Subagent calls\s*4/i }).click()
+  await expect.element(screen.getByText('Temporary agent: Quote comparison').nth(1)).toBeVisible()
+  await expect.element(screen.getByText('Temporary agent')).toBeVisible()
+  const label = screen.getByText(`Temporary agent: ${longName}`)
+  await expect.element(label).toBeVisible()
+  const element = label.element()
+  expect(element.scrollWidth).toBeGreaterThan(element.clientWidth)
+  expect(getComputedStyle(element).whiteSpace).toBe('nowrap')
+  expect(getComputedStyle(element).textOverflow).toBe('ellipsis')
+  expect(getComputedStyle(element).textTransform).toBe('none')
+})
+
 it('updates a subagent call in place during editor preview and enriches it after the node finishes', async () => {
   const streamedCall: ConsoleCallLogDetail = {
     call_id: successfulCall.call_id,

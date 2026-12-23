@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Сообщения",
   "subagentCalls.openAgentLogs": "Открыть журналы агента",
   "subagentCalls.permissionDenied": "Доступ запрещён",
+  "subagentCalls.temporaryAgentTask": "Временный агент: {{taskName}}",
   "subagentCalls.title": "Вызовы субагентов",
   "toolCallLimit.invalid": "Введите целое число больше 0.",
   "toolCallLimit.label": "Лимит вызовов {{toolName}}",

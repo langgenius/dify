@@ -418,6 +418,7 @@
   "subagentCalls.messages": "ข้อความ",
   "subagentCalls.openAgentLogs": "เปิดบันทึกของเอเจนต์",
   "subagentCalls.permissionDenied": "ไม่มีสิทธิ์เข้าถึง",
+  "subagentCalls.temporaryAgentTask": "เอเจนต์ชั่วคราว: {{taskName}}",
   "subagentCalls.title": "การเรียกใช้เอเจนต์ย่อย",
   "toolCallLimit.invalid": "ป้อนจำนวนเต็มที่มากกว่า 0",
   "toolCallLimit.label": "ขีดจำกัดการเรียกสำหรับ {{toolName}}",

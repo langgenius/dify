@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Mesajlar",
   "subagentCalls.openAgentLogs": "Ajan günlüklerini aç",
   "subagentCalls.permissionDenied": "Erişim reddedildi",
+  "subagentCalls.temporaryAgentTask": "Geçici ajan: {{taskName}}",
   "subagentCalls.title": "Alt ajan çağrıları",
   "toolCallLimit.invalid": "0’dan büyük bir tam sayı girin.",
   "toolCallLimit.label": "{{toolName}} çağrı sınırı",

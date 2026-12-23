@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Mensagens",
   "subagentCalls.openAgentLogs": "Abrir logs do agente",
   "subagentCalls.permissionDenied": "Permissão negada",
+  "subagentCalls.temporaryAgentTask": "Agente temporário: {{taskName}}",
   "subagentCalls.title": "Chamadas de subagentes",
   "toolCallLimit.invalid": "Insira um número inteiro maior que 0.",
   "toolCallLimit.label": "Limite de chamadas de {{toolName}}",

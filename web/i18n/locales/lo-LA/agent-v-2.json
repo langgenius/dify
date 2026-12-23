@@ -418,6 +418,7 @@
   "subagentCalls.messages": "ຂໍ້ຄວາມ",
   "subagentCalls.openAgentLogs": "ເປີດບັນທຶກຕົວແທນ",
   "subagentCalls.permissionDenied": "ບໍ່ມີສິດເຂົ້າເຖິງ",
+  "subagentCalls.temporaryAgentTask": "ຕົວແທນຊົ່ວຄາວ: {{taskName}}",
   "subagentCalls.title": "ການເອີ້ນໃຊ້ຕົວແທນຍ່ອຍ",
   "toolCallLimit.invalid": "ປ້ອນຈຳນວນເຕັມທີ່ໃຫຍ່ກວ່າ 0.",
   "toolCallLimit.label": "ຂີດຈຳກັດການເອີ້ນສຳລັບ {{toolName}}",

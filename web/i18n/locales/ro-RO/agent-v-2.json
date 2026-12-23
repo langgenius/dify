@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Mesaje",
   "subagentCalls.openAgentLogs": "Deschide jurnalele agentului",
   "subagentCalls.permissionDenied": "Acces refuzat",
+  "subagentCalls.temporaryAgentTask": "Agent temporar: {{taskName}}",
   "subagentCalls.title": "Apeluri către subagenți",
   "toolCallLimit.invalid": "Introdu un număr întreg mai mare decât 0.",
   "toolCallLimit.label": "Limită de apeluri pentru {{toolName}}",

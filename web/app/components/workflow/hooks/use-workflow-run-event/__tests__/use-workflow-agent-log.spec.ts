@@ -205,6 +205,27 @@ it('retains ordered subagent exchanges for the exact attempt after its node fini
   ])
 })
 
+it('keeps temporary task names on the same call across interleaved updates and continuations', () => {
+  const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
+  const task = { ...runningCall, target_kind: 'temporary', context_id: 'context-1' }
+  for (const data of [
+    { ...task, task_name: 'Quote comparison' },
+    { ...task, call_id: 'call-2', context_id: 'context-2', task_name: 'Shipping' },
+    { ...task, status: 'succeeded', status_details: { lifecycle_status: 'succeeded' } },
+    { ...task, call_id: 'call-3', previous_call_id: task.call_id },
+  ]) {
+    recordAgentTraceLog(
+      [trace],
+      event(data.call_id, { metadata: { type: 'agent_call' }, data }).data,
+    )
+  }
+  expect(trace.subagentCalls?.map(({ call_id, task_name }) => [call_id, task_name])).toEqual([
+    ['call-1', 'Quote comparison'],
+    ['call-2', 'Shipping'],
+    ['call-3', undefined],
+  ])
+})
+
 it('keeps viewer-scoped files and the failure message on a live call', () => {
   const trace = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
   const call: ConsoleCallLogDetail = {

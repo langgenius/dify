@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Pesan",
   "subagentCalls.openAgentLogs": "Buka log agen",
   "subagentCalls.permissionDenied": "Akses ditolak",
+  "subagentCalls.temporaryAgentTask": "Agen sementara: {{taskName}}",
   "subagentCalls.title": "Panggilan subagen",
   "toolCallLimit.invalid": "Masukkan bilangan bulat lebih besar dari 0.",
   "toolCallLimit.label": "Batas panggilan untuk {{toolName}}",

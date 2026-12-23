@@ -418,6 +418,7 @@
   "subagentCalls.messages": "メッセージ",
   "subagentCalls.openAgentLogs": "エージェントのログを開く",
   "subagentCalls.permissionDenied": "アクセス権限がありません",
+  "subagentCalls.temporaryAgentTask": "一時エージェント：{{taskName}}",
   "subagentCalls.title": "サブエージェント呼び出し",
   "toolCallLimit.invalid": "0 より大きい整数を入力してください。",
   "toolCallLimit.label": "{{toolName}} の呼び出し上限",

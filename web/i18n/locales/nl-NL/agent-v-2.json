@@ -418,6 +418,7 @@
   "subagentCalls.messages": "Berichten",
   "subagentCalls.openAgentLogs": "Agentlogs openen",
   "subagentCalls.permissionDenied": "Toegang geweigerd",
+  "subagentCalls.temporaryAgentTask": "Tijdelijke agent: {{taskName}}",
   "subagentCalls.title": "Subagentaanroepen",
   "toolCallLimit.invalid": "Voer een geheel getal groter dan 0 in.",
   "toolCallLimit.label": "Aanroeplimiet voor {{toolName}}",

@@ -979,6 +979,7 @@ export default interface Resources {
     'subagentCalls.messages': 'Messages'
     'subagentCalls.openAgentLogs': 'Open agent logs'
     'subagentCalls.permissionDenied': 'Permission denied'
+    'subagentCalls.temporaryAgentTask': 'Temporary agent: {{taskName}}'
     'subagentCalls.title': 'Subagent calls'
     'toolCallLimit.invalid': 'Enter a whole number greater than 0.'
     'toolCallLimit.label': 'Call limit for {{toolName}}'

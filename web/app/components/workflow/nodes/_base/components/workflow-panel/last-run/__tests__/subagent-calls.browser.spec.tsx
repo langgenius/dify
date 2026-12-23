@@ -37,6 +37,7 @@ const call: CallLogSummary = {
   call_id: '019a0000-0000-7000-8000-000000000003',
   target_id: '019a0000-0000-7000-8000-000000000004',
   target_kind: 'temporary',
+  task_name: 'Inventory check',
   created_at: '2026-12-14T02:00:00Z',
   status: 'succeeded',
   status_details: { lifecycle_status: 'succeeded', terminal_at: '2026-12-14T02:00:01Z' },
@@ -118,7 +119,7 @@ it('shows the test run’s subagent calls below its status and clears them when 
   )
 
   await disclosure.click()
-  await screen.getByRole('button', { name: /Temporary agent/ }).click()
+  await screen.getByRole('button', { name: /Temporary agent: Inventory check/ }).click()
   await expect
     .element(screen.getByRole('code').filter({ hasText: /Stock\s+confirmed/ }))
     .toBeVisible()

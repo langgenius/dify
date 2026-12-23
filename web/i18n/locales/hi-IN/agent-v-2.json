@@ -418,6 +418,7 @@
   "subagentCalls.messages": "संदेश",
   "subagentCalls.openAgentLogs": "एजेंट के लॉग खोलें",
   "subagentCalls.permissionDenied": "अनुमति नहीं है",
+  "subagentCalls.temporaryAgentTask": "अस्थायी एजेंट: {{taskName}}",
   "subagentCalls.title": "उप-एजेंट कॉल",
   "toolCallLimit.invalid": "0 से बड़ी पूर्ण संख्या दर्ज करें।",
   "toolCallLimit.label": "{{toolName}} की कॉल सीमा",
