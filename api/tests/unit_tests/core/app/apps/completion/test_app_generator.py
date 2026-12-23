@@ -1,4 +1,5 @@
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock
@@ -16,11 +17,13 @@ import core.app.app_config.easy_ui_based_app.model_config.converter as model_con
 import core.app.apps.completion.app_generator as module
 import core.plugin.impl.base as plugin_client_module
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
-from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
+from core.app.apps.execution_coordinator import AppExecutionState
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.queue_entities import QueueErrorEvent
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import (
     CustomConfiguration,
@@ -410,20 +413,35 @@ class TestCompletionAppGenerator:
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
         override_config = {"model": {"provider": "override"}}
-        config_validate = mocker.patch.object(
-            module.CompletionAppConfigManager, "config_validate", return_value=override_config
-        )
+        validation_results = [{"model": {"provider": "validated"}}]
+
+        def validate_override(
+            *, tenant_id: str, config: dict[str, dict[str, str]], session: Session
+        ) -> dict[str, dict[str, str]]:
+            assert tenant_id == "tenant"
+            assert config == {"model": {"provider": "override"}}
+            assert session is sqlite_session
+            return validation_results.pop()
+
+        mocker.patch.object(module.CompletionAppConfigManager, "config_validate", side_effect=validate_override)
 
         app_config = _build_app_config()
         # Leave the mode unset so the converter has to derive it from the model schema, and carry a
         # ``stop`` sequence inside the parameters so the converter has to lift it out of them.
         app_config.model.mode = None
         app_config.model.parameters = {"stop": ["END"], "temperature": 0.7}
-        get_app_config = mocker.patch.object(
-            module.CompletionAppConfigManager,
-            "get_app_config",
-            return_value=app_config,
-        )
+
+        def get_app_config(
+            *,
+            app_model: App,
+            app_model_config: AppModelConfig,
+            override_config_dict: dict[str, dict[str, str]],
+            annotation_reply: None,
+        ) -> CompletionAppConfig:
+            assert override_config_dict == {"model": {"provider": "validated"}}
+            return app_config
+
+        mocker.patch.object(module.CompletionAppConfigManager, "get_app_config", side_effect=get_app_config)
         mocker.patch.object(module.FileUploadConfigManager, "convert", return_value=None)
 
         provider_manager = _real_model_provider_manager(sqlite_session_factory)
@@ -464,8 +482,6 @@ class TestCompletionAppGenerator:
                 streaming=True,
             )
 
-        config_validate.assert_called_once_with(tenant_id="tenant", config=override_config, session=sqlite_session)
-        assert get_app_config.call_args.kwargs["override_config_dict"] == override_config
         generate_entity = init_records.call_args.args[0]
         assert isinstance(generate_entity, CompletionAppGenerateEntity)
         model_conf = generate_entity.model_conf
@@ -496,6 +512,7 @@ class TestCompletionAppGenerator:
             }
         }
 
+    @pytest.mark.parametrize("task_stopped", [False, True], ids=["running", "stopped"])
     @pytest.mark.parametrize(
         ("error", "published_message"),
         [
@@ -510,15 +527,18 @@ class TestCompletionAppGenerator:
         self,
         generator: CompletionAppGenerator,
         mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         error: Exception,
         published_message: str | None,
+        task_stopped: bool,
     ) -> None:
         flask_app = Flask(__name__)
 
         _, message = _build_records()
         mocker.patch.object(generator, "_get_message", return_value=message)
-        close_session = mocker.spy(sqlite_session, "close")
+        # Closing the session detaches the message.
+        sqlite_session.add(message)
 
         runner_instance = MagicMock()
         runner_instance.run.side_effect = error
@@ -535,19 +555,31 @@ class TestCompletionAppGenerator:
             stream=False,
             invoke_from=InvokeFrom.WEB_APP,
         )
-        queue_manager = MagicMock()
-        generator._generate_worker(
-            flask_app=flask_app,
-            application_generate_entity=application_generate_entity,
-            queue_manager=queue_manager,
+        queue_manager = MessageBasedAppQueueManager(
+            task_id="task-1",
+            user_id="user",
+            invoke_from=InvokeFrom.WEB_APP,
+            conversation_id="conv",
+            app_mode=AppMode.COMPLETION,
             message_id="msg",
         )
+        monkeypatch.setattr(queue_manager, "_is_stopped", lambda: task_stopped)
+        # In a stopped task, only events published as the application manager raise.
+        raises_stopped = task_stopped and published_message is not None
+        with pytest.raises(GenerateTaskStoppedError) if raises_stopped else nullcontext():
+            generator._generate_worker(
+                flask_app=flask_app,
+                application_generate_entity=application_generate_entity,
+                queue_manager=queue_manager,
+                message_id="msg",
+            )
 
-        close_session.assert_called_once_with()
-        published = [
-            (type(call.args[0]), str(call.args[0]), call.args[1]) for call in queue_manager.publish_error.call_args_list
-        ]
-        expected: list[tuple[type[Exception], str, PublishFrom]] = []
-        if published_message is not None:
-            expected.append((type(error), published_message, PublishFrom.APPLICATION_MANAGER))
-        assert published == expected
+        assert message not in sqlite_session
+        if published_message is None:
+            # Nothing was published, so end the listener here.
+            queue_manager.stop_listen(execution_state=AppExecutionState.TERMINAL)
+        published: list[tuple[type[Exception], str]] = []
+        for queue_message in queue_manager.listen():
+            assert isinstance(queue_message.event, QueueErrorEvent)
+            published.append((type(queue_message.event.error), str(queue_message.event.error)))
+        assert published == ([] if published_message is None else [(type(error), published_message)])

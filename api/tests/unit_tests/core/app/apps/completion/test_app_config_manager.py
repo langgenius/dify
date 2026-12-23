@@ -2,6 +2,7 @@ import json
 from copy import deepcopy
 
 import pytest
+from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 import core.app.apps.completion.app_config_manager as module
@@ -16,6 +17,8 @@ from models.model import (
     AppMode,
     AppModelConfig,
     AppModelConfigDict,
+    ExternalDataToolConfig,
+    UserInputFormItem,
 )
 
 _DISABLED_ANNOTATION_REPLY: AnnotationReplyDisabledConfig = {"enabled": False}
@@ -45,13 +48,15 @@ def _config() -> AppModelConfig:
 
 def _override_config() -> AppModelConfigDict:
     """Materialize a complete config dict, the only shape ``override_config_dict`` accepts."""
+    user_input_form: list[UserInputFormItem] = [{"text-input": {"label": "Topic", "variable": "topic"}}]
+    external_data_tools: list[ExternalDataToolConfig] = [
+        {"enabled": True, "variable": "weather", "type": "api", "config": {"endpoint": "forecast"}}
+    ]
     return AppModelConfig(
         app_id="app1",
         model=json.dumps({"provider": "override", "name": "override-model", "mode": "completion"}),
-        user_input_form=json.dumps([{"text-input": {"label": "Topic", "variable": "topic"}}]),
-        external_data_tools=json.dumps(
-            [{"enabled": True, "variable": "weather", "type": "api", "config": {"endpoint": "forecast"}}]
-        ),
+        user_input_form=json.dumps(user_input_form),
+        external_data_tools=json.dumps(external_data_tools),
     ).to_dict(annotation_reply=_DISABLED_ANNOTATION_REPLY)
 
 
@@ -90,14 +95,14 @@ class TestCompletionAppConfigManager:
     def test_config_validate_filters_related_keys(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
     ) -> None:
-        def validate_model(tenant_id: str, config: dict[str, object]) -> tuple[dict[str, object], list[str]]:
+        def validate_model(tenant_id: str, config: dict[str, JsonValue]) -> tuple[dict[str, JsonValue], list[str]]:
             """Stand in for the model validator, the only one that needs the plugin daemon here."""
             assert tenant_id == "tenant"
             return config, ["model"]
 
         monkeypatch.setattr(module.ModelConfigManager, "validate_and_set_defaults", validate_model)
         # One configured key per validator, so a validator whose result is dropped loses its value.
-        configured: dict[str, object] = {
+        configured: dict[str, JsonValue] = {
             "model": {"provider": "langgenius/openai/openai", "name": "gpt-4", "mode": "completion"},
             "user_input_form": [{"text-input": {"label": "Topic", "variable": "topic", "required": True}}],
             "file_upload": {"allowed_file_types": ["image"], "number_limits": 3},
@@ -107,7 +112,7 @@ class TestCompletionAppConfigManager:
             "more_like_this": {"enabled": True},
         }
 
-        raw_config: dict[str, object] = {
+        raw_config: dict[str, JsonValue] = {
             **deepcopy(configured),
             "sensitive_word_avoidance": {"enabled": False, "type": "", "config": {}},
             "extra": "drop",
@@ -115,7 +120,7 @@ class TestCompletionAppConfigManager:
 
         filtered = CompletionAppConfigManager.config_validate("tenant", raw_config, unbound_session)
 
-        expected: dict[str, object] = {
+        expected: dict[str, JsonValue] = {
             **configured,
             "external_data_tools": [],
             "prompt_type": "simple",

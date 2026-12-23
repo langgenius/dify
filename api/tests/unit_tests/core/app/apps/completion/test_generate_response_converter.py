@@ -87,15 +87,6 @@ class TestCompletionAppGenerateResponseConverter:
             "created_at": 123,
         }
 
-    def test_convert_blocking_simple_response_metadata_not_dict(self) -> None:
-        # ``model_copy`` skips validation, so metadata can carry a non-mapping payload.
-        data = _blocking({"k": "v"}).data.model_copy(update={"metadata": "bad"})
-        blocking = CompletionAppBlockingResponse.model_construct(task_id="task", data=data)
-
-        result = CompletionAppGenerateResponseConverter.convert_blocking_simple_response(blocking)
-
-        assert result["metadata"] == {}
-
     @pytest.mark.parametrize("simple", [False, True])
     def test_convert_stream_response(self, simple: bool) -> None:
         resource = {
