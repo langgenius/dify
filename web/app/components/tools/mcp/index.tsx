@@ -10,7 +10,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
-import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
@@ -20,7 +19,7 @@ import NewMCPCard from './create-card'
 import { DeleteMCPDialogContent } from './delete-mcp-dialog-content'
 import MCPDetailPanel from './detail/provider-detail'
 import MCPModal from './modal'
-import MCPCard from './provider-card'
+import MCPCard, { MCPCardSkeleton } from './provider-card'
 
 type Props = {
   providers?: Collection[]
@@ -213,30 +212,28 @@ const MCPList = ({
         )}
       >
         {!isLoading && canManageMCP && showCreateCard && <NewMCPCard handleCreate={handleCreate} />}
-        {isLoading ? (
-          <ToolCardSkeletonGrid variant="mcp" />
-        ) : (
-          filteredList.map((provider, index) => (
-            <div
-              key={provider.id}
-              ref={(node) => {
-                if (node) cardItemsRef.current.set(provider.id, node)
-                else cardItemsRef.current.delete(provider.id)
-              }}
-              data-step-by-step-tour-target={
-                index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationMcpFirstCard : undefined
-              }
-            >
-              <MCPCard
-                data={provider}
-                currentProvider={detailProvider as ToolWithProvider}
-                handleSelect={setCurrentProviderID}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-              />
-            </div>
-          ))
-        )}
+        {isLoading
+          ? Array.from({ length: 6 }, (_, index) => <MCPCardSkeleton key={index} />)
+          : filteredList.map((provider, index) => (
+              <div
+                key={provider.id}
+                ref={(node) => {
+                  if (node) cardItemsRef.current.set(provider.id, node)
+                  else cardItemsRef.current.delete(provider.id)
+                }}
+                data-step-by-step-tour-target={
+                  index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationMcpFirstCard : undefined
+                }
+              >
+                <MCPCard
+                  data={provider}
+                  currentProvider={detailProvider as ToolWithProvider}
+                  handleSelect={setCurrentProviderID}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                />
+              </div>
+            ))}
       </div>
       <MCPDetailPanel
         detail={detailProvider as ToolWithProvider | undefined}

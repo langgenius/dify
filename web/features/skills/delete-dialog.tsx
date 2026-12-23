@@ -110,7 +110,11 @@ export function DeleteSkillDialogContent({
       {referenceCount > 0 && (
         <AlertDialogBody className="flex flex-col gap-2">
           {referencesQuery.isPending ? (
-            <SkillReferencesListSkeleton compact />
+            <SkillReferencesListSkeleton
+              count={referenceCount}
+              maxHeight="max-h-[240px]"
+              visibleLimit={5}
+            />
           ) : (
             <SkillReferencesList
               compact

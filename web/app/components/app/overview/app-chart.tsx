@@ -7,12 +7,12 @@ import type { ChartRow } from './app-chart-utils'
 import type { BizChartConfig, ChartResponse } from './chart-queries'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQueries } from '@tanstack/react-query'
 import ReactECharts from 'echarts-for-react/lib/core'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from '@/app/components/base/line-chart/echarts'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import {
   buildChartOptions,
   CHART_TYPE_CONFIG,
@@ -219,14 +219,14 @@ function ChartCard({
             </Button>
           </div>
         ) : (
-          <div
-            role="status"
-            aria-label={t(($) => $.loading, { ns: 'common' })}
-            className="flex flex-1 flex-col gap-4 px-6 pt-1 pb-4"
-          >
-            <SkeletonRectangle className="h-6 w-16" />
-            <SkeletonRectangle className="w-full flex-1" />
-          </div>
+          <>
+            <div className="flex h-8 shrink-0 items-center px-6 py-1">
+              <SkeletonText className="w-16 title-3xl-semi-bold" />
+            </div>
+            <div className="h-60 shrink-0 px-6 pb-4">
+              <Skeleton className="size-full" />
+            </div>
+          </>
         )}
       </ChartFrame>
     )
@@ -276,7 +276,7 @@ export function AppCharts({ id, period, appMode }: AppChartsProps) {
       })
   }
   return (
-    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2" aria-busy={pending || undefined}>
+    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
       {configs.map((config, index) => {
         const query = queries[index]!
         return (

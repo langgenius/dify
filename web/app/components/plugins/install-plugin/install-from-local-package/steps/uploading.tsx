@@ -1,11 +1,11 @@
 'use client'
-import type { Dependency, Plugin, PluginDeclaration } from '../../../types'
+import type { Dependency, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
 import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleClient } from '@/service/console'
-import Card from '../../../card'
+import Placeholder from '../../../card/base/placeholder'
 
 const i18nPrefix = 'installModal'
 
@@ -107,13 +107,7 @@ const Uploading = ({
           </div>
         </div>
         <div className="flex flex-wrap content-start items-start gap-1 self-stretch rounded-2xl bg-background-section-burn p-2">
-          <Card
-            className="w-full"
-            payload={{ name: fileName } as Plugin}
-            isLoading
-            loadingFileName={fileName}
-            installed={false}
-          />
+          <Placeholder className="w-full" loadingFileName={fileName} />
         </div>
       </div>
 

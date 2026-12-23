@@ -66,18 +66,17 @@ it('starts workflow statistics together and reveals them only after the last res
     <AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />,
   )
   await waitFor(() => expect(responses).toHaveLength(4))
-  expect(screen.getAllByRole('region')).toHaveLength(4)
-  expect(screen.getAllByRole('status')).toHaveLength(4)
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(4)
   await act(async () => {
     responses.slice(0, 3).forEach((resolve) => resolve(Response.json({ data: [] })))
   })
   expect(screen.queryByRole('img', { name: 'Chart' })).not.toBeInTheDocument()
-  expect(screen.getAllByRole('status')).toHaveLength(4)
+  expect(screen.getAllByRole('region', { busy: true })).toHaveLength(4)
   await act(async () => {
     responses[3]!(Response.json({ data: [] }))
   })
   expect(await screen.findAllByRole('img', { name: 'Chart' })).toHaveLength(4)
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
 
   responses.length = 0
   rerender(
@@ -112,7 +111,7 @@ it('recovers failed statistics through retry after the batch settles', async () 
   render(<AppCharts id="app-1" appMode="workflow" period={{ name: 'Today' }} />)
   const retries = await screen.findAllByRole('button', { name: 'common.errorBoundary.tryAgain' })
   expect(retries).toHaveLength(4)
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
   request.mockImplementation(async () => Response.json({ data: [] }))
   const user = userEvent.setup()
   await user.click(retries[0]!)
@@ -135,6 +134,6 @@ it('retains loaded charts when a background statistics refresh fails', async () 
     })
   })
   expect(screen.getAllByRole('img', { name: 'Chart' })).toHaveLength(4)
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { busy: true })).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

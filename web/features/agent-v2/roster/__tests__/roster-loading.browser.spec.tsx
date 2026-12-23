@@ -52,7 +52,7 @@ async function renderRoster(searchParams = '', queryClient?: QueryClient) {
 }
 
 const card = (name: string) => page.getByRole('listitem', { name })
-const loading = () => page.getByText('common.loading')
+const loading = () => page.getByRole('status', { name: 'common.loading' })
 
 it.each([
   { name: 'the default view', searchParams: '' },
@@ -79,12 +79,15 @@ it('keeps the toolbar usable and shows the skeleton while the first agents load'
   await renderRoster()
 
   await expect.element(loading()).toBeInTheDocument()
+  const list = page.getByRole('region', { name: 'agentRoster.roster.title' })
+  await expect.element(list).toHaveAttribute('aria-busy', 'true')
   await expect
     .element(page.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 0' }))
     .toBeEnabled()
 
   roster.resolve(rosterPage([analyst]))
   await expect.element(card('Analyst')).toBeVisible()
+  await expect.element(list).toHaveAttribute('aria-busy', 'false')
   await expect
     .element(page.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 4' }))
     .toBeVisible()

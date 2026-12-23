@@ -227,7 +227,7 @@ describe('SkillsPage', () => {
       name: 'skill.skillManagement.listLabel',
     })
     expect(skillRegion).toHaveAttribute('aria-busy', 'true')
-    expect(within(skillRegion).getByRole('status')).toHaveTextContent('common.loading')
+    expect(within(skillRegion).getByRole('status', { name: 'common.loading' })).toBeVisible()
     expect(within(skillRegion).queryByRole('list')).not.toBeInTheDocument()
     expect(within(skillRegion).queryByRole('listitem')).not.toBeInTheDocument()
   })
@@ -436,8 +436,9 @@ describe('SkillsPage', () => {
     })
     fireEvent.scroll(scrollViewport)
 
-    const paginationLoading = await within(skillList).findByRole('status')
-    expect(paginationLoading).toHaveTextContent('common.loading')
+    const paginationLoading = await within(skillList).findByRole('status', {
+      name: 'common.loading',
+    })
     expect(paginationLoading).toBeVisible()
     expect(within(skillList).getAllByRole('listitem')).toHaveLength(20)
 

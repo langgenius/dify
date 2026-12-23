@@ -2,9 +2,9 @@
 
 import type { ResourceAccessTokenRowResponse } from '@dify/contracts/api/console/resource-access-tokens/types.gen'
 import type { TokenTableRow } from './types'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import ResourceAccessTokenRow from './token-table-row'
 
 const getTokenRows = (rows: ResourceAccessTokenRowResponse[]) => {
@@ -45,7 +45,7 @@ export default function ResourceAccessTokenTable({
 
   return (
     <div className="max-h-[min(32rem,60vh)] overflow-auto overscroll-contain">
-      <table className="w-full min-w-150 table-fixed">
+      <table className="w-full min-w-150 table-fixed" aria-busy={isPending || undefined}>
         <colgroup>
           <col className="w-1/6" />
           <col className="w-1/4" />
@@ -75,16 +75,29 @@ export default function ResourceAccessTokenTable({
           </tr>
         </thead>
         <tbody>
-          {isPending && (
-            <tr>
-              <td colSpan={5} className="py-4">
-                <div className="grid gap-2">
-                  <SkeletonRectangle className="h-12 w-full animate-pulse" />
-                  <SkeletonRectangle className="h-12 w-full animate-pulse" />
-                </div>
-              </td>
-            </tr>
-          )}
+          {isPending &&
+            Array.from({ length: 3 }, (_, index) => (
+              <tr key={index} className="border-b border-divider-subtle last:border-b-0">
+                <td className="h-12 pe-4">
+                  <SkeletonText className="w-20 system-md-regular" />
+                </td>
+                <td className="pe-4">
+                  <SkeletonText className="w-32 system-md-regular" />
+                </td>
+                <td className="pe-4">
+                  <SkeletonText className="w-24 system-md-regular" />
+                </td>
+                <td className="pe-4">
+                  <SkeletonText className="w-28 system-md-regular" />
+                </td>
+                <td>
+                  <div className="flex items-center gap-1">
+                    <Skeleton className="size-5 rounded-md" />
+                    <Skeleton className="size-5 rounded-md" />
+                  </div>
+                </td>
+              </tr>
+            ))}
           {!isPending &&
             tokenRows.map((row) => (
               <ResourceAccessTokenRow
