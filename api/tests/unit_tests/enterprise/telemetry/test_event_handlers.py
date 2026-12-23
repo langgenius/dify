@@ -25,16 +25,4 @@ def test_handle_app_created_calls_emit(mock_telemetry_emit: MagicMock) -> None:
     event = mock_telemetry_emit.call_args[0][0]
     assert event.case == TelemetryCase.APP_CREATED
     assert event.context.tenant_id == "tenant-456"
-    assert event.payload["app_id"] == "app-123"
-    assert event.payload["mode"] == "chat"
-
-
-def test_handle_app_created_no_exporter(mock_telemetry_emit: MagicMock) -> None:
-    """Public facade handles exporter availability internally; handler always calls it."""
-    sender = MagicMock()
-    sender.id = "app-123"
-    sender.tenant_id = "tenant-456"
-
-    event_handlers._handle_app_created(sender)
-
-    mock_telemetry_emit.assert_called_once()
+    assert event.payload == {"app_id": "app-123", "mode": "chat"}
