@@ -40,6 +40,7 @@ import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
 import { useRefreshModel } from '../hooks'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
+import { modelProviderWrite } from '../write-options'
 import ModelLoadBalancingConfigs from './model-load-balancing-configs'
 
 export type ModelLoadBalancingModalProps = {
@@ -69,7 +70,7 @@ const ModelLoadBalancingModal = ({
   const deleteActionsRef = useRef<AlertDialogActions>(null)
   const modelDeletion = useMutation(
     consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions({
-      networkMode: 'always',
+      ...modelProviderWrite,
       onSuccess: () => handleRefreshModel(provider, undefined, true),
     }),
   )

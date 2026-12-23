@@ -10,18 +10,18 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useIsMutating, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 import ModelIcon from '../model-icon'
-import { modelTypeFormat } from '../utils'
+import { modelTypeFormat, resolveCredentialModel } from '../utils'
 import { modelCredentialDialog } from './handle'
 import { CredentialForm } from './lazy-form'
 import { CredentialFormLoading } from './loading'
-import { credentialSubmissionFilter } from './submission'
+import { credentialSubmissionFilter, useIsCredentialSubmitting } from './submission'
 
 function CredentialDialogTitle({ mode, credential }: CredentialDialogPayload) {
   const { t } = useTranslation(['modelProvider'])
@@ -56,7 +56,7 @@ function CredentialDialogHeader(payload: CredentialDialogPayload) {
   const { provider, configurateMethod, mode, model } = payload
   const { t } = useTranslation(['common', 'modelProvider'])
   const renderI18nObject = useRenderI18nObject()
-  const isSubmitting = useIsMutating(credentialSubmissionFilter) > 0
+  const isSubmitting = useIsCredentialSubmitting()
 
   return (
     <DialogHeader>
@@ -103,13 +103,12 @@ function EncryptionNotice() {
 }
 
 /** Identifies what a payload edits, so opening another target never inherits the previous draft. */
-const getSessionKey = ({ provider, mode, model, credential }: CredentialDialogPayload) =>
+const getSessionKey = (payload: CredentialDialogPayload) =>
   JSON.stringify([
-    provider.provider,
-    mode,
-    model?.model,
-    model?.model_type,
-    credential?.credential_id,
+    payload.provider.provider,
+    payload.mode,
+    resolveCredentialModel(payload.model, payload.currentCustomConfigurationModelFixedFields),
+    payload.credential?.credential_id,
   ])
 
 export function ModelCredentialDialog() {

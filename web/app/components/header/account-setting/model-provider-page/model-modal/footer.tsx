@@ -8,10 +8,10 @@ import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import { getModelLanguage } from '@/i18n/metadata'
 import { ModelModalModeEnum } from '../declarations'
+import { useIsCredentialSubmitting } from './submission'
 
 type CredentialFooterProps = Pick<ButtonProps, 'type' | 'form' | 'onClick' | 'disabled'> &
   Pick<CredentialDialogPayload, 'provider' | 'mode'> & {
-    isPending?: boolean
     /** Actions placed before Cancel. */
     children?: ReactNode
   }
@@ -20,12 +20,12 @@ type CredentialFooterProps = Pick<ButtonProps, 'type' | 'form' | 'onClick' | 'di
 export function CredentialFooter({
   provider: { help },
   mode,
-  isPending,
   disabled,
   children,
   ...submitProps
 }: CredentialFooterProps) {
   const { t } = useTranslation(['common'])
+  const isSubmitting = useIsCredentialSubmitting()
   const language = getModelLanguage(useLocale())
   const isAdding =
     mode === ModelModalModeEnum.configCustomModel ||
@@ -44,10 +44,10 @@ export function CredentialFooter({
         </TextLink>
       )}
       {children}
-      <DialogClose render={<Button disabled={isPending} />}>
+      <DialogClose render={<Button disabled={isSubmitting} />}>
         {t(($) => $['operation.cancel'], { ns: 'common' })}
       </DialogClose>
-      <Button variant="primary" disabled={isPending || disabled} {...submitProps}>
+      <Button variant="primary" disabled={isSubmitting || disabled} {...submitProps}>
         {isAdding
           ? t(($) => $['operation.add'], { ns: 'common' })
           : t(($) => $['operation.save'], { ns: 'common' })}

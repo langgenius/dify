@@ -30,6 +30,7 @@ import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
 import { modelCredentialDialog, preloadModelCredentialDialog } from '../../model-modal/handle'
 import { resolveCredentialModel } from '../../utils'
+import { modelProviderWrite } from '../../write-options'
 import AuthorizedItem from './authorized-item'
 
 type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> &
@@ -102,13 +103,13 @@ const Authorized = ({
   const modelProvider = consoleQuery.workspaces.current.modelProviders.byProvider
   const providerCredentialDeletion = useMutation(
     modelProvider.credentials.delete.mutationOptions({
-      networkMode: 'always',
+      ...modelProviderWrite,
       onSuccess: (_data, { body }) => handleDeleted(body.credential_id),
     }),
   )
   const modelCredentialDeletion = useMutation(
     modelProvider.models.credentials.delete.mutationOptions({
-      networkMode: 'always',
+      ...modelProviderWrite,
       onSuccess: (_data, { query }) => handleDeleted(query.credential_id),
     }),
   )

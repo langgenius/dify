@@ -1,6 +1,7 @@
 import type { ModelProvider } from '../../declarations'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { createEvent, fireEvent, screen } from '@testing-library/react'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createCredentialProvider } from '../../__tests__/credential-test-env'
 import { CredentialFooter } from '../footer'
 
@@ -11,7 +12,7 @@ vi.mock('#i18n', async (importOriginal) => ({
 }))
 
 function renderFooter(help: unknown) {
-  render(
+  renderWithConsoleQuery(
     <Dialog defaultOpen>
       <DialogContent>
         <CredentialFooter

@@ -532,28 +532,33 @@ const BaseField = ({
 
   if (!isSelect) return content
 
-  return multiple ? (
-    <Select<string, true>
-      multiple
-      items={selectOptions}
-      value={Array.isArray(value) ? value : []}
-      disabled={selectDisabled}
-      onValueChange={handleSelectChange}
-    >
-      {content}
-    </Select>
-  ) : (
-    <Select<string>
-      items={selectOptions}
-      value={getSingleSelectValue(value, selectOptions)}
-      disabled={selectDisabled}
-      onValueChange={(next) => {
-        if (next == null) return
-        handleSelectChange(next)
-      }}
-    >
-      {content}
-    </Select>
+  // Keeps the hidden input Select renders after its content out of the form's `space-y` margins.
+  return (
+    <div>
+      {multiple ? (
+        <Select<string, true>
+          multiple
+          items={selectOptions}
+          value={Array.isArray(value) ? value : []}
+          disabled={selectDisabled}
+          onValueChange={handleSelectChange}
+        >
+          {content}
+        </Select>
+      ) : (
+        <Select<string>
+          items={selectOptions}
+          value={getSingleSelectValue(value, selectOptions)}
+          disabled={selectDisabled}
+          onValueChange={(next) => {
+            if (next == null) return
+            handleSelectChange(next)
+          }}
+        >
+          {content}
+        </Select>
+      )}
+    </div>
   )
 }
 

@@ -87,7 +87,6 @@ export function AddModelForm(payload: AddModelFormProps) {
         <CredentialFooter
           provider={provider}
           mode={mode}
-          isPending={isPending}
           type="submit"
           form={formId}
           disabled={!canCreateCredential}
@@ -96,7 +95,6 @@ export function AddModelForm(payload: AddModelFormProps) {
         <CredentialFooter
           provider={provider}
           mode={mode}
-          isPending={isPending}
           disabled={!selected || !canUseCredential}
           onClick={() => {
             if (!selected) return

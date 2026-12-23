@@ -74,7 +74,6 @@ export function ProviderCredentialForm(payload: CredentialDialogPayload) {
       <CredentialFooter
         provider={provider}
         mode={mode}
-        isPending={isPending}
         type="submit"
         form={formId}
         disabled={isLoading || !canSubmit}

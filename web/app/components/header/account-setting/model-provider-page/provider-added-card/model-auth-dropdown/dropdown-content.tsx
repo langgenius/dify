@@ -18,6 +18,7 @@ import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../../declarations'
 import { modelCredentialDialog } from '../../model-modal/handle'
+import { modelProviderWrite } from '../../write-options'
 import ApiKeySection from './api-key-section'
 import CreditsExhaustedAlert from './credits-exhausted-alert'
 import CreditsFallbackAlert from './credits-fallback-alert'
@@ -49,7 +50,7 @@ function DropdownContent({
   const [deleteDialog] = useState(() => createAlertDialogHandle<Credential>())
   const deletion = useMutation(
     consoleQuery.workspaces.current.modelProviders.byProvider.credentials.delete.mutationOptions({
-      networkMode: 'always',
+      ...modelProviderWrite,
       onSuccess: () => handleRefreshModel(provider, undefined, true),
     }),
   )
