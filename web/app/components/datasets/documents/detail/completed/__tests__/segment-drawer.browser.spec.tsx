@@ -5,9 +5,10 @@ import { render } from 'vitest-browser-react'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TEST_DATASET_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -57,7 +58,7 @@ const segment: SegmentResponse = {
   ],
 }
 
-setupFakeApi({
+const fake = setupFakeApi({
   console: {
     datasets: {
       byDatasetId: {
@@ -65,6 +66,7 @@ setupFakeApi({
           byDocumentId: {
             segments: {
               get: () => ({ data: [segment], total: 1, total_pages: 1, page: 1, limit: 10 }),
+              delete: () => undefined,
             },
           },
         },
@@ -126,7 +128,9 @@ async function renderChunks(
     await emulateReducedMotion(false)
   }
   await page.viewport(1280, 800)
-  const { wrapper: Wrapper } = createConsoleQueryWrapper()
+  const { wrapper: Wrapper } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
+  })
   const { NavigationProvider } = createTestNavigation({
     url: `/datasets/${TEST_DATASET_ID}/documents/${DOCUMENT_ID}`,
     params: { datasetId: TEST_DATASET_ID, documentId: DOCUMENT_ID },
@@ -154,6 +158,57 @@ async function recordExitFrames<T>(popup: Element, read: () => T) {
   })
   return frames
 }
+
+it('keeps the chunk editor closed when cancelling or confirming deletion from the card', async () => {
+  let chunks = [segment]
+  fake.use({
+    console: {
+      datasets: {
+        byDatasetId: {
+          documents: {
+            byDocumentId: {
+              segments: {
+                get: () => ({
+                  data: chunks,
+                  total: chunks.length,
+                  total_pages: chunks.length,
+                  page: 1,
+                  limit: 10,
+                }),
+                delete: () => {
+                  chunks = []
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  await renderChunks(ChunkingMode.text, { motion: false })
+  const chunk = page.getByRole('button', { name: /datasetDocuments.segment.chunkDetail/ })
+  const deleteDialog = page.getByRole('alertdialog', { name: 'datasetDocuments.segment.delete' })
+  const editor = page.getByRole('dialog', { name: 'datasetDocuments.segment.editChunk' })
+  const remove = fake.console.datasets.byDatasetId.documents.byDocumentId.segments.delete
+
+  await chunk.hover()
+  await page.getByRole('button', { name: 'common.operation.delete' }).click()
+  await deleteDialog.getByRole('button', { name: 'common.operation.cancel' }).click()
+  await expect.element(deleteDialog).not.toBeInTheDocument()
+  expect(remove).not.toHaveBeenCalled()
+  await expect.element(editor).not.toBeInTheDocument()
+
+  await chunk.hover()
+  await page.getByRole('button', { name: 'common.operation.delete' }).click()
+  await deleteDialog.getByRole('button', { name: 'common.operation.sure' }).click()
+  await expect.element(deleteDialog).not.toBeInTheDocument()
+  await expect.element(editor).not.toBeInTheDocument()
+  await expect.element(chunk).not.toBeInTheDocument()
+  expect(remove).toHaveBeenCalledExactlyOnceWith({
+    params: { dataset_id: TEST_DATASET_ID, document_id: DOCUMENT_ID },
+    query: { segment_id: [segment.id] },
+  })
+})
 
 it('keeps a full-screen chunk drawer full width with its content throughout the exit transition and drops the card highlight as it closes', async () => {
   await renderChunks(ChunkingMode.text)

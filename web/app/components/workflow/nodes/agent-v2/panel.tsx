@@ -29,6 +29,10 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 import { AgentRosterConfigurationPanel } from '@/features/agent-v2/agent-editor/roster-panel'
 import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
 import { createExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/defaults'
+import {
+  getQuotaLockedConsoleResourceDetails,
+  isQuotaLockedConsoleResource,
+} from '@/features/subscription-downgrade/locked-resource-error'
 import { consoleQuery } from '@/service/console'
 import { useNodeDataUpdate } from '../../hooks/use-node-data-update'
 import useNodeCrud from '../_base/hooks/use-node-crud'
@@ -108,6 +112,18 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const isInlineAgent = isInlineAgentReady || isInlineAgentPending
   const taskReadOnly = nodesReadOnly || isInlineAgentPending
   const rosterAgentQuery = useAgentRosterDetail(rosterAgentId)
+  const rosterAgentDetailError = rosterAgentQuery.error
+  const planDisabledRosterAgent =
+    rosterAgentId &&
+    isQuotaLockedConsoleResource(rosterAgentDetailError) &&
+    rosterAgentDetailError.code === 'agent_disabled'
+      ? (getQuotaLockedConsoleResourceDetails(
+          rosterAgentDetailError,
+          'agent_disabled',
+          rosterAgentId,
+        ) ??
+        rosterAgentQuery.data ?? { name: inputs.title })
+      : undefined
   const inlineAgentQuery = useWorkflowInlineAgentDetail(id, sourceInlineAgentId, {
     pollUntilReady: isInlineAgentReady,
   })
@@ -142,7 +158,8 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
   const rosterAgent = rosterAgentQuery.data
   const inlineAgentName =
     inlineAgent?.name || t(($) => $['nodes.agent.roster.inlineSetup.name'], { ns: 'workflowAgent' })
-  const isRosterDetailOpen = isRosterAgentPanelOpen && !isInlineAgent && !!rosterAgent
+  const isRosterDetailOpen =
+    isRosterAgentPanelOpen && !isInlineAgent && !planDisabledRosterAgent && !!rosterAgent
   const isInlineDialogOpen = isInlineAgentPanelOpen
 
   useEffect(() => {
@@ -586,6 +603,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
       <div className="divide-y divide-divider-subtle">
         <AgentRosterField
           agent={!isInlineAgent ? rosterAgent : undefined}
+          planDisabledAgent={planDisabledRosterAgent}
           agentId={rosterAgentId ?? inlineAgentId ?? (isInlineAgentPending ? id : undefined)}
           canOpenPanel={!isInlineAgentWaitingForCreation}
           errorMessage={
