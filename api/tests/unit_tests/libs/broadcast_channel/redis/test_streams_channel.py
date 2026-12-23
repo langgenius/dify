@@ -321,11 +321,11 @@ class TestClose:
             messages = iter(subscription)
             topic.publish(b"read")
             topic.publish(b"unread")
-            assert next(messages) == b"read"
+            assert run_in_thread(lambda: next(messages)).result(GUARD_SECONDS) == b"read"
             redis.wait_until_idle()
             subscription.close()
 
-            assert list(messages) == []
+            assert run_in_thread(lambda: list(messages)).result(GUARD_SECONDS) == []
 
     def test_unused_subscription_closes_without_signal(self, redis: FakeStreamsRedis, topic: StreamsTopic) -> None:
         subscription = topic.subscribe()
@@ -334,7 +334,7 @@ class TestClose:
 
         with pytest.raises(SubscriptionClosedError, match=CLOSED_MESSAGE):
             subscription.receive()
-        assert list(subscription) == []
+        assert run_in_thread(lambda: list(subscription)).result(GUARD_SECONDS) == []
         assert subscription._listener is None
         assert redis.added == []
         assert redis.reads == []

@@ -240,15 +240,18 @@ class TestActivation:
 
 
 class TestDelivery:
-    def test_messages_arrive_unchanged_and_in_order(self, connection: Connection) -> None:
+    @pytest.mark.parametrize("iterate", [False, True], ids=["receive", "iterate"])
+    def test_messages_arrive_unchanged_and_in_order(self, connection: Connection, iterate: bool) -> None:
         payloads = [b"first", b"", "你好".encode(), b"\x00\xff" * 5000, b"last"]
         with connection.subscription as subscription:
             for payload in payloads:
                 connection.publish(payload)
 
-            assert [subscription.receive(timeout=GUARD_SECONDS) for _ in payloads[:3]] == payloads[:3]
-            received = run_in_thread(lambda: list(itertools.islice(subscription, 2)))
-            assert received.result(GUARD_SECONDS) == payloads[3:]
+            if iterate:
+                iterated = run_in_thread(lambda: list(itertools.islice(subscription, len(payloads))))
+                assert iterated.result(GUARD_SECONDS) == payloads
+            else:
+                assert [subscription.receive(timeout=GUARD_SECONDS) for _ in payloads] == payloads
             assert subscription.receive(timeout=0.01) is None
 
     def test_receive_without_timeout_waits_for_message(
@@ -428,11 +431,11 @@ class TestClose:
             messages = iter(subscription)
             connection.publish(b"read")
             connection.publish(b"unread")
-            assert next(messages) == b"read"
+            assert run_in_thread(lambda: next(messages)).result(GUARD_SECONDS) == b"read"
             connection.pubsub.wait_until_idle()
             subscription.close()
 
-            assert list(messages) == []
+            assert run_in_thread(lambda: list(messages)).result(GUARD_SECONDS) == []
 
     def test_message_arriving_after_close_is_not_queued(self, connection: Connection) -> None:
         connection.subscription.close()
@@ -457,7 +460,7 @@ class TestClose:
         subscription.close()
         subscription.close()
 
-        assert list(subscription) == []
+        assert run_in_thread(lambda: list(subscription)).result(GUARD_SECONDS) == []
         with pytest.raises(SubscriptionClosedError, match=variant.closed_message):
             subscription.receive()
         with pytest.raises(SubscriptionClosedError, match=variant.closed_message):
