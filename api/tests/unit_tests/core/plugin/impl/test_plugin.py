@@ -620,13 +620,28 @@ class TestPluginInstaller:
                 body={"plugin_unique_identifiers": ["plugin1/1.0.0", "plugin2/2.0.0"]},
             ),
             _Exchange("POST", path, [], body={"plugin_unique_identifiers": ["plugin1/1.0.0"]}),
+            # One plugin can need several others.
+            _Exchange(
+                "POST",
+                path,
+                [
+                    {"plugin_unique_identifier": "plugin-c/1.0.0", "current_identifier": None},
+                    {"plugin_unique_identifier": "plugin-b/1.0.0", "current_identifier": None},
+                ],
+                body={"plugin_unique_identifiers": ["plugin-a/1.0.0"]},
+            ),
         ) as installer:
             missing = installer.fetch_missing_dependencies("test-tenant", ["plugin1/1.0.0", "plugin2/2.0.0"])
             assert installer.fetch_missing_dependencies("test-tenant", ["plugin1/1.0.0"]) == []
+            chain = installer.fetch_missing_dependencies("test-tenant", ["plugin-a/1.0.0"])
 
         assert missing == [
             MissingPluginDependency(plugin_unique_identifier="dep1/1.0.0", current_identifier=None),
             MissingPluginDependency(plugin_unique_identifier="dep2/2.0.0", current_identifier="dep2/1.0.0"),
+        ]
+        assert chain == [
+            MissingPluginDependency(plugin_unique_identifier="plugin-c/1.0.0", current_identifier=None),
+            MissingPluginDependency(plugin_unique_identifier="plugin-b/1.0.0", current_identifier=None),
         ]
 
     def test_check_tools_existence(self) -> None:
@@ -1067,6 +1082,21 @@ class TestPluginRuntimeCases:
 
             assert exc_info.type is expected
             assert exc_info.value.description == message
+
+        def test_daemon_judges_out_of_range_parameters(self) -> None:
+            def answer(request: httpx.Request) -> httpx.Response:
+                assert request.url.query == b"page=-1&limit=0"
+                return _error_response("PluginDaemonBadRequestError", "Invalid parameters: page must be positive")
+
+            with (
+                httpx.Client(transport=httpx.MockTransport(answer)) as daemon,
+                pytest.raises(PluginDaemonBadRequestError) as exc_info,
+            ):
+                BasePluginClient(httpx_client=daemon)._request_with_plugin_daemon_response(
+                    "GET", "plugin/test-tenant/list", list, params={"page": -1, "limit": 0}
+                )
+
+            assert exc_info.value.description == "Invalid parameters: page must be positive"
 
         @pytest.mark.parametrize("with_args", [True, False])
         @pytest.mark.parametrize(
