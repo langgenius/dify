@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import override
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from qcloud_cos import CosConfig
@@ -33,70 +34,32 @@ class TestTencentCos(BaseStorageTest):
         assert destination.read_bytes() == get_example_data()
 
 
-class TestTencentCosConfiguration:
-    """Tests for TencentCosStorage initialization with different configurations."""
+@pytest.mark.parametrize(
+    ("custom_domain", "scheme", "endpoint"),
+    [
+        ("cos.example.com", "https", {"Domain": "cos.example.com"}),
+        (None, "https", {"Region": "ap-guangzhou"}),
+        (None, "http", {"Region": "ap-guangzhou"}),
+    ],
+    ids=["custom-domain", "region", "region-over-http"],
+)
+def test_init_uses_custom_domain_or_region(
+    custom_domain: str | None, scheme: str, endpoint: dict[str, str], config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(
+        TENCENT_COS_CUSTOM_DOMAIN=custom_domain,
+        TENCENT_COS_REGION="ap-guangzhou",
+        TENCENT_COS_SECRET_ID="test-secret-id",
+        TENCENT_COS_SECRET_KEY="test-secret-key",
+        TENCENT_COS_SCHEME=scheme,
+    )
+    with (
+        patch("extensions.storage.tencent_cos_storage.CosConfig", autospec=True) as mock_cos_config,
+        patch("extensions.storage.tencent_cos_storage.CosS3Client", autospec=True) as mock_client,
+    ):
+        TencentCosStorage()
 
-    def test_init_with_custom_domain(self) -> None:
-        """Test initialization with custom domain configured."""
-        # Mock dify_config to return custom domain configuration
-        mock_dify_config = MagicMock()
-        mock_dify_config.TENCENT_COS_CUSTOM_DOMAIN = "cos.example.com"
-        mock_dify_config.TENCENT_COS_SECRET_ID = "test-secret-id"
-        mock_dify_config.TENCENT_COS_SECRET_KEY = "test-secret-key"
-        mock_dify_config.TENCENT_COS_SCHEME = "https"
-
-        # Mock CosConfig and CosS3Client
-        mock_config_instance = MagicMock()
-        mock_client = MagicMock()
-
-        with (
-            patch("extensions.storage.tencent_cos_storage.dify_config", mock_dify_config),
-            patch(
-                "extensions.storage.tencent_cos_storage.CosConfig", return_value=mock_config_instance, autospec=True
-            ) as mock_cos_config,
-            patch("extensions.storage.tencent_cos_storage.CosS3Client", return_value=mock_client, autospec=True),
-        ):
-            TencentCosStorage()
-
-            # Verify CosConfig was called with Domain parameter (not Region)
-            mock_cos_config.assert_called_once()
-            call_kwargs = mock_cos_config.call_args[1]
-            assert "Domain" in call_kwargs
-            assert call_kwargs["Domain"] == "cos.example.com"
-            assert "Region" not in call_kwargs
-            assert call_kwargs["SecretId"] == "test-secret-id"
-            assert call_kwargs["SecretKey"] == "test-secret-key"
-            assert call_kwargs["Scheme"] == "https"
-
-    def test_init_with_region(self) -> None:
-        """Test initialization with region configured (no custom domain)."""
-        # Mock dify_config to return region configuration
-        mock_dify_config = MagicMock()
-        mock_dify_config.TENCENT_COS_CUSTOM_DOMAIN = None
-        mock_dify_config.TENCENT_COS_REGION = "ap-guangzhou"
-        mock_dify_config.TENCENT_COS_SECRET_ID = "test-secret-id"
-        mock_dify_config.TENCENT_COS_SECRET_KEY = "test-secret-key"
-        mock_dify_config.TENCENT_COS_SCHEME = "https"
-
-        # Mock CosConfig and CosS3Client
-        mock_config_instance = MagicMock()
-        mock_client = MagicMock()
-
-        with (
-            patch("extensions.storage.tencent_cos_storage.dify_config", mock_dify_config),
-            patch(
-                "extensions.storage.tencent_cos_storage.CosConfig", return_value=mock_config_instance, autospec=True
-            ) as mock_cos_config,
-            patch("extensions.storage.tencent_cos_storage.CosS3Client", return_value=mock_client, autospec=True),
-        ):
-            TencentCosStorage()
-
-            # Verify CosConfig was called with Region parameter (not Domain)
-            mock_cos_config.assert_called_once()
-            call_kwargs = mock_cos_config.call_args[1]
-            assert "Region" in call_kwargs
-            assert call_kwargs["Region"] == "ap-guangzhou"
-            assert "Domain" not in call_kwargs
-            assert call_kwargs["SecretId"] == "test-secret-id"
-            assert call_kwargs["SecretKey"] == "test-secret-key"
-            assert call_kwargs["Scheme"] == "https"
+    mock_cos_config.assert_called_once_with(
+        **endpoint, SecretId="test-secret-id", SecretKey="test-secret-key", Scheme=scheme
+    )
+    mock_client.assert_called_once_with(mock_cos_config.return_value)
