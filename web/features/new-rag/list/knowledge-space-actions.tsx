@@ -11,7 +11,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useTranslation } from 'react-i18next'
-import { KnowledgeCardActions } from '@/app/components/base/knowledge-card'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import Link from '@/next/link'
 import { newKnowledgeSettingsPath } from '../routes'
 
@@ -28,7 +28,7 @@ export function KnowledgeSpaceActions({
   if (!canEdit && !canDelete) return null
 
   return (
-    <KnowledgeCardActions>
+    <ResourceCardActions>
       <Menu modal={false}>
         <MenuTrigger
           render={
@@ -63,6 +63,6 @@ export function KnowledgeSpaceActions({
           )}
         </MenuContent>
       </Menu>
-    </KnowledgeCardActions>
+    </ResourceCardActions>
   )
 }
