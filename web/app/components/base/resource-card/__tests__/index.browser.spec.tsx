@@ -2,10 +2,12 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import {
   ResourceCard,
+  ResourceCardDescription,
   ResourceCardFooter,
   ResourceCardGrid,
   ResourceCardHeader,
   ResourceCardLink,
+  ResourceCardSkeleton,
   ResourceCardTags,
   ResourceCardTitle,
 } from '..'
@@ -45,6 +47,9 @@ it('lets a card replace the preset size that comes with its media', async () => 
           <ResourceCardHeader className="ps-6" data-testid="header">
             <ResourceCardTitle>Compact</ResourceCardTitle>
           </ResourceCardHeader>
+          <ResourceCardDescription className="px-6" data-testid="description">
+            Text
+          </ResourceCardDescription>
         </ResourceCardLink>
       </ResourceCard>
     </ResourceCardGrid>,
@@ -54,6 +59,8 @@ it('lets a card replace the preset size that comes with its media', async () => 
   const header = getComputedStyle(screen.getByTestId('header').element())
   expect(header.paddingInlineStart).toBe('24px')
   expect(header.paddingBlockStart).toBe('14px')
+  const description = getComputedStyle(screen.getByTestId('description').element())
+  expect(description.paddingInlineStart).toBe('24px')
 })
 
 it('shows controls on a dimmed card at full strength while they have keyboard focus', async () => {
@@ -67,13 +74,51 @@ it('shows controls on a dimmed card at full strength while they have keyboard fo
         <ResourceCardTags data-testid="tags">
           <button type="button">Tags</button>
         </ResourceCardTags>
+        <ResourceCardFooter data-testid="footer">
+          <button type="button">References</button>
+        </ResourceCardFooter>
       </ResourceCard>
     </ResourceCardGrid>,
   )
-  const tags = screen.getByTestId('tags').element()
-  expect(getComputedStyle(tags).opacity).toBe('0.3')
+  const opacity = (testId: string) => getComputedStyle(screen.getByTestId(testId).element()).opacity
   screen.getByRole('link', { name: 'Disabled' }).element().focus()
+  expect([opacity('tags'), opacity('footer')]).toEqual(['0.3', '0.3'])
   await userEvent.keyboard('{Tab}')
   await expect.element(screen.getByRole('button', { name: 'Tags' })).toHaveFocus()
-  expect(getComputedStyle(tags).opacity).toBe('1')
+  expect([opacity('tags'), opacity('footer')]).toEqual(['1', '0.3'])
+  await userEvent.keyboard('{Tab}')
+  await expect.element(screen.getByRole('button', { name: 'References' })).toHaveFocus()
+  expect([opacity('tags'), opacity('footer')]).toEqual(['0.3', '1'])
 })
+
+it.each(['icon', 'avatar'] as const)(
+  'sizes the %s skeleton like the loaded card',
+  async (media) => {
+    // Real layout proves the list does not shift when the cards replace their placeholders.
+    const screen = await render(
+      <ResourceCardGrid data-testid="grid">
+        <ResourceCard media={media}>
+          <ResourceCardLink href="#">
+            <ResourceCardHeader>
+              <ResourceCardTitle>Loaded</ResourceCardTitle>
+            </ResourceCardHeader>
+          </ResourceCardLink>
+        </ResourceCard>
+        <li className="contents">
+          <ResourceCardSkeleton count={1} media={media} />
+        </li>
+      </ResourceCardGrid>,
+    )
+    const card = screen.getByRole('listitem', { name: 'Loaded' }).element()
+    const skeleton = screen.getByTestId('grid').element().querySelector('li:last-child > div')!
+    const measure = (root: Element, header: Element) => ({
+      height: root.getBoundingClientRect().height,
+      paddingTop: getComputedStyle(header).paddingTop,
+      paddingInlineStart: getComputedStyle(header).paddingInlineStart,
+    })
+    expect(measure(skeleton, skeleton.firstElementChild!)).toEqual(
+      measure(card, card.querySelector('a > div')!),
+    )
+    expect(getComputedStyle(skeleton.firstElementChild!).paddingTop).not.toBe('0px')
+  },
+)

@@ -93,7 +93,7 @@ type ResourceCardProps = Omit<ComponentProps<'li'>, keyof NamedByTitle> &
  * entry. The entry fills the card and the other parts sit on top of it. Only links and buttons in
  * the tags and footer take clicks; everything else there belongs to the entry.
  *
- * Props cover only what several lists share. Build a card's own structure from the parts it needs
+ * Props cover only what several cards share. Build a card's own structure from the parts it needs
  * and their children, and change a part's size or spacing through its `className`.
  */
 export function ResourceCard({
@@ -236,13 +236,19 @@ export function ResourceCardDescription({
   className,
   children,
   ...props
-}: Omit<ComponentProps<'p'>, 'id'>) {
+}: Omit<ComponentProps<'div'>, 'id'>) {
   const { setDescriptionId } = useResourceCardContext()
   const id = useRegisteredId(setDescriptionId, Boolean(children))
 
   return (
-    <div className="px-4 py-1 system-xs-regular text-text-tertiary group-data-dimmed/resource-card:opacity-30">
-      <p id={id} className={cn('line-clamp-2 min-h-8 wrap-break-word', className)} {...props}>
+    <div
+      className={cn(
+        'px-4 py-1 system-xs-regular text-text-tertiary group-data-dimmed/resource-card:opacity-30',
+        className,
+      )}
+      {...props}
+    >
+      <p id={id} className="line-clamp-2 min-h-8 wrap-break-word">
         {children}
       </p>
     </div>
