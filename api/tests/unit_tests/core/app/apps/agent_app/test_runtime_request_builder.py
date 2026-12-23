@@ -493,9 +493,7 @@ class TestAgentAppRuntimeRequestBuilder:
         assert result.metadata["conversation_id"] == "conv-1"
 
     def test_build_minimal_harness_trims_optional_layers(self):
-        builder = AgentAppRuntimeRequestBuilder(
-            dify_tools_builder=_PluginLayerBuilder(),  # type: ignore[arg-type]
-        )
+        builder = _builder(dify_tools_builder=_PluginLayerBuilder())  # type: ignore[arg-type]
         soul = _soul_with_model().model_copy(
             update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
         )
@@ -1035,9 +1033,7 @@ class TestAgentAppConfigLayer:
         assert names.index(DIFY_CONFIG_LAYER_ID) == names.index(DIFY_SHELL_LAYER_ID) + 1
 
     def test_config_layer_includes_note_as_read_only_data_for_every_agent_app_run(self):
-        builder = AgentAppRuntimeRequestBuilder(
-            dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
-        )
+        builder = _builder(dify_tools_builder=_NoToolsBuilder())  # type: ignore[arg-type]
         minimal_soul = _soul_with_model_and_skill().model_copy(
             update={"harness": AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL)}
         )
