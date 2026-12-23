@@ -2,7 +2,8 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { ReactNode } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { KnowledgeCardStatus } from '@/app/components/base/knowledge-card'
+import { CardStatus } from '@/app/components/base/card-status'
+import { ResourceCard, ResourceCardGrid } from '@/app/components/base/resource-card'
 import { seedDatasetCardPrefetch } from '@/test/console/datasets'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedTags } from '@/test/console/tags'
@@ -58,14 +59,6 @@ it('keeps operations in the top corner over the unavailable label on keyboard fo
   await userEvent.keyboard('{Tab}')
   await expect.element(screen.getByRole('link', { name: 'Test Dataset' })).toHaveFocus()
   await userEvent.keyboard('{Tab}')
-  await expect.element(screen.getByRole('combobox', { name: /^common\.tag\.addTag/ })).toHaveFocus()
-  await userEvent.keyboard('{Tab}')
-  await expect
-    .element(screen.getByRole('button', { name: '0 common.datasetMenus.documents' }))
-    .toHaveFocus()
-  await userEvent.keyboard('{Tab}')
-  await expect.element(screen.getByRole('button', { name: '0 dataset.appCount' })).toHaveFocus()
-  await userEvent.keyboard('{Tab}')
   const trigger = screen.getByRole('button', { name: /common\.operation\.moreActionsFor/ })
   await expect.element(trigger).toHaveFocus()
   await expect.element(trigger).toBeVisible()
@@ -78,6 +71,16 @@ it('keeps operations in the top corner over the unavailable label on keyboard fo
   expect(trigger.element().getBoundingClientRect().top).toBeLessThan(
     unavailableLabel.element().getBoundingClientRect().bottom,
   )
+  await userEvent.keyboard('{Escape}')
+  await expect.element(trigger).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(screen.getByRole('combobox', { name: /^common\.tag\.addTag/ })).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect
+    .element(screen.getByRole('button', { name: '0 common.datasetMenus.documents' }))
+    .toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(screen.getByRole('button', { name: '0 dataset.appCount' })).toHaveFocus()
 })
 
 async function renderOperationsMenuScenario(embeddingAvailable: boolean) {
@@ -94,18 +97,18 @@ async function renderOperationsMenuScenario(embeddingAvailable: boolean) {
   const screen = await render(
     <Provider>
       <button type="button">Before dataset</button>
-      <div role="group" aria-label="Dataset card" className="group relative mt-10 h-40 w-80">
-        {!embeddingAvailable && (
-          <KnowledgeCardStatus>dataset.cornerLabel.unavailable</KnowledgeCardStatus>
-        )}
-        <OperationsMenu
-          dataset={dataset}
-          openRenameModal={openRenameModal}
-          handleExportPipeline={vi.fn()}
-          onDelete={vi.fn()}
-          openAccessConfig={vi.fn()}
-        />
-      </div>
+      <ResourceCardGrid className="mt-10 w-80">
+        <ResourceCard aria-label="Dataset card">
+          {!embeddingAvailable && <CardStatus>dataset.cornerLabel.unavailable</CardStatus>}
+          <OperationsMenu
+            dataset={dataset}
+            openRenameModal={openRenameModal}
+            handleExportPipeline={vi.fn()}
+            onDelete={vi.fn()}
+            openAccessConfig={vi.fn()}
+          />
+        </ResourceCard>
+      </ResourceCardGrid>
       <button type="button">After dataset</button>
     </Provider>,
   )
@@ -122,7 +125,7 @@ async function expectHoverAndTabDisclosure(screen: MenuScreen, trigger: MenuTrig
   await userEvent.hover(before)
   before.element().focus()
   await expect.poll(isTriggerVisible).toBe(false)
-  await userEvent.hover(screen.getByRole('group', { name: 'Dataset card' }))
+  await userEvent.hover(screen.getByRole('listitem', { name: 'Dataset card' }))
   await expect.poll(isTriggerVisible).toBe(true)
   await userEvent.hover(before)
   await expect.poll(isTriggerVisible).toBe(false)

@@ -20,10 +20,11 @@ import { useAtomValue } from 'jotai'
 import { createParser, parseAsString, useQueryState } from 'nuqs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ResourceCardGrid } from '@/app/components/base/resource-card'
+import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-card/adjacent-entries'
 import { SearchInput } from '@/app/components/base/search-input'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
@@ -31,7 +32,6 @@ import { TagManagementDialog } from '@/features/tag-management/tag-management-di
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { hasPermission } from '@/utils/permission'
 import { DeleteKnowledgeForm } from '../delete-knowledge-form'
 import { KnowledgeUpgradeCard } from '../upgrade/knowledge-upgrade-card'
@@ -365,15 +365,11 @@ export function NewKnowledgeList() {
                 </Button>
               </div>
             )}
-            <ul
-              // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-              role="list"
+            <ResourceCardGrid
               aria-busy={knowledgeSpacesQuery.isPlaceholderData || undefined}
-              className={cn(
-                'gap-2.5',
-                MAIN_NAV_APP_CARD_GRID_CLASS_NAME,
-                knowledgeSpacesQuery.isPlaceholderData && 'opacity-60 transition-opacity',
-              )}
+              className={
+                knowledgeSpacesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined
+              }
               aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             >
               {pendingUpgradeCards.map((upgrade) => (
@@ -394,9 +390,7 @@ export function NewKnowledgeList() {
                       id: knowledgeSpace.control_space_id,
                       name:
                         knowledgeSpace.technical_summary?.name ?? knowledgeSpace.control_space_id,
-                      adjacentFocusTargets: getAdjacentFocusTargets(item, (sibling) =>
-                        sibling.querySelector<HTMLElement>(':scope > a[href], :scope > button'),
-                      ),
+                      adjacentFocusTargets: getAdjacentResourceCardEntries(item),
                       fallbackFocus: { current: null },
                     })
                   }
@@ -404,7 +398,7 @@ export function NewKnowledgeList() {
                   onOpenTagManagement={() => setShowTagManagementDialog(true)}
                 />
               ))}
-            </ul>
+            </ResourceCardGrid>
             {knowledgeSpacesQuery.isFetchNextPageError ? (
               <div className="mt-6 flex items-center justify-center gap-3" role="alert">
                 <span>{t(($) => $.errorDescription)}</span>
