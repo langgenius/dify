@@ -12,11 +12,12 @@ from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any, Protocol, cast, overload, override
+from urllib.parse import urlparse
 from zoneinfo import available_timezones
 
 from flask import Request, Response, stream_with_context
 from flask_restx import fields
-from pydantic import BaseModel, ConfigDict, TypeAdapter, with_config
+from pydantic import BaseModel, ConfigDict, TypeAdapter, WithJsonSchema, with_config
 from pydantic.functional_validators import AfterValidator
 from typing_extensions import TypedDict
 
@@ -246,6 +247,32 @@ def email(email):
 
 
 EmailStr = Annotated[str, AfterValidator(email)]
+
+
+def http_url(url: str) -> str:
+    """Return ``url`` unchanged when it is an absolute http or https address with a host.
+
+    Raises ``ValueError`` for anything else: an empty string, a bare host, another scheme, a URL that cannot
+    be parsed, a missing or blank host, a port that is not a number from 0 to 65535, or any whitespace or
+    control character anywhere in the string. The character check runs on the raw string because
+    ``urlparse`` silently drops tabs and newlines. Nothing is normalized, so the caller keeps the address
+    exactly as sent.
+    """
+    if any(char.isspace() or not char.isprintable() for char in url):
+        raise ValueError("URL must not contain whitespace or control characters.")
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("URL must be an absolute http or https address.")
+    if not parsed.hostname:
+        raise ValueError("URL must be an absolute http or https address with a host.")
+    try:
+        _ = parsed.port  # reading the port raises ValueError unless it is a number from 0 to 65535
+    except ValueError as caught:
+        raise ValueError("URL port must be a number from 0 to 65535.") from caught
+    return url
+
+
+HttpUrlStr = Annotated[str, AfterValidator(http_url), WithJsonSchema({"format": "uri", "type": "string"})]
 
 
 def parse_uuid_str_or_none(value: str | None) -> str | None:

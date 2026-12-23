@@ -2,7 +2,7 @@
 
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
-import { zCrawlFailedError } from './zod.gen.ts'
+import { zCrawlCredentialInvalidError, zCrawlFailedError } from './zod.gen.ts'
 import {
   zGetWebsiteCrawlStatusByJobIdPath,
   zGetWebsiteCrawlStatusByJobIdQuery,
@@ -30,7 +30,10 @@ export const get = oc
     }),
   )
   .output(zGetWebsiteCrawlStatusByJobIdResponse)
-  .errors({ crawl_failed: { status: 500, data: zCrawlFailedError } })
+  .errors({
+    crawl_credential_invalid: { status: 400, data: zCrawlCredentialInvalidError },
+    crawl_failed: { status: 500, data: zCrawlFailedError },
+  })
 
 export const byJobId = {
   get,
@@ -54,7 +57,10 @@ export const post = oc
   })
   .input(z.object({ body: zPostWebsiteCrawlBody }))
   .output(zPostWebsiteCrawlResponse)
-  .errors({ crawl_failed: { status: 500, data: zCrawlFailedError } })
+  .errors({
+    crawl_credential_invalid: { status: 400, data: zCrawlCredentialInvalidError },
+    crawl_failed: { status: 500, data: zCrawlFailedError },
+  })
 
 export const crawl = {
   post,

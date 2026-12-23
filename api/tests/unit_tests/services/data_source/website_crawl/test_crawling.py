@@ -19,7 +19,6 @@ from services.data_source.website_crawl.contracts import (
     StartCrawlCommand,
 )
 from services.data_source.website_crawl.errors import (
-    WebsiteCrawlInputError,
     WebsiteCrawlJobError,
     WebsiteCrawlProviderAnswerError,
     WebsiteCrawlProviderError,
@@ -33,8 +32,8 @@ JINA = WebsiteCrawlProvider.JINA_READER
 PAGE = CrawledPage(title="A", description="d", source_url="https://example.com/a", markdown="# A")
 
 
-def _command(provider: WebsiteCrawlProvider = FIRECRAWL, **options: object) -> StartCrawlCommand:
-    return StartCrawlCommand(provider=provider, url="https://example.com", options=options or {"limit": 1})
+def _command(provider: WebsiteCrawlProvider = FIRECRAWL, options: CrawlOptions | None = None) -> StartCrawlCommand:
+    return StartCrawlCommand(provider=provider, url="https://example.com", options=options or CrawlOptions())
 
 
 def test_returns_the_job_and_records_that_the_workspace_started_it(world: CrawlWorld, context: RequestContext) -> None:
@@ -48,25 +47,14 @@ def test_returns_the_job_and_records_that_the_workspace_started_it(world: CrawlW
     assert world.job_store.started_at(ref) == NOW.timestamp()
 
 
-def test_calls_the_provider_with_the_workspaces_credential_and_parsed_options(
+def test_calls_the_provider_with_the_workspaces_credential_and_options(
     world: CrawlWorld, context: RequestContext
 ) -> None:
     world.configure(FIRECRAWL, api_key="fc-key", base_url="http://fc.internal:3002")
     world.gateways[FIRECRAWL].start = ProviderCrawlStart(status="active", job_id="job-1")
+    options = CrawlOptions(limit=5, crawl_sub_pages=True, includes="blog/*", max_depth=2, use_sitemap=False)
 
-    world.crawling.start_crawl(
-        context,
-        _command(
-            limit=5,
-            crawl_sub_pages=True,
-            only_main_content=True,
-            includes="blog/*,docs/*",
-            excludes="admin/*",
-            prompt="only docs",
-            max_depth=2,
-            use_sitemap=False,
-        ),
-    )
+    world.crawling.start_crawl(context, _command(options=options))
 
     assert world.gateways[FIRECRAWL].start_calls == [
         (
@@ -77,16 +65,7 @@ def test_calls_the_provider_with_the_workspaces_credential_and_parsed_options(
                 instance_id=FIRECRAWL.instance_id("http://fc.internal:3002"),
             ),
             "https://example.com",
-            CrawlOptions(
-                limit=5,
-                crawl_sub_pages=True,
-                only_main_content=True,
-                includes="blog/*,docs/*",
-                excludes="admin/*",
-                prompt="only docs",
-                max_depth=2,
-                use_sitemap=False,
-            ),
+            options,
         )
     ]
     assert world.credentials.calls == [("tenant-1", FIRECRAWL)]
@@ -106,7 +85,7 @@ def test_a_jina_single_page_is_returned_as_sent_and_records_no_job(world: CrawlW
     page = {"title": None, "url": "https://example.com", "content": "# Body", "usage": {"tokens": 3}}
     world.gateways[JINA].start = ProviderCrawlStart(status="active", page=page)
 
-    result = world.crawling.start_crawl(context, _command(JINA, crawl_sub_pages=False))
+    result = world.crawling.start_crawl(context, _command(JINA, CrawlOptions(crawl_sub_pages=False)))
 
     assert result == PageCrawled(status="active", data=page)
     assert world.storage.objects == {}
@@ -116,29 +95,10 @@ def test_a_jina_single_page_is_returned_as_sent_and_records_no_job(world: CrawlW
 def test_a_jina_sub_page_crawl_records_its_job(world: CrawlWorld, context: RequestContext) -> None:
     world.gateways[JINA].start = ProviderCrawlStart(status="active", job_id="task-1")
 
-    result = world.crawling.start_crawl(context, _command(JINA, crawl_sub_pages=True))
+    result = world.crawling.start_crawl(context, _command(JINA, CrawlOptions(crawl_sub_pages=True)))
 
     assert result == CrawlStarted(status="active", job_id="task-1")
     assert world.job_store.has_receipt(world.ref(JINA, "task-1"))
-
-
-@pytest.mark.parametrize("options", [{"limit": 1}, {}])
-def test_requires_a_url_before_anything_else(
-    world: CrawlWorld, context: RequestContext, options: dict[str, object]
-) -> None:
-    with pytest.raises(WebsiteCrawlInputError, match="URL is required"):
-        world.crawling.start_crawl(context, StartCrawlCommand(provider=FIRECRAWL, url="", options=options))
-
-    assert world.credentials.calls == []
-
-
-def test_requires_options(world: CrawlWorld, context: RequestContext) -> None:
-    with pytest.raises(WebsiteCrawlInputError, match="Options are required"):
-        world.crawling.start_crawl(
-            context, StartCrawlCommand(provider=FIRECRAWL, url="https://example.com", options={})
-        )
-
-    assert world.credentials.calls == []
 
 
 def test_a_storage_failure_while_recording_the_job_is_reported(world: CrawlWorld, context: RequestContext) -> None:
@@ -226,7 +186,7 @@ def test_a_failing_cleanup_does_not_fail_the_crawl(world: CrawlWorld, context: R
 
 def _start(world: CrawlWorld, context: RequestContext, provider: WebsiteCrawlProvider, job_id: str) -> None:
     world.gateways[provider].start = ProviderCrawlStart(status="active", job_id=job_id)
-    world.crawling.start_crawl(context, _command(provider, crawl_sub_pages=True))
+    world.crawling.start_crawl(context, _command(provider, CrawlOptions(crawl_sub_pages=True)))
 
 
 def test_reports_the_progress_of_a_job_the_workspace_started(world: CrawlWorld, context: RequestContext) -> None:

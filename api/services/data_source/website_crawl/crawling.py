@@ -10,7 +10,6 @@ from services.data_source.website_crawl.access import WebsiteProviderAccess
 from services.data_source.website_crawl.claiming import WebsiteJobClaimService
 from services.data_source.website_crawl.contracts import (
     CrawledPage,
-    CrawlOptions,
     CrawlProgress,
     CrawlStarted,
     CrawlStatus,
@@ -20,7 +19,6 @@ from services.data_source.website_crawl.contracts import (
     WebsiteCrawlJobStore,
 )
 from services.data_source.website_crawl.errors import (
-    WebsiteCrawlInputError,
     WebsiteCrawlProviderAnswerError,
     domain_rules,
 )
@@ -52,14 +50,10 @@ class WebsiteCrawlService:
         when the provider read a single page without creating a job. Nothing is recorded when the
         provider rejects the request. Raises ``WebsiteCrawlError`` subtypes.
         """
-        if not command.url:
-            raise WebsiteCrawlInputError("URL is required")
-        if not command.options:
-            raise WebsiteCrawlInputError("Options are required")
         provider = command.provider
         workspace_id = context.active_workspace_id
         credential = self._access.credential_for(workspace_id, provider)
-        started = self._gateways[provider].start_crawl(credential, command.url, _crawl_options(command.options))
+        started = self._gateways[provider].start_crawl(credential, command.url, command.options)
 
         if started.page is not None:
             return PageCrawled(status=started.status, data=started.page)
@@ -114,17 +108,4 @@ def _has_text_fields(page: CrawledPage) -> bool:
     return all(
         value is None or isinstance(value, str)
         for value in (page.title, page.description, page.source_url, page.markdown)
-    )
-
-
-def _crawl_options(options: Mapping[str, object]) -> CrawlOptions:
-    return CrawlOptions(
-        limit=options.get("limit", 1),
-        crawl_sub_pages=options.get("crawl_sub_pages", False),
-        only_main_content=options.get("only_main_content", False),
-        includes=options.get("includes"),
-        excludes=options.get("excludes"),
-        prompt=options.get("prompt"),
-        max_depth=options.get("max_depth"),
-        use_sitemap=options.get("use_sitemap", True),
     )

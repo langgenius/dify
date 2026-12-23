@@ -168,7 +168,12 @@ const JinaReader = ({
       try {
         const startTime = Date.now()
         const res = (await consoleClient.website.crawl.post({
-          body: { url, options: crawlOptions, provider: DataSourceProvider.jinaReader },
+          body: {
+            url,
+            // Jina Reader has no crawl depth; the number input never leaves the checked limit empty.
+            options: { ...crawlOptions, limit: Number(crawlOptions.limit), max_depth: undefined },
+            provider: DataSourceProvider.jinaReader,
+          },
         })) as any
         if (res.data) {
           const { title, content, description, url } = res.data

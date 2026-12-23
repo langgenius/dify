@@ -24,6 +24,7 @@ from libs.helper import (
     escape_like_pattern,
     extract_remote_ip,
     extract_tenant_id,
+    http_url,
 )
 from models.account import Account
 from models.model import EndUser
@@ -267,6 +268,46 @@ class TestEmailValidator:
     def test_invalid_email_rejected(self) -> None:
         with pytest.raises(ValueError, match="not a valid email"):
             email("not-an-email")
+
+
+class TestHttpUrlValidator:
+    @pytest.mark.parametrize("url", ["https://example.com", "http://example.com/docs?page=1", "HTTPS://Example.com"])
+    def test_absolute_http_address_is_kept_as_sent(self, url: str) -> None:
+        assert http_url(url) == url
+
+    @pytest.mark.parametrize(
+        "url", ["", "not-a-url", "example.com", "ftp://example.com", "https://", "javascript:alert(1)", "http://[::1"]
+    )
+    def test_anything_else_is_rejected(self, url: str) -> None:
+        with pytest.raises(ValueError, match="URL"):
+            http_url(url)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param("http://:80", id="no host before the port"),
+            pytest.param("https://user@", id="user without a host"),
+            pytest.param("https://user:pass@", id="credentials without a host"),
+            pytest.param("http:// ", id="blank host"),
+            pytest.param("https://not valid", id="space in the host"),
+            pytest.param(" https://example.com", id="leading space"),
+            pytest.param("https://example.com ", id="trailing space"),
+            pytest.param("https://example.com:notaport", id="port is not a number"),
+            pytest.param("https://example.com:99999", id="port out of range"),
+            pytest.param("https://example.com\n", id="newline"),
+            pytest.param("https://example.com/\tfoo", id="tab"),
+            pytest.param("https://example.com/\x00", id="null byte"),
+        ],
+    )
+    def test_a_missing_host_bad_port_or_stray_character_is_rejected(self, url: str) -> None:
+        with pytest.raises(ValueError, match="URL"):
+            http_url(url)
+
+    @pytest.mark.parametrize(
+        "url", ["https://user:pass@example.com:8443/path", "http://[::1]:8080/", "https://例子.测试/页面"]
+    )
+    def test_a_host_with_credentials_a_valid_port_or_unicode_is_kept(self, url: str) -> None:
+        assert http_url(url) == url
 
 
 class TestAlphanumericValidator:

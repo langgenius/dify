@@ -10,6 +10,14 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
+const zCrawlCredentialInvalidError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('crawl_credential_invalid'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zCrawlFailedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -18,6 +26,12 @@ const zCrawlFailedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-export const getErrors = { crawl_failed: { status: 500, data: zCrawlFailedError } }
+export const getErrors = {
+  crawl_credential_invalid: { status: 400, data: zCrawlCredentialInvalidError },
+  crawl_failed: { status: 500, data: zCrawlFailedError },
+}
 
-export const postErrors = { crawl_failed: { status: 500, data: zCrawlFailedError } }
+export const postErrors = {
+  crawl_credential_invalid: { status: 400, data: zCrawlCredentialInvalidError },
+  crawl_failed: { status: 500, data: zCrawlFailedError },
+}
