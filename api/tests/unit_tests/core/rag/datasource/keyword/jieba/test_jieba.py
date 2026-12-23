@@ -453,7 +453,7 @@ def test_write_and_read_use_the_callers_checked_out_connection(
             )
             assert locks.acquired == ["keyword_indexing_lock_dataset-1"]
             writer.commit()
-            assert locks.held is False
+            assert not locks.held
 
         with sessions() as caller:
             dataset = caller.get(Dataset, "dataset-1")
@@ -466,7 +466,7 @@ def test_write_and_read_use_the_callers_checked_out_connection(
                 ]
             else:
                 assert keyword.text_exists("node-1", session=caller)
-            assert locks.held is False
+            assert not locks.held
             assert stored_table(caller, dataset, keyword_storage) == {"alpha": {"node-1"}}
     finally:
         engine.dispose()
