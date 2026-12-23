@@ -510,6 +510,10 @@ export const useChat = (
           })
         },
         async onCompleted(hasError?: boolean, errorMessage?: string) {
+          // A paused stream can end while its task is still waiting or already resuming.
+          const status = responseItem.workflowProcess?.status
+          if (status !== WorkflowRunningStatus.Paused && status !== WorkflowRunningStatus.Running)
+            response.taskId = undefined
           if (!hasError && completedExternalRun && resource.kind === 'app') {
             if (signal.aborted) return
             try {
@@ -908,6 +912,7 @@ export const useChat = (
           })
         },
         onWorkflowFinished: ({ data: workflowFinishedData }) => {
+          response.taskId = undefined
           updateChatTreeNode(messageId, (responseItem) => {
             if (responseItem.workflowProcess) {
               responseItem.workflowProcess = {
