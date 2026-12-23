@@ -35,4 +35,8 @@ Follow the hand-over steps with these differences:
 
 ## Shared skills
 
-`difyctl get roster_agent skill --app-id <app_id>` lists the workspace skills it uses. `difyctl set roster_agent skill` replaces the list: send every `skill_ids` it should keep.
+`difyctl get roster_agent skill --app-id <app_id>` lists the workspace skills it uses. `difyctl set roster_agent skill` replaces the list in the draft: send every `skill_ids` it should keep. Then:
+
+1. Export the folder again, so it shows the skill.
+2. Name the skill in the prompt as `[§skill:<name>§]`, and import.
+3. Publish the Agent, with the human's yes. Until then the live Agent keeps its old list.
