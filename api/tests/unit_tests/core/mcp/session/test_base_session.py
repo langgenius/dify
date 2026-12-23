@@ -4,7 +4,7 @@ import threading
 from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
-from typing import Any, override
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -70,20 +70,16 @@ class ReceiveNotification(RootModel[CancelledNotification | MockNotification | J
     pass
 
 
-# The test models are outside the type bounds of RequestResponder, so its parameters stay open.
-IncomingMessage = RequestResponder[Any, Any] | ReceiveNotification | Exception
-
-
 class MockSession(BaseSession[MockRequest, MockNotification, MockResult, ReceiveRequest, ReceiveNotification]):  # pyrefly: ignore[bad-specialization]
     def __init__[**P](self, *args: P.args, **kwargs: P.kwargs) -> None:
         super().__init__(*args, **kwargs)  # pyrefly: ignore[bad-argument-type]
-        self.received_requests: list[RequestResponder[Any, Any]] = []
+        self.received_requests: list[object] = []
         self.received_notifications: list[ReceiveNotification] = []
-        self.handled_incoming: list[IncomingMessage] = []
+        self.handled_incoming: list[object] = []
         self.incoming_handled = threading.Event()
 
     @override
-    def _received_request(self, responder: RequestResponder[Any, Any]) -> None:
+    def _received_request(self, responder: object) -> None:
         self.received_requests.append(responder)
 
     @override
@@ -91,7 +87,7 @@ class MockSession(BaseSession[MockRequest, MockNotification, MockResult, Receive
         self.received_notifications.append(notification)
 
     @override
-    def _handle_incoming(self, req: IncomingMessage) -> None:
+    def _handle_incoming(self, req: object) -> None:
         self.handled_incoming.append(req)
         self.incoming_handled.set()
 
@@ -100,7 +96,7 @@ class FailingSession(MockSession):
     """Session whose message handler fails, which stops the receive loop."""
 
     @override
-    def _handle_incoming(self, req: IncomingMessage) -> None:
+    def _handle_incoming(self, req: object) -> None:
         raise RuntimeError("handler failed")
 
 
