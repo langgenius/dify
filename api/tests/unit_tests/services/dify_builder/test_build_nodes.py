@@ -200,6 +200,52 @@ def test_build_nodes_stops_after_three_attempts_and_reports_every_error() -> Non
     assert len(result.diagnostics) == 3
 
 
+def test_build_nodes_grounds_model_on_question_classifier_node() -> None:
+    gen_graph_qc: Graph = {
+        "graph": {
+            "nodes": [
+                {"id": "s", "type": "custom", "data": {"type": "start", "title": "Start", "variables": []}},
+                {
+                    "id": "qc1",
+                    "type": "custom",
+                    "data": {
+                        "type": "question-classifier",
+                        "title": "Classify",
+                        "model": {"provider": "wrong", "name": "wrong"},
+                        "classes": [{"id": "result", "name": "Result"}],
+                        "query_variable_selector": ["sys", "query"],
+                    },
+                },
+                {"id": "e", "type": "custom", "data": {"type": "end", "title": "End", "outputs": []}},
+            ],
+            "edges": [
+                {"id": "e1", "source": "s", "target": "qc1"},
+                {"id": "e2", "source": "qc1", "target": "e", "sourceHandle": "result"},
+            ],
+        },
+        "error": "",
+        "errors": [],
+    }
+    with (
+        patch.object(build, "_generator_model_config", return_value=_fake_mc("anthropic", "claude-opus-4-8")),
+        patch(
+            "services.dify_builder.agent.build.WorkflowGeneratorService.generate_workflow_graph",
+            return_value=gen_graph_qc,
+        ),
+    ):
+        intents = build.build_nodes("t1", {}, ["Classify the request"]).intents
+
+    by_type = {}
+    for intent in intents:
+        if intent.op == "create_node":
+            by_type[intent.args["node_type"]] = intent.args["config"]
+    assert by_type["question-classifier"]["model"]["provider"] == "anthropic"  # ungrounded model overwritten
+    assert by_type["question-classifier"]["model"]["name"] == "claude-opus-4-8"
+    # no fabricated params: the fixture's node carried no completion_params, and none
+    # should be synthesized (e.g. a guessed temperature) during grounding.
+    assert "completion_params" not in by_type["question-classifier"]["model"]
+
+
 def test_build_nodes_records_structured_diagnostics_for_the_debug_export() -> None:
     """Server logs are lost when the api pod restarts, so the generator's own
     diagnostic ("structural validation failed") must travel back with the result:
@@ -739,6 +785,7 @@ def test_build_nodes_corrects_list_schema_before_returning_complete_intents() ->
     assert "node 'limit' (list-operator)" in instructions[1]
     assert "limit.size" in instructions[1]
     assert "int_parsing" in instructions[1]
+    assert "Process at most 20 Issues and at most 5 high-risk Issues." in instructions[1]
     assert [intent.args["node_id"] for intent in result.intents if intent.op == "create_node"] == [
         "s",
         "issues",
@@ -1027,6 +1074,56 @@ def test_full_build_completeness_requires_one_actual_start(extra_start: bool) ->
         graph["edges"] += [{"source": "a", "target": "exit"}, {"source": "b", "target": "exit"}]
 
     assert generated_graph_completeness_problems(graph, mode=WorkflowGraphMode.WORKFLOW, current_graph=None)
+
+
+def test_full_build_accepts_native_assembled_nested_containers() -> None:
+    from services.workflow_generation.runner import WorkflowGenerator
+
+    plan_nodes = [
+        {"id": "entry", "label": "Start", "node_type": "start", "purpose": "Begin"},
+        {"id": "items", "label": "Items", "node_type": "code", "purpose": "Publish items"},
+        {"id": "outer", "label": "Each Item", "node_type": "iteration", "purpose": "Iterate items"},
+        {"id": "inner", "label": "Repeat", "node_type": "loop", "purpose": "Repeat once", "parent": "outer"},
+        {"id": "leaf", "label": "Literal", "node_type": "template-transform", "purpose": "Render", "parent": "inner"},
+        {"id": "done", "label": "Done", "node_type": "template-transform", "purpose": "Render", "parent": "outer"},
+        {"id": "exit", "label": "End", "node_type": "end", "purpose": "Return items"},
+    ]
+    graph = WorkflowGenerator._assemble_parallel_graph(
+        plan_nodes=plan_nodes,
+        plan_edges=[
+            {"source": "entry", "target": "items"},
+            {"source": "items", "target": "outer"},
+            {"source": "outer", "target": "exit"},
+            {"source": "inner", "target": "done"},
+        ],
+        configs_by_id={
+            "entry": {"variables": []},
+            "items": {
+                "code_language": "python3",
+                "code": "def main():\n    return {'items': ['one']}",
+                "variables": [],
+                "outputs": {"items": {"type": "array[string]", "children": None}},
+            },
+            "outer": {"iterator_selector": ["items", "items"], "output_selector": ["done", "output"]},
+            "inner": {"loop_count": 1, "break_conditions": [], "logical_operator": "and"},
+            "leaf": {"template": "one", "variables": []},
+            "done": {"template": "done", "variables": []},
+            "exit": {"outputs": [{"variable": "items", "value_selector": ["outer", "output"]}]},
+        },
+        existing_by_id={},
+    )
+    result = _build_healthcheck_candidates(lambda **_kwargs: {"graph": graph, "error": "", "errors": []})
+
+    assert result.error == ""
+    assert result.diagnostics == []
+    assert len(result.intents) == 15  # Nine native nodes (including two start markers), six edges.
+    creates = {intent.args["node_id"]: intent.args for intent in result.intents if intent.op == "create_node"}
+    assert creates["inner"]["parent_id"] == "outer"
+    assert creates["inner"]["config"]["iteration_id"] == "outer"
+    assert creates["leaf"]["parent_id"] == "inner"
+    assert creates["leaf"]["config"]["loop_id"] == "inner"
+    assert creates["innerstart"]["flow_type"] == "custom-loop-start"
+    assert creates["outerstart"]["flow_type"] == "custom-iteration-start"
 
 
 @pytest.mark.parametrize(
