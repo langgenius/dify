@@ -26,6 +26,14 @@ describe('isNetworkError', () => {
     expect(isNetworkError(new Error('Cannot parse response body', { cause }))).toBe(true)
   })
 
+  it("leaves an owner's own failure to its owner, whatever caused it", () => {
+    class DraftSaveError extends Error {}
+
+    expect(
+      isNetworkError(new DraftSaveError('', { cause: new TypeError('Failed to fetch') })),
+    ).toBe(false)
+  })
+
   it.each([
     new TypeError("Cannot read properties of undefined (reading 'id')"),
     new Error('Failed to fetch app detail'),

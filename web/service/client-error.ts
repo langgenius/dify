@@ -19,7 +19,8 @@ export function isNetworkError(error: unknown): error is Error {
   return (
     error.name === 'NetworkError' ||
     (error instanceof TypeError && CONNECTION_FAILURE.test(error.message)) ||
-    isNetworkError(error.cause)
+    // A subclass states its owner's own failure, whatever caused it.
+    (error.constructor === Error && isNetworkError(error.cause))
   )
 }
 

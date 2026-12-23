@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import ResultPanel from './result'
 import TracingPanel from './tracing'
 
@@ -104,7 +105,7 @@ function AgentLogContent({
 
   // The query opts out of the cache toast, so its failure is reported here once per error.
   useEffect(() => {
-    if (error) toast.error(error.message)
+    if (error) toast.error(getErrorMessage(error))
   }, [error])
 
   return (

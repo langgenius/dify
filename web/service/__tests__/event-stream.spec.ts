@@ -270,7 +270,9 @@ describe('streamEvents', () => {
       'stream_read_error',
       expect.anything(),
     )
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
   })
 
   it('reports HTTP errors with the body message and code, then notifies', async () => {
@@ -384,7 +386,9 @@ describe('streamEvents', () => {
     const onError = vi.fn()
     streamEvents(() => Promise.reject(new TypeError('Failed to fetch')), { onError })
     await vi.waitFor(() => expect(onError).toHaveBeenCalledWith('TypeError: Failed to fetch'))
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network')
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network', {
+      id: 'connection-failed',
+    })
 
     vi.mocked(toast.error).mockClear()
     const onAbortError = vi.fn()
@@ -440,6 +444,19 @@ describe('streamGeneratorEvents', () => {
     })
     await vi.waitFor(() => expect(onUnauthorized).toHaveBeenCalledWith('Unauthorized'))
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('translates a connection that drops after the plan', async () => {
+    async function* dropped() {
+      yield { event: 'plan' }
+      throw new TypeError('network error')
+    }
+    const onError = vi.fn()
+    streamGeneratorEvents(() => Promise.resolve(dropped()), { onError })
+
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledExactlyOnceWith('requestErrors.generic.network'),
+    )
   })
 
   it('never reports aborts', async () => {

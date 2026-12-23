@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { webAppQuery } from '@/service/webapp'
+import { getErrorMessage } from '@/utils/error-message'
 import { getEndUserAppHref } from '../../app-link'
 
 type Props = {
@@ -146,7 +147,7 @@ export default function EndUserAppCard({ app, authSession }: Props) {
       </div>
       {error && (
         <p role="alert" className="px-4 system-xs-regular text-text-destructive">
-          {error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+          {getErrorMessage(error) || t(($) => $['api.actionFailed'], { ns: 'common' })}
         </p>
       )}
     </li>

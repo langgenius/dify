@@ -17,6 +17,7 @@ import AnnotationFull from '@/app/components/billing/annotation-full'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
 import { ProcessStatus } from './types'
@@ -127,7 +128,7 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${getErrorMessage(e) ?? e.message}` : ''}`,
       )
     }
   }
@@ -153,7 +154,7 @@ const BatchModal = ({ appId, isShow, onCancel, onAdded }: IBatchModalProps) => {
       if (!isMountedRef.current) return
       setImportStatus(ProcessStatus.ERROR)
       toast.error(
-        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${e.message}` : ''}`,
+        `${t(($) => $['batchModal.runError'], { ns: 'appAnnotation' })}${'message' in e ? `: ${getErrorMessage(e) ?? e.message}` : ''}`,
       )
     }
   }

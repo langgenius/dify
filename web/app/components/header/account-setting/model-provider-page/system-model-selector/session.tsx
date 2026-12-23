@@ -25,6 +25,7 @@ import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { canConfigureModelsAtom } from '../atoms'
 import { ModelTypeEnum } from '../declarations'
 import { ModelSelector } from '../model-selector'
@@ -74,7 +75,7 @@ export default function SystemModelSession() {
   )
   const isSaving = saveMutation.isPending
   const saveError =
-    saveMutation.error?.message ||
+    getErrorMessage(saveMutation.error) ||
     (saveMutation.isError || (saveMutation.isSuccess && saveMutation.data.result !== 'success')
       ? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' })
       : undefined)
@@ -248,7 +249,8 @@ export default function SystemModelSession() {
         {failedDefaultModelQuery ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-3">
             <p role="alert" className="text-sm text-text-destructive">
-              {failedDefaultModelQuery.error?.message || t(($) => $.error, { ns: 'common' })}
+              {getErrorMessage(failedDefaultModelQuery.error) ||
+                t(($) => $.error, { ns: 'common' })}
             </p>
             <Button
               onClick={() => {

@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { traceCapabilitiesQueryOptions } from './capabilities'
 import { ConfigPopup } from './config-popup'
 import { TracingConfigTrigger } from './config-trigger'
@@ -206,7 +207,7 @@ function NativeTracingConfiguration({
           resource={resource}
           readOnly={readOnly}
           pending={pending}
-          policyError={isCurrentMutation ? updateTracingStatus.error?.message : undefined}
+          policyError={isCurrentMutation ? getErrorMessage(updateTracingStatus.error) : undefined}
           policy={tracingStatus}
           onPolicyChange={updatePolicy}
           configs={Object.fromEntries(configs)}

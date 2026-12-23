@@ -714,7 +714,7 @@ const useOneStepRun = <T>({
       if (requestError) {
         if (controller.signal.aborted) return null
 
-        toast.error(requestError instanceof Error ? requestError.message : 'Unknown error')
+        toast.error(getErrorMessage(requestError) ?? 'Unknown error')
         cancelPluginSingleRun()
         markErrorHandled(requestError)
         throw requestError instanceof Error

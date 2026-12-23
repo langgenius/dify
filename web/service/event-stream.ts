@@ -29,8 +29,9 @@ import type {
 } from '@/types/workflow'
 import { ORPCError } from '@orpc/client'
 import { toast } from '@/app/notifications'
-import { withRequestErrorMessage } from '@/app/query-error-toast'
+import { reportRequestError, withRequestErrorMessage } from '@/app/query-error-toast'
 import { isAppAccessError } from '@/features/app-access-error/state'
+import { getErrorMessage } from '@/utils/error-message'
 import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
 import { captureWebAppAuthSession, getWebAppLoginMode } from './webapp-auth'
@@ -236,8 +237,10 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
 
 /** A failure in the browser, whose own text is not for users. */
 const notifyBrowserFailure = (callbacks: StreamCallbacks, error: unknown, code?: string) => {
-  if (shouldNotifyStreamError(error))
-    withRequestErrorMessage(error, (message) => notify(callbacks, message, code))
+  if (!shouldNotifyStreamError(error)) return
+  const { onNotifyError } = callbacks
+  if (onNotifyError) withRequestErrorMessage(error, (message) => onNotifyError(message, code))
+  else reportRequestError(error)
 }
 
 /** Maps a failed request (before the stream starts) to the callbacks `ssePost` used. */
@@ -477,7 +480,7 @@ export function streamGeneratorEvents<TPlan, TResult>(
   const fail = (error: unknown) => {
     // Aborts are intentional (modal close / regenerate), so they are never surfaced.
     if (isAbortError(error)) return
-    onError?.(String(error))
+    onError?.(getErrorMessage(error) ?? String(error))
   }
 
   const run = async () => {

@@ -145,12 +145,12 @@ function AppCardOperationsMenuItems({
         },
         {
           onError: (error) => {
-            toast.error(`${error.message || error}`)
+            toast.error(getErrorMessage(error) ?? String(error))
           },
         },
       )
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       toast.error(message)
     }
   }

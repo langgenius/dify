@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { AppTypeIcon, AppTypeLabel } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
   app: InstalledAppResponse
@@ -90,7 +91,7 @@ export default function PublishedAppCard({ app, dialog }: Props) {
       </div>
       {pin.error && (
         <p role="alert" className="px-4 system-xs-regular text-text-destructive">
-          {pin.error.message}
+          {getErrorMessage(pin.error)}
         </p>
       )}
     </li>

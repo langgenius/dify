@@ -22,6 +22,7 @@ import {
 } from '@/service/webapp-auth'
 import { beginWebAppAccountLogin, resolveWebAppAccountReturn } from '@/service/webapp/login'
 import { claimWebAppMigration, loadWebAppMigrationCandidates } from '@/service/webapp/migration'
+import { getErrorMessage } from '@/utils/error-message'
 import { basePath } from '@/utils/var'
 
 const migrationCandidatesQueryOptions = (authSession: number) =>
@@ -123,7 +124,8 @@ export default function MigrateConversationsContent() {
         </Button>
         {accountSignIn.error && (
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {accountSignIn.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {getErrorMessage(accountSignIn.error) ||
+              t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}
       </div>
@@ -157,7 +159,7 @@ export default function MigrateConversationsContent() {
       app={appInfo.site}
       continueHref={continueHref}
       isSubmitting={migration.isPending}
-      actionError={migration.error?.message || accountSignIn.error?.message}
+      actionError={getErrorMessage(migration.error) || getErrorMessage(accountSignIn.error)}
       onSwitchAccount={() => accountSignIn.mutate(true)}
       onConfirm={(choice) => migration.mutate(choice)}
     />

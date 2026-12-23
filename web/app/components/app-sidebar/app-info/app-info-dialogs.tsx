@@ -22,6 +22,7 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getRedirection } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
 import { ExportAppWarning } from './export-app-warning'
 
 type AppInfoDialogsProps = {
@@ -116,7 +117,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             onPreparingChange={(preparing) => {
               editPreparingRef.current = preparing
             }}
-            error={edit.error?.message}
+            error={getErrorMessage(edit.error)}
             onSubmit={(body) => {
               if (edit.isPending) return
               edit.mutate(
@@ -163,7 +164,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             onPreparingChange={(preparing) => {
               duplicatePreparingRef.current = preparing
             }}
-            error={copy.error?.message}
+            error={getErrorMessage(copy.error)}
             onSubmit={({ name, icon_type, icon, icon_background }) => {
               if (copy.isPending) return
               copy.mutate(
@@ -225,7 +226,7 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             isPending={deletion.isPending}
             error={
               deletion.isError
-                ? `${t(($) => $.appDeleteFailed)}: ${deletion.error.message}`
+                ? `${t(($) => $.appDeleteFailed)}: ${getErrorMessage(deletion.error) ?? ''}`
                 : undefined
             }
             onSubmit={() => {

@@ -12,6 +12,7 @@ import { isUnauthorizedError } from '@/service/http-error'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
 import { getAvatarInitial } from '@/utils/avatar'
+import { getErrorMessage } from '@/utils/error-message'
 import ChangePasswordDialog from './change-password-dialog'
 import EditAccountNameDialog from './edit-account-name-dialog'
 import EmailChangeModal from './email-change-modal'
@@ -39,7 +40,7 @@ function AccountSession({ authSession }: { authSession: number }) {
   useEffect(() => {
     if (!error || error === reportedErrorRef.current || isAbortError(error)) return
     reportedErrorRef.current = error
-    const message = isUnauthorizedError(error) ? undefined : error.message
+    const message = isUnauthorizedError(error) ? undefined : getErrorMessage(error)
     toast.error(message || t(($) => $['api.actionFailed'], { ns: 'common' }))
   }, [error, t])
 
