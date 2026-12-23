@@ -93,7 +93,7 @@ def test_each_save_queues_the_complete_execution_for_the_resource_owner(
         creator_user_id: str,
         creator_user_role: str,
     ) -> None:
-        assert execution_data in expected_payloads
+        assert execution_data == expected_payloads.pop(0)
         save_workflow_execution_task.run(
             execution_data=execution_data,
             tenant_id=tenant_id,
@@ -115,6 +115,7 @@ def test_each_save_queues_the_complete_execution_for_the_resource_owner(
     for execution in executions:
         repository.save(execution)
 
+    assert expected_payloads == []
     with sqlite_session_factory() as session:
         for execution_id, inputs, started_at in (
             ("run-1", {"input1": "value1"}, datetime(2026, 1, 1)),

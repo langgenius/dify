@@ -463,7 +463,7 @@ class TestCeleryWorkflowNodeExecutionRepositoryCases:
                 update={
                     "id": str(uuid4()),
                     "node_execution_id": str(uuid4()),
-                    "index": 2,
+                    "index": 0,
                     "node_id": "node2",
                     "node_type": BuiltinNodeTypes.LLM,
                 }
