@@ -6,6 +6,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dif
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '#i18n'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { isMarketplaceImagePreviewMessage } from './image-preview-message'
 
 type ReplyToMarketplaceFrame = (data: unknown) => void
@@ -18,7 +19,7 @@ type MarketplaceDetailDialogFrameProps = Required<Pick<DialogProps, 'open' | 'on
 
 // The iframe load event can be delayed indefinitely on a stalled connection
 // (and cross-origin load errors are not observable), so reveal the frame after
-// this timeout instead of keeping the skeleton up forever.
+// this timeout instead of keeping the spinner up forever.
 const LOADING_REVEAL_TIMEOUT_MS = 15_000
 
 export default function MarketplaceDetailDialogFrame({
@@ -86,29 +87,7 @@ export default function MarketplaceDetailDialogFrame({
         className="h-200 max-h-[calc(100dvh-3rem)] w-300 max-w-[calc(100vw-3rem)] overflow-hidden"
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <div
-          aria-hidden
-          className={cn(
-            'absolute inset-0 bg-background-default transition-opacity',
-            isLoading ? 'opacity-100' : 'pointer-events-none opacity-0',
-          )}
-        >
-          <div className="flex h-[52px] items-center px-6">
-            <div className="h-4 w-40 animate-pulse rounded-md bg-state-base-hover motion-reduce:animate-none" />
-          </div>
-          <div className="mx-auto flex w-full max-w-[1000px] gap-8 px-12 py-8">
-            <div className="flex flex-1 flex-col gap-4">
-              <div className="h-16 w-2/3 animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-              <div className="h-4 w-full animate-pulse rounded-md bg-state-base-hover motion-reduce:animate-none" />
-              <div className="h-4 w-5/6 animate-pulse rounded-md bg-state-base-hover motion-reduce:animate-none" />
-              <div className="mt-8 h-72 w-full animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-            </div>
-            <div className="hidden w-60 flex-col gap-4 lg:flex">
-              <div className="h-24 animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-              <div className="h-52 animate-pulse rounded-xl bg-state-base-hover motion-reduce:animate-none" />
-            </div>
-          </div>
-        </div>
+        {isLoading && <LoadingPlaceholder className="absolute inset-0 bg-background-default" />}
         <iframe
           ref={iframeRef}
           // While loading, remove the invisible frame from focus, pointer,
@@ -133,7 +112,7 @@ export default function MarketplaceDetailDialogFrame({
                 ref={closeButtonRef}
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 size="lg"
-                className="absolute inset-e-5 top-5 z-10"
+                className="absolute inset-e-5 top-5"
               >
                 <span aria-hidden className="i-ri-close-line size-4" />
               </IconButton>

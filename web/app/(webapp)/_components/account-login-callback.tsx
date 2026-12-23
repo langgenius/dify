@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useSearchParams } from '@/next/navigation'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import {
   cancelWebAppAccountLogin,
   completeWebAppAccountLogin,
@@ -19,10 +20,15 @@ export default function AccountLoginCallback() {
   const params = useSearchParams()
   const redirect = params.get('redirect_url')
   const code = params.get('login_code')
-  const { mutate, isError } = useMutation({
+  const { mutate, isError, error } = useMutation({
+    meta: { errorToast: false },
     mutationFn: () => completeWebAppAccountLogin(redirect, code || ''),
     onSuccess: (target) => window.location.replace(getWebAppMigrationTarget(target)),
   })
+  const message = useRequestErrorMessage(
+    error,
+    t(($) => $['api.actionFailed'], { ns: 'common' }),
+  )
   useEffect(() => {
     mutate()
   }, [mutate])
@@ -34,7 +40,7 @@ export default function AccountLoginCallback() {
     )
   return (
     <main className="flex h-full flex-col items-center justify-center gap-4 p-6">
-      <p role="alert">{t(($) => $['api.actionFailed'], { ns: 'common' })}</p>
+      <p role="alert">{message}</p>
       <Button
         onClick={() => {
           const target = resolveWebAppAccountReturn(redirect)

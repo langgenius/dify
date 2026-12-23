@@ -25,8 +25,8 @@ const Empty = ({ text, lightCard, className }: Props) => {
           )}
         ></div>
       ))}
-      {!lightCard && <div className="absolute inset-0 z-1 bg-marketplace-plugin-empty"></div>}
-      <div className="absolute top-1/2 left-1/2 z-2 flex -translate-1/2 flex-col items-center">
+      {!lightCard && <div className="absolute inset-0 bg-marketplace-plugin-empty"></div>}
+      <div className="absolute top-1/2 left-1/2 flex -translate-1/2 flex-col items-center">
         <div className="relative mb-3 flex size-14 items-center justify-center rounded-xl border border-dashed border-divider-deep bg-components-card-bg shadow-lg">
           <span aria-hidden className="i-custom-vender-other-group size-5 text-text-primary" />
           <Line className="absolute -inset-e-px top-1/2 -translate-y-1/2" />

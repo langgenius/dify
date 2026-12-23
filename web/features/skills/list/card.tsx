@@ -4,9 +4,23 @@ import type { SkillResponse } from '@dify/contracts/api/console/workspaces/types
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
-import { useId, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CardStatus } from '@/app/components/base/card-status'
+import {
+  ResourceCard,
+  ResourceCardActions,
+  ResourceCardDescription,
+  ResourceCardFooter,
+  ResourceCardFooterSeparator,
+  ResourceCardFooterText,
+  ResourceCardHeader,
+  ResourceCardHeading,
+  ResourceCardLink,
+  ResourceCardStatus,
+  ResourceCardSubtitle,
+  ResourceCardTags,
+  ResourceCardTitle,
+} from '@/app/components/base/resource-card'
 import { toast } from '@/app/notifications'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
@@ -44,9 +58,6 @@ export function SkillCard({
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const router = useRouter()
   const cardRef = useRef<HTMLLIElement>(null)
-  const nameId = useId()
-  const descriptionId = useId()
-  const draftStatusId = useId()
   const duplicateMutation = useMutation(
     consoleQuery.workspaces.current.skills.bySkillId.duplicate.post.mutationOptions({
       meta: { errorToast: false },
@@ -63,7 +74,6 @@ export function SkillCard({
     },
   })
   const isDraft = !skill.latest_published_version_id
-  const accessibleDescriptionIds = isDraft ? `${draftStatusId} ${descriptionId}` : descriptionId
   const updatedAt = formatTimeFromNow(skill.updated_at * 1000)
   const publishedAt = skill.latest_published_at
     ? formatTimeFromNow(skill.latest_published_at * 1000)
@@ -100,118 +110,91 @@ export function SkillCard({
   }
 
   return (
-    <li
-      ref={cardRef}
-      aria-labelledby={nameId}
-      className="group relative isolate col-span-1 h-42 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-solid border-components-card-border bg-components-card-bg shadow-xs shadow-shadow-shadow-3 transition-shadow duration-200 ease-in-out after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-xl after:content-[''] focus-within:bg-components-card-bg-alt focus-within:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] hover:bg-components-card-bg-alt hover:shadow-md hover:shadow-shadow-shadow-5 hover:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-data-popup-open:bg-components-card-bg-alt has-data-popup-open:shadow-md has-data-popup-open:shadow-shadow-shadow-5 has-data-popup-open:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)] has-[>a:focus-visible]:after:outline-2 has-[>a:focus-visible]:after:-outline-offset-2 has-[>a:focus-visible]:after:outline-state-accent-solid has-[>a:focus-visible]:after:outline-solid motion-reduce:transition-none [@media(hover:none)]:bg-components-card-bg-alt [@media(hover:none)]:[--color-tag-selector-mask-bg:var(--color-tag-selector-mask-hover-bg)]"
-    >
-      <Link
-        href={`/skills/${skill.id}`}
-        aria-labelledby={nameId}
-        aria-describedby={accessibleDescriptionIds}
-        className="flex h-full min-w-0 touch-manipulation flex-col rounded-xl outline-hidden"
-      >
-        <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+    <ResourceCard ref={cardRef}>
+      <ResourceCardLink render={<Link href={`/skills/${skill.id}`} />}>
+        <ResourceCardHeader>
           <SkillIcon />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-            <h2 id={nameId} className="truncate system-md-semibold text-text-secondary">
-              {skill.display_name}
-            </h2>
+          <ResourceCardHeading>
+            <ResourceCardTitle>{skill.display_name}</ResourceCardTitle>
             {!skill.name.startsWith('untitled-skill-') && (
-              <p className="truncate system-xs-regular text-text-tertiary">{skill.name}</p>
+              <ResourceCardSubtitle>{skill.name}</ResourceCardSubtitle>
             )}
-          </div>
-        </div>
-        <div className="px-4 py-1 system-xs-regular text-text-tertiary">
-          <div id={descriptionId} className="line-clamp-2 min-h-8">
-            {skill.description.trim()
-              ? skill.description
-              : t(($) => $['skillManagement.noDescription'])}
-          </div>
-        </div>
-        <div className="h-6.5 shrink-0" />
-        <div className="flex min-w-0 shrink-0 items-center ps-4 pe-3 pt-2 pb-3 system-xs-regular text-text-tertiary">
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="shrink-0">
-              {t(($) => $['skillManagement.referenceCount'], { count: skill.reference_count ?? 0 })}
-            </span>
-            <span aria-hidden className="shrink-0 text-text-quaternary">
-              ·
-            </span>
-            <span className="min-w-0 truncate">
-              {isDraft
-                ? t(($) => $['skillManagement.editedAt'], { time: updatedAt })
-                : t(($) => $['skillManagement.publishedAt'], { time: publishedAt ?? '-' })}
-            </span>
-          </div>
-        </div>
-      </Link>
-      {isDraft && (
-        <CardStatus id={draftStatusId}>{t(($) => $['skillManagement.draft'])}</CardStatus>
-      )}
-      <div className="pointer-events-none absolute inset-e-[-0.5px] top-[-0.5px] flex h-16 w-30 items-start justify-end bg-[linear-gradient(67deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] p-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 rtl:bg-[linear-gradient(293deg,var(--color-components-card-bg-alt-transparent)_0%,var(--color-components-card-bg-alt)_75%)] [@media(hover:none)]:opacity-100">
-        <div className="pointer-events-none flex items-center overflow-hidden rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-lg backdrop-blur-xs group-focus-within:pointer-events-auto group-hover:pointer-events-auto has-data-popup-open:pointer-events-auto [@media(hover:none)]:pointer-events-auto">
-          <Menu modal={false}>
-            <MenuTrigger
-              render={
-                <IconButton
-                  aria-label={t(($) => $['skillManagement.moreActions'], {
-                    name: skill.display_name,
-                  })}
-                  size="lg"
-                  className="data-popup-open:bg-state-base-hover"
-                >
-                  <span aria-hidden className="i-ri-more-fill size-4.5" />
-                </IconButton>
-              }
-            />
-            <MenuContent align="end" className="w-40">
-              {canEdit && (
-                <MenuItem className="gap-2" onClick={handleDuplicate}>
-                  <span
-                    aria-hidden
-                    className="i-ri-file-copy-line size-4 shrink-0 text-text-tertiary"
-                  />
-                  <span>{tCommon(($) => $['operation.duplicate'])}</span>
-                </MenuItem>
-              )}
-              <MenuItem
-                className="gap-2"
-                disabled={exportMutation.isPending}
-                onClick={handleExport}
+          </ResourceCardHeading>
+        </ResourceCardHeader>
+        <ResourceCardDescription>
+          {skill.description.trim()
+            ? skill.description
+            : t(($) => $['skillManagement.noDescription'])}
+        </ResourceCardDescription>
+      </ResourceCardLink>
+      {isDraft && <ResourceCardStatus>{t(($) => $['skillManagement.draft'])}</ResourceCardStatus>}
+      <ResourceCardActions>
+        <Menu modal={false}>
+          <MenuTrigger
+            render={
+              <IconButton
+                aria-label={t(($) => $['skillManagement.moreActions'], {
+                  name: skill.display_name,
+                })}
+                size="lg"
+                className="data-popup-open:bg-state-base-hover"
               >
+                <span aria-hidden className="i-ri-more-fill size-4.5" />
+              </IconButton>
+            }
+          />
+          <MenuContent align="end" className="w-40">
+            {canEdit && (
+              <MenuItem className="gap-2" onClick={handleDuplicate}>
                 <span
                   aria-hidden
-                  className="i-ri-download-2-line size-4 shrink-0 text-text-tertiary"
+                  className="i-ri-file-copy-line size-4 shrink-0 text-text-tertiary"
                 />
-                <span>{tCommon(($) => $['operation.export'])}</span>
+                <span>{tCommon(($) => $['operation.duplicate'])}</span>
               </MenuItem>
-              {canDelete && (
-                <>
-                  <MenuSeparator />
-                  <MenuItem
-                    variant="destructive"
-                    className="gap-2"
-                    onClick={() => onDelete(cardRef.current)}
-                  >
-                    <span aria-hidden className="i-ri-delete-bin-line size-4 shrink-0" />
-                    <span>{tCommon(($) => $['operation.delete'])}</span>
-                  </MenuItem>
-                </>
-              )}
-            </MenuContent>
-          </Menu>
-        </div>
-      </div>
-      <div className="pointer-events-none absolute inset-s-3 inset-e-3 top-26 flex h-6.5 min-w-0 items-start">
-        <div className="pointer-events-auto w-full min-w-0">
-          <SkillCardTags
-            skillId={skill.id}
-            tags={skill.tags ?? []}
-            onOpenTagManagement={onOpenTagManagement}
-          />
-        </div>
-      </div>
-    </li>
+            )}
+            <MenuItem className="gap-2" disabled={exportMutation.isPending} onClick={handleExport}>
+              <span
+                aria-hidden
+                className="i-ri-download-2-line size-4 shrink-0 text-text-tertiary"
+              />
+              <span>{tCommon(($) => $['operation.export'])}</span>
+            </MenuItem>
+            {canDelete && (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  variant="destructive"
+                  className="gap-2"
+                  onClick={() => onDelete(cardRef.current)}
+                >
+                  <span aria-hidden className="i-ri-delete-bin-line size-4 shrink-0" />
+                  <span>{tCommon(($) => $['operation.delete'])}</span>
+                </MenuItem>
+              </>
+            )}
+          </MenuContent>
+        </Menu>
+      </ResourceCardActions>
+      <ResourceCardTags>
+        <SkillCardTags
+          skillId={skill.id}
+          skillName={skill.display_name}
+          tags={skill.tags ?? []}
+          onOpenTagManagement={onOpenTagManagement}
+        />
+      </ResourceCardTags>
+      <ResourceCardFooter>
+        <span className="shrink-0">
+          {t(($) => $['skillManagement.referenceCount'], { count: skill.reference_count ?? 0 })}
+        </span>
+        <ResourceCardFooterSeparator />
+        <ResourceCardFooterText>
+          {isDraft
+            ? t(($) => $['skillManagement.editedAt'], { time: updatedAt })
+            : t(($) => $['skillManagement.publishedAt'], { time: publishedAt ?? '-' })}
+        </ResourceCardFooterText>
+      </ResourceCardFooter>
+    </ResourceCard>
   )
 }

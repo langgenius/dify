@@ -1,19 +1,9 @@
-import { HydrationBoundary } from '@tanstack/react-query'
-import { prefetchAppDetail } from '@/app/(console)/detail-prefetch'
+import { useParams } from '@/next/navigation'
 import Main from './layout-main'
 
-const AppDetailLayout = async (props: {
-  children: React.ReactNode
-  params: Promise<{ appId: string }>
-}) => {
-  const { children, params } = props
-  const { appId } = await params
-  const dehydratedState = await prefetchAppDetail(appId)
-
-  return (
-    <HydrationBoundary state={dehydratedState}>
-      <Main appId={appId}>{children}</Main>
-    </HydrationBoundary>
-  )
+const AppDetailLayout = ({ children }: { children: React.ReactNode }) => {
+  const { appId = '' } = useParams<{ appId: string }>()
+  return <Main appId={appId}>{children}</Main>
 }
+
 export default AppDetailLayout

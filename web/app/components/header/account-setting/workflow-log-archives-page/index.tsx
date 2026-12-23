@@ -19,13 +19,13 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import {
   pricingQueryParamName,
   pricingQueryParser,
@@ -191,7 +191,7 @@ export default function WorkflowLogArchivesPage() {
               <div className="system-xs-medium text-text-tertiary">{item.label}</div>
               <div className="flex min-h-6 items-center">
                 {isLoading ? (
-                  <SkeletonRectangle className="h-5 w-20 animate-pulse rounded-md" />
+                  <SkeletonText className="w-20 system-md-semibold" />
                 ) : (
                   <div className="system-md-semibold whitespace-nowrap text-text-primary">
                     {item.value}
@@ -205,7 +205,7 @@ export default function WorkflowLogArchivesPage() {
 
       <div className="overflow-hidden rounded-xl border-[0.5px] border-components-card-border bg-components-card-bg shadow-xs">
         <div className="@container overflow-x-auto">
-          <table className="w-full min-w-140 table-auto">
+          <table className="w-full min-w-140 table-auto" aria-busy={isLoading || undefined}>
             <colgroup>
               <col />
               <col />
@@ -238,16 +238,16 @@ export default function WorkflowLogArchivesPage() {
                       aria-hidden="true"
                     >
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-4 w-16 animate-pulse" />
+                        <SkeletonText className="mx-auto w-14 system-sm-semibold" />
                       </td>
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-4 w-16 animate-pulse" />
+                        <SkeletonText className="mx-auto w-13 system-sm-medium" />
                       </td>
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-4 w-14 animate-pulse" />
+                        <SkeletonText className="mx-auto w-14 system-sm-medium" />
                       </td>
                       <td className="px-2 py-3">
-                        <SkeletonRectangle className="mx-auto h-8 w-24 animate-pulse rounded-lg" />
+                        <Skeleton className="mx-auto h-6 w-28 rounded-md" />
                       </td>
                     </tr>
                   ))}
@@ -280,12 +280,7 @@ export default function WorkflowLogArchivesPage() {
               {!isLoading && !archiveListQuery.isError && hasMoreArchives && (
                 <tr aria-hidden="true">
                   <td colSpan={4}>
-                    <div
-                      ref={loadMoreRef}
-                      className="flex h-10 items-center justify-center border-t border-divider-subtle bg-components-card-bg"
-                    >
-                      <SkeletonRectangle className="h-4 w-20 animate-pulse rounded-md" />
-                    </div>
+                    <div ref={loadMoreRef} className="h-10 border-t border-divider-subtle" />
                   </td>
                 </tr>
               )}

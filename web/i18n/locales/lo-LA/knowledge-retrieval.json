@@ -30,6 +30,7 @@
   "retrievalTest.quality": "ຄຸນະພາບ",
   "retrievalTest.queryImages": "ຮູບພາບຄຳຄົ້ນ",
   "retrievalTest.queryPlaceholder": "ປ້ອນຄຳຖາມເພື່ອທົດສອບການຄົ້ນຄືນ…",
+  "retrievalTest.recordCount": "{{count}} ສ່ວນ",
   "retrievalTest.recordSummary": "{{count}} ສ່ວນໃນ {{duration}}",
   "retrievalTest.records": "ບັນທຶກ",
   "retrievalTest.removeImage": "ລຶບ {{name}}",

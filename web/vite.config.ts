@@ -1,14 +1,29 @@
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openapi } from '@dify/openapi-content-mapper/vite'
 import { configDefaults, defineConfig, lazyPlugins } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
+import languages from './i18n/languages.ts'
+import { partialNamespaceLocales } from './i18n/partial-namespaces.ts'
 import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
+import { documentPlugin } from './plugins/vite/document.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
+import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
 import { nextStaticImageTestPlugin } from './plugins/vite/next-static-image-test.ts'
+import { spaDevPlugin } from './plugins/vite/spa-html.ts'
+import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
+// For builds whose revision another build already checks. Only the exact value `true` opts out.
+const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
+const localeBundles = () =>
+  i18nLocaleBundlesPlugin({
+    localesDir: fileURLToPath(new URL('./i18n/locales', import.meta.url)),
+    locales: languages.languages.filter(({ supported }) => supported).map(({ value }) => value),
+    defaultLocale: 'en-US',
+    partialNamespaceLocales,
+  })
 const rootClientInjectTarget = getRootClientInjectTarget(projectRoot)
 const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
 // `--changed` follows source imports, so inputs outside the module graph rerun every test.
@@ -23,15 +38,15 @@ const forceRerunTriggers = [
   '**/packages/tsconfig/**',
   // Specs read these from disk or copy them into a temporary project.
   '**/web/public/embed{,.min}.js',
+  '**/web/public/logo/logo.svg',
+  '**/web/index.html',
   '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
-  '**/web/i18n/lib.{client,server}.ts',
+  '**/web/i18n/lib.client.ts',
   '**/web/app/route-metadata.ts',
   '**/web/scripts/check-i18n{.js,-values.ts}',
   '**/api/controllers/console/wraps.py',
   '**/api/services/knowledge_rate_limit_service.py',
-  // Tests and the Vite plugin load this workspace package from its built `dist`.
-  '**/packages/openapi-content-mapper/src/**',
   // Browser setup loads global styles through CSS imports, which the module graph does not track.
   '**/web/app/styles/**',
   '**/web/themes/**',
@@ -41,48 +56,87 @@ const forceRerunTriggers = [
 
 export default defineConfig(({ mode }) => {
   const isTest = mode === 'test'
+  // Read like the server does: Vite ranks `.env.production` and `.env.local` the other way around.
+  const targetEnv = { ...process.env }
+  if (!isTest) loadServerEnvFiles({ envDir: projectRoot, nodeEnv: mode, targetEnv })
+  const basePath = (targetEnv.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/$/, '')
 
   return {
+    base: basePath ? `${basePath}/` : '/',
     build: {
+      outDir: 'dist/client',
+      // The CSP allows fonts from the same origin only, so they must not become data URIs.
+      assetsInlineLimit: (filePath) => (/\.(?:woff2?|ttf|otf)$/.test(filePath) ? false : undefined),
       // Match package.json's browserslist; these targets support native top-level await.
       target: ['chrome111', 'edge111', 'firefox128', 'safari16.4', 'ios16.4'],
+    },
+    environments: {
+      // Only the browser build: a Cloudflare Worker must keep the exports of its entry.
+      client: {
+        build: {
+          // Files import each other through this map instead of by content hash. Without it, one edit
+          // renames half of the files, and returning visitors download them again.
+          chunkImportMap: true,
+          rolldownOptions: {
+            experimental: {
+              chunkImportMap: {
+                // The map is part of every HTML response. Single translation files import nothing, so a
+                // change to one already stops at the mapped file that imports it.
+                include: /^(?!i18n-)/,
+              },
+            },
+            // `inlineChunks` requires an explicit value; nothing imports the exports of our entry.
+            preserveEntrySignatures: false,
+            output: {
+              codeSplitting: {
+                // Gives translations names of their own; `layout` and others also name code.
+                groups: [
+                  {
+                    test: /\/i18n\/locales\/.+\.json$/,
+                    name: (id) => id.replace(/^.*\/locales\/([^/]+)\/([^/]+)\.json$/, 'i18n-$1-$2'),
+                  },
+                ],
+                // Code shared by lazy routes otherwise becomes hundreds of tiny files, which queue up on
+                // HTTP/1.1 because browsers open six connections per host. Copies share one module state.
+                inlineChunks: { maxSize: 30 * 1024 },
+              },
+            },
+          },
+        },
+      },
     },
     plugins: lazyPlugins(async () => {
       const { default: react } = await import('@vitejs/plugin-react')
 
-      if (isTest) return [openapi(), nextStaticImageTestPlugin({ projectRoot }), react()]
+      if (isTest)
+        return [nextStaticImageTestPlugin({ projectRoot, isTest: true }), localeBundles(), react()]
 
-      const [{ default: tailwindcss }, { default: vinext }, { default: Inspect }] =
-        await Promise.all([
-          import('@tailwindcss/vite'),
-          import('vinext'),
-          import('vite-plugin-inspect'),
-        ])
+      const [{ default: tailwindcss }, { default: Inspect }] = await Promise.all([
+        import('@tailwindcss/vite'),
+        import('vite-plugin-inspect'),
+      ])
 
       return [
-        openapi(),
-        i18nAnalysisPlugin({
-          adapters: [
-            { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
-            {
-              module: 'i18n/lib.server.ts',
-              exportName: 'useTranslation',
-              namespaceArgument: 0,
-              implementationFunctions: ['getI18nConfig'],
-            },
-            { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 1 },
-            {
-              module: 'app/route-metadata.ts',
-              exportName: 'getRouteMetadata',
-              namespaceArgument: 0,
-              selectorArgument: 1,
-            },
-          ],
-        }),
+        nextStaticImageTestPlugin({ projectRoot, isTest: false }),
+        localeBundles(),
+        !skipI18nAnalysis &&
+          i18nAnalysisPlugin({
+            adapters: [
+              { module: 'i18n/lib.client.ts', exportName: 'useTranslation', namespaceArgument: 0 },
+              { module: 'i18n/server.ts', exportName: 'getTranslation', namespaceArgument: 0 },
+              {
+                module: 'app/route-metadata.ts',
+                exportName: 'getRouteMetadata',
+                namespaceArgument: 0,
+                selectorArgument: 1,
+              },
+            ],
+          }),
         Inspect(),
         tailwindcss(),
         react(),
-        vinext({ react: false }),
+        spaDevPlugin(projectRoot),
+        documentPlugin(path.join(projectRoot, 'app')),
         customI18nHmrPlugin({ injectTarget: rootClientInjectTarget }),
       ]
     }),
@@ -90,7 +144,6 @@ export default defineConfig(({ mode }) => {
       tsconfigPaths: true,
       alias: { '~@': projectRoot },
     },
-    // vinext related config
     ...(!isTest
       ? {
           optimizeDeps: {
@@ -156,6 +209,11 @@ export default defineConfig(({ mode }) => {
             globals: true,
             setupFiles: ['./vitest.setup.ts'],
             exclude: [...configDefaults.exclude, browserTestPattern],
+            server: {
+              deps: {
+                inline: ['nuqs', 'react-router'],
+              },
+            },
           },
         },
         {
@@ -175,17 +233,20 @@ export default defineConfig(({ mode }) => {
               '@base-ui/react/popover',
               '@base-ui/react/slider',
               '@lexical/react/LexicalExtensionComposer',
-              'vite-plus/test/browser',
+              '@sentry/react',
+              'agentation',
               'dayjs/plugin/relativeTime',
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',
               'es-toolkit/function',
-              // Keep the router contexts shared with `next/navigation` for `test/next-navigation.tsx`.
-              'next/dist/shared/lib/app-router-context.shared-runtime',
-              'next/dist/shared/lib/hooks-client-context.shared-runtime',
-              'next/navigation',
-              'next/script',
+              'foxact/use-local-storage',
+              'jotai/react/utils',
+              'nuqs/adapters/react-router/v8',
+              'react-dom/client',
+              'react-i18next/initReactI18next',
+              'react-router',
               'react-textarea-autosize',
+              'vite-plus/test/browser',
             ],
           },
           test: {

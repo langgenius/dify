@@ -1,7 +1,6 @@
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
@@ -17,6 +16,7 @@ import {
   renderWithConsoleQuery,
 } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
+import { createTestNavigation } from '@/test/next-navigation'
 import AnnotationReply from '../index'
 import useAnnotationConfig from '../use-annotation-config'
 
@@ -167,13 +167,14 @@ describe('annotation reply job status', () => {
       ...store.getState().features,
       annotationReply: annotationConfig,
     })
+    const { NavigationProvider } = createTestNavigation({ url: '/app/test-app/configuration' })
     renderWithConsoleQuery(
-      <PathnameContext value="/app/test-app/configuration">
+      <NavigationProvider>
         <FeaturesContext value={store}>
           <AnnotationReply />
         </FeaturesContext>
         <AppToaster timeout={0} />
-      </PathnameContext>,
+      </NavigationProvider>,
       { features: unlimitedAnnotationQuota },
     )
 
@@ -254,14 +255,15 @@ describe('annotation reply job status', () => {
         ],
       }),
     ])
+    const { NavigationProvider } = createTestNavigation({ url: '/app/test-app/configuration' })
     renderWithConsoleQuery(
       <NuqsTestingAdapter>
-        <PathnameContext value="/app/test-app/configuration">
+        <NavigationProvider>
           <FeaturesContext value={store}>
             <AnnotationReply />
           </FeaturesContext>
           <AppToaster timeout={0} />
-        </PathnameContext>
+        </NavigationProvider>
       </NuqsTestingAdapter>,
       { queryClient, features: unlimitedAnnotationQuota },
     )
@@ -316,7 +318,7 @@ describe('annotation reply job status', () => {
       else pending.resolve(Response.json({ job_status: 'error', error_msg: expectedMessage }))
     })
 
-    const toastName = failure === 'network' ? /network error/ : expectedMessage
+    const toastName = failure === 'network' ? 'requestErrors.generic.network' : expectedMessage
     expect(await screen.findByRole('dialog', { name: toastName })).toBeVisible()
     expect(screen.getAllByRole('dialog', { name: toastName })).toHaveLength(1)
     expect(control).not.toHaveAttribute('aria-busy', 'true')

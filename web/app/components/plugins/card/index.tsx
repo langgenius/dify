@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react'
 import type { Plugin } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from '#i18n'
@@ -18,8 +19,8 @@ import { getDarkIconUrl } from '../marketplace/plugin-identity-icon/asset-url'
 import { getPluginCardIconUrl } from '../utils'
 import CornerMark from './base/corner-mark'
 import Description from './base/description'
+import CardFrame from './base/frame'
 import OrgInfo from './base/org-info'
-import Placeholder from './base/placeholder'
 import Title from './base/title'
 
 export type CardPayload = Omit<Plugin, 'icon' | 'icon_dark'> & {
@@ -36,8 +37,6 @@ type Props = {
   hideCornerMark?: boolean
   descriptionLineRows?: number
   footer?: ReactNode
-  isLoading?: boolean
-  loadingFileName?: string
   limitedInstall?: boolean
   compact?: boolean
   variant?: 'default' | 'marketplace'
@@ -109,8 +108,6 @@ const Card = ({
   hideCornerMark,
   descriptionLineRows,
   footer,
-  isLoading = false,
-  loadingFileName,
   limitedInstall = false,
   compact = false,
   variant = 'default',
@@ -128,19 +125,14 @@ const Card = ({
   const isMarketplaceVariant = variant === 'marketplace'
   const cornerMarkText = categoriesMap[type === 'bundle' ? type : category]?.label ?? ''
 
-  const wrapClassName = cn(
-    'hover-bg-components-panel-on-panel-item-bg relative overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs',
-    isMarketplaceVariant &&
-      'h-37 transition-all group-hover:bg-components-panel-on-panel-item-bg-hover group-hover:shadow-md',
-    className,
-  )
-  if (isLoading) {
-    return <Placeholder wrapClassName={wrapClassName} loadingFileName={loadingFileName} />
-  }
-
   if (isMarketplaceVariant) {
     return (
-      <div className={wrapClassName}>
+      <CardFrame
+        className={cn(
+          'h-37 transition-all group-hover:bg-components-panel-on-panel-item-bg-hover group-hover:shadow-md',
+          className,
+        )}
+      >
         <div className="relative flex h-full flex-col">
           {!hideCornerMark && <CornerMark text={cornerMarkText} />}
           <div className="flex items-center gap-3 px-4 pt-4 pb-2">
@@ -201,12 +193,12 @@ const Card = ({
           />
           {!!footer && <div className="px-4 pe-5 pt-2">{footer}</div>}
         </div>
-      </div>
+      </CardFrame>
     )
   }
 
   return (
-    <div className={wrapClassName}>
+    <CardFrame className={className}>
       <div className={cn(compact ? 'p-3 pb-2' : 'p-4 pb-3', limitedInstall && 'pb-1')}>
         {!hideCornerMark && <CornerMark text={cornerMarkText} />}
         {/* Header */}
@@ -256,7 +248,25 @@ const Card = ({
           </p>
         </div>
       )}
-    </div>
+    </CardFrame>
+  )
+}
+
+export function MarketplaceCardSkeleton() {
+  return (
+    <CardFrame className="h-37">
+      <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+        <Skeleton className="size-10 rounded-[10px]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <SkeletonText className="w-3/5 system-md-medium" />
+          <SkeletonText className="w-2/5 system-xs-regular" />
+        </div>
+      </div>
+      <div className="mx-4 mt-1">
+        <SkeletonText className="w-full system-xs-regular" />
+        <SkeletonText className="w-4/5 system-xs-regular" />
+      </div>
+    </CardFrame>
   )
 }
 

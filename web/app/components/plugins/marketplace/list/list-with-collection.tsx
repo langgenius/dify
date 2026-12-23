@@ -3,9 +3,11 @@
 import type { MarketplaceCollection, SearchParamsFromCollection } from '@dify/contracts/marketplace'
 import type { Plugin } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocale, useTranslation } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
+import { MarketplaceCardSkeleton } from '@/app/components/plugins/card'
 import { getPluginLanguage } from '@/i18n/metadata'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import { useMarketplaceMoreClick } from '../atoms'
@@ -321,6 +323,28 @@ const ListWithCollection = ({
         deferMount={deferOffscreenCollections && index > 0}
       />
     ))
+}
+
+type CollectionSkeletonProps = {
+  cardContainerClassName?: string
+  /** Search results have no title. */
+  showTitle: boolean
+}
+
+/** Stands in for the first page of a collection, or of the search results. */
+export function CollectionSkeleton({ cardContainerClassName, showTitle }: CollectionSkeletonProps) {
+  const itemsPerPage = useCarouselItemsPerPage()
+
+  return (
+    <div className={cn(showTitle && 'py-3')}>
+      {showTitle && <SkeletonText className="w-24 title-xl-semi-bold" />}
+      <div className={cn(showTitle && 'mt-2', GRID_CLASS, cardContainerClassName)}>
+        {Array.from({ length: itemsPerPage }, (_, index) => (
+          <MarketplaceCardSkeleton key={index} />
+        ))}
+      </div>
+    </div>
+  )
 }
 
 export default ListWithCollection

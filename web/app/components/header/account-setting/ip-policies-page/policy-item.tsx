@@ -9,6 +9,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -21,6 +22,28 @@ export const policyIpEntriesColClassName = 'w-30 shrink-0'
 export const policyUsedByColClassName = 'w-32 shrink-0'
 export const policyUpdatedColClassName = 'w-52 shrink-0'
 export const policyActionsColClassName = 'flex w-8 shrink-0 items-center justify-center'
+
+export function PolicyItemSkeleton({ canManage }: { canManage: boolean }) {
+  return (
+    <div role="row" className={`${policyRowClassName} border-b border-divider-subtle py-3`}>
+      <div role="cell" className={policyNameColClassName}>
+        <SkeletonText className="w-40 system-sm-medium" />
+      </div>
+      <div role="cell" className={policyIpEntriesColClassName}>
+        <SkeletonText className="w-8 system-sm-regular" />
+      </div>
+      <div role="cell" className={policyUsedByColClassName}>
+        <SkeletonText className="w-16 system-sm-regular" />
+      </div>
+      <div role="cell" className={policyUpdatedColClassName}>
+        <SkeletonText className="w-24 system-sm-regular" />
+      </div>
+      <div role="cell" className={policyActionsColClassName}>
+        {canManage && <Skeleton className="size-6 rounded-md" />}
+      </div>
+    </div>
+  )
+}
 
 type PolicyItemProps = {
   group: NetworkAccessGroupResponse

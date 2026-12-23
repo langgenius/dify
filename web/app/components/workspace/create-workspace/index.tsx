@@ -9,6 +9,7 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { basePath } from '@/utils/var'
 
 export default function CreateWorkspace() {
@@ -64,18 +65,19 @@ export default function CreateWorkspace() {
             </span>
           </FieldLabel>
           <Input
+            size="lg"
             required
             maxLength={255}
             readOnly={submitting}
             autoComplete="organization"
-            className="h-9 rounded-lg px-3.5 system-md-regular"
             placeholder={t(($) => $['workspace.create.namePlaceholder'], { ns: 'common' })}
           />
           <FieldError>{t(($) => $['workspace.create.nameRequired'], { ns: 'common' })}</FieldError>
         </Field>
         {createWorkspace.error && (
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {createWorkspace.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {getErrorMessage(createWorkspace.error) ??
+              t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}
         <div className="flex flex-col items-center gap-2">

@@ -63,6 +63,9 @@ MIGRATION_ENABLED=${MIGRATION_ENABLED-true}
 # ENABLE_STEP_BY_STEP_TOUR=false
 # ENABLE_SKILL=true
 # RBAC_ENABLED=false
+# RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS=true
+# RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS=false
+# RBAC_AGENT_AUTO_INCLUDE_WORKSPACE_MEMBERS=true
 # ENABLE_LICENSE_EXPIRY_NOTICE=true
 # ACCESS_TOKEN_EXPIRE_MINUTES=60
 # REFRESH_TOKEN_EXPIRE_DAYS=30
@@ -448,6 +451,9 @@ ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
 # NOTION_CLIENT_ID=
 # MAIL_TYPE=resend
 # MAIL_DEFAULT_SEND_FROM=
+# Comma-separated allowlist of locales enabled for built-in localized emails (for example: en-US,zh-Hans,ja-JP).
+# Empty enables all bundled locales; locales outside a non-empty allowlist fall back to en-US.
+# EMAIL_ENABLED_LOCALES=
 # RESEND_API_URL=https://api.resend.com
 # SMTP_SERVER=
 # SMTP_PORT=465

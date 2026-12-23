@@ -15,7 +15,7 @@ vi.mock('@/next/navigation', () => ({
   useSearchParams: () => searchParams,
 }))
 vi.mock('@/app/components/workflow/plugin-dependency/hooks', () => ({
-  usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn() }),
+  usePluginDependencies: () => ({ handleCheckPluginDependencies: vi.fn(async () => true) }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

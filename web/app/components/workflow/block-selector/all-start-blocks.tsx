@@ -25,9 +25,9 @@ import StartBlocks from './start-blocks'
 import TriggerPluginList from './trigger-plugin/list'
 
 const popoverMarketplaceFooterClassName =
-  'system-sm-medium z-10 flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
+  'system-sm-medium flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
 const panelMarketplaceFooterClassName =
-  'system-xs-regular z-10 flex flex-none flex-col items-start gap-2 rounded-lg px-4 pt-2 pb-4'
+  'system-xs-regular flex flex-none flex-col items-start gap-2 rounded-lg px-4 pt-2 pb-4'
 const DEFAULT_TAGS: string[] = []
 
 const SectionDivider = () => (

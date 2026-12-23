@@ -13,11 +13,12 @@ import {
   AlertDialogTitle,
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { PlanUpgradeDialogContent } from '@/app/components/billing/plan-upgrade-dialog-content'
 import { toast } from '@/app/notifications'
 import { useAgentPermissions } from '@/features/agent-v2/permissions'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -53,7 +54,7 @@ export function AgentVersionRestore({
       select: (data) => data.billing.subscription.plan,
     }),
   )
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false)
+  const [upgradeDialog] = useState(() => createDialogHandle())
   const [confirmDialog] = useState(() =>
     createAlertDialogHandle<AgentConfigSnapshotSummaryResponse>(),
   )
@@ -75,7 +76,7 @@ export function AgentVersionRestore({
   const requestRestore = (selectedVersion: AgentConfigSnapshotSummaryResponse) => {
     if (disabled || mutation.isPending) return
     if (showUpgrade) {
-      setShowUpgradeModal(true)
+      upgradeDialog.open(null)
       return
     }
     confirmDialog.openWithPayload(selectedVersion)
@@ -85,7 +86,7 @@ export function AgentVersionRestore({
     if (disabled || mutation.isPending) return
     if (showUpgrade) {
       confirmDialog.close()
-      setShowUpgradeModal(true)
+      upgradeDialog.open(null)
       return
     }
     // Per-call callbacks run after the restore policy has reloaded the agent and its
@@ -110,12 +111,12 @@ export function AgentVersionRestore({
         disabled: disabled || mutation.isPending,
         canRestore,
       })}
-      <PlanUpgradeModal
-        show={showUpgradeModal}
-        onClose={() => setShowUpgradeModal(false)}
-        title={t(($) => $['upgrade.agentRestore.title'], { ns: 'billing' })}
-        description={t(($) => $['upgrade.agentRestore.description'], { ns: 'billing' })}
-      />
+      <Dialog handle={upgradeDialog}>
+        <PlanUpgradeDialogContent
+          title={t(($) => $['upgrade.agentRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.agentRestore.description'], { ns: 'billing' })}
+        />
+      </Dialog>
       <AlertDialog
         handle={confirmDialog}
         onOpenChange={(open, details) => {

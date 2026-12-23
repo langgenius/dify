@@ -7,6 +7,7 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import { retryUnlessRefused } from '@/service/prefetch-query'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { humanInputPolicies } from './human-input'
 import { workspacePluginPolicies } from './plugins'
@@ -26,6 +27,7 @@ const appNetworkAccessGroupPath = 'apps.byAppId.networkAccessGroup'
 const humanInputContactPaths = [
   'workspaces.current.humanInput.v2.contacts',
   'workspaces.current.humanInput.v2.contactOptions',
+  'workspaces.current.humanInput.v2.memberContacts.count',
   'workspaces.current.humanInput.v2.imIdentities',
   'workspaces.current.humanInput.v2.organizationCandidates',
 ]
@@ -121,6 +123,8 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
           },
         },
         bySnippetId: {
+          // A missing snippet returns to the list at once.
+          get: { queryOptions: { retry: retryUnlessRefused } },
           patch: {
             mutationOptions: {
               meta: { alsoInvalidate: ['snippets'] },

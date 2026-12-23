@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
@@ -257,13 +258,10 @@ function DocumentSourceCell({ documentId }: { documentId: string }) {
   return (
     <td className="hidden w-58.5 pe-6 align-middle system-xs-regular text-text-secondary lg:table-cell">
       {pending ? (
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-3 w-24 animate-pulse rounded bg-background-section motion-reduce:animate-none"
-          />
+        <>
+          <SkeletonText className="w-24" />
           <span className="sr-only">{tCommon(($) => $.loading)}</span>
-        </span>
+        </>
       ) : (
         <span className="block truncate">
           {source ?? t(($) => $.manualUpload, { ns: 'knowledgeDocuments' })}
@@ -281,13 +279,10 @@ function DocumentStatusCell({ documentId }: { documentId: string }) {
   return (
     <td className="w-24 pe-2 align-middle sm:w-66 sm:pe-6">
       {statusPending ? (
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden
-            className="h-3 w-20 animate-pulse rounded bg-background-section motion-reduce:animate-none"
-          />
+        <>
+          <SkeletonText className="w-20 text-xs leading-4" />
           <span className="sr-only">{tCommon(($) => $.loading)}</span>
-        </span>
+        </>
       ) : failureMessageKey ? (
         <Suspense fallback={<DocumentStatus status={status} />}>
           <Translation ns={['knowledgeErrors']}>

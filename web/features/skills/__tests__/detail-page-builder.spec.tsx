@@ -104,7 +104,9 @@ describe('SkillDetailPage builder', () => {
     const user = userEvent.setup()
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     expect(
       await screen.findByText('skill.skillManagement.detail.builder.editIntro'),
     ).toBeInTheDocument()
@@ -163,7 +165,9 @@ describe('SkillDetailPage builder', () => {
     })
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
     await user.upload(
@@ -203,7 +207,9 @@ describe('SkillDetailPage builder', () => {
     const user = userEvent.setup()
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 
@@ -234,7 +240,9 @@ describe('SkillDetailPage builder', () => {
     mocks.uploadSkillFile.mockImplementation(() => new Promise(() => undefined))
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 
@@ -273,7 +281,9 @@ describe('SkillDetailPage builder', () => {
     )
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
     await user.upload(
@@ -307,7 +317,9 @@ describe('SkillDetailPage builder', () => {
     mocks.uploadSkillFile.mockImplementation(() => new Promise(() => undefined))
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 
@@ -608,7 +620,10 @@ describe('SkillDetailPage builder', () => {
     )
 
     renderSkillDetailPage()
-    const builder = await screen.findByRole('region', {
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
+    const builder = screen.getByRole('region', {
       name: 'skill.skillManagement.detail.builder.title',
     })
     // The settings button waits for the model list and its lazily loaded contract segment.
@@ -661,7 +676,9 @@ describe('SkillDetailPage builder', () => {
     })
     const { container } = renderSkillDetailPage()
 
-    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await screen.findByRole('button', {
+      name: 'skill.skillManagement.detail.builder.close',
+    })
     const attachmentInput = getBuilderAttachmentInput(container)
     expect(attachmentInput).not.toBeNull()
 

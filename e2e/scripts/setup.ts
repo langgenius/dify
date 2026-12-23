@@ -29,8 +29,8 @@ import {
 } from './common.ts'
 import './env-register.ts'
 
-const buildIdPath = path.join(webDir, '.next', 'BUILD_ID')
-const webBuildStampPath = path.join(webDir, '.next', 'e2e-web-build.sha256')
+const buildIdPath = path.join(webDir, 'dist', 'server', 'index.mjs')
+const webBuildStampPath = path.join(webDir, 'dist', 'e2e-web-build.sha256')
 const apiLoopbackHost = '127.0.0.1'
 const apiBindHost = '0.0.0.0'
 const apiPort = 5001

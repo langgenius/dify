@@ -25,7 +25,7 @@ export function useCommandContext(
 ): CommandContext {
   const { t, i18n } = useTranslation(['app', 'common', 'modelProvider', 'accountSettings'])
   const { setPreference: setThemePreference } = useThemePreference()
-  const { push, refresh } = useRouter()
+  const { push } = useRouter()
   const getDocsHomeUrl = useDocLink()
   const canConfigureModels = useAtomValue(canConfigureModelsAtom)
   const { appId: routeAppId } = useParams<{ appId?: string }>()
@@ -51,10 +51,7 @@ export function useCommandContext(
           ? { id: appId, mode: appMode }
           : null,
       setThemePreference,
-      setLocale: async (locale) => {
-        await setLocaleOnClient(locale)
-        refresh()
-      },
+      setLocale: setLocaleOnClient,
       getDocsHomeUrl,
       navigate: push,
       onError: (error) => {
@@ -76,7 +73,6 @@ export function useCommandContext(
       setThemePreference,
       getDocsHomeUrl,
       push,
-      refresh,
     ],
   )
 }

@@ -70,9 +70,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const [conversationId, setConversationId] = useState<string | null>('')
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
-  const [isShowDebugPanel, setIsShowDebugPanel] = useState(false)
-  const showDebugPanel = useCallback(() => setIsShowDebugPanel(true), [])
-  const hideDebugPanel = useCallback(() => setIsShowDebugPanel(false), [])
 
   const {
     externalDataToolsConfig,
@@ -421,7 +418,6 @@ export const useConfiguration = (): ConfigurationViewModel => {
     isAgent,
     isAdvancedMode,
     isBelowSm,
-    isShowDebugPanel,
     isShowHistoryModal,
     isShowSelectDataSet,
     modelConfig,
@@ -438,11 +434,9 @@ export const useConfiguration = (): ConfigurationViewModel => {
     },
     onEnableMultipleModelDebug: enableMultipleModelDebug,
     onFeaturesChange: handleFeaturesChange,
-    onHideDebugPanel: hideDebugPanel,
     onModelChange: setModel,
     onMultipleModelConfigsChange: handleMultipleModelConfigsChange,
     onOpenAccountSettings: () => setSettingsDestination('provider'),
-    onOpenDebugPanel: showDebugPanel,
     onSaveHistory: (data) => {
       setConversationHistoriesRole(data)
       hideHistoryModal()

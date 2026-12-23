@@ -15,7 +15,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CreatorsFilter from '@/app/components/apps/creators-filter'
@@ -29,8 +28,9 @@ import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import useDocumentTitle from '@/hooks/use-document-title'
+import dynamic from '@/next/dynamic'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
-import SnippetCard from './components/snippet-card'
+import SnippetCard, { SnippetCardSkeleton } from './components/snippet-card'
 import SnippetCreateButton from './components/snippet-create-button'
 import SnippetPublishStatusFilter from './components/snippet-publish-status-filter'
 import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from './constants'
@@ -47,29 +47,10 @@ const TagManagementDialog = dynamic(
   },
 )
 
-const SNIPPET_CARD_SKELETON_KEYS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth']
-
 const toSnippetPublishedQuery = (publishStatus: SnippetPublishStatus) => {
   if (publishStatus === 'published') return true
   if (publishStatus === 'draft') return false
   return undefined
-}
-
-type SnippetCardSkeletonProps = {
-  count: number
-}
-
-const SnippetCardSkeleton = ({ count }: SnippetCardSkeletonProps) => {
-  return (
-    <>
-      {SNIPPET_CARD_SKELETON_KEYS.slice(0, count).map((key) => (
-        <div
-          key={key}
-          className="col-span-1 h-55 animate-pulse rounded-xl bg-background-default-lighter"
-        />
-      ))}
-    </>
-  )
 }
 
 const SnippetList = () => {
@@ -248,7 +229,7 @@ const SnippetList = () => {
           )}
         >
           {showSkeleton ? (
-            <SnippetCardSkeleton count={6} />
+            Array.from({ length: 6 }, (_, index) => <SnippetCardSkeleton key={index} />)
           ) : hasInitialQueryError ? (
             <div className="col-span-full flex min-h-55 flex-col items-center justify-center gap-3 text-center">
               <p className="system-md-medium text-text-secondary">{initialQueryErrorMessage}</p>
@@ -269,7 +250,8 @@ const SnippetList = () => {
           ) : (
             <Empty message={t(($) => $['tabs.noSnippetsFound'], { ns: 'workflow' })} />
           )}
-          {isFetchingNextPage && <SnippetCardSkeleton count={3} />}
+          {isFetchingNextPage &&
+            Array.from({ length: 3 }, (_, index) => <SnippetCardSkeleton key={index} />)}
         </div>
         <div ref={anchorRef} className="h-0">
           {' '}

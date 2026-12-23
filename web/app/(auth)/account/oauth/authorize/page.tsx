@@ -17,6 +17,7 @@ import { useRouter, useSearchParams } from '@/next/navigation'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
+import { getErrorMessage } from '@/utils/error-message'
 import { buildOAuthCallbackUrl, buildReturnUrl, useSilentAuthorize } from './use-silent-authorize'
 
 const OAUTH_SCOPE_ICON_VARIANTS = {
@@ -133,7 +134,7 @@ export default function OAuthAuthorize() {
       const { code } = await authorize({ body: { client_id: clientId } })
       globalThis.location.href = buildOAuthCallbackUrl(redirectUri, code, state)
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = getErrorMessage(error) ?? String(error)
       toast.error(`${t(($) => $['error.authorizeFailed'], { ns: 'oauth' })}: ${message}`)
     }
   }

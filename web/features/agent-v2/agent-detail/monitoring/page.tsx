@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import type { AgentMonitoringMetric } from './metrics'
 import type { AgentMonitoringPeriod } from './time-range-picker'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -10,13 +11,13 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { useState } from 'react'
+import { Suspense, useDeferredValue, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
+import ErrorBoundary from '@/app/components/base/error-boundary'
 import { consoleQuery } from '@/service/console'
-import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { AgentMonitoringChart } from './chart'
 import { getAgentMonitoringMetrics } from './metrics'
@@ -52,6 +53,7 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
     query: getDefaultPeriodQuery(),
   }))
   const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>('all')
+  const queryClient = useQueryClient()
   const logSourcesQuery = useQuery(
     consoleQuery.agent.byAgentId.logSources.get.queryOptions({
       input: {
@@ -61,25 +63,27 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
       },
     }),
   )
-  const statisticsQuery = useQuery({
-    ...consoleQuery.agent.byAgentId.statistics.summary.get.queryOptions({
-      input: {
-        params: {
-          agent_id: agentId,
-        },
-        query: {
-          ...period.query,
-          ...(sourceFilter !== 'all' ? { source: sourceFilter } : {}),
-        },
-      },
-    }),
-    placeholderData: keepPreviousDataForKey(
-      consoleQuery.agent.byAgentId.statistics.summary.get.key({
+  // Keeps the current charts, with their own dates, while a changed filter loads.
+  const shownPeriod = useDeferredValue(period)
+  const shownSource = useDeferredValue(sourceFilter)
+  const isRefreshing = shownPeriod !== period || shownSource !== sourceFilter
+  // Suspense throws a cached failure again. Without it, selecting that filter again asks again.
+  const forgetFailedStatistics = () =>
+    queryClient.removeQueries({
+      queryKey: consoleQuery.agent.byAgentId.statistics.summary.get.key({
         input: { params: { agent_id: agentId } },
         type: 'query',
       }),
-    ),
-  })
+      predicate: ({ state }) => state.status === 'error' && state.data === undefined,
+    })
+  const handlePeriodChange = (nextPeriod: AgentMonitoringPeriod) => {
+    forgetFailedStatistics()
+    setPeriod(nextPeriod)
+  }
+  const handleSourceChange = (nextSource: SourceFilterValue) => {
+    forgetFailedStatistics()
+    setSourceFilter(nextSource)
+  }
   const sources = (logSourcesQuery.data?.groups ?? []).flatMap((group) => group.sources ?? [])
   const sourceItems: SourceFilterItem[] = [
     {
@@ -91,12 +95,12 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
       name: source.app_name,
     })),
   ]
-  const metrics = getAgentMonitoringMetrics(statisticsQuery.data, period.query)
-  const shouldShowInitialSkeleton = statisticsQuery.isPending && !statisticsQuery.data
-  const shouldShowError = statisticsQuery.isError && !statisticsQuery.data
 
   return (
-    <AgentDetailSectionSurface label={t(($) => $['agentDetail.sections.monitoring'])}>
+    <AgentDetailSectionSurface
+      label={t(($) => $['agentDetail.sections.monitoring'])}
+      busy={isRefreshing}
+    >
       <ScrollArea className="min-h-0 flex-1 overflow-hidden">
         <ScrollAreaViewport>
           <ScrollAreaContent className="pb-3">
@@ -112,59 +116,50 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
 
               <div className="mt-3 flex min-w-0 flex-wrap items-end justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <AgentMonitoringTimeRangePicker value={period} onChange={setPeriod} />
+                  <AgentMonitoringTimeRangePicker value={period} onChange={handlePeriodChange} />
 
                   <Chip<SourceFilterValue>
                     showLeftIcon={false}
                     value={sourceFilter}
                     items={sourceItems}
                     label={t(($) => $['agentDetail.metadata.sourceLabel'])}
-                    onSelect={(item) => {
-                      setSourceFilter(item.value)
-                    }}
-                    onClear={() => {
-                      setSourceFilter('all')
-                    }}
+                    onSelect={(item) => handleSourceChange(item.value)}
+                    onClear={() => handleSourceChange('all')}
                   />
                 </div>
                 <AgentTracingConfiguration agentId={agentId} />
               </div>
             </header>
             <div className="px-6 pt-2">
-              {shouldShowInitialSkeleton && <AgentMonitoringSkeletonGrid />}
-              {shouldShowError && (
-                <AgentMonitoringState>
-                  <div className="flex items-center justify-center gap-2">
-                    <span role="alert">{t(($) => $['agentDetail.monitoring.loadFailed'])}</span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        void statisticsQuery.refetch()
-                      }}
-                    >
-                      {tCommon(($) => $['operation.retry'])}
-                    </Button>
-                  </div>
-                </AgentMonitoringState>
-              )}
-              {!shouldShowInitialSkeleton && !shouldShowError && (
-                <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
-                  {metrics.map((metric) => (
-                    <AgentMonitoringChart
-                      key={metric.id}
-                      titleKey={metric.titleKey}
-                      explanationKey={metric.explanationKey}
-                      summaryValue={metric.summaryValue}
-                      rows={metric.rows}
-                      chartType={metric.chartType}
-                      valueKey={metric.valueKey}
-                      unitKey={metric.unitKey}
-                      yMaxWhenEmpty={metric.yMaxWhenEmpty}
-                    />
-                  ))}
-                </div>
-              )}
+              <ErrorBoundary
+                key={agentId}
+                onError={forgetFailedStatistics}
+                resetKeys={[shownPeriod.query.start, shownPeriod.query.end, shownSource]}
+                fallback={(_, retry) => (
+                  <AgentMonitoringState>
+                    <div className="flex items-center justify-center gap-2">
+                      <span role="alert">{t(($) => $['agentDetail.monitoring.loadFailed'])}</span>
+                      <Button variant="secondary" size="sm" onClick={retry}>
+                        {tCommon(($) => $['operation.retry'])}
+                      </Button>
+                    </div>
+                  </AgentMonitoringState>
+                )}
+              >
+                <Suspense
+                  fallback={
+                    <div role="status" aria-label={tCommon(($) => $.loading)}>
+                      <AgentMonitoringCharts metrics={getAgentMonitoringMetrics()} isLoading />
+                    </div>
+                  }
+                >
+                  <AgentMonitoringStatistics
+                    agentId={agentId}
+                    period={shownPeriod}
+                    source={shownSource}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             </div>
           </ScrollAreaContent>
         </ScrollAreaViewport>
@@ -176,34 +171,63 @@ export function AgentMonitoringPage({ agentId }: AgentMonitoringPageProps) {
   )
 }
 
-function AgentMonitoringState({ children }: { children: ReactNode }) {
+function AgentMonitoringStatistics({
+  agentId,
+  period,
+  source,
+}: {
+  agentId: string
+  period: AgentMonitoringPeriod
+  source: SourceFilterValue
+}) {
+  const { data } = useSuspenseQuery(
+    consoleQuery.agent.byAgentId.statistics.summary.get.queryOptions({
+      input: {
+        params: {
+          agent_id: agentId,
+        },
+        query: {
+          ...period.query,
+          ...(source !== 'all' ? { source } : {}),
+        },
+      },
+    }),
+  )
+
+  return <AgentMonitoringCharts metrics={getAgentMonitoringMetrics(data, period.query)} />
+}
+
+function AgentMonitoringCharts({
+  isLoading,
+  metrics,
+}: {
+  isLoading?: boolean
+  metrics: AgentMonitoringMetric[]
+}) {
   return (
-    <div className="flex h-79 items-center justify-center rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-6 py-8 text-center system-sm-regular text-text-tertiary">
-      {children}
+    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
+      {metrics.map((metric) => (
+        <AgentMonitoringChart
+          key={metric.id}
+          isLoading={isLoading}
+          titleKey={metric.titleKey}
+          explanationKey={metric.explanationKey}
+          summaryValue={metric.summaryValue}
+          rows={metric.rows}
+          chartType={metric.chartType}
+          valueKey={metric.valueKey}
+          unitKey={metric.unitKey}
+          yMaxWhenEmpty={metric.yMaxWhenEmpty}
+        />
+      ))}
     </div>
   )
 }
 
-function AgentMonitoringSkeletonGrid() {
+function AgentMonitoringState({ children }: { children: ReactNode }) {
   return (
-    <div className="grid w-full grid-cols-1 gap-3 xl:grid-cols-2">
-      {Array.from({ length: 6 }, (_, index) => (
-        <article
-          key={index}
-          aria-hidden="true"
-          className="flex h-79 w-full min-w-0 flex-col overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg"
-        >
-          <div className="flex h-11 items-end px-6 pb-1">
-            <div className="h-4 w-40 rounded-sm bg-text-quaternary opacity-20" />
-          </div>
-          <div className="flex h-8 items-start px-6 py-1">
-            <div className="h-6 w-24 rounded-sm bg-text-quaternary opacity-20" />
-          </div>
-          <div className="h-60 px-6 pb-4">
-            <div className="h-full rounded-md bg-text-quaternary opacity-10" />
-          </div>
-        </article>
-      ))}
+    <div className="flex h-79 items-center justify-center rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg px-6 py-8 text-center system-sm-regular text-text-tertiary">
+      {children}
     </div>
   )
 }

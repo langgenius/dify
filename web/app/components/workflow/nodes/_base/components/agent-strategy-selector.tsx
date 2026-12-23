@@ -10,9 +10,9 @@ import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgeni
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useQuery } from '@tanstack/react-query'
-import dynamic from 'next/dynamic'
-import { memo, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { TextLink } from '@/app/components/base/text-link'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
@@ -28,6 +28,7 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { BlockListSkeleton } from '../../../block-selector/block-list-skeleton'
 import { ViewType } from '../../../block-selector/types'
 import ViewTypeSelect from '../../../block-selector/view-type-select'
 import { useStrategyInfo } from '../../agent/use-config'
@@ -36,9 +37,8 @@ import { SwitchPluginVersion } from './switch-plugin-version'
 
 const DEFAULT_TAGS: ListProps['tags'] = []
 
-const AgentStrategyList = dynamic(
-  () => import('./agent-strategy-list').then((module) => module.AgentStrategyList),
-  { loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" /> },
+const AgentStrategyList = lazy(() =>
+  import('./agent-strategy-list').then((module) => ({ default: module.AgentStrategyList })),
 )
 
 const NotFoundWarn = (props: { title: string; description: ReactNode }) => {
@@ -138,21 +138,34 @@ const AgentStrategyPickerContent = ({
         className="relative flex w-full flex-col overflow-hidden md:max-h-75 xl:max-h-100 2xl:max-h-141"
         ref={wrapElemRef}
       >
-        <AgentStrategyList
-          providers={filteredProviders}
-          viewType={viewType}
-          onSelect={(provider, strategy) => {
-            onSelect({
-              agent_strategy_name: strategy.identity.name,
-              agent_strategy_provider_name: provider.declaration.identity.name,
-              agent_strategy_label: renderI18nObject(strategy.identity.label, language),
-              agent_output_schema: strategy.output_schema,
-              plugin_unique_identifier: provider.plugin_unique_identifier,
-              meta: provider.meta,
-            })
-          }}
-          className="h-full max-h-full max-w-none overflow-y-auto"
-        />
+        <Suspense
+          fallback={
+            filteredProviders.length ? (
+              <BlockListSkeleton
+                rows={filteredProviders.length}
+                className="h-full max-h-full max-w-none overflow-hidden"
+              />
+            ) : (
+              <LoadingPlaceholder className="h-38.5" />
+            )
+          }
+        >
+          <AgentStrategyList
+            providers={filteredProviders}
+            viewType={viewType}
+            onSelect={(provider, strategy) => {
+              onSelect({
+                agent_strategy_name: strategy.identity.name,
+                agent_strategy_provider_name: provider.declaration.identity.name,
+                agent_strategy_label: renderI18nObject(strategy.identity.label, language),
+                agent_output_schema: strategy.output_schema,
+                plugin_unique_identifier: provider.plugin_unique_identifier,
+                meta: provider.meta,
+              })
+            }}
+            className="h-full max-h-full max-w-none overflow-y-auto"
+          />
+        </Suspense>
         {marketplace && (
           <PluginList
             marketplace={marketplace}

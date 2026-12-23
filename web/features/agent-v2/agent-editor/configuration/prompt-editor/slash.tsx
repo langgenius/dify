@@ -868,8 +868,6 @@ function AgentPromptSubmenuRow({
   hasChildren?: boolean
   onClick: () => void
 }) {
-  const indent = depth === 0 ? 'pl-3' : depth === 1 ? 'pl-8' : 'pl-12'
-
   return (
     <button
       type="button"
@@ -877,7 +875,12 @@ function AgentPromptSubmenuRow({
       className="flex h-6 w-full items-center gap-1 rounded-md text-start hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-hidden data-agent-prompt-menu-active:bg-state-base-hover"
       onClick={onClick}
     >
-      <span className={`flex min-w-0 flex-1 items-center gap-1 ${indent} pe-2`}>
+      <span
+        className={cn(
+          'flex min-w-0 flex-1 items-center gap-1 pe-2',
+          depth === 0 ? 'ps-3' : depth === 1 ? 'ps-8' : 'ps-12',
+        )}
+      >
         {typeof icon === 'string' && (
           <span aria-hidden className={`${icon} size-4 shrink-0 text-text-secondary`} />
         )}

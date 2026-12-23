@@ -126,7 +126,13 @@ const renderList = ({
     onUrlUpdate,
     rerenderList: () => rendered.rerender(createList()),
     showDetail: () =>
-      rendered.rerender(createRoute('/snippets/snippet-1/orchestrate', '', <SnippetDetailTop />)),
+      rendered.rerender(
+        createRoute(
+          '/snippets/snippet-1/orchestrate',
+          '',
+          <SnippetDetailTop expand onToggle={vi.fn()} />,
+        ),
+      ),
     showList: (href: string) =>
       rendered.rerender(createRoute('/snippets', href.split('?')[1] ?? '', <SnippetList />)),
   }

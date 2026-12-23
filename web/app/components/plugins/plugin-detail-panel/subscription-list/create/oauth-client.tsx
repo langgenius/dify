@@ -75,7 +75,7 @@ export const OAuthClientSettingsModal = ({
 
   return (
     <Dialog open={open} actionsRef={actionsRef} disablePointerDismissal onOpenChange={onOpenChange}>
-      <DialogContent backdropProps={{ forceRender: true }}>
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />

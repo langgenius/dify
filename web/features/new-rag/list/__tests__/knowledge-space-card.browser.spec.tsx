@@ -99,15 +99,15 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
-  await expect.element(tags).toHaveFocus()
-  await expect.poll(() => cardOutlineStyle(card)).toBe('none')
-  expect(getComputedStyle(tags.element()).outlineStyle).toBe('solid')
-  expect(getComputedStyle(tags.element()).outlineWidth).toBe('2px')
-
-  await userEvent.keyboard('{Tab}')
   await expect.element(more).toHaveFocus()
   expect(more.element().checkVisibility({ opacityProperty: true })).toBe(true)
+  await expect.poll(() => cardOutlineStyle(card)).toBe('none')
+
+  await userEvent.keyboard('{Tab}')
+  await expect.element(tags).toHaveFocus()
   expect(cardOutlineStyle(card)).toBe('none')
+  expect(getComputedStyle(tags.element()).outlineStyle).toBe('solid')
+  expect(getComputedStyle(tags.element()).outlineWidth).toBe('2px')
 
   for (const control of [tags.element(), more.element()]) {
     const target = document.elementFromPoint(...centerOf(control))
@@ -116,6 +116,7 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   const footer = screen.getByText('12').element()
   expect(link.element().contains(document.elementFromPoint(...centerOf(footer)))).toBe(true)
 
+  more.element().focus()
   await userEvent.keyboard('{Enter}')
   await expect
     .element(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
@@ -133,7 +134,7 @@ it('keeps the shared card height and tag row and hides actions from the pointer 
   const tags = screen.getByRole('combobox', { name: /^Support:/ }).element()
 
   expect(Math.round(card.height)).toBe(166)
-  expect(Math.round(tags.getBoundingClientRect().top - card.top)).toBe(105)
+  expect(Math.round(tags.getBoundingClientRect().top - card.top)).toBe(103)
   await userEvent.hover(screen.getByRole('button', { name: 'Before card' }))
   expect(link.element().contains(document.elementFromPoint(...centerOf(more)))).toBe(true)
   await userEvent.hover(link)

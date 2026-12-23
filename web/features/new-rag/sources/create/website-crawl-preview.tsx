@@ -23,6 +23,7 @@ import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { createRequestId } from '../../request-id'
 import { newKnowledgeDetailPath } from '../../routes'
+import { CrawlPageSkeletonRows, CrawlPreviewProgress } from '../setup/crawl-selection'
 import { WebsiteDatasourceParameterForm } from '../setup/datasource-parameter-form'
 import {
   datasourceIncludeSubpages,
@@ -332,8 +333,8 @@ const CrawlPageList = memo(
     return (
       <ul
         className={cn(
-          'max-h-64 overflow-y-auto',
-          loading ? 'flex min-h-0 flex-1 flex-col gap-3.5' : 'divide-y divide-divider-subtle',
+          'overflow-y-auto',
+          loading ? 'min-h-0 flex-1' : 'max-h-64 divide-y divide-divider-subtle',
         )}
         aria-live="polite"
       >
@@ -341,8 +342,8 @@ const CrawlPageList = memo(
           <li
             key={page.pageId}
             className={cn(
-              'flex items-start gap-2.5 [contain-intrinsic-size:auto_40px] [content-visibility:auto]',
-              loading ? 'py-1' : 'px-4 py-2.5',
+              'flex items-start gap-2.5 py-2.5 [contain-intrinsic-size:auto_48px] [content-visibility:auto]',
+              loading ? 'px-3' : 'px-4',
             )}
           >
             <Checkbox
@@ -362,36 +363,7 @@ const CrawlPageList = memo(
             </span>
           </li>
         ))}
-        {loading &&
-          [
-            { id: 'short', sourceWidth: 'w-22.5', titleWidth: 'w-37.5' },
-            { id: 'medium', sourceWidth: 'w-26', titleWidth: 'w-42.5' },
-            { id: 'long', sourceWidth: 'w-29.5', titleWidth: 'w-47.5' },
-            { id: 'longest', sourceWidth: 'w-33', titleWidth: 'w-52.5' },
-          ].map(({ id, sourceWidth, titleWidth }) => (
-            <li
-              key={id}
-              data-testid="crawl-page-skeleton"
-              aria-hidden
-              className="flex h-8 shrink-0 items-center gap-2.5 py-1"
-            >
-              <span className="size-4 animate-pulse rounded bg-util-colors-gray-gray-200" />
-              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <span
-                  className={cn(
-                    'block h-2.5 animate-pulse rounded bg-util-colors-gray-gray-200',
-                    titleWidth,
-                  )}
-                />
-                <span
-                  className={cn(
-                    'block h-2 animate-pulse rounded bg-background-section-burn',
-                    sourceWidth,
-                  )}
-                />
-              </span>
-            </li>
-          ))}
+        {loading && <CrawlPageSkeletonRows />}
       </ul>
     )
   },
@@ -435,7 +407,9 @@ export function WebsiteCrawlPreview({
   const describeRequestError = useRequestErrorDescriber()
   const router = useRouter()
   const { mutateAsync: createSource } = useMutation(
-    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.post.mutationOptions(),
+    consoleQuery.knowledgeFs.spaces.byControlSpaceId.sources.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const primaryActionLabelId = useId()
   const stopButtonLabelId = useId()
@@ -1246,25 +1220,13 @@ export function WebsiteCrawlPreview({
       <div className="mt-4">
         {(!run || staleSuccessfulPreview) && !requestError && <EmptyPreview />}
         {run && active && !pollPaused && (
-          <div className="flex h-60 flex-col gap-3.5 overflow-hidden rounded-xl border border-divider-deep bg-background-default-subtle p-3.75">
-            <div className="flex h-6 shrink-0 items-center gap-2">
-              <span
-                aria-hidden
-                className="i-ri-loader-4-line size-4 animate-spin text-text-accent"
-              />
-              <span
-                role="status"
-                aria-live="polite"
-                className="min-w-0 flex-1 truncate system-xs-medium text-text-primary"
-                title={crawlingStatusText}
-              >
-                {crawlingStatusText}
-              </span>
+          <CrawlPreviewProgress
+            status={crawlingStatusText}
+            action={
               <Button
                 type="button"
                 variant="ghost-accent"
                 size="sm"
-                className="ms-auto shrink-0"
                 loading={stopping}
                 aria-labelledby={stopButtonLabelId}
                 onClick={() => void stop()}
@@ -1275,9 +1237,13 @@ export function WebsiteCrawlPreview({
                     : t(($) => $.stopCrawl)}
                 </span>
               </Button>
-            </div>
+            }
+          >
             {requestError === 'CANCEL_FAILED' && (
-              <p role="alert" className="px-4 pb-3 system-xs-regular text-text-destructive">
+              <p
+                role="alert"
+                className="shrink-0 px-3 pt-2.5 system-xs-regular text-text-destructive"
+              >
                 {describeRequestError(
                   requestFailure?.error,
                   t(($) => $.crawlFailedDescription, { ns: 'knowledgeSources' }),
@@ -1298,7 +1264,7 @@ export function WebsiteCrawlPreview({
               selectedPageIds={selectedPageIds}
               onTogglePage={stopping ? undefined : togglePreviewPage}
             />
-          </div>
+          </CrawlPreviewProgress>
         )}
         {showSuccess && run && draftRef.current?.source && configuration && (
           <CrawlSelectionForm

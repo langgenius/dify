@@ -15,6 +15,8 @@ import { seedGeneratorQueries } from '@/test/console/generator-query-preset'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import CodeGenerateBtn from '../code-generator-button'
+// The button loads the modal on click. Its first import can take longer than `findBy*` waits.
+import '@/app/components/app/configuration/config/code-generator/get-code-generator-res'
 
 const { generateRule } = vi.hoisted(() => ({ generateRule: vi.fn() }))
 

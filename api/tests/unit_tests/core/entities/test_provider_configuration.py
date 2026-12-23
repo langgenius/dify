@@ -8,7 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
 import pytest
+from psycopg2.errors import UniqueViolation
+from pymysql.err import IntegrityError as MySQLIntegrityError
 from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from constants import HIDDEN_VALUE
@@ -25,7 +28,6 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelLoadBalancingConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     RestrictModel,
@@ -36,6 +38,7 @@ from core.entities.provider_entities import (
 )
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly, create_model_type_instance
+from enums.provider import ProviderQuotaType
 from extensions.ext_database import db
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
@@ -62,6 +65,38 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+
+
+@pytest.mark.parametrize(
+    ("original", "expected"),
+    [
+        pytest.param(UniqueViolation(), False, id="postgres-unknown-constraint"),
+        pytest.param(
+            MySQLIntegrityError(1062, "Duplicate entry for key 'providers.unique_provider_name_type_quota'"),
+            True,
+            id="mysql-matching-constraint",
+        ),
+        pytest.param(
+            MySQLIntegrityError(1062, "Duplicate entry for key 'providers.PRIMARY'"),
+            False,
+            id="mysql-unrelated-constraint",
+        ),
+        pytest.param(MySQLIntegrityError(1048, "Column cannot be null"), False, id="mysql-not-duplicate"),
+        pytest.param(ValueError("Unknown driver error"), False, id="unknown-driver"),
+    ],
+)
+def test_activation_insert_conflict_is_scoped_to_the_target_constraint(original: Exception, expected: bool) -> None:
+    """Only a duplicate target record is safe to reconcile as a concurrent activation."""
+    error = IntegrityError(None, None, original)
+    assert (
+        provider_configuration_module._is_activation_insert_conflict(
+            error,
+            table="providers",
+            constraint="unique_provider_name_type_quota",
+            columns=("tenant_id", "provider_name", "provider_type", "quota_type"),
+        )
+        is expected
+    )
 
 
 def _build_provider_configuration(*, provider_name: str = "openai") -> ProviderConfiguration:
@@ -1137,6 +1172,73 @@ class TestEntitiesProviderConfigurationCases:
             cache_type=ProviderCredentialsCacheType.PROVIDER,
         )
         credentials_cache.return_value.delete.assert_called_once_with()
+        configuration_cache.assert_not_called()
+
+    @staticmethod
+    # spec: credential-management/ee-activate-the-first-assigned-provider-credential
+    def test_activate_assigned_credential_initializes_provider(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        configuration.preferred_provider_type = ProviderType.SYSTEM
+        credential = _provider_credential(sqlite_provider_session, name="Assigned")
+        credential_id = credential.id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            with pytest.raises(ValueError, match="Provider record not found"):
+                configuration.switch_active_provider_credential(credential_id)
+            configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
+            configuration.switch_active_provider_credential(credential_id, initialize_if_missing=True)
+
+        sqlite_provider_session.expire_all()
+        provider = sqlite_provider_session.scalars(select(Provider).where(Provider.tenant_id == "tenant-1")).one()
+        preference = sqlite_provider_session.scalars(
+            select(TenantPreferredModelProvider).where(TenantPreferredModelProvider.tenant_id == "tenant-1")
+        ).one()
+        assert provider.credential_id == credential_id
+        assert provider.is_valid
+        assert preference.preferred_provider_type == ProviderType.CUSTOM
+        assert credentials_cache.return_value.delete.call_count == 2
+        assert configuration_cache.call_count == 2
+
+    @staticmethod
+    # spec: credential-management/ee-activate-the-first-assigned-custom-model-credential
+    def test_activate_assigned_custom_model_credential_initializes_model(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        credential_id = _model_credential(sqlite_provider_session, name="Assigned").id
+
+        with _mock_cache_boundaries() as (credentials_cache, configuration_cache):
+            with pytest.raises(ValueError, match="custom model record not found"):
+                configuration.switch_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
+            configuration.switch_custom_model_credential(
+                ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
+            )
+            configuration.switch_custom_model_credential(
+                ModelType.LLM, "gpt-4o", credential_id, initialize_if_missing=True
+            )
+
+        model = sqlite_provider_session.scalars(select(ProviderModel)).one()
+        assert model.model_name == "gpt-4o"
+        assert model.tenant_id == "tenant-1"
+        assert model.is_valid
+        assert model.credential_id == credential_id
+        assert credentials_cache.return_value.delete.call_count == 2
+        assert configuration_cache.call_count == 2
+
+    @staticmethod
+    # spec: credential-management/ee-reject-activation-using-a-credential-from-another-workspace
+    def test_activate_assigned_credential_rejects_other_workspace(sqlite_provider_session: Session) -> None:
+        configuration = _build_provider_configuration()
+        credential = _provider_credential(sqlite_provider_session, name="Other workspace")
+        credential.tenant_id = "tenant-2"
+        sqlite_provider_session.commit()
+
+        with (
+            _mock_cache_boundaries() as (credentials_cache, configuration_cache),
+            pytest.raises(ValueError, match="Credential record not found"),
+        ):
+            configuration.switch_active_provider_credential(credential.id, initialize_if_missing=True)
+
+        assert sqlite_provider_session.scalars(select(Provider)).first() is None
+        credentials_cache.assert_not_called()
         configuration_cache.assert_not_called()
 
     @staticmethod

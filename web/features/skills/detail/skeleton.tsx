@@ -1,105 +1,98 @@
 'use client'
 
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
-import { SkillBuilderGridTexture } from './builder/grid-texture'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
+import { useTranslation } from 'react-i18next'
+import { BuilderModelSelectorSkeleton } from './builder/panel'
+import { SkillBuilderPanelFrame } from './builder/panel-frame'
 
-export function SkillDetailSkeleton() {
+export function SkillEditorSkeleton({ canEdit }: { canEdit: boolean }) {
+  const { t } = useTranslation(['common'])
+
   return (
-    <div aria-busy="true" className="flex h-0 min-w-0 grow overflow-hidden bg-background-body">
-      <div aria-hidden className="flex h-full w-62 shrink-0 bg-background-body p-1">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-components-panel-bg">
-          <div className="flex h-12 shrink-0 items-center gap-1 px-2">
-            <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-3 w-16 rounded-md opacity-20" />
-            <div className="ms-auto flex gap-1">
-              <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
-              <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
-            </div>
-          </div>
-          <div className="flex items-start gap-2 p-3">
-            <SkeletonRectangle className="my-0 size-10 shrink-0 rounded-[10px] opacity-20" />
-            <div className="flex min-w-0 flex-1 flex-col gap-2 py-1">
-              <SkeletonRectangle className="my-0 h-3 w-32 max-w-full rounded-md opacity-20" />
-              <SkeletonRectangle className="my-0 h-2 w-24 max-w-full rounded-md opacity-12" />
-            </div>
-          </div>
-          <div className="mx-3 h-px bg-divider-subtle" />
-          <div className="flex h-12 shrink-0 items-center justify-between px-3">
-            <SkeletonRectangle className="my-0 h-2 w-16 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
-          </div>
-          <div className="flex flex-col gap-1 px-2">
-            <SkeletonRectangle className="my-0 h-8 w-full rounded-lg opacity-20" />
-            <SkeletonRectangle className="my-0 h-7 w-4/5 rounded-lg opacity-12" />
-            <SkeletonRectangle className="my-0 h-7 w-3/5 rounded-lg opacity-12" />
-          </div>
-          <div className="mt-auto flex flex-col gap-3 border-t border-divider-subtle p-3">
-            <SkeletonRectangle className="my-0 h-2 w-32 max-w-full rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-8 w-full rounded-lg opacity-12" />
-          </div>
+    <div
+      role="status"
+      aria-label={t(($) => $.loading)}
+      className="my-1 me-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-background-default inset-ring-[0.5px] inset-ring-divider-subtle"
+    >
+      <div className="flex h-11 shrink-0 items-stretch border-b-[0.5px] border-divider-subtle bg-components-panel-bg-alt">
+        <div className="flex w-26.5 shrink-0 items-center gap-1 border-e-[0.5px] border-divider-subtle bg-components-panel-bg px-2.5">
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            <Skeleton className="size-4" />
+          </span>
+          <SkeletonText className="w-14 system-sm-medium" />
         </div>
       </div>
-
-      <div
-        aria-hidden
-        className="my-1 me-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-background-default inset-ring-[0.5px] inset-ring-divider-subtle"
-      >
-        <div className="flex h-11 shrink-0 items-center border-b-[0.5px] border-divider-subtle bg-components-panel-bg-alt px-3">
-          <SkeletonRectangle className="my-0 h-3 w-20 rounded-md opacity-20" />
-        </div>
-        <div className="min-h-0 flex-1 overflow-hidden px-12 py-8">
-          <div className="mx-auto flex max-w-3xl flex-col gap-5">
-            <div className="flex flex-col gap-2">
-              <SkeletonRectangle className="my-0 h-2 w-12 rounded-md opacity-12" />
-              <SkeletonRectangle className="my-0 h-3 w-44 rounded-md opacity-20" />
+      <div className="mt-px min-h-0 flex-1 overflow-hidden px-12 py-8">
+        <div className="mx-auto max-w-3xl">
+          <div className="mb-3 flex flex-col gap-3 p-2">
+            <div className="flex w-full flex-col gap-0.5">
+              <SkeletonText className="mx-1 my-1 w-10 system-sm-medium" />
+              <SkeletonText className="mx-1 my-0.5 w-44 text-[14px]/5" />
             </div>
-            <div className="flex flex-col gap-2">
-              <SkeletonRectangle className="my-0 h-2 w-20 rounded-md opacity-12" />
-              <SkeletonRectangle className="my-0 h-3 w-3/4 rounded-md opacity-20" />
-              <SkeletonRectangle className="my-0 h-3 w-1/2 rounded-md opacity-12" />
+            <div className="flex w-full flex-col gap-0.5">
+              <SkeletonText className="mx-1 my-1 w-20 system-sm-medium" />
+              <div className="px-1 py-0.5">
+                <SkeletonText className="w-full text-[14px]/5" />
+                <SkeletonText className="w-1/2 text-[14px]/5" />
+              </div>
             </div>
-            <SkeletonRectangle className="my-0 h-8 w-28 rounded-lg opacity-12" />
-            <div className="h-px bg-divider-subtle" />
-            <SkeletonRectangle className="my-0 h-4 w-36 rounded-md opacity-20" />
-            <div className="flex flex-col gap-3 pt-3">
-              <SkeletonRectangle className="my-0 h-3 w-full rounded-md opacity-12" />
-              <SkeletonRectangle className="my-0 h-3 w-11/12 rounded-md opacity-12" />
-              <SkeletonRectangle className="my-0 h-3 w-4/5 rounded-md opacity-12" />
-            </div>
+            {canEdit && <Skeleton className="mx-1 h-6 w-28 rounded-md" />}
           </div>
-        </div>
-      </div>
-
-      <div
-        aria-hidden
-        className="relative my-1 me-1 flex w-99 shrink-0 flex-col overflow-hidden rounded-lg inset-ring-[0.5px] inset-ring-divider-subtle"
-      >
-        <div className="pointer-events-none absolute inset-0 z-0 bg-linear-to-b from-background-gradient-bg-fill-chat-bg-1 to-background-gradient-bg-fill-chat-bg-2" />
-        <SkillBuilderGridTexture className="pointer-events-none absolute inset-s-0 top-0 z-2" />
-        <SkillBuilderGridTexture className="pointer-events-none absolute inset-s-0 bottom-0 z-1 origin-center scale-y-[-1]" />
-        <div className="relative z-10 flex h-12 shrink-0 items-center justify-between px-4">
-          <SkeletonRectangle className="my-0 h-3 w-24 rounded-md opacity-20" />
-          <div className="flex gap-2">
-            <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 size-6 rounded-md opacity-12" />
-          </div>
-        </div>
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col px-4 pb-4">
-          <div className="flex flex-1 flex-col items-center justify-center gap-3">
-            <SkeletonRectangle className="my-0 size-12 rounded-2xl opacity-20" />
-            <SkeletonRectangle className="my-0 h-3 w-52 max-w-full rounded-md opacity-20" />
-            <SkeletonRectangle className="my-0 h-2 w-64 max-w-full rounded-md opacity-12" />
-            <SkeletonRectangle className="my-0 h-2 w-44 max-w-full rounded-md opacity-12" />
-          </div>
-          <div className="rounded-xl bg-background-default p-3 shadow-xs">
-            <SkeletonRectangle className="my-0 h-3 w-32 rounded-md opacity-12" />
-            <div className="mt-8 flex items-center gap-2">
-              <SkeletonRectangle className="my-0 h-8 flex-1 rounded-lg opacity-12" />
-              <SkeletonRectangle className="my-0 size-8 rounded-lg opacity-20" />
-            </div>
+          <div className="border-t border-divider-subtle px-3 pt-5 pb-2">
+            <SkeletonText className="w-full text-[14px]/6" />
+            <SkeletonText className="w-11/12 text-[14px]/6" />
+            <SkeletonText className="w-4/5 text-[14px]/6" />
           </div>
         </div>
       </div>
     </div>
+  )
+}
+
+export function SkillBuilderSkeleton() {
+  return (
+    <SkillBuilderPanelFrame
+      actions={
+        <div className="flex h-8 items-center gap-1">
+          <span className="flex size-8 items-center justify-center">
+            <Skeleton className="size-4" />
+          </span>
+          <span aria-hidden className="flex h-8 w-2.25 items-center justify-center">
+            <span className="h-3.5 w-px bg-divider-subtle" />
+          </span>
+          <span className="flex size-8 items-center justify-center">
+            <Skeleton className="size-4" />
+          </span>
+        </div>
+      }
+    >
+      <div className="relative min-h-0 flex-1 px-5 pt-4">
+        <SkeletonText className="w-full text-[14px]/5" />
+        <SkeletonText className="w-1/3 text-[14px]/5" />
+        <div className="mt-2 flex h-7 items-center gap-3.5 px-1">
+          <Skeleton className="size-4" />
+          <Skeleton className="size-4" />
+          <Skeleton className="size-4" />
+        </div>
+      </div>
+      <div className="relative shrink-0 px-4 pt-3 pb-4">
+        <div className="rounded-xl border border-components-chat-input-border bg-background-default p-3 shadow-lg">
+          <div className="h-6">
+            <SkeletonText className="w-40 body-md-regular" />
+          </div>
+          <div className="mt-3 flex min-h-8 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-px">
+              <BuilderModelSelectorSkeleton />
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="flex size-8 items-center justify-center">
+                <Skeleton className="size-4" />
+              </span>
+              <Skeleton className="size-8 rounded-lg" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </SkillBuilderPanelFrame>
   )
 }

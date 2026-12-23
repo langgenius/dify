@@ -149,7 +149,7 @@ class McpAuthorizeApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Where the browser goes next", console_ns.models[McpAuthorizationDecisionResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(require_browser_session=True)
     def post(self, request_context: RequestContext):
         """Approve with the member's answers, or deny; returns the agent's redirect URI."""
         payload = McpAuthorizationPayload.model_validate(console_ns.payload or {})
