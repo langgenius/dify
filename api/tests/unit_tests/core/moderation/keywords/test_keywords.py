@@ -60,6 +60,14 @@ class TestValidateConfig:
                 ),
                 id="100-character-preset-responses",
             ),
+            pytest.param(
+                _config(inputs_config={"enabled": True, "preset_response": "x" * 100}, outputs_config=OFF),
+                id="100-character-preset-response-with-only-inputs-enabled",
+            ),
+            pytest.param(
+                _config(inputs_config=OFF, outputs_config={"enabled": True, "preset_response": "x" * 100}),
+                id="100-character-preset-response-with-only-outputs-enabled",
+            ),
         ],
     )
     def test_accepts(self, config: KeywordsConfig) -> None:
@@ -99,9 +107,19 @@ class TestValidateConfig:
                 id="no-inputs-preset-response",
             ),
             pytest.param(
+                _config(inputs_config={"enabled": True}, outputs_config=OFF),
+                "inputs_config.preset_response is required",
+                id="no-preset-response-with-only-inputs-enabled",
+            ),
+            pytest.param(
                 _config(outputs_config={"enabled": True}),
                 "outputs_config.preset_response is required",
                 id="no-outputs-preset-response",
+            ),
+            pytest.param(
+                _config(inputs_config=OFF, outputs_config={"enabled": True}),
+                "outputs_config.preset_response is required",
+                id="no-preset-response-with-only-outputs-enabled",
             ),
             pytest.param(
                 _config(inputs_config={"enabled": True, "preset_response": "x" * 101}),
@@ -109,9 +127,19 @@ class TestValidateConfig:
                 id="101-character-inputs-preset-response",
             ),
             pytest.param(
+                _config(inputs_config={"enabled": True, "preset_response": "x" * 101}, outputs_config=OFF),
+                "inputs_config.preset_response must be less than 100 characters",
+                id="101-character-preset-response-with-only-inputs-enabled",
+            ),
+            pytest.param(
                 _config(outputs_config={"enabled": True, "preset_response": "x" * 101}),
                 "outputs_config.preset_response must be less than 100 characters",
                 id="101-character-outputs-preset-response",
+            ),
+            pytest.param(
+                _config(inputs_config=OFF, outputs_config={"enabled": True, "preset_response": "x" * 101}),
+                "outputs_config.preset_response must be less than 100 characters",
+                id="101-character-preset-response-with-only-outputs-enabled",
             ),
         ],
     )
@@ -128,6 +156,8 @@ class TestValidateConfig:
         pytest.param("first\nsecond\nthird", "a split-second choice", True, id="middle-row-after-hyphen"),
         pytest.param("first\nsecond\nthird", "this is the third", True, id="last-row-at-end"),
         pytest.param("first\nsecond\nthird", "clean text", False, id="no-row"),
+        pytest.param("first\nsecond\nthird", "the third comes after the first", True, id="two-rows"),
+        pytest.param("bad\nbadword", "badword", True, id="overlapping-rows"),
         pytest.param("bad", "this is badass", True, id="start-of-longer-word"),
         pytest.param("bad", "this is notbad", True, id="end-of-longer-word"),
         pytest.param("bad", "bad things are bad and bad", True, id="repeated"),
@@ -244,6 +274,8 @@ def test_configured_preset_responses_are_returned(inputs_response: str, outputs_
         pytest.param({"a": "badword", "b": "clean", "c": "clean"}, "", True, id="first-field"),
         pytest.param({"a": "clean", "b": "badword", "c": "clean"}, "", True, id="middle-field"),
         pytest.param({"a": "clean", "b": "clean", "c": "badword"}, "", True, id="last-field"),
+        pytest.param({"a": "badword", "b": "badword", "c": "clean"}, "", True, id="two-fields"),
+        pytest.param({"a": "badword"}, "badword", True, id="field-and-query"),
         pytest.param({"a": "clean"}, "badword", True, id="only-query"),
         pytest.param({"a": "badword"}, "clean", True, id="clean-query-does-not-hide-field"),
         pytest.param({"a": "clean", "b": "clean"}, "clean", False, id="all-clean"),
@@ -304,6 +336,16 @@ class TestDisabledDirection:
         moderation = _moderation(_config(outputs_config=disabled))
 
         assert moderation.moderation_for_inputs({"text": "badword"}) == _inputs_result(True)
+        assert moderation.moderation_for_outputs("badword") == ModerationOutputsResult(
+            flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
+        )
+
+    def test_both_disabled(self, disabled: DirectionConfig) -> None:
+        moderation = _moderation(_config(inputs_config=disabled, outputs_config=disabled))
+
+        assert moderation.moderation_for_inputs({"text": "badword"}, "badword") == ModerationInputsResult(
+            flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
+        )
         assert moderation.moderation_for_outputs("badword") == ModerationOutputsResult(
             flagged=False, action=ModerationAction.DIRECT_OUTPUT, preset_response=""
         )
