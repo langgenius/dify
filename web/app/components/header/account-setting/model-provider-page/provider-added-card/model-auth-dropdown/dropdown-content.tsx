@@ -9,12 +9,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { memo, useCallback, useEffect } from 'react'
+import { noop, useMutation } from '@tanstack/react-query'
+import { memo, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
+import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum } from '../../declarations'
-import { useAuth } from '../../model-auth/hooks/use-auth'
-import { preloadModelCredentialDialog } from '../../model-modal/handle'
+import { modelCredentialDialog, preloadModelCredentialDialog } from '../../model-modal/handle'
 import ApiKeySection from './api-key-section'
 import CreditsExhaustedAlert from './credits-exhausted-alert'
 import CreditsFallbackAlert from './credits-fallback-alert'
@@ -46,42 +48,59 @@ function DropdownContent({
     if (canCreateCredential || canManageCredential) preloadModelCredentialDialog()
   }, [canCreateCredential, canManageCredential])
 
-  const {
-    openConfirmDelete,
-    closeConfirmDelete,
-    doingAction,
-    handleConfirmDelete,
-    deleteCredentialId,
-    handleOpenModal,
-  } = useAuth(provider, ConfigurationMethodEnum.predefinedModel)
+  const { handleRefreshModel } = useRefreshModel()
+  const [deleteCredentialId, setDeleteCredentialId] = useState<string | null>(null)
+  const { mutateAsync: deleteCredential, isPending: isDeleting } = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.credentials.delete.mutationOptions({
+      networkMode: 'always',
+    }),
+  )
 
   const { selectedCredentialId, isActivating, activate } = useActivateCredential(provider)
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (isDeleting || !deleteCredentialId) return
+
+    await deleteCredential({
+      params: { provider: provider.provider },
+      body: { credential_id: deleteCredentialId },
+    })
+    handleRefreshModel(provider, undefined, true)
+    setDeleteCredentialId(null)
+  }, [deleteCredential, deleteCredentialId, handleRefreshModel, isDeleting, provider])
 
   const handleEdit = useCallback(
     (credential?: Credential) => {
       if (credential ? !canManageCredential : !canCreateCredential) return
 
-      handleOpenModal(credential)
+      modelCredentialDialog.openWithPayload({
+        provider,
+        configurateMethod: ConfigurationMethodEnum.predefinedModel,
+        credential,
+      })
       onClose()
     },
-    [canCreateCredential, canManageCredential, handleOpenModal, onClose],
+    [canCreateCredential, canManageCredential, onClose, provider],
   )
 
   const handleDelete = useCallback(
     (credential?: Credential) => {
       if (!canManageCredential) return
 
-      if (credential) openConfirmDelete(credential)
+      if (credential) setDeleteCredentialId(credential.credential_id)
     },
-    [canManageCredential, openConfirmDelete],
+    [canManageCredential],
   )
 
   const handleAdd = useCallback(() => {
     if (!canCreateCredential) return
 
-    handleOpenModal()
+    modelCredentialDialog.openWithPayload({
+      provider,
+      configurateMethod: ConfigurationMethodEnum.predefinedModel,
+    })
     onClose()
-  }, [canCreateCredential, handleOpenModal, onClose])
+  }, [canCreateCredential, onClose, provider])
 
   const showCreditsExhaustedAlert = state.isCreditsExhausted && state.supportsCredits
   const hasApiKeyFallback =
@@ -120,8 +139,13 @@ function DropdownContent({
       </div>
       <AlertDialog
         open={!!deleteCredentialId}
-        onOpenChange={(open) => {
-          if (!open) closeConfirmDelete()
+        onOpenChange={(open, details) => {
+          if (open) return
+          if (isDeleting) {
+            details.cancel()
+            return
+          }
+          setDeleteCredentialId(null)
         }}
       >
         <AlertDialogContent>
@@ -131,10 +155,15 @@ function DropdownContent({
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={doingAction}>
+            <AlertDialogCancelButton disabled={isDeleting}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={doingAction} onClick={handleConfirmDelete}>
+            <AlertDialogConfirmButton
+              disabled={isDeleting}
+              onClick={() => {
+                void handleConfirmDelete().catch(noop)
+              }}
+            >
               {t(($) => $['operation.delete'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

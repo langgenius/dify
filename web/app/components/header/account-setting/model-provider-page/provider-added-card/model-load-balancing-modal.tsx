@@ -1,6 +1,7 @@
 import type {
   Credential,
   CustomConfigurationModelFixedFields,
+  CustomModel,
   ModelCredential,
   ModelItem,
   ModelLoadBalancingConfig,
@@ -27,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { noop, useMutation, useQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -36,7 +37,6 @@ import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
 import { useRefreshModel } from '../hooks'
-import { useAuth } from '../model-auth/hooks/use-auth'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 import ModelLoadBalancingConfigs from './model-load-balancing-configs'
@@ -64,10 +64,13 @@ const ModelLoadBalancingModal = ({
 }: ModelLoadBalancingModalProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const modelCredentialLabelId = useId()
-  const { doingAction, deleteModel, openConfirmDelete, closeConfirmDelete, handleConfirmDelete } =
-    useAuth(provider, configurateMethod, currentCustomConfigurationModelFixedFields, {
-      isModelCredential: true,
-    })
+  const [deleteModel, setDeleteModel] = useState<CustomModel | null>(null)
+  const deleteModelMutation = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions({
+      networkMode: 'always',
+    }),
+  )
+  const isDeletingModel = deleteModelMutation.isPending
   const [loading, setLoading] = useState(false)
   const [pendingDraftSyncs, setPendingDraftSyncs] = useState(0)
   const [removedCredentialIds, setRemovedCredentialIds] = useState<string[]>([])
@@ -198,7 +201,7 @@ const ModelLoadBalancingModal = ({
   )
   const credentialIdToSave = customModelCredential?.credential_id || current_credential_id
   const saveBlockedByCredentialChange =
-    doingAction ||
+    isDeletingModel ||
     pendingDraftSyncs > 0 ||
     (!providerFormSchemaPredefined && !credentialIdToSave) ||
     Boolean(credentialIdToSave && removedCredentialIds.includes(credentialIdToSave))
@@ -245,10 +248,19 @@ const ModelLoadBalancingModal = ({
       setLoading(false)
     }
   }
-  const handleDeleteModel = useCallback(async () => {
-    await handleConfirmDelete()
+  const handleDeleteModel = async () => {
+    if (!deleteModel || isDeletingModel) return
+    await deleteModelMutation.mutateAsync({
+      params: { provider: provider.provider },
+      query: {
+        model: deleteModel.model,
+        model_type: deleteModel.model_type,
+      },
+    })
+    handleRefreshModel(provider, undefined, true)
+    setDeleteModel(null)
     onClose?.()
-  }, [handleConfirmDelete, onClose])
+  }
   const syncCredentialDraft = useCallback(async (sync: () => Promise<void>) => {
     setPendingDraftSyncs((count) => count + 1)
     try {
@@ -470,7 +482,7 @@ const ModelLoadBalancingModal = ({
                   <Button
                     disabled={loading}
                     onClick={() =>
-                      openConfirmDelete(undefined, {
+                      setDeleteModel({
                         model: model.model,
                         model_type: model.model_type,
                       })
@@ -498,7 +510,17 @@ const ModelLoadBalancingModal = ({
               </DialogFooter>
             </>
           )}
-          <AlertDialog open={!!deleteModel} onOpenChange={(open) => !open && closeConfirmDelete()}>
+          <AlertDialog
+            open={!!deleteModel}
+            onOpenChange={(open, details) => {
+              if (open) return
+              if (isDeletingModel) {
+                details.cancel()
+                return
+              }
+              setDeleteModel(null)
+            }}
+          >
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>
@@ -506,10 +528,15 @@ const ModelLoadBalancingModal = ({
                 </AlertDialogTitle>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancelButton>
+                <AlertDialogCancelButton disabled={isDeletingModel}>
                   {t(($) => $['operation.cancel'], { ns: 'common' })}
                 </AlertDialogCancelButton>
-                <AlertDialogConfirmButton disabled={doingAction} onClick={handleDeleteModel}>
+                <AlertDialogConfirmButton
+                  disabled={isDeletingModel}
+                  onClick={() => {
+                    void handleDeleteModel().catch(noop)
+                  }}
+                >
                   {t(($) => $['operation.confirm'], { ns: 'common' })}
                 </AlertDialogConfirmButton>
               </AlertDialogFooter>

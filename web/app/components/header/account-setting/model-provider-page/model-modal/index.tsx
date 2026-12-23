@@ -17,38 +17,47 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
-import {
-  memo,
-  use,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { TextLink } from '@/app/components/base/text-link'
-import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
+import { useAuthService } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth-service'
 import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { ModelProviderQuotaGetPaid } from '@/types/model-provider'
 import { isAbortError } from '@/utils/is-abort-error'
 import { ConfigurationMethodEnum, FormTypeEnum, ModelModalModeEnum } from '../declarations'
-import { useLanguage } from '../hooks'
+import { useLanguage, useRefreshModel } from '../hooks'
 import CredentialSelector from '../model-auth/credential-selector'
 import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
 import { CredentialFieldsSkeleton, CredentialFormSkeleton } from './loading'
-import { CredentialSessionPendingContext } from './session-context'
+
+type ProviderCredentialOperationPayload = {
+  credential_id: string
+}
+
+type ModelCredentialOperationPayload = {
+  credential_id: string
+  model: string
+  model_type: CustomModel['model_type']
+}
+
+type SaveCredentialPayload = {
+  credential_id?: string
+  credentials: Record<string, unknown>
+  name?: string
+  model?: string
+  model_type?: CustomModel['model_type']
+}
 
 type ModelModalProps = {
   provider: ModelProvider
   configurateMethod: ConfigurationMethodEnum
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  onSuccess: (savedValues?: Record<string, unknown>) => void
+  onSuccess?: (savedValues?: Record<string, unknown>) => void
+  onRunAction?: (run: () => Promise<void>) => void
+  isPending?: boolean
   model?: CustomModel
   credential?: Credential
   isModelCredential?: boolean
@@ -60,6 +69,8 @@ const ModelModal = ({
   configurateMethod,
   currentCustomConfigurationModelFixedFields,
   onSuccess,
+  onRunAction,
+  isPending = false,
   model,
   credential,
   isModelCredential,
@@ -74,19 +85,17 @@ const ModelModal = ({
     model,
   )
   const {
-    handleSaveCredential,
-    handleConfirmDelete,
-    deleteCredentialId,
-    closeConfirmDelete,
-    openConfirmDelete,
-    doingAction,
-    doingActionRef,
-    handleActiveCredential,
-  } = useAuth(provider, configurateMethod, currentCustomConfigurationModelFixedFields, {
-    isModelCredential,
-    mode,
-  })
-  const { credentials: formSchemasValue, available_credentials } = credentialData as any
+    getDeleteCredentialService,
+    getActiveCredentialService,
+    getEditCredentialService,
+    getAddCredentialService,
+  } = useAuthService(provider.provider)
+  const { handleRefreshModel } = useRefreshModel()
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const { credentials: formSchemasValue, available_credentials } = credentialData as {
+    credentials?: Record<string, unknown>
+    available_credentials?: Credential[]
+  }
 
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const { t } = useTranslation(['common', 'modelProvider'])
@@ -110,36 +119,140 @@ const ModelModal = ({
     canManageCredential
 
   const formId = useId()
-  const setSessionPending = use(CredentialSessionPendingContext)
 
-  useLayoutEffect(() => {
-    setSessionPending?.(doingAction)
-  }, [doingAction, setSessionPending])
-
-  useEffect(() => {
-    return () => {
-      setSessionPending?.(false)
-    }
-  }, [setSessionPending])
-
-  const finish = useCallback(
-    async (request: Promise<void>, values?: Record<string, unknown>) => {
-      try {
-        await request
-      } catch (error) {
-        // The mutation cache reports failed requests; only a request that never got a response
-        // is reported here.
-        if (isAbortError(error) || error instanceof ORPCError) return
-        toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
-        return
+  const resolveModelContext = useCallback(
+    (targetModel?: CustomModel | null): CustomModel | undefined => {
+      if (targetModel) return targetModel
+      if (!currentCustomConfigurationModelFixedFields) return undefined
+      return {
+        model: currentCustomConfigurationModelFixedFields.__model_name,
+        model_type: currentCustomConfigurationModelFixedFields.__model_type,
       }
-      onSuccess(values)
     },
-    [onSuccess, t],
+    [currentCustomConfigurationModelFixedFields],
   )
 
+  const runAction = useCallback(
+    (action: () => Promise<void>, values?: Record<string, unknown>) => {
+      const run = async () => {
+        try {
+          await action()
+        } catch (error) {
+          // The mutation cache reports failed requests; only a request that never got a response
+          // is reported here.
+          if (!isAbortError(error) && !(error instanceof ORPCError))
+            toast.error(t(($) => $['api.actionFailed'], { ns: 'common' }))
+          throw error
+        }
+        onSuccess?.(values)
+      }
+
+      if (onRunAction) onRunAction(run)
+      else void run().catch(() => {})
+    },
+    [onRunAction, onSuccess, t],
+  )
+
+  const handleActiveCredential = useCallback(
+    async (targetCredential: Credential, targetModel?: CustomModel) => {
+      const modelContext = targetModel ?? (isModelCredential ? resolveModelContext() : undefined)
+      if (modelContext) {
+        const activeModelCredential = getActiveCredentialService(true) as (
+          payload: ModelCredentialOperationPayload,
+        ) => Promise<unknown>
+        await activeModelCredential({
+          credential_id: targetCredential.credential_id,
+          model: modelContext.model,
+          model_type: modelContext.model_type,
+        })
+      } else {
+        const activeProviderCredential = getActiveCredentialService(false) as (
+          payload: ProviderCredentialOperationPayload,
+        ) => Promise<unknown>
+        await activeProviderCredential({
+          credential_id: targetCredential.credential_id,
+        })
+      }
+      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+      handleRefreshModel(provider, undefined, true)
+    },
+    [
+      getActiveCredentialService,
+      handleRefreshModel,
+      isModelCredential,
+      provider,
+      resolveModelContext,
+      t,
+    ],
+  )
+
+  const handleSaveCredential = useCallback(
+    async (payload: SaveCredentialPayload) => {
+      const saveCredential = (
+        payload.credential_id
+          ? getEditCredentialService(!!isModelCredential)
+          : getAddCredentialService(!!isModelCredential)
+      ) as (body: SaveCredentialPayload) => Promise<{ result?: string }>
+      const res = await saveCredential(payload)
+      if (res.result === 'success') {
+        toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+        handleRefreshModel(provider, undefined, !payload.credential_id)
+      }
+    },
+    [
+      getAddCredentialService,
+      getEditCredentialService,
+      handleRefreshModel,
+      isModelCredential,
+      provider,
+      t,
+    ],
+  )
+
+  const handleConfirmDelete = useCallback(() => {
+    if (isPending) return
+    if (!credential?.credential_id) {
+      setConfirmDeleteOpen(false)
+      return
+    }
+    const modelContext = isModelCredential ? resolveModelContext(model) : undefined
+    if (isModelCredential && !modelContext) return
+
+    runAction(async () => {
+      if (modelContext) {
+        const deleteModelCredential = getDeleteCredentialService(true) as (
+          payload: ModelCredentialOperationPayload,
+        ) => Promise<unknown>
+        await deleteModelCredential({
+          credential_id: credential.credential_id,
+          model: modelContext.model,
+          model_type: modelContext.model_type,
+        })
+      } else {
+        const deleteProviderCredential = getDeleteCredentialService(false) as (
+          payload: ProviderCredentialOperationPayload,
+        ) => Promise<unknown>
+        await deleteProviderCredential({
+          credential_id: credential.credential_id,
+        })
+      }
+      handleRefreshModel(provider, undefined, true)
+      setConfirmDeleteOpen(false)
+    })
+  }, [
+    credential,
+    getDeleteCredentialService,
+    handleRefreshModel,
+    isModelCredential,
+    isPending,
+    model,
+    provider,
+    resolveModelContext,
+    runAction,
+  ])
+
   const handleSave = useCallback(() => {
-    if (doingActionRef.current) return
+    if (isPending) return
     if (
       mode === ModelModalModeEnum.addCustomModelToModelList &&
       selectedCredential &&
@@ -147,7 +260,7 @@ const ModelModal = ({
     ) {
       if (!canUseCredential) return
 
-      void finish(handleActiveCredential(selectedCredential, model))
+      runAction(() => handleActiveCredential(selectedCredential, model))
       return
     }
 
@@ -166,14 +279,7 @@ const ModelModal = ({
       (mode === ModelModalModeEnum.addCustomModelToModelList &&
         selectedCredential?.addNewCredential)
     ) {
-      const modelContext =
-        model ??
-        (currentCustomConfigurationModelFixedFields
-          ? {
-              model: currentCustomConfigurationModelFixedFields.__model_name,
-              model_type: currentCustomConfigurationModelFixedFields.__model_type,
-            }
-          : undefined)
+      const modelContext = resolveModelContext(model)
       if (!modelContext) return
 
       modelNameAndTypeValues = {
@@ -190,25 +296,24 @@ const ModelModal = ({
         selectedCredential?.addNewCredential)
     if (shouldSaveModelCredential && (!__model_name || !__model_type)) return
 
-    void finish(
-      handleSaveCredential({
-        credential_id: credential?.credential_id,
-        credentials: rest,
-        name: __authorization_name__,
-        ...(shouldSaveModelCredential ? { model: __model_name, model_type: __model_type } : {}),
-      }),
-      values,
-    )
+    const payload = {
+      credential_id: credential?.credential_id,
+      credentials: rest,
+      name: __authorization_name__,
+      ...(shouldSaveModelCredential ? { model: __model_name, model_type: __model_type } : {}),
+    }
+
+    runAction(() => handleSaveCredential(payload), values)
   }, [
+    isPending,
     mode,
     selectedCredential,
     model,
-    currentCustomConfigurationModelFixedFields,
     canUseCredential,
     canCreateCredential,
     canManageCredential,
-    finish,
-    doingActionRef,
+    resolveModelContext,
+    runAction,
     handleActiveCredential,
     handleSaveCredential,
     credential,
@@ -266,7 +371,7 @@ const ModelModal = ({
               credentials={available_credentials || []}
               onSelect={setSelectedCredential}
               selectedCredential={selectedCredential}
-              disabled={isLoading || doingAction}
+              disabled={isLoading || isPending}
               notAllowAddNewCredential={notAllowCustomCredential || !canCreateCredential}
             />
           ))}
@@ -281,7 +386,7 @@ const ModelModal = ({
         )}
         {!isLoading && showCredentialForm && (
           <AuthForm
-            disabled={doingAction}
+            disabled={isPending}
             id={formId}
             preventDefaultSubmit
             onSubmit={handleSave}
@@ -310,13 +415,13 @@ const ModelModal = ({
           <Button
             variant="primary"
             tone="destructive"
-            disabled={doingAction}
-            onClick={() => openConfirmDelete(credential, model)}
+            disabled={isPending}
+            onClick={() => setConfirmDeleteOpen(true)}
           >
             {t(($) => $['operation.remove'], { ns: 'common' })}
           </Button>
         )}
-        <DialogClose render={<Button disabled={doingAction} />}>
+        <DialogClose render={<Button disabled={isPending} />}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </DialogClose>
         <Button
@@ -324,18 +429,18 @@ const ModelModal = ({
           type={showCredentialForm ? 'submit' : 'button'}
           form={showCredentialForm ? formId : undefined}
           onClick={showCredentialForm ? undefined : handleSave}
-          disabled={isLoading || doingAction || !canSaveCredentialChange}
+          disabled={isLoading || isPending || !canSaveCredentialChange}
         >
           {saveButtonText}
         </Button>
       </DialogFooter>
 
       <AlertDialog
-        open={!!deleteCredentialId}
+        open={confirmDeleteOpen}
         onOpenChange={(open, details) => {
           if (open) return
-          if (doingAction) details.cancel()
-          else closeConfirmDelete()
+          if (isPending) details.cancel()
+          else setConfirmDeleteOpen(false)
         }}
       >
         <AlertDialogContent>
@@ -345,15 +450,10 @@ const ModelModal = ({
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton disabled={doingAction}>
+            <AlertDialogCancelButton disabled={isPending}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={doingAction}
-              onClick={() => {
-                if (!doingActionRef.current) void finish(handleConfirmDelete())
-              }}
-            >
+            <AlertDialogConfirmButton disabled={isPending} onClick={handleConfirmDelete}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

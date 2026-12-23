@@ -7,10 +7,6 @@ import ModelModal from '../index'
 
 let mockLanguage = 'en_US'
 let mockAvailableCredentials: Credential[] | undefined = []
-let mockDeleteCredentialId: string | null = null
-
-const mockCloseConfirmDelete = vi.fn()
-const mockHandleConfirmDelete = vi.fn()
 
 vi.mock('../../model-auth/hooks/use-credential-data', () => ({
   useCredentialData: () => ({
@@ -19,19 +15,6 @@ vi.mock('../../model-auth/hooks/use-credential-data', () => ({
       credentials: {},
       available_credentials: mockAvailableCredentials,
     },
-  }),
-}))
-
-vi.mock('../../model-auth/hooks/use-auth', () => ({
-  useAuth: () => ({
-    handleSaveCredential: vi.fn(),
-    handleConfirmDelete: mockHandleConfirmDelete,
-    deleteCredentialId: mockDeleteCredentialId,
-    closeConfirmDelete: mockCloseConfirmDelete,
-    openConfirmDelete: vi.fn(),
-    doingAction: false,
-    doingActionRef: { current: false },
-    handleActiveCredential: vi.fn(),
   }),
 }))
 
@@ -49,6 +32,7 @@ vi.mock('@/hooks/use-i18n', () => ({
 
 vi.mock('../../hooks', () => ({
   useLanguage: () => mockLanguage,
+  useRefreshModel: () => ({ handleRefreshModel: vi.fn() }),
 }))
 
 const createProvider = (overrides: Partial<ModelProvider> = {}): ModelProvider =>
@@ -90,7 +74,6 @@ describe('ModelModal dialog branches', () => {
     vi.clearAllMocks()
     mockLanguage = 'en_US'
     mockAvailableCredentials = []
-    mockDeleteCredentialId = null
   })
 
   it('should hide the help link when provider help is missing', () => {

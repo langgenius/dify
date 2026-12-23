@@ -2435,16 +2435,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/authorized/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth.ts": {
-    "typescript/no-explicit-any": {
-      "count": 3
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-model-form-schemas.ts": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -2457,11 +2447,6 @@
   },
   "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/index.spec.tsx": {
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/index.tsx": {
-    "typescript/no-explicit-any": {
       "count": 1
     }
   },
@@ -2522,11 +2507,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/dropdown-content.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-list.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2548,7 +2528,7 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 6
+      "count": 5
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions.tsx": {

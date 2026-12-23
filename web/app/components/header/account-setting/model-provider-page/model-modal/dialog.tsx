@@ -1,6 +1,5 @@
 'use client'
 
-import type { RefObject } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'
 import {
   Dialog,
@@ -9,7 +8,8 @@ import {
   DialogHeader,
   DialogHeaderCloseButton,
 } from '@langgenius/dify-ui/dialog'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { SkeletonRectangle } from '@/app/components/base/skeleton'
@@ -20,7 +20,6 @@ import { modelTypeFormat } from '../utils'
 import { modelCredentialDialog } from './handle'
 import { CredentialForm } from './lazy-form'
 import { CredentialDialogLoading, CredentialDialogTitle } from './loading'
-import { CredentialSessionPendingContext } from './session-context'
 
 type CredentialDialogPayload = NonNullable<
   Parameters<typeof modelCredentialDialog.openWithPayload>[0]
@@ -28,10 +27,12 @@ type CredentialDialogPayload = NonNullable<
 
 function CredentialDialogSession({
   payload,
-  pendingRef,
+  isPending,
+  onRunAction,
 }: {
   payload: CredentialDialogPayload
-  pendingRef: RefObject<boolean>
+  isPending: boolean
+  onRunAction: (run: () => Promise<void>) => void
 }) {
   const { onSave, ...formProps } = payload
   const {
@@ -46,33 +47,10 @@ function CredentialDialogSession({
     useSuspense: false,
   })
   const renderI18nObject = useRenderI18nObject()
-  const [isPending, setIsPending] = useState(false)
-  const activePayloadRef = useRef<CredentialDialogPayload | null>(null)
   const isPredefined = configurateMethod === ConfigurationMethodEnum.predefinedModel
 
-  const handlePendingChange = useCallback(
-    (pending: boolean) => {
-      pendingRef.current = pending
-      setIsPending(pending)
-    },
-    [pendingRef],
-  )
-
-  useLayoutEffect(() => {
-    activePayloadRef.current = payload
-    return () => {
-      activePayloadRef.current = null
-    }
-  }, [payload])
-
-  useEffect(() => {
-    return () => {
-      pendingRef.current = false
-    }
-  }, [pendingRef])
-
   return (
-    <CredentialSessionPendingContext value={handlePendingChange}>
+    <>
       <DialogHeader>
         <CredentialDialogTitle mode={mode} credential={credential} />
         {isPredefined &&
@@ -108,8 +86,9 @@ function CredentialDialogSession({
       <Suspense fallback={<CredentialDialogLoading {...formProps} />}>
         <CredentialForm
           {...formProps}
+          isPending={isPending}
+          onRunAction={onRunAction}
           onSuccess={(values) => {
-            if (activePayloadRef.current === payload) modelCredentialDialog.close()
             if (values) onSave?.(credential, values)
           }}
         />
@@ -122,24 +101,44 @@ function CredentialDialogSession({
             back={t(($) => $['modelProvider.encrypted.back'], { ns: 'modelProvider' })}
           />
         )}
-    </CredentialSessionPendingContext>
+    </>
   )
 }
 
 export function ModelCredentialDialog() {
-  const pendingRef = useRef(false)
+  const submission = useMutation({
+    networkMode: 'always',
+    meta: { errorToast: false },
+    mutationFn: (run: () => Promise<void>) => run(),
+  })
+  const isPending = submission.isPending
 
   return (
     <Dialog
       handle={modelCredentialDialog}
       disablePointerDismissal
       onOpenChange={(open, details) => {
-        if (!open && pendingRef.current && details.reason !== 'imperative-action') details.cancel()
+        if (!open && isPending && details.reason !== 'imperative-action') {
+          details.cancel()
+          return
+        }
+        submission.reset()
       }}
     >
       {({ payload }) => (
         <DialogContent className="w-160">
-          {payload && <CredentialDialogSession payload={payload} pendingRef={pendingRef} />}
+          {payload && (
+            <CredentialDialogSession
+              payload={payload}
+              isPending={isPending}
+              onRunAction={(run) => {
+                if (isPending) return
+                submission.mutate(run, {
+                  onSuccess: () => modelCredentialDialog.close(),
+                })
+              }}
+            />
+          )}
         </DialogContent>
       )}
     </Dialog>

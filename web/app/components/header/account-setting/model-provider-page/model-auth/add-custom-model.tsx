@@ -2,6 +2,7 @@ import type { PopoverActions, PopoverProps } from '@langgenius/dify-ui/popover'
 import type {
   ConfigurationMethodEnum,
   CustomConfigurationModelFixedFields,
+  CustomModel,
   ModelProvider,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
@@ -13,9 +14,8 @@ import { useTranslation } from 'react-i18next'
 import { ModelModalModeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import ModelIcon from '../model-icon'
-import { preloadModelCredentialDialog } from '../model-modal/handle'
+import { modelCredentialDialog, preloadModelCredentialDialog } from '../model-modal/handle'
 import { getCanAddedModels } from './hooks/get-custom-models'
-import { useAuth } from './hooks/use-auth'
 
 type AddCustomModelProps = Pick<PopoverProps, 'open' | 'onOpenChange'> & {
   provider: ModelProvider
@@ -34,23 +34,27 @@ const AddCustomModel = ({
   const canAddedModels = getCanAddedModels(provider)
   const noModels = !canAddedModels.length
   const { canUseCredential, canCreateCredential } = useCredentialPermissions()
-  const { handleOpenModal: handleOpenModalForAddNewCustomModel } = useAuth(
-    provider,
-    configurationMethod,
-    currentCustomConfigurationModelFixedFields,
-    {
+  const handleOpenModalForAddNewCustomModel = useCallback(() => {
+    modelCredentialDialog.openWithPayload({
+      provider,
+      configurateMethod: configurationMethod,
+      currentCustomConfigurationModelFixedFields,
       isModelCredential: true,
       mode: ModelModalModeEnum.configCustomModel,
+    })
+  }, [provider, configurationMethod, currentCustomConfigurationModelFixedFields])
+  const handleOpenModalForAddCustomModelToModelList = useCallback(
+    (model: CustomModel) => {
+      modelCredentialDialog.openWithPayload({
+        provider,
+        configurateMethod: configurationMethod,
+        currentCustomConfigurationModelFixedFields,
+        isModelCredential: true,
+        mode: ModelModalModeEnum.addCustomModelToModelList,
+        model,
+      })
     },
-  )
-  const { handleOpenModal: handleOpenModalForAddCustomModelToModelList } = useAuth(
-    provider,
-    configurationMethod,
-    currentCustomConfigurationModelFixedFields,
-    {
-      isModelCredential: true,
-      mode: ModelModalModeEnum.addCustomModelToModelList,
-    },
+    [provider, configurationMethod, currentCustomConfigurationModelFixedFields],
   )
   const notAllowCustomCredential = provider.allow_custom_token === false
   const canPreload = noModels
@@ -138,7 +142,7 @@ const AddCustomModel = ({
                   if (!canUseCredential) return
 
                   actionsRef.current?.close()
-                  handleOpenModalForAddCustomModelToModelList(undefined, model)
+                  handleOpenModalForAddCustomModelToModelList(model)
                 }}
               >
                 <ModelIcon

@@ -12,7 +12,9 @@ export type CredentialSaved = (
 ) => void
 
 export const modelCredentialDialog = createDialogHandle<
-  Omit<ComponentProps<typeof ModelModal>, 'onSuccess'> & { onSave?: CredentialSaved }
+  Omit<ComponentProps<typeof ModelModal>, 'onSuccess' | 'isPending' | 'onRunAction'> & {
+    onSave?: CredentialSaved
+  }
 >()
 
 export const preloadModelCredentialDialog = () => {

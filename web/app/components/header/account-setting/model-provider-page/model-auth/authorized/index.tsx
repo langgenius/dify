@@ -21,12 +21,14 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { noop } from '@tanstack/react-query'
-import { Fragment, memo, useCallback, useRef } from 'react'
+import { noop, useMutation } from '@tanstack/react-query'
+import { Fragment, memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import { preloadModelCredentialDialog } from '../../model-modal/handle'
-import { useAuth } from '../hooks/use-auth'
+import { consoleQuery } from '@/service/console'
+import { modelCredentialDialog, preloadModelCredentialDialog } from '../../model-modal/handle'
 import AuthorizedItem from './authorized-item'
 
 type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> &
@@ -88,21 +90,132 @@ const Authorized = ({
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const popoverActionsRef = useRef<PopoverActions>(null)
   const { isModelCredential, onUpdate, onRemove, mode } = authParams || {}
-  const {
-    openConfirmDelete,
-    closeConfirmDelete,
+  const { handleRefreshModel } = useRefreshModel()
+  const [deleteTarget, setDeleteTarget] = useState<{
+    credential: Credential
+    model?: CustomModel
+  } | null>(null)
+  const modelProvider = consoleQuery.workspaces.current.modelProviders.byProvider
+  const { mutateAsync: deleteProviderCredential, isPending: isDeletingProviderCredential } =
+    useMutation(modelProvider.credentials.delete.mutationOptions({ networkMode: 'always' }))
+  const { mutateAsync: deleteModelCredential, isPending: isDeletingModelCredential } = useMutation(
+    modelProvider.models.credentials.delete.mutationOptions({ networkMode: 'always' }),
+  )
+  const { mutateAsync: activeProviderCredential, isPending: isActivatingProviderCredential } =
+    useMutation(modelProvider.credentials.switch.post.mutationOptions({ networkMode: 'always' }))
+  const { mutateAsync: activeModelCredential, isPending: isActivatingModelCredential } =
+    useMutation(
+      modelProvider.models.credentials.switch.post.mutationOptions({ networkMode: 'always' }),
+    )
+  const isDeleting = isDeletingProviderCredential || isDeletingModelCredential
+  const isActivating = isActivatingProviderCredential || isActivatingModelCredential
+  const doingAction = isDeleting || isActivating
+
+  const resolveModelContext = useCallback(
+    (model?: CustomModel): CustomModel | undefined =>
+      model ??
+      (currentCustomConfigurationModelFixedFields
+        ? {
+            model: currentCustomConfigurationModelFixedFields.__model_name,
+            model_type: currentCustomConfigurationModelFixedFields.__model_type,
+          }
+        : undefined),
+    [currentCustomConfigurationModelFixedFields],
+  )
+
+  const handleOpenModal = useCallback(
+    (credential?: Credential, model?: CustomModel) => {
+      modelCredentialDialog.openWithPayload({
+        provider,
+        configurateMethod: configurationMethod,
+        currentCustomConfigurationModelFixedFields,
+        isModelCredential,
+        credential,
+        model,
+        onSave: onUpdate,
+        mode,
+      })
+    },
+    [
+      provider,
+      configurationMethod,
+      currentCustomConfigurationModelFixedFields,
+      isModelCredential,
+      onUpdate,
+      mode,
+    ],
+  )
+
+  const handleActiveCredential = useCallback(
+    async (credential: Credential, model?: CustomModel) => {
+      if (doingAction) return
+
+      const modelContext = model ?? (isModelCredential ? resolveModelContext() : undefined)
+      if (modelContext) {
+        await activeModelCredential({
+          params: { provider: provider.provider },
+          body: {
+            credential_id: credential.credential_id,
+            model: modelContext.model,
+            model_type: modelContext.model_type,
+          },
+        })
+      } else {
+        await activeProviderCredential({
+          params: { provider: provider.provider },
+          body: { credential_id: credential.credential_id },
+        })
+      }
+      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+      handleRefreshModel(provider, undefined, true)
+    },
+    [
+      activeModelCredential,
+      activeProviderCredential,
+      doingAction,
+      handleRefreshModel,
+      isModelCredential,
+      provider,
+      resolveModelContext,
+      t,
+    ],
+  )
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (doingAction || !deleteTarget) return
+
+    if (isModelCredential) {
+      const modelContext = resolveModelContext(deleteTarget.model)
+      if (!modelContext) return
+
+      await deleteModelCredential({
+        params: { provider: provider.provider },
+        query: {
+          credential_id: deleteTarget.credential.credential_id,
+          model: modelContext.model,
+          model_type: modelContext.model_type,
+        },
+      })
+    } else {
+      await deleteProviderCredential({
+        params: { provider: provider.provider },
+        body: { credential_id: deleteTarget.credential.credential_id },
+      })
+    }
+    handleRefreshModel(provider, undefined, true)
+    onRemove?.(deleteTarget.credential.credential_id)
+    setDeleteTarget(null)
+  }, [
+    deleteModelCredential,
+    deleteProviderCredential,
+    deleteTarget,
     doingAction,
-    isDeleting,
-    handleActiveCredential,
-    handleConfirmDelete,
-    deleteCredentialId,
-    handleOpenModal,
-  } = useAuth(provider, configurationMethod, currentCustomConfigurationModelFixedFields, {
+    handleRefreshModel,
     isModelCredential,
-    onUpdate,
     onRemove,
-    mode,
-  })
+    provider,
+    resolveModelContext,
+  ])
 
   const handleEdit = useCallback(
     (credential?: Credential, model?: CustomModel) => {
@@ -115,12 +228,12 @@ const Authorized = ({
   )
   const handleDelete = useCallback(
     (credential?: Credential, model?: CustomModel) => {
-      if (!canManageCredential) return
+      if (!canManageCredential || !credential) return
 
       popoverActionsRef.current?.close()
-      openConfirmDelete(credential, model)
+      setDeleteTarget({ credential, model })
     },
-    [canManageCredential, openConfirmDelete],
+    [canManageCredential],
   )
 
   const handleItemClick = useCallback(
@@ -130,7 +243,7 @@ const Authorized = ({
       if (disableItemClick) return
 
       if (onItemClick) onItemClick(credential, model)
-      else handleActiveCredential(credential, model)
+      else void handleActiveCredential(credential, model).catch(noop)
 
       popoverActionsRef.current?.close()
     },
@@ -260,14 +373,14 @@ const Authorized = ({
         </PopoverContent>
       </Popover>
       <AlertDialog
-        open={!!deleteCredentialId}
+        open={!!deleteTarget}
         onOpenChange={(open, eventDetails) => {
           if (open) return
           if (isDeleting) {
             eventDetails.cancel()
             return
           }
-          closeConfirmDelete()
+          setDeleteTarget(null)
         }}
       >
         <AlertDialogContent>

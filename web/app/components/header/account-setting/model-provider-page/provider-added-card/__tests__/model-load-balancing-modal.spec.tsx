@@ -591,24 +591,34 @@ describe('ModelLoadBalancingModal', () => {
     expect(api.save).not.toHaveBeenCalled()
   })
 
-  it('does not start a save while the model is being removed', async () => {
+  it('blocks dismissal and saving while the model is being removed', async () => {
     const request = createDeferred<Awaited<ReturnType<typeof api.removeModel>>>()
     api.removeModel.mockReturnValueOnce(request.promise)
     const { user, onClose } = renderModal(ConfigurationMethodEnum.customizableModel)
     await screen.findByRole('switch', { name: 'Default' })
     await user.click(screen.getByRole('button', { name: /removeModel$/ }))
+    const alertDialog = screen.getByRole('alertdialog')
     await user.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', {
+      within(alertDialog).getByRole('button', {
         name: 'common.operation.confirm',
       }),
     )
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(api.removeModel).toHaveBeenCalledTimes(1)
-    expect(saveButton()).toBeDisabled()
-    await user.click(saveButton())
+    expect(
+      within(alertDialog).getByRole('button', { name: 'common.operation.cancel' }),
+    ).toBeDisabled()
+    expect(
+      within(alertDialog).getByRole('button', { name: 'common.operation.confirm' }),
+    ).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.operation.save' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'common.operation.save', hidden: true }),
+    ).toBeDisabled()
     expect(api.save).not.toHaveBeenCalled()
     await act(async () => request.resolve({ result: 'success' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

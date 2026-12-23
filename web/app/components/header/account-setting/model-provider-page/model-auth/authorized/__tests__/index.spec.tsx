@@ -209,8 +209,8 @@ it('allows cancel before deleting, holds the confirmation during the request, an
     body: { credential_id: 'cred-1' },
   })
   await act(async () => pending.reject(new Error('Delete failed')))
+  await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'))
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-  expect(confirm).not.toHaveAttribute('aria-disabled', 'true')
   expect(confirm).toHaveFocus()
   await user.keyboard('{Enter}')
   expect(requests.remove).toHaveBeenCalledTimes(2)
