@@ -21,57 +21,74 @@ class AgentToolCatalogRepository:
     def __init__(self, session_factory: Callable[[], Session]) -> None:
         self._session_factory = session_factory
 
+    @staticmethod
+    def _uuid(value: str) -> str | None:
+        """Bind only canonical UUIDs to native PostgreSQL UUID columns."""
+        try:
+            return str(UUID(value))
+        except ValueError:
+            return None
+
     def contains_apps(self, tenant_id: str, app_ids: set[str]) -> bool:
+        normalized: set[str] = set()
+        for reference in app_ids:
+            app_id = self._uuid(reference)
+            if app_id is None:
+                return False
+            normalized.add(app_id)
+        if not normalized:
+            return True
         with self._session_factory() as session:
             return (
-                set(session.scalars(select(App.id).where(App.tenant_id == tenant_id, App.id.in_(app_ids)))) == app_ids
+                set(session.scalars(select(App.id).where(App.tenant_id == tenant_id, App.id.in_(normalized))))
+                == normalized
             )
 
     def read(self, tenant_id: str, kind: ToolProviderType, provider_id: str) -> ToolDeclarations | None:
         """Read the same operation identities as runtime in one short, read-only session."""
-        with self._session_factory() as session:
-            if kind == ToolProviderType.MCP:
+        if kind == ToolProviderType.MCP:
+            with self._session_factory() as session:
                 return self._mcp(session, tenant_id, provider_id)
+        if kind not in {ToolProviderType.API, ToolProviderType.WORKFLOW}:
+            return None
+        provider_uuid = self._uuid(provider_id)
+        if provider_uuid is None:
+            return None
+        with self._session_factory() as session:
             if kind == ToolProviderType.API:
                 raw = session.scalar(
                     select(ApiToolProvider.tools_str).where(
                         ApiToolProvider.tenant_id == tenant_id,
-                        ApiToolProvider.id == provider_id,
+                        ApiToolProvider.id == provider_uuid,
                     )
                 )
                 if raw is None:
                     return None
                 bundles = [ApiToolBundle.model_validate(item) for item in json.loads(raw)]
                 return {item.operation_id or "default_tool": item.parameters or [] for item in bundles}
-            if kind == ToolProviderType.WORKFLOW:
-                row = session.execute(
-                    select(WorkflowToolProvider, Workflow)
-                    .join(
-                        Workflow,
-                        (
-                            (Workflow.app_id == WorkflowToolProvider.app_id)
-                            & (Workflow.version == WorkflowToolProvider.version)
-                            & (Workflow.tenant_id == WorkflowToolProvider.tenant_id)
-                        ),
-                    )
-                    .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id)
-                ).first()
-                if row is None:
-                    return None
-                provider, workflow = row
-                tool = WorkflowToolProviderController.build_tool(provider, workflow, author="")
-                return {provider.name: tool.entity.parameters}
-        return None
+            row = session.execute(
+                select(WorkflowToolProvider, Workflow)
+                .join(
+                    Workflow,
+                    (
+                        (Workflow.app_id == WorkflowToolProvider.app_id)
+                        & (Workflow.version == WorkflowToolProvider.version)
+                        & (Workflow.tenant_id == WorkflowToolProvider.tenant_id)
+                    ),
+                )
+                .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_uuid)
+            ).first()
+            if row is None:
+                return None
+            provider, workflow = row
+            tool = WorkflowToolProviderController.build_tool(provider, workflow, author="")
+            return {provider.name: tool.entity.parameters}
 
-    @staticmethod
-    def _mcp(session: Session, tenant_id: str, reference: str) -> ToolDeclarations | None:
+    @classmethod
+    def _mcp(cls, session: Session, tenant_id: str, reference: str) -> ToolDeclarations | None:
         stmt = select(MCPToolProvider.tools).where(MCPToolProvider.tenant_id == tenant_id)
-        try:
-            UUID(reference)
-        except ValueError:
-            tools = None
-        else:
-            tools = session.scalar(stmt.where(MCPToolProvider.id == reference))
+        provider_uuid = cls._uuid(reference)
+        tools = session.scalar(stmt.where(MCPToolProvider.id == provider_uuid)) if provider_uuid else None
         if tools is None:
             tools = session.scalar(stmt.where(MCPToolProvider.server_identifier == reference))
         if tools is None:

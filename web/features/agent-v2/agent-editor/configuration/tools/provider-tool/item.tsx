@@ -10,6 +10,7 @@ import type {
   AgentToolAction,
 } from '@/features/agent-v2/agent-composer/form-state'
 import { AlertDialogTrigger } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -303,6 +304,7 @@ const ProviderToolActionItem = memo(
   }) => {
     const { t } = useTranslation(['agentV2'])
     const { t: tCommon } = useTranslation(['common'])
+    const { t: tTools } = useTranslation(['tools'])
     const readOnly = useAgentOrchestrateReadOnly()
     const handleConfigureAction = useCallback(() => {
       onConfigureAction({ actionId: action.id, toolId: tool.id })
@@ -316,9 +318,15 @@ const ProviderToolActionItem = memo(
         <div className="group relative flex min-h-6.5 items-center gap-1 rounded-md py-px ps-1 pe-0 hover:bg-state-base-hover">
           <div className="absolute inset-s-[13.5px] top-0 bottom-0 w-px bg-divider-regular" />
           <div className="flex h-6 min-w-0 flex-1 items-center gap-1 ps-7">
-            <span className="min-w-0 truncate system-sm-regular text-text-secondary">
+            <span
+              className={cn(
+                'min-w-0 truncate system-sm-regular text-text-secondary',
+                action.enabled === false && 'opacity-60',
+              )}
+            >
               {action.name}
             </span>
+            {action.enabled === false && <Badge>{tTools(($) => $['agentTool.disabled'])}</Badge>}
             {!action.providerWide && (
               <ToolCallLimit action={action} toolId={tool.id} readOnly={readOnly} />
             )}

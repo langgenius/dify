@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next'
 type Settings = Record<string, unknown>
 export type ToolProblem =
   | 'missing'
+  | 'invalid'
+  | 'providerUnavailable'
   | 'invalidDefault'
   | 'invalidOption'
   | 'noOptions'
@@ -66,7 +68,14 @@ export function checkToolSettings(
 
   for (const p of parameters) {
     if (p.form === 'llm' || !visible(p) || (options.research && p.name === 'resource')) continue
-    const value = effective[p.name]
+    const raw = effective[p.name]
+    const value =
+      p.multiple && typeof raw === 'string'
+        ? raw
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        : raw
     const add = (type: ToolProblem, warning = false) =>
       issues.push({ type, parameter: p.name, warning })
     if (isUnsupportedAgentSetting(p)) {
@@ -87,18 +96,9 @@ export function checkToolSettings(
       }
       if (value == null && options.allowFirstOption && p.type === 'select' && p.required) continue
       if (!blank(value)) {
-        const selected =
-          p.multiple && typeof value === 'string'
-            ? value
-                .split(',')
-                .map((v) => v.trim())
-                .filter(Boolean)
-            : Array.isArray(value)
-              ? value
-              : [value]
+        const selected = Array.isArray(value) ? value : [value]
         if (
           (!p.multiple && Array.isArray(value)) ||
-          !selected.length ||
           selected.some((v) => typeof v !== 'string' || !choices.includes(v))
         )
           add(settings[p.name] == null ? 'invalidDefault' : 'invalidOption')

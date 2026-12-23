@@ -85,8 +85,6 @@ def _selection_problem(parameter: ToolParameter, value: object, options: list[st
     elif parameter.type in {Kind.SELECT, Kind.DYNAMIC_SELECT}:
         if parameter.type == Kind.DYNAMIC_SELECT and not options:
             return ToolProblem.DYNAMIC
-        if not options:
-            return ToolProblem.NO_OPTIONS
         values = value if isinstance(value, list) else [value]
         if (not parameter.multiple and isinstance(value, list)) or any(item not in options for item in values):
             return ToolProblem.INVALID_OPTION
@@ -116,19 +114,21 @@ def resolve_settings(
                 issues.append(SettingIssue(ToolProblem.UNSUPPORTED, name))
             continue
         options = [o.value for o in parameter.options if o.value.strip() and _visible(o.show_on, effective)]
-        if value is None and parameter.required and parameter.type == Kind.SELECT:
+        if parameter.multiple and isinstance(value, str):
+            value = [item.strip() for item in value.split(",") if item.strip()]
+        if parameter.type == Kind.SELECT:
             if not options:
-                issues.append(SettingIssue(ToolProblem.NO_OPTIONS, name))
+                if parameter.required or not is_missing_setting(value):
+                    issues.append(SettingIssue(ToolProblem.NO_OPTIONS, name))
                 continue
-            value = options[:1] if parameter.multiple else options[0]
+            if value is None and parameter.required:
+                value = options[:1] if parameter.multiple else options[0]
         if is_missing_setting(value):
             if parameter.type == Kind.DYNAMIC_SELECT and not options and parameter.required:
                 issues.append(SettingIssue(ToolProblem.DYNAMIC, name))
             if parameter.required:
                 issues.append(SettingIssue(ToolProblem.MISSING, name))
             continue
-        if parameter.multiple and isinstance(value, str):
-            value = [item.strip() for item in value.split(",") if item.strip()]
         problem = _selection_problem(parameter, value, options)
         if problem:
             if not explicit and problem == ToolProblem.INVALID_OPTION:

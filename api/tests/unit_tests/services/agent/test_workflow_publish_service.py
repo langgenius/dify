@@ -922,6 +922,65 @@ class TestWorkflowAgentDraftBindingSync:
                 tool_checks={},
             )
 
+    def test_prepare_tool_checks_maps_invalid_app_only_for_the_effective_snapshot(
+        self, sqlite_session: Session
+    ) -> None:
+        workflow = self._agent_workflow()
+        binding = self._agent_binding()
+        agent = self._publish_agent()
+        invalid = self._snapshot(
+            AgentSoulConfig.model_validate(
+                {
+                    "tools": {
+                        "dify_tools": [
+                            {
+                                "provider_type": "api",
+                                "provider_id": "provider",
+                                "tool_name": "call",
+                                "runtime_parameters": {"target": {"app_id": "not-a-uuid"}},
+                            }
+                        ]
+                    },
+                }
+            )
+        )
+        valid = AgentConfigSnapshot(
+            id="snapshot-2",
+            tenant_id=agent.tenant_id,
+            agent_id=agent.id,
+            version=2,
+            config_snapshot=AgentSoulConfig.model_validate(
+                {"model": {"model_provider": "openai", "model": "gpt-4o", "plugin_id": "langgenius/openai"}}
+            ),
+        )
+        # A Roster binding follows the active version even when the node still references another one.
+        binding.current_snapshot_id = valid.id
+        sqlite_session.add_all([workflow, binding, agent, invalid, valid])
+        sqlite_session.commit()
+        with pytest.raises(WorkflowAgentNodeValidationError, match="Selected tool app") as caught:
+            WorkflowAgentPublishService.prepare_tool_checks(
+                session=sqlite_session,
+                tenant_id=workflow.tenant_id,
+                app_id=workflow.app_id,
+            )
+        assert isinstance(caught.value.__cause__, InvalidComposerConfigError)
+        assert str(caught.value) == caught.value.__cause__.description
+
+        agent.active_config_snapshot_id = valid.id
+        binding.current_snapshot_id = invalid.id
+        sqlite_session.commit()
+        checked = WorkflowAgentPublishService.prepare_tool_checks(
+            session=sqlite_session,
+            tenant_id=workflow.tenant_id,
+            app_id=workflow.app_id,
+        )
+        assert checked == {valid.id: []}
+        WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+            session=sqlite_session,
+            draft_workflow=workflow,
+            tool_checks=checked,
+        )
+
     def test_publish_validation_rejects_agent_soul_publish_only_errors(self, sqlite_session: Session) -> None:
         session = sqlite_session
         binding = self._agent_binding()

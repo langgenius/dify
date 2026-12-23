@@ -14,6 +14,8 @@ import {
 } from './tool-provider-catalog'
 
 const serverProblems: Record<string, ToolProblem> = {
+  agent_tool_declaration_not_found: 'providerUnavailable',
+  agent_tool_config_invalid: 'invalid',
   agent_tool_action_not_found: 'unavailable',
   agent_tool_catalog_unavailable: 'retry',
   agent_tool_name_duplicated: 'duplicate',
@@ -66,7 +68,10 @@ export function useToolPreflight() {
       const result = await validate()
       const failure = result.tool_issues?.find((item) => item.severity === 'error')
       if (failure) {
-        const type = serverProblems[failure.code]
+        const type =
+          failure.code === 'agent_tool_no_options' && failure.provider_id === 'audio'
+            ? 'audio'
+            : serverProblems[failure.code]
         const message = type ? messageFor({ type }) : failure.remediation
         toast.error([failure.tool_name, failure.parameter, message].filter(Boolean).join(' · '))
         document.getElementById(`agent-tool-${failure.provider_id}`)?.focus()

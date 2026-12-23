@@ -47,31 +47,30 @@ export function ProviderToolSettingsDialog({
     const operation = action.providerWide
       ? (settingTarget.operation ??
         collection?.tools.find(
-          (entry) => !tool.actions.some((other) => other.toolName === entry.name),
+          (entry) =>
+            !tool.actions.some((other) => other.enabled !== false && other.toolName === entry.name),
         )?.name)
       : action.toolName
-    return { action, tool, collection, catalogStatus, operation }
+    const actionId = action.providerWide && operation ? `${tool.id}:${operation}` : action.id
+    return { action, actionId, tool, collection, catalogStatus, operation }
   }, [settingTarget, tools, collection, catalogStatus])
   const handleSave = useCallback(
     (value: Record<string, unknown>) => {
       if (!currentTarget) return
 
-      const { action, tool, operation } = currentTarget
+      const { action, actionId, tool, operation } = currentTarget
       if (!operation) return
-      const actionId = action.providerWide ? `${tool.id}:${operation}` : action.id
       if (action.providerWide) {
+        const override = { id: actionId, name: operation, toolName: operation, description: '' }
         setTools((current) =>
-          current.map((provider) =>
-            provider.kind === 'provider' && provider.id === tool.id
-              ? {
-                  ...provider,
-                  actions: [
-                    ...provider.actions,
-                    { id: actionId, name: operation, toolName: operation, description: '' },
-                  ],
-                }
-              : provider,
-          ),
+          current.map((provider) => {
+            if (provider.kind !== 'provider' || provider.id !== tool.id) return provider
+            const index = provider.actions.findIndex((existing) => existing.id === actionId)
+            const actions = [...provider.actions]
+            if (index === -1) actions.push(override)
+            else actions[index] = { ...actions[index], ...override, enabled: undefined }
+            return { ...provider, actions }
+          }),
         )
       }
       saveProviderToolActionSettings({ actionId, value })
@@ -98,10 +97,10 @@ export function ProviderToolSettingsDialog({
         {retained &&
           (available && retained.collection && retained.operation && !retained.catalogStatus ? (
             <SettingBuiltInToolContent
-              key={retained.action.id}
+              key={retained.actionId}
               agentV2
               toolName={retained.operation}
-              setting={retained.action.providerWide ? undefined : toolSettings[retained.action.id]}
+              setting={toolSettings[retained.actionId]}
               collection={retained.collection}
               credentialId={retained.tool.credentialId}
               onSave={handleSave}
