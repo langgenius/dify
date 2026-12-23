@@ -113,7 +113,7 @@ function ExternalAgentCard({
   }
 
   return (
-    <ResourceCard ref={itemRef} media="avatar" className={agent.enabled ? undefined : 'opacity-60'}>
+    <ResourceCard ref={itemRef} media="avatar" dimmed={!agent.enabled}>
       <ResourceCardLink
         render={
           <Link

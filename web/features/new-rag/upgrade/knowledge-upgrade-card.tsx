@@ -146,7 +146,7 @@ export function KnowledgeUpgradeCard({
             active ? (
               <span
                 aria-hidden
-                className="i-ri-loader-2-line size-3 animate-spin motion-reduce:animate-none"
+                className="i-ri-loader-2-line size-3 animate-spin text-text-accent motion-reduce:animate-none"
               />
             ) : undefined
           }
