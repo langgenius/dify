@@ -176,3 +176,7 @@ class KnowledgeRetrievalRequest(BaseModel):
         default_factory=dict, description="Values used in metadata filter templates"
     )
     retriever_from: str = Field(default="workflow", description="Caller context recorded in source citations")
+    fail_on_total_failure: bool = Field(
+        default=False,
+        description="Distinguish failed dataset searches from a successful empty result for workflow nodes.",
+    )

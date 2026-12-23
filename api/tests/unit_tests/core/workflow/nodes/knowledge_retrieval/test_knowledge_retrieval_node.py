@@ -424,6 +424,7 @@ class TestKnowledgeRetrievalNode:
         # Assert
         assert result.status == WorkflowNodeExecutionStatus.FAILED
         assert "Unexpected error" in result.error
+        assert mock_rag_retrieval.requests[0][0].fail_on_total_failure is True
 
     def test_extract_variable_selector_to_variable_mapping(self):
         """Test _extract_variable_selector_to_variable_mapping class method."""
