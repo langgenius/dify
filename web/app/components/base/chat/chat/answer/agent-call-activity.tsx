@@ -277,7 +277,7 @@ export function AgentCallActivity({
   const statusLabel = !isPending || responding ? statusLabels[status]?.() : undefined
 
   return (
-    <Collapsible className="w-full items-start gap-1">
+    <Collapsible data-agent-call="" className="w-full items-start gap-1">
       <CollapsibleTrigger className="group/agent-call flex min-h-6 max-w-full items-center rounded-md px-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex min-w-0 items-center gap-1">
