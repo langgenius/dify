@@ -1438,13 +1438,16 @@ class TestAppGeneratorExtraCases:
 
             assert result is workflow
 
+        @pytest.mark.parametrize(("tenant_id", "app_id"), [(TENANT_ID, APP_ID), ("tenant-1", "snippet-1")])
         def test_ensure_snippet_start_node_delegates_when_snippet_exists(
             self,
             monkeypatch: pytest.MonkeyPatch,
             sqlite_session: Session,
+            tenant_id: str,
+            app_id: str,
         ) -> None:
-            workflow = _persist_workflow(sqlite_session, kind=WorkflowKind.SNIPPET)
-            snippet = _persist_snippet(sqlite_session, snippet_id=APP_ID)
+            workflow = _persist_workflow(sqlite_session, tenant_id=tenant_id, app_id=app_id, kind=WorkflowKind.SNIPPET)
+            snippet = _persist_snippet(sqlite_session, snippet_id=app_id, tenant_id=tenant_id)
             injected_workflow = _app_generator_extra_workflow(workflow_id="workflow-injected")
             ensure_start_node = Mock(return_value=injected_workflow)
             monkeypatch.setattr(
