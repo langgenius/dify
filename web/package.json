@@ -64,7 +64,6 @@
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-virtual": "catalog:",
     "abcjs": "catalog:",
-    "bowser": "catalog:",
     "class-variance-authority": "catalog:",
     "copy-to-clipboard": "catalog:",
     "cron-parser": "catalog:",

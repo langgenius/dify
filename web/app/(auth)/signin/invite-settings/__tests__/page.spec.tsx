@@ -53,8 +53,7 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/utils/timezone', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/timezone')>()),
+vi.mock('@/utils/browser-timezone', () => ({
   getBrowserTimezone: () => 'Asia/Shanghai',
 }))
 

@@ -441,9 +441,6 @@ catalogs:
     axe-core:
       specifier: 4.14.1
       version: 4.14.1
-    bowser:
-      specifier: 2.15.1
-      version: 2.15.1
     c12:
       specifier: 4.0.0-rc.4
       version: 4.0.0-rc.4
@@ -1545,9 +1542,6 @@ importers:
       abcjs:
         specifier: 'catalog:'
         version: 6.7.3
-      bowser:
-        specifier: 'catalog:'
-        version: 2.15.1
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -5390,9 +5384,6 @@ packages:
 
   boolbase@1.0.0:
     resolution: {integrity: sha512-JZOSA7Mo9sNGB8+UjSgzdLtokWAky1zbztM3WRLCbZ70/3cTANmQmOdR7y2g+J0e2WXywy1yS468tY+IruqEww==}
-
-  bowser@2.15.1:
-    resolution: {integrity: sha512-ma47ABeUiTsmG4McKDtGCgQSiTCatM97Mlbn13K42N1kPSFE14oN3WFMjtyL4KubhGvQTqYheKl4Qx2bJtMXLQ==}
 
   brace-expansion@5.0.12:
     resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
@@ -11965,8 +11956,6 @@ snapshots:
 
   boolbase@1.0.0: {}
 
-  bowser@2.15.1: {}
-
   brace-expansion@5.0.12:
     dependencies:
       balanced-match: 4.0.4
@@ -15770,7 +15759,6 @@ time:
   agentation@3.1.2: '2026-09-22T02:41:05.110Z'
   ajv@8.20.0: '2026-04-24T15:22:16.529Z'
   axe-core@4.14.1: '2026-11-16T11:56:28.504Z'
-  bowser@2.15.1: '2026-11-21T20:46:12.588Z'
   c12@4.0.0-rc.4: '2026-10-27T11:36:44.468Z'
   cf@1.1.0: '2026-12-10T16:50:29.999Z'
   chokidar@6.0.1: '2026-12-10T13:08:33.434Z'
