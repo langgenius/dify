@@ -2378,9 +2378,16 @@ def test_collect_unknown_tools_reports_a_missing_identity():
 
 def test_two_node_cycle_is_flagged_once():
     edges = [("start", "a"), ("a", "b"), ("b", "a")]
-    graph = {"nodes": [], "edges": [{"source": source, "target": target} for source, target in edges]}
+    graph: GraphDict = {
+        "nodes": [],
+        "edges": [
+            {"id": f"{source}-{target}", "source": source, "target": target, "type": "custom"}
+            for source, target in edges
+        ],
+        "viewport": {"x": 0, "y": 0, "zoom": 0.7},
+    }
 
-    errors = WorkflowGenerator._collect_edge_cycle_errors(graph=cast(GraphDict, graph), known_ids={"start", "a", "b"})
+    errors = WorkflowGenerator._collect_edge_cycle_errors(graph=graph, known_ids={"start", "a", "b"})
 
     assert [error["code"] for error in errors] == ["GRAPH_CYCLE"]
     assert errors[0]["detail"].endswith("affected nodes: a, b")
@@ -2699,7 +2706,15 @@ class TestLlmNodeDeclaresTheEngineOutputs:
         assert _reconcile(nodes) == []
         assert _data(graph, "node3")["outputs"][0]["value_selector"] == ["node2", "text"]
 
-    def test_a_dotted_reference_to_the_start_node_is_never_injected_as_an_input(self):
+    @pytest.mark.parametrize(
+        "consumer",
+        [
+            _node("node2", "end", outputs=[{"variable": "out", "value_selector": ["node1", "structured_output", "x"]}]),
+            _prompt_node("node2", "Use {{#node1.structured_output.x#}}"),
+        ],
+        ids=["selector", "placeholder"],
+    )
+    def test_a_dotted_reference_to_the_start_node_is_never_injected_as_an_input(self, consumer: dict[str, Any]):
         """Widening the walker to dotted names made this reachable from a
         selector too: a start node cannot carry a variable called
         ``structured_output.answer`` -- the run-time grammar has no dot inside
@@ -2710,15 +2725,11 @@ class TestLlmNodeDeclaresTheEngineOutputs:
         The START-NODE shape specifically. A start node is never an ``llm``, so
         gating the 3-element harvest on the target's type made this selector
         vanish from validation entirely."""
-        selector = ["node1", "structured_output", "answer"]
-        nodes = [
-            _node("node1", "start", title="Start", variables=[]),
-            _node("node2", "end", outputs=[{"variable": "out", "value_selector": list(selector)}]),
-        ]
+        nodes = [_node("node1", "start", title="Start", variables=[]), deepcopy(consumer)]
 
         assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "node1")]
         assert nodes[0]["data"]["variables"] == []
-        assert nodes[1]["data"]["outputs"][0]["value_selector"] == selector
+        assert nodes[1] == consumer
 
     def test_validate_structure_rejects_a_flat_schema_property_reference(self):
         """This used to be accepted, so a graph referencing ``{{#node2.answer#}}``
@@ -3667,35 +3678,60 @@ class TestNativeConstantAndMutableProducerMessages:
         assert "Use only explicitly supplied input declarations" in str(messages[0].content)
 
     @pytest.mark.parametrize(
-        ("data", "producers"),
+        ("data", "expected"),
         [
-            (
-                {"type": "template-transform", "title": "USER_KEPT_METADATA_73"},
-                [
-                    {
-                        "node_id": "kept_bound_73",
-                        "node_type": "template-transform",
-                        "identity_source": "retained-config",
-                        "version": "1",
-                        "output_roots": {"output": "string"},
-                    }
-                ],
-            ),
-            ({"type": "assigner", "version": "1"}, []),
-            # A numeric version is not a known version.
-            ({"type": "assigner", "version": 2}, []),
-            ({"type": "start", "version": 1}, []),
+            ({"type": "assigner", "version": "2"}, {"version": "2", "output_roots": {}}),
+            ({"type": "template-transform", "version": "1"}, {"version": "1", "output_roots": {"output": "string"}}),
+            ({"type": "template-transform"}, {"version": "1", "output_roots": {"output": "string"}}),
+            ({"type": "start", "version": "1"}, {"version": "1", "output_declarations": "not_asserted"}),
+            ({"type": "start"}, {"version": "1", "output_declarations": "not_asserted"}),
         ],
     )
-    def test_kept_actual_type_and_version_override_the_planners_claim(self, data, producers):
+    def test_kept_actual_type_and_version_override_the_planners_claim(
+        self, data: dict[str, object], expected: dict[str, object]
+    ):
         messages, graph = self._build_messages(
             [{"id": "kept_bound_73", "node_type": "code", "action": "keep"}],
             [{"source": "kept_bound_73", "target": self._TARGET}],
             current_nodes=[{"id": "kept_bound_73", "data": data}],
         )
+        contract = self._contract(str(messages[1].content))
 
-        assert (self._contract(str(messages[1].content)) or {"producers": []})["producers"] == producers
+        assert contract is not None
+        assert contract["producers"] == [
+            {"node_id": "kept_bound_73", "node_type": data["type"], "identity_source": "retained-config", **expected}
+        ]
         assert _data(graph, "kept_bound_73") == data
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {"type": "assigner"},
+            {"type": "assigner", "version": "1"},
+            {"type": "assigner", "version": None},
+            {"type": "assigner", "version": 2},
+            {"type": "template-transform", "version": "future"},
+            {"type": "start", "version": None},
+            {"type": "start", "version": 1},
+            {"type": "code", "version": "1"},
+            {"type": "tool", "version": "1"},
+        ],
+    )
+    def test_unknown_or_dynamic_kept_producer_does_not_gain_a_native_contract(self, data: dict[str, object]):
+        messages, graph = self._build_messages(
+            [{"id": "unknown_bound_73", "node_type": "template-transform", "action": "keep"}],
+            [{"source": "unknown_bound_73", "target": self._TARGET}],
+            current_nodes=[{"id": "unknown_bound_73", "data": data}],
+        )
+        contract = self._contract(str(messages[1].content))
+
+        assert contract is None or contract["producers"] == []
+        assert _data(graph, "unknown_bound_73") == data
+
+    def test_unrelated_constant_producer_is_not_added_to_consumer_contract(self):
+        messages, _ = self._build_messages([{"id": "unrelated_bound_73", "node_type": "template-transform"}], [])
+
+        assert self._contract(str(messages[1].content)) is None
 
     @pytest.mark.parametrize("duplicate_source", ["plan", "current"])
     def test_duplicate_start_identity_does_not_gain_a_native_contract(self, duplicate_source: str):
