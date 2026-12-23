@@ -21,6 +21,7 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { AgentV2Panel } from '../panel'
 
 // boundary: preserve the locale's actual limit text while using translation keys for the existing editor scenarios.
@@ -40,6 +41,31 @@ vi.mock('react-i18next', async (importOriginal) => {
 const outputPrefix = 'workflowAgent.nodes.agent.outputVars'
 const report = { name: 'report', type: 'string' as const, required: false }
 const reportTask = `Generate ${getAgentOutputToken('report')}`
+const lockedAgentId = '7540067d-fcde-46f9-966c-71833049e53a'
+
+setupFakeApi({
+  console: {
+    agent: {
+      byAgentId: {
+        get: () => {
+          throw apiError({
+            status: 403,
+            code: 'agent_disabled',
+            message: 'Agent disabled by quota.',
+            details: {
+              details: {
+                id: lockedAgentId,
+                name: 'Research Agent',
+                icon_type: 'emoji',
+                icon: '🧪',
+              },
+            },
+          })
+        },
+      },
+    },
+  },
+})
 
 async function setup(
   nodeData: Partial<AgentV2NodeType> = {},
@@ -150,6 +176,28 @@ async function setup(
     setCanEdit: (editable: boolean) => screen.rerender(workflow(createHooks(editable))),
   }
 }
+
+// spec: agent-v2-workflow-execution/open-a-workflow-with-a-quota-disabled-roster-agent
+it('shows the locked Agent identity and status in settings and still allows replacement', async () => {
+  const { screen } = await setup({
+    agent_binding: { binding_type: 'roster_agent', agent_id: lockedAgentId },
+  })
+
+  await expect.element(screen.getByText('Research Agent')).toBeVisible()
+  await expect.element(screen.getByText('🧪')).toBeVisible()
+  await expect.element(screen.getByText('app.studio.planLocked.status')).toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: 'workflowAgent.nodes.agent.roster.change' }))
+    .toBeEnabled()
+  await expect
+    .element(screen.getByRole('button', { name: 'common.operation.retry' }))
+    .not.toBeInTheDocument()
+  await expect
+    .element(
+      screen.getByRole('button', { name: /^workflowAgent\.nodes\.agent\.roster\.openPanel/ }),
+    )
+    .not.toBeInTheDocument()
+})
 
 // spec: agent-v2-workflow-execution/show-the-agent-task-text-limit
 it('describes the native Agent task with the formatted workspace text limit', async () => {

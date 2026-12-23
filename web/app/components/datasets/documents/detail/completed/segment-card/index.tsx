@@ -153,7 +153,7 @@ const SegmentCard = ({
     />
   )
 
-  return (
+  const card = (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Dedicated chunk-detail and view-more buttons expose keyboard activation while non-interactive card surface clicks also open details.
     <div
       data-testid="segment-card"
@@ -312,6 +312,12 @@ const SegmentCard = ({
           focused={focused.segmentContent}
         />
       )}
+    </div>
+  )
+
+  return (
+    <>
+      {card}
       <AlertDialog open={showModal} onOpenChange={(open) => !open && setShowModal(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -327,6 +333,7 @@ const SegmentCard = ({
               disabled={!canEdit}
               onClick={async () => {
                 await onDelete?.(id)
+                setShowModal(false)
               }}
             >
               {t(($) => $['operation.sure'], { ns: 'common' })}
@@ -334,7 +341,7 @@ const SegmentCard = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }
 

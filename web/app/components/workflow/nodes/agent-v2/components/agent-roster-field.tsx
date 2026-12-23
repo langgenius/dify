@@ -3,6 +3,7 @@ import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import type { AgentDetailError } from '../types'
+import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -15,6 +16,10 @@ import AppIcon from '@/app/components/base/app-icon'
 import { WorkflowAgentSelectorContent } from '@/app/components/workflow/block-selector/workflow-agent-selector'
 
 type SelectorContentProps = ComponentProps<typeof WorkflowAgentSelectorContent>
+type AgentCardSummary = NonNullable<AppIconProps['icon']> & {
+  name: string
+  role?: AgentAppDetailWithSite['role']
+}
 
 function InlineSetupAvatar() {
   return (
@@ -30,11 +35,13 @@ function InlineSetupAvatar() {
 function AgentCardIdentity({
   agent,
   isInlineSetup,
+  isPlanDisabled = false,
 }: {
-  agent?: AgentAppDetailWithSite
+  agent?: AgentCardSummary
   isInlineSetup: boolean
+  isPlanDisabled?: boolean
 }) {
-  const { t } = useTranslation(['workflowAgent'])
+  const { t } = useTranslation(['workflowAgent', 'app'])
 
   if (isInlineSetup) {
     return (
@@ -56,10 +63,24 @@ function AgentCardIdentity({
 
   return (
     <>
-      <AppIcon size="small" icon={agent} />
+      <AppIcon size="small" icon={agent} className={isPlanDisabled ? 'opacity-60' : undefined} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-px">
-        <span className="truncate system-sm-medium text-text-secondary">{agent.name}</span>
-        <span className="truncate system-xs-regular text-text-tertiary">{agent.role}</span>
+        <span
+          className={cn(
+            'truncate system-sm-medium',
+            isPlanDisabled ? 'text-text-tertiary' : 'text-text-secondary',
+          )}
+        >
+          {agent.name}
+        </span>
+        {isPlanDisabled ? (
+          <span className="flex items-center gap-1 system-xs-regular text-text-tertiary">
+            <span aria-hidden className="i-ri-lock-line size-3 shrink-0" />
+            {t(($) => $['studio.planLocked.status'], { ns: 'app' })}
+          </span>
+        ) : (
+          <span className="truncate system-xs-regular text-text-tertiary">{agent.role}</span>
+        )}
       </span>
     </>
   )
@@ -79,6 +100,7 @@ function AgentCardLoading() {
 
 export type AgentRosterFieldProps = {
   agent?: AgentAppDetailWithSite
+  planDisabledAgent?: AgentCardSummary
   agentId?: string
   canOpenPanel?: boolean
   readOnly?: boolean
@@ -96,6 +118,7 @@ export type AgentRosterFieldProps = {
 
 export function AgentRosterField({
   agent,
+  planDisabledAgent,
   agentId,
   canOpenPanel = true,
   readOnly = false,
@@ -162,7 +185,15 @@ export function AgentRosterField({
           </Popover>
         )}
       </div>
-      {error ? (
+      {planDisabledAgent ? (
+        <div
+          role="group"
+          aria-disabled
+          className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3"
+        >
+          <AgentCardIdentity agent={planDisabledAgent} isInlineSetup={false} isPlanDisabled />
+        </div>
+      ) : error ? (
         <div
           role="alert"
           className={cn(

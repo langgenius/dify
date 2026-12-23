@@ -41,6 +41,7 @@ The editor SHALL retain an existing binding to a quota-disabled Roster Agent and
 - **WHEN** an editor opens the Workflow
 - **THEN** the Agent node remains visible with its connections in a muted state and cannot be run on its own
 - **AND** the disabled node explains how the editor can restore access
+- **AND** the Agent settings show the bound Agent's name and icon when available, mark the reference as disabled, and omit the retry action
 
 #### Scenario: Pick a Roster Agent disabled by plan limits
 
