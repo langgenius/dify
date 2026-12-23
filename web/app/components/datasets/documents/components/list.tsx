@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DocumentToRename } from './rename-document-form'
 import type { SortType } from '@/app/components/datasets/documents/status-filter'

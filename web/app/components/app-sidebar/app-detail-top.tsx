@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import { useStudioListHref } from '@/app/components/apps/list-navigation-state'
 import { DetailSidebarTop } from '@/app/components/detail-sidebar/top'

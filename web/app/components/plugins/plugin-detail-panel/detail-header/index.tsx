@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { PluginDetail } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'

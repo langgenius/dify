@@ -1,5 +1,3 @@
-'use client'
-
 import type { DocumentDisplayStatus } from './model'
 import type { LogicalDocument } from './models'
 import type { DocumentFilter } from './query-state'

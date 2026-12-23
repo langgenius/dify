@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'

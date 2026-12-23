@@ -1,5 +1,3 @@
-'use client'
-
 import { useSuspenseQuery } from '@tanstack/react-query'
 // Libraries
 import { useDebouncedValue } from 'foxact/use-debounced-value'

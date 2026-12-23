@@ -1,5 +1,3 @@
-'use client'
-
 import type { InstalledAppResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import { cn } from '@langgenius/dify-ui/cn'

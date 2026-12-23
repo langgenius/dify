@@ -1,5 +1,3 @@
-'use client'
-
 import { useState } from 'react'
 import { ReadmeDialog } from './dialog'
 import { ReadmeDrawer } from './drawer'

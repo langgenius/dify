@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type { DatasourceParameters } from '../setup/datasource-parameter-model'
 import type { InstalledSourceProviderOption } from '../setup/provider-options'

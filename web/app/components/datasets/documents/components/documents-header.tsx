@@ -1,4 +1,3 @@
-'use client'
 import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {
   BuiltInMetadataItem,

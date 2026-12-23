@@ -1,4 +1,3 @@
-'use client'
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type {
   TriggerOAuthConfig,

@@ -1,5 +1,3 @@
-'use client'
-
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { Resource } from 'i18next'
 import type { Locale } from '@/i18n/locale'

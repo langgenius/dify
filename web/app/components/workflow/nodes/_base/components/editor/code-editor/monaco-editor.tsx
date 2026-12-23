@@ -1,4 +1,3 @@
-'use client'
 import type { EditorProps } from '@monaco-editor/react'
 import Editor, { loader } from '@monaco-editor/react'
 import { basePath } from '@/utils/var'

@@ -1,4 +1,3 @@
-'use client'
 import type { Dependency, InstallStatusResponse } from '../../../types'
 import type { InstallBundleCompleteCallback } from '../index'
 import { Button } from '@langgenius/dify-ui/button'

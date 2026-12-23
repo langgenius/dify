@@ -1,5 +1,3 @@
-'use client'
-
 import type { SnippetDetail } from '@/models/snippet'
 import {
   AlertDialog,

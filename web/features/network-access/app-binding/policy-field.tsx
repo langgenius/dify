@@ -1,5 +1,3 @@
-'use client'
-
 import type { NetworkAccessGroupCurrentIpCheckResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { AccessControlPolicy } from './draft'
 import { Button } from '@langgenius/dify-ui/button'

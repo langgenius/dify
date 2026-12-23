@@ -1,5 +1,3 @@
-'use client'
-
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'

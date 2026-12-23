@@ -1,5 +1,3 @@
-'use client'
-
 import type { MouseEvent, RefCallback } from 'react'
 import type { IntegrationSection } from './routes'
 import type { IntegrationSidebarNavItemData } from './sidebar-nav-item'

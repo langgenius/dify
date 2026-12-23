@@ -1,5 +1,3 @@
-'use client'
-
 import { useQuery } from '@tanstack/react-query'
 import { useShallow } from 'zustand/react/shallow'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'

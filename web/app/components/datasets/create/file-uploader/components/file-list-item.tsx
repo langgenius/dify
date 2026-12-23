@@ -1,4 +1,3 @@
-'use client'
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useId, useMemo } from 'react'

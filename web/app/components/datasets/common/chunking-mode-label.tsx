@@ -1,4 +1,3 @@
-'use client'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'

@@ -1,4 +1,3 @@
-'use client'
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
