@@ -1,5 +1,5 @@
+import type { PersonalAccessTokenResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Button } from '@langgenius/dify-ui/button'
-import { DialogTitle } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,12 +8,12 @@ import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import TokenForm from './token-form'
 
 export type SavedTokenFormPayload = {
-  tokenId: string
+  token: PersonalAccessTokenResponse
   duplicate: boolean
 }
 
 export default function SavedTokenForm({
-  tokenId,
+  token,
   duplicate,
   onSaved,
 }: SavedTokenFormPayload & { onSaved: () => void }) {
@@ -22,50 +22,41 @@ export default function SavedTokenForm({
   const query = useQuery(
     consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
       meta: { errorToast: false },
-      input: { params: { token_id: tokenId } },
+      input: { params: { token_id: token.id } },
     }),
   )
   const loadErrorMessage = useRequestErrorMessage(
     query.error,
     t(($) => $['resourceAccessToken.loadError']),
   )
-  if (query.data)
-    return (
-      <>
-        {query.isError && (
-          <p role="alert" className="px-6 text-text-warning">
-            {loadErrorMessage}
-          </p>
-        )}
-        <TokenForm
-          key={sessionVersion ?? 'initial'}
-          initial={query.data}
-          duplicate={duplicate}
-          onSaved={onSaved}
-          onReload={async () => {
-            const result = await query.refetch()
-            if (result.isSuccess) setSessionVersion(result.data.token.version)
-          }}
-        />
-      </>
-    )
   return (
-    <div className="p-6">
-      <DialogTitle>
-        {duplicate
-          ? t(($) => $['personalAccessToken.duplicateTitle'])
-          : t(($) => $['personalAccessToken.editTitle'])}
-      </DialogTitle>
-      {query.isError ? (
-        <div role="alert">
+    <>
+      {query.data && query.isError && (
+        <p role="alert" className="px-6 text-text-warning">
           {loadErrorMessage}
-          <Button onClick={() => query.refetch()}>
-            {t(($) => $['operation.retry'], { ns: 'common' })}
-          </Button>
-        </div>
-      ) : (
-        <div className="h-64 animate-pulse bg-background-section" aria-busy="true" />
+        </p>
       )}
-    </div>
+      <TokenForm
+        key={sessionVersion ?? 'initial'}
+        listedToken={token}
+        initial={query.data}
+        loadError={
+          !query.data && query.isError ? (
+            <div role="alert" className="px-6 pb-6">
+              {loadErrorMessage}
+              <Button onClick={() => query.refetch()}>
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </Button>
+            </div>
+          ) : undefined
+        }
+        duplicate={duplicate}
+        onSaved={onSaved}
+        onReload={async () => {
+          const result = await query.refetch()
+          if (result.isSuccess) setSessionVersion(result.data.token.version)
+        }}
+      />
+    </>
   )
 }

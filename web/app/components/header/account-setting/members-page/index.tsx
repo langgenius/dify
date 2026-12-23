@@ -68,6 +68,7 @@ import { MemberDetailsContent } from './member-details-content'
 import { MemberRow } from './member-row'
 import { MembersHeaderCard } from './members-header-card'
 import { MembersPageSkeleton } from './members-page-skeleton'
+import { MembersTable } from './members-table'
 import { keepPlatformContactField, useMemberRemoval } from './use-member-removal'
 
 const revealRow = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ block: 'nearest' })
@@ -247,10 +248,6 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
           t(($) => $['api.actionFailed'], { ns: 'common' }),
         )
       : null
-  const roleColumnLabel = systemFeatures.rbac_enabled
-    ? t(($) => $['members.roles'], { ns: 'workspaceMembers' })
-    : t(($) => $['members.role'], { ns: 'workspaceMembers' })
-
   const roleUpdate = useMutation(
     consoleQuery.workspaces.current.rbac.members.byMemberId.rbacRoles.put.mutationOptions({
       meta: { errorToast: false },
@@ -369,27 +366,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
               aria-label={t(($) => $['settings.members'], { ns: 'navigation' })}
               className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-state-accent-solid"
             >
-              <table className="w-full min-w-150 table-fixed">
-                <colgroup>
-                  <col className="w-65" />
-                  <col className="w-30" />
-                  <col />
-                  {canManageMembers && <col className="w-12" />}
-                </colgroup>
-                <thead>
-                  <tr className="border-b border-divider-regular">
-                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
-                      {t(($) => $['members.name'], { ns: 'workspaceMembers' })}
-                    </th>
-                    <th className="py-1.75 system-xs-medium-uppercase text-text-tertiary">
-                      {t(($) => $['members.lastActive'], { ns: 'workspaceMembers' })}
-                    </th>
-                    <th className="px-3 py-1.75 system-xs-medium-uppercase text-text-tertiary">
-                      {roleColumnLabel}
-                    </th>
-                    {canManageMembers && <td />}
-                  </tr>
-                </thead>
+              <MembersTable canManage={canManageMembers}>
                 <tbody
                   aria-busy={isPaging || undefined}
                   className={cn(isPaging && 'opacity-60 transition-opacity')}
@@ -432,7 +409,7 @@ const MembersPageContent = ({ language, canManageMembers }: MembersPageContentPr
                     />
                   ))}
                 </tbody>
-              </table>
+              </MembersTable>
             </div>
             {totalPages > 1 && (
               <Pagination
@@ -702,7 +679,7 @@ export function MembersPage() {
   return (
     <>
       {canManageMembers && workspaceId && <PendingInvitationsPrefetch workspaceId={workspaceId} />}
-      <Suspense fallback={<MembersPageSkeleton />}>
+      <Suspense fallback={<MembersPageSkeleton canManageMembers={canManageMembers} />}>
         <MembersPageContent language={language} canManageMembers={canManageMembers} />
       </Suspense>
     </>

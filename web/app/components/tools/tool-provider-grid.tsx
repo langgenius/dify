@@ -4,14 +4,15 @@ import type { Collection } from './types'
 import type { ToolCategory } from '@/app/components/integrations/routes'
 import type { CardPayload } from '@/app/components/plugins/card'
 import { cn } from '@langgenius/dify-ui/cn'
-import IntegrationsToolProviderCard from '@/app/components/integrations/tool-provider-card'
+import IntegrationsToolProviderCard, {
+  LabeledToolProviderCardSkeleton,
+} from '@/app/components/integrations/tool-provider-card'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import CustomCreateCard from './provider/custom-create-card'
 import WorkflowToolEmpty from './provider/empty'
-import ToolCardSkeletonGrid from './provider/tool-card-skeleton'
 import { getToolType } from './utils'
 
 const getCollectionPluginIdentity = (collection: Collection) => {
@@ -92,11 +93,6 @@ export function ToolProviderGrid({
     activeTab === 'workflow' && !hasCategoryCollections && !isSearchResultEmpty
   const useCustomToolGrid = activeTab === 'api'
   const useThreeColumnIntegrationsGrid = useIntegrationsCard && activeTab !== 'builtin'
-  const skeletonVariant = useIntegrationsCard
-    ? activeTab === 'workflow' || activeTab === 'api'
-      ? 'integrations-labeled'
-      : 'integrations-default'
-    : 'default'
   const stepByStepTourTarget =
     activeTab === 'workflow'
       ? STEP_BY_STEP_TOUR_TARGETS.integrationWorkflowToolGrid
@@ -120,7 +116,7 @@ export function ToolProviderGrid({
       )}
     >
       {isLoading ? (
-        <ToolCardSkeletonGrid variant={skeletonVariant} />
+        Array.from({ length: 6 }, (_, index) => <LabeledToolProviderCardSkeleton key={index} />)
       ) : (
         <>
           {activeTab === 'api' && showCreateCard && (

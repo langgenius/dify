@@ -1,5 +1,6 @@
 import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-based-extension/types.gen'
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
+import type { ComponentProps } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -11,10 +12,35 @@ import {
   AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+
+function ItemFrame({ className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      {...props}
+      className={cn(
+        'mb-2 flex items-center rounded-xl border-[0.5px] border-transparent bg-components-input-bg-normal px-4 py-2',
+        className,
+      )}
+    />
+  )
+}
+
+export function ItemSkeleton() {
+  return (
+    <ItemFrame>
+      <div className="min-w-0 grow">
+        <SkeletonText className="mb-0.5 w-32 text-[13px]" />
+        <SkeletonText className="w-64 text-xs" />
+      </div>
+    </ItemFrame>
+  )
+}
 
 type ItemProps = {
   apiBasedExtension: ApiBasedExtensionResponse
@@ -52,7 +78,7 @@ export function Item({ apiBasedExtension, onEdit, canManage = true }: ItemProps)
   }
 
   return (
-    <div className="group mb-2 flex items-center rounded-xl border-[0.5px] border-transparent bg-components-input-bg-normal px-4 py-2 focus-within:border-components-input-border-active focus-within:shadow-xs hover:border-components-input-border-active hover:shadow-xs">
+    <ItemFrame className="group focus-within:border-components-input-border-active focus-within:shadow-xs hover:border-components-input-border-active hover:shadow-xs">
       <div className="min-w-0 grow">
         <div id={nameId} className="mb-0.5 text-[13px] font-medium text-text-secondary">
           {apiBasedExtension.name}
@@ -97,6 +123,6 @@ export function Item({ apiBasedExtension, onEdit, canManage = true }: ItemProps)
           </AlertDialogContent>
         </AlertDialog>
       </div>
-    </div>
+    </ItemFrame>
   )
 }

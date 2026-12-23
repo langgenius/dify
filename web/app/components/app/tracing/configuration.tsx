@@ -5,6 +5,7 @@ import type { ConfigurableTracingProvider } from './providers'
 import type { NativeTracingResource, TracingResource } from './resource'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import {
   noop,
   useMutation,
@@ -15,7 +16,6 @@ import {
 } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { traceCapabilitiesQueryOptions } from './capabilities'
@@ -170,7 +170,7 @@ function NativeTracingConfiguration({
     return (
       <div role="status" aria-label={t(($) => $['tracing.title'], { ns: 'app' })}>
         <span className="sr-only">{t(($) => $.loading, { ns: 'common' })}</span>
-        <SkeletonRectangle aria-hidden="true" className="my-0 h-10 w-56 rounded-xl" />
+        <Skeleton className="h-10 w-56 rounded-xl" />
       </div>
     )
   }

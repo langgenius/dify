@@ -142,10 +142,7 @@ export function AppListHeader({
           </StudioListLink>
           {showCreateButton &&
             (isBuilderFeaturePending ? (
-              <div
-                aria-hidden
-                className="h-8 w-24 animate-pulse rounded-lg bg-state-base-hover motion-reduce:animate-none"
-              />
+              <CreateAppMenu disabled />
             ) : isBuilderEnabled ? (
               <CreateAppEntry {...createMenuProps} />
             ) : (

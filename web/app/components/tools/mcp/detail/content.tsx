@@ -27,9 +27,8 @@ import { openOAuthPopup } from '@/hooks/use-oauth'
 import { consoleQuery } from '@/service/console'
 import { selectToolProviderTools } from '../../utils/query-select'
 import { DeleteMCPDialogContent } from '../delete-mcp-dialog-content'
-import ListLoading from './list-loading'
 import OperationMenu from './operation-menu'
-import ToolItem from './tool-item'
+import ToolItem, { MCPToolItemSkeleton } from './tool-item'
 
 type Props = {
   detail: ToolWithProvider
@@ -58,7 +57,7 @@ const MCPDetailContent = ({
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
   const [isShowUpdateConfirm, setIsShowUpdateConfirm] = useState(false)
 
-  const { data, isFetching: isGettingTools } = useQuery(
+  const { data, isLoading: isGettingTools } = useQuery(
     consoleQuery.workspaces.current.toolProvider.mcp.tools.byProviderId.get.queryOptions({
       input: { params: { provider_id: detail.id } },
       enabled: !!detail.is_team_authorization && !!detail.id,
@@ -248,7 +247,7 @@ const MCPDetailContent = ({
         {((detail.is_team_authorization && isGettingTools) || isUpdating) && (
           <>
             <div className="flex shrink-0 justify-between gap-2 px-4 pt-2 pb-1">
-              <div className="flex h-6 items-center">
+              <div role="status" className="flex h-6 items-center">
                 {!isUpdating && (
                   <div className="system-sm-semibold-uppercase text-text-secondary">
                     {t(($) => $['mcp.gettingTools'], { ns: 'tools' })}
@@ -262,8 +261,10 @@ const MCPDetailContent = ({
               </div>
               <div></div>
             </div>
-            <div className="flex size-full grow flex-col overflow-hidden px-4 pb-4">
-              <ListLoading />
+            <div className="flex min-h-0 w-full flex-1 flex-col gap-2 overflow-hidden px-4 pb-4">
+              {Array.from({ length: 5 }, (_, index) => (
+                <MCPToolItemSkeleton key={index} />
+              ))}
             </div>
           </>
         )}

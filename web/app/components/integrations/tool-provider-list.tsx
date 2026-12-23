@@ -193,6 +193,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
         <div
           ref={containerRef}
           aria-label={t(($) => $['menus.tools'], { ns: 'navigation' })}
+          aria-busy={isCollectionListLoading}
           className="flex min-h-0 grow flex-col overflow-y-auto overscroll-contain bg-components-panel-bg"
           role="region"
         >

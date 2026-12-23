@@ -3,9 +3,14 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
+import { BasicInformationSkeleton } from './basic-information'
 import { CapabilityReturnController } from './capability-return-controller'
+import { DeleteKnowledgeSkeleton } from './delete-knowledge'
+import { ExternalAccessSkeleton } from './external-access'
 import { KnowledgeSettingsForm } from './form'
+import { KnowledgeSettingsFormActions } from './form-actions'
+import { settingsAccess } from './model'
+import { RetrievalSettingsSkeleton } from './retrieval-settings'
 import { KnowledgeSettingsStateBoundary } from './state/boundary'
 import {
   knowledgeSettingsHasDataAtom,
@@ -15,52 +20,27 @@ import {
   knowledgeSettingsSpaceAtom,
   retryKnowledgeSettingsAtom,
 } from './state/queries'
+import { KnowledgeSettingsViewOnlyNotice } from './view-only-notice'
 
 function KnowledgeSettingsSkeleton() {
-  const { t } = useTranslation(['knowledgeSettings'])
-  const { t: tCommon } = useTranslation(['common'])
-  const { t: tSettings } = useTranslation(['datasetSettings'])
+  const { t } = useTranslation(['common'])
+  const space = useAtomValue(knowledgeSettingsSpaceAtom)
+  const access = settingsAccess(space?.permission_keys ?? [])
 
   return (
-    <div className="flex flex-col gap-4 pt-2">
+    <>
       <span className="sr-only" role="status">
-        {tCommon(($) => $.loading)}
+        {t(($) => $.loading)}
       </span>
-      <h2 className="flex h-8 items-center system-sm-semibold text-text-secondary">
-        {t(($) => $['settings.basicInfo'], { ns: 'knowledgeSettings' })}
-      </h2>
-      {[
-        tSettings(($) => $['form.nameAndIcon']),
-        tSettings(($) => $['form.desc']),
-        tSettings(($) => $['form.permissions']),
-      ].map((label) => (
-        <div key={label} className="flex gap-1">
-          <div className="flex h-7 w-45 items-center system-sm-semibold text-text-secondary">
-            {label}
-          </div>
-          <SkeletonRectangle className="h-9 flex-1 rounded-lg" />
-        </div>
-      ))}
-      <div className="h-px bg-divider-subtle" />
-      <div className="flex gap-1">
-        <div className="w-45 shrink-0">
-          <h2 className="flex h-8 items-center system-sm-semibold text-text-secondary">
-            {t(($) => $['settings.retrievalTitle'], { ns: 'knowledgeSettings' })}
-          </h2>
-          <p className="body-xs-regular text-text-tertiary">
-            {t(($) => $['settings.retrievalDescription'], { ns: 'knowledgeSettings' })}
-          </p>
-        </div>
-        <SkeletonRectangle className="h-64 flex-1 rounded-lg" />
+      {space && access.viewOnly && <KnowledgeSettingsViewOnlyNotice />}
+      <div className="flex flex-col gap-4 pb-7">
+        <BasicInformationSkeleton />
+        <ExternalAccessSkeleton />
+        <RetrievalSettingsSkeleton />
+        {access.canDelete && <DeleteKnowledgeSkeleton />}
+        {access.canSave && <KnowledgeSettingsFormActions cancelDisabled submitDisabled />}
       </div>
-      <div className="h-px bg-divider-subtle" />
-      <div className="flex gap-1 pt-7">
-        <h2 className="flex h-8 w-45 items-center system-sm-semibold text-text-destructive">
-          {t(($) => $['settings.dangerZone'], { ns: 'knowledgeSettings' })}
-        </h2>
-        <SkeletonRectangle className="h-16 flex-1 rounded-xl" />
-      </div>
-    </div>
+    </>
   )
 }
 

@@ -1,8 +1,8 @@
 import type { FormSchema } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { isValidElement } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { TextLink } from '@/app/components/base/text-link'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { FormTypeEnum } from '../../types'
@@ -49,9 +49,9 @@ export function AuthFormSkeleton({ formSchemas, defaultValues }: AuthFormSkeleto
               </div>
               <div className="flex flex-col gap-2">
                 {Array.from({ length: getRowCount(schema, defaultValues) }, (_, row) => (
-                  <SkeletonRectangle
+                  <Skeleton
                     key={row}
-                    className={cn('my-0 rounded-lg', type === FormTypeEnum.boolean ? 'h-6' : 'h-8')}
+                    className={cn('rounded-lg', type === FormTypeEnum.boolean ? 'h-6' : 'h-8')}
                   />
                 ))}
               </div>

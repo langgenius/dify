@@ -24,9 +24,11 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { skipToken, useIsMutating, useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -35,7 +37,7 @@ import { useContactsImPlatformOrganization } from './composition-context'
 import { providerMetadata, toDetailView } from './credentials'
 import { ContactEmailConfigContent } from './email-config-dialog'
 import { channelError } from './hooks'
-import { ContactImProviderCard } from './provider-card'
+import { ContactImProviderCard, ContactImProviderCardSkeleton } from './provider-card'
 import { ContactImSyncDetailsDialogContent } from './sync-details-dialog'
 import { useContactImSyncResultUrlState, useContactImSyncRunUrlState } from './sync-run-url-state'
 import { ContactImDirectorySyncSection } from './sync-section'
@@ -75,7 +77,13 @@ function ConfigurationSession({ target, onClose }: { target: BindingTarget; onCl
     return (
       <>
         <DialogHeader>
-          <DialogTitle>{target.provider.displayName}</DialogTitle>
+          <DialogTitle>
+            {target.provider.provider === 'resend'
+              ? t(($) => $['imPlatform.email.title'])
+              : t(($) => $['imPlatform.bindingDialog.configureTitle'], {
+                  provider: target.provider.displayName,
+                })}
+          </DialogTitle>
           <DialogHeaderCloseButton aria-label={t(($) => $['action.close'])} />
         </DialogHeader>
         {detail.isError ? (
@@ -95,9 +103,8 @@ function ConfigurationSession({ target, onClose }: { target: BindingTarget; onCl
             </Button>
           </div>
         ) : (
-          <div
-            aria-busy="true"
-            className="m-6 h-40 animate-pulse rounded-xl bg-state-base-active"
+          <LoadingPlaceholder
+            className={target.provider.provider === 'resend' ? 'h-147' : 'h-79'}
           />
         )}
       </>
@@ -282,10 +289,15 @@ export function ContactsImPlatformManagementSurface() {
   if (!organization.canManage) return null
   if (integrationsQuery.isPending || providersQuery.isPending)
     return (
-      <div aria-busy="true" className="max-w-190 space-y-3 pt-4">
-        <div className="h-4 w-52 animate-pulse rounded-md bg-state-base-active" />
-        <div className="h-16 animate-pulse rounded-xl bg-state-base-active" />
-        <div className="h-16 animate-pulse rounded-xl bg-state-base-active" />
+      <div
+        role="status"
+        aria-label={tCommon(($) => $.loading)}
+        className="max-w-190 space-y-2 pt-2 pb-8"
+      >
+        <SkeletonText className="w-40 system-sm-medium-uppercase" />
+        {Array.from({ length: 6 }, (_, index) => (
+          <ContactImProviderCardSkeleton key={index} />
+        ))}
       </div>
     )
   if (integrationsQuery.isError || providersQuery.isError)

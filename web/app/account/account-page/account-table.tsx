@@ -4,13 +4,13 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 
-/** What a list shows in place of its table: loading, a load error to retry, or that it is empty. */
+/** What a list shows in place of its table: a load error to retry, or that it is empty. */
 export function AccountTableStatus({
   query,
   errorMessage,
   emptyMessage,
 }: {
-  query: Pick<UseQueryResult, 'isPending' | 'isError' | 'refetch'>
+  query: Pick<UseQueryResult, 'isError' | 'refetch'>
   errorMessage: ReactNode
   /** Given only once the list is known to be empty. */
   emptyMessage?: string
@@ -18,9 +18,6 @@ export function AccountTableStatus({
   const { t } = useTranslation(['common'])
   return (
     <>
-      {query.isPending && (
-        <div className="h-18 animate-pulse rounded-lg bg-background-section" aria-busy="true" />
-      )}
       {query.isError && (
         <div role="alert" className="flex flex-wrap items-center justify-center gap-2 py-4">
           {errorMessage}

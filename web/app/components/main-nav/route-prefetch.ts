@@ -12,6 +12,8 @@ import {
   knowledgeViewParser,
   parseDatasetsRouteQuery,
 } from '@/app/components/datasets/list/queries'
+import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
+import { isLearnDifyHidden } from '@/app/components/explore/learn-dify/storage'
 import {
   parsePublishedAppsUrlQuery,
   publishedAppsInfiniteOptions,
@@ -88,8 +90,10 @@ const FEATURE_QUERIES: Partial<
     (systemFeatures: ConsoleSystemFeatureResponse, context: PageContext) => PrefetchQuery[]
   >
 > = {
-  '/': ({ enable_explore_banner }, { locale }) =>
-    enable_explore_banner ? [homeExploreBannersQueryOptions(locale)] : [],
+  '/': ({ enable_explore_banner, enable_learn_app }, { locale }) => [
+    ...(enable_explore_banner ? [homeExploreBannersQueryOptions(locale)] : []),
+    ...(enable_learn_app && !isLearnDifyHidden() ? [learnDifyQueryOptions(locale)] : []),
+  ],
   '/integrations/*': ({ deployment_edition }, context) =>
     deployment_edition === 'CLOUD' && isModelProvider(context)
       ? [

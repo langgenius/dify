@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -277,6 +278,19 @@ function DatasourceParameterField({
   )
 }
 
+function DatasourceParameterFieldSkeleton() {
+  const { t } = useTranslation(['common'])
+
+  return (
+    <div role="status" aria-label={t(($) => $.loading, { ns: 'common' })} className="grid gap-1.5">
+      <div className="py-1">
+        <SkeletonText className="w-24 system-sm-medium" />
+      </div>
+      <Skeleton className="h-8 rounded-lg" />
+    </div>
+  )
+}
+
 export function DatasourceParameterForm({
   className,
   columns = 2,
@@ -323,6 +337,7 @@ export function DatasourceParameterForm({
 export function WebsiteDatasourceParameterForm({
   additionalPrimaryField,
   disabled = false,
+  loading = false,
   parameters,
   schemas,
   primaryFallback,
@@ -330,6 +345,8 @@ export function WebsiteDatasourceParameterForm({
 }: {
   additionalPrimaryField?: ReactNode
   disabled?: boolean
+  /** Keeps the place of the root URL and the crawl options until the schemas arrive. */
+  loading?: boolean
   parameters: DatasourceParameters
   /**
    * Shown next to `additionalPrimaryField` while the schemas are unavailable. Rendering it here
@@ -353,7 +370,7 @@ export function WebsiteDatasourceParameterForm({
     onChange({ ...next, ...optionDefaults })
   }
 
-  if (!schemas.length && !primaryFallback) return null
+  if (!schemas.length && !primaryFallback && !loading) return null
 
   return (
     <div className="flex flex-col gap-3">
@@ -374,11 +391,13 @@ export function WebsiteDatasourceParameterForm({
             }}
           />
         ))}
+        {loading && <DatasourceParameterFieldSkeleton />}
         {primaryFallback}
       </div>
-      {optionSchemas.length > 0 && (
+      {(loading || optionSchemas.length > 0) && (
         <Collapsible
           open={optionsOpen}
+          disabled={loading}
           className="rounded-lg border border-divider-subtle bg-background-default"
           onOpenChange={setOptionsOpen}
         >
@@ -396,7 +415,7 @@ export function WebsiteDatasourceParameterForm({
               <span className="truncate">
                 {t(($) => $.crawlOptions, { ns: 'knowledgeSources' })}
               </span>
-              {!optionsOpen && usingDefaultOptions && (
+              {!loading && !optionsOpen && usingDefaultOptions && (
                 <span aria-hidden className="ms-auto shrink-0 system-xs-regular text-text-tertiary">
                   {t(($) => $.usingDefaults, { ns: 'knowledgeSources' })}
                 </span>

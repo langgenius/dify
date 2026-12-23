@@ -195,7 +195,7 @@ When(
     await activateWithKeyboard(trigger)
     await expect(dialog).toBeVisible()
     if (surface === 'API Key') {
-      await expect(dialog.getByRole('button', { name: 'Create new Secret key' })).toBeVisible()
+      await expect(dialog.getByRole('button', { name: 'Create new Secret key' })).toBeEnabled()
     }
   },
 )

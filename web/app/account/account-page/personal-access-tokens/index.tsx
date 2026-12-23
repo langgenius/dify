@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { keepPreviousData, useIsMutating, useQuery } from '@tanstack/react-query'
 import { parseAsInteger, useQueryState } from 'nuqs'
@@ -116,9 +117,9 @@ export default function PersonalAccessTokens() {
             query.data?.total === 0 ? t(($) => $['personalAccessToken.noTokens']) : undefined
           }
         />
-        {query.data && query.data.total > 0 && (
+        {(query.isPending || (query.data && query.data.total > 0)) && (
           <AccountTable
-            key={query.data.page}
+            key={query.data?.page ?? page}
             caption={t(($) => $['personalAccessToken.title'])}
             minWidthClassName="min-w-200"
             busy={query.isFetching}
@@ -135,7 +136,34 @@ export default function PersonalAccessTokens() {
             }
           >
             <tbody inert={query.isPlaceholderData}>
-              {query.data.data.map((token) => (
+              {query.isPending && (
+                <tr className="h-16 border-t border-divider-regular">
+                  <td className="px-3">
+                    <SkeletonText className="w-24 system-xs-regular" />
+                    <SkeletonText className="w-14 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-36 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <Skeleton className="h-6 w-14 rounded-full" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-16 system-xs-regular" />
+                  </td>
+                  <td className="px-3">
+                    <SkeletonText className="w-16 system-xs-regular" />
+                  </td>
+                  <td className="px-2">
+                    <div className="flex items-center justify-end gap-1">
+                      <Skeleton className="size-5 rounded-md" />
+                      <Skeleton className="size-5 rounded-md" />
+                      <Skeleton className="size-5 rounded-md" />
+                    </div>
+                  </td>
+                </tr>
+              )}
+              {query.data?.data.map((token) => (
                 <tr key={token.id} className="h-16 border-t border-divider-regular">
                   <td className="px-3">
                     <div className="flex flex-col items-start">
@@ -151,7 +179,7 @@ export default function PersonalAccessTokens() {
                           <TooltipContent>{token.name}</TooltipContent>
                         </Tooltip>
                         <DialogContent className="w-150 has-data-pat-created:w-130">
-                          <ScopeDetails tokenId={token.id} />
+                          <ScopeDetails token={token} />
                         </DialogContent>
                       </Dialog>
                       <span className="font-mono system-xs-regular text-text-tertiary">
@@ -268,7 +296,7 @@ export default function PersonalAccessTokens() {
           <DialogContent
             className="w-150 has-data-pat-created:w-130"
             finalFocus={() => {
-              const source = query.data?.data.find((token) => token.id === payload?.tokenId)
+              const source = query.data?.data.find((token) => token.id === payload?.token.id)
               if (
                 query.isPlaceholderData ||
                 (payload?.duplicate && query.isFetching) ||
@@ -279,7 +307,13 @@ export default function PersonalAccessTokens() {
               return true
             }}
           >
-            {payload && <SavedTokenForm {...payload} onSaved={() => formDialogHandle.close()} />}
+            {payload && (
+              <SavedTokenForm
+                key={`${payload.token.id}:${payload.duplicate}`}
+                {...payload}
+                onSaved={() => formDialogHandle.close()}
+              />
+            )}
           </DialogContent>
         )}
       </Dialog>

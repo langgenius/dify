@@ -5,6 +5,7 @@ import type { KnowledgeFsApiAccessStatus } from './api-access-dialog'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
@@ -359,16 +360,19 @@ export function KnowledgeSpaceShell({
                         ? t(($) => $.apiAccessInactive)
                         : tDataset(($) => $.unavailable)}
                   </span>
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-2 shrink-0 rounded-full',
-                      apiAccessStatus === 'active'
-                        ? 'bg-util-colors-green-green-500'
-                        : 'bg-text-quaternary',
-                      apiAccessStatus === 'loading' && 'animate-pulse motion-reduce:animate-none',
-                    )}
-                  />
+                  {apiAccessStatus === 'loading' ? (
+                    <Skeleton className="size-2 rounded-full" />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'size-2 shrink-0 rounded-full',
+                        apiAccessStatus === 'active'
+                          ? 'bg-util-colors-green-green-500'
+                          : 'bg-text-quaternary',
+                      )}
+                    />
+                  )}
                 </Button>
               }
             />

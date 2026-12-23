@@ -21,6 +21,7 @@ import { intersectionBy, xorBy } from 'es-toolkit/compat'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import WorkflowField from '@/app/components/workflow/nodes/_base/components/field'
@@ -477,12 +478,7 @@ export function ClassicKnowledgeSettings({ item, onChange, errors }: Props) {
         : {}),
     })
   }
-  if (queries.some((query) => query.isPending))
-    return (
-      <div role="status" className="h-16 animate-pulse rounded-lg bg-background-default">
-        <span className="sr-only">{t(($) => $.loading)}</span>
-      </div>
-    )
+  if (queries.some((query) => query.isPending)) return <LoadingPlaceholder className="h-40" />
   if (queries.some((query) => query.isError))
     return (
       <div className="space-y-2">

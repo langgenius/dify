@@ -1,12 +1,13 @@
 'use client'
 
 import type { SkillReferenceResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 
@@ -15,6 +16,7 @@ export function SkillReferencesPanel({
   embedded = false,
   enabled = true,
   maxHeight,
+  referenceCount,
   skillId,
   testId,
   visibleLimit,
@@ -23,6 +25,7 @@ export function SkillReferencesPanel({
   embedded?: boolean
   enabled?: boolean
   maxHeight?: string
+  referenceCount: number
   skillId: string
   testId?: string
   visibleLimit?: number
@@ -42,7 +45,14 @@ export function SkillReferencesPanel({
   const references = referencesQuery.data?.data ?? []
 
   if (referencesQuery.isPending) {
-    return <SkillReferencesListSkeleton compact={compact} embedded={embedded} />
+    return (
+      <SkillReferencesListSkeleton
+        count={referenceCount}
+        embedded={embedded}
+        maxHeight={maxHeight}
+        visibleLimit={visibleLimit}
+      />
+    )
   }
 
   if (references.length === 0) {
@@ -70,25 +80,57 @@ export function SkillReferencesPanel({
   )
 }
 
-export function SkillReferencesListSkeleton({
-  compact = false,
-  embedded = false,
-}: {
-  compact?: boolean
-  embedded?: boolean
-}) {
+function SkillReferencesListFrame({
+  className,
+  compact,
+  embedded,
+  ...props
+}: ComponentProps<'div'> & { compact: boolean; embedded: boolean }) {
   return (
     <div
       className={cn(
         compact
-          ? cn('space-y-px', !embedded && 'rounded-xl border border-divider-subtle p-1')
-          : 'w-52 space-y-1 py-1',
+          ? cn(
+              'flex flex-col gap-px',
+              !embedded && 'rounded-xl border border-divider-subtle p-0.75',
+            )
+          : 'w-max max-w-120 space-y-0.5 py-1',
+        className,
       )}
+      {...props}
+    />
+  )
+}
+
+export function SkillReferencesListSkeleton({
+  count,
+  embedded = false,
+  maxHeight,
+  visibleLimit,
+}: {
+  count: number
+  embedded?: boolean
+  maxHeight?: string
+  visibleLimit?: number
+}) {
+  const { t } = useTranslation(['common'])
+  const rowCount = visibleLimit != null && count > visibleLimit ? visibleLimit + 1 : count
+
+  return (
+    <SkillReferencesListFrame
+      compact
+      embedded={embedded}
+      role="status"
+      aria-label={t(($) => $.loading)}
+      className={maxHeight && `${maxHeight} overflow-hidden`}
     >
-      <SkeletonRectangle className={cn(compact ? 'h-7 rounded-md' : 'h-8 rounded-lg')} />
-      <SkeletonRectangle className={cn(compact ? 'h-7 rounded-md' : 'h-8 rounded-lg')} />
-      {compact && <SkeletonRectangle className="h-7 rounded-md" />}
-    </div>
+      {Array.from({ length: rowCount }, (_, index) => (
+        <div key={index} className="flex h-7 w-full items-center gap-2 py-1 ps-1 pe-2">
+          <Skeleton className="size-6 rounded-md" />
+          <SkeletonText className="w-2/5 system-sm-regular" />
+        </div>
+      ))}
+    </SkillReferencesListFrame>
   )
 }
 
@@ -115,18 +157,12 @@ export function SkillReferencesList({
   const isScrollable = Boolean(maxHeight && (expanded || visibleLimit == null))
 
   return (
-    <div
+    <SkillReferencesListFrame
+      compact={compact}
+      embedded={embedded}
       data-testid={testId}
       data-scrollable={isScrollable ? true : undefined}
-      className={cn(
-        compact
-          ? cn(
-              'flex flex-col gap-px',
-              !embedded && 'rounded-xl border border-divider-subtle p-0.75',
-            )
-          : 'w-max max-w-120 space-y-0.5 py-1',
-        isScrollable && `${maxHeight} overflow-y-auto`,
-      )}
+      className={cn(isScrollable && `${maxHeight} overflow-y-auto`)}
     >
       {visibleReferences.map((reference) => (
         <SkillReferenceItem
@@ -149,7 +185,7 @@ export function SkillReferencesList({
           })}
         </button>
       )}
-    </div>
+    </SkillReferencesListFrame>
   )
 }
 
