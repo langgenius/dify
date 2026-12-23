@@ -6,15 +6,18 @@ import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CredentialItem from './authorized/credential-item'
 
+/** An existing credential, or the choice to add a new one. */
+export type CredentialSelection = Credential | 'new'
+
 type CredentialSelectorProps = {
-  selectedCredential?: Credential & { addNewCredential?: boolean }
+  selection?: CredentialSelection
   credentials: Credential[]
-  onSelect: (credential: Credential & { addNewCredential?: boolean }) => void
+  onSelect: (selection: CredentialSelection) => void
   disabled?: boolean
   notAllowAddNewCredential?: boolean
 }
 const CredentialSelector = ({
-  selectedCredential,
+  selection,
   credentials,
   onSelect,
   disabled,
@@ -23,21 +26,17 @@ const CredentialSelector = ({
   const { t } = useTranslation(['common', 'modelProvider'])
   const [open, setOpen] = useState(false)
   const handleSelect = useCallback(
-    (credential: Credential & { addNewCredential?: boolean }) => {
+    (selection: CredentialSelection) => {
       setOpen(false)
-      onSelect(credential)
+      onSelect(selection)
     },
     [onSelect],
   )
-  const handleAddNewCredential = useCallback(() => {
-    handleSelect({
-      credential_id: '__add_new_credential',
-      addNewCredential: true,
-      credential_name: t(($) => $['modelProvider.auth.addNewModelCredential'], {
-        ns: 'modelProvider',
-      }),
-    })
-  }, [handleSelect, t])
+  const selectedCredential = selection === 'new' ? undefined : selection
+  const newCredentialLabel = t(($) => $['modelProvider.auth.addNewModelCredential'], {
+    ns: 'modelProvider',
+  })
+  const selectedLabel = selection === 'new' ? newCredentialLabel : selection?.credential_name
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -50,19 +49,19 @@ const CredentialSelector = ({
           />
         }
       >
-        {selectedCredential && (
+        {selection && (
           <span className="flex items-center">
-            {!selectedCredential.addNewCredential && <StatusDot className="ms-1 me-2 shrink-0" />}
+            {selectedCredential && <StatusDot className="ms-1 me-2 shrink-0" />}
             <span
               className="truncate system-sm-regular text-components-input-text-filled"
-              title={selectedCredential.credential_name}
+              title={selectedLabel}
             >
-              {selectedCredential.credential_name}
+              {selectedLabel}
             </span>
-            {selectedCredential.from_enterprise && <Badge>Enterprise</Badge>}
+            {selectedCredential?.from_enterprise && <Badge>Enterprise</Badge>}
           </span>
         )}
-        {!selectedCredential && (
+        {!selection && (
           <span className="grow truncate system-sm-regular text-components-input-text-placeholder">
             {t(($) => $['modelProvider.auth.selectModelCredential'], { ns: 'modelProvider' })}
           </span>
@@ -94,10 +93,10 @@ const CredentialSelector = ({
           <button
             type="button"
             className="flex h-10 w-full items-center border-t border-t-divider-subtle px-7 text-start system-xs-medium text-text-accent-light-mode-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
-            onClick={handleAddNewCredential}
+            onClick={() => handleSelect('new')}
           >
             <span aria-hidden="true" className="me-1 i-ri-add-line size-4" />
-            {t(($) => $['modelProvider.auth.addNewModelCredential'], { ns: 'modelProvider' })}
+            {newCredentialLabel}
           </button>
         )}
       </PopoverContent>

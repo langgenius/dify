@@ -41,7 +41,6 @@ function renderAdd({
           can_added_models: models,
         },
       })}
-      configurationMethod={ConfigurationMethodEnum.customizableModel}
     />,
     permissions ? { workspacePermissionKeys: permissions } : {},
   )

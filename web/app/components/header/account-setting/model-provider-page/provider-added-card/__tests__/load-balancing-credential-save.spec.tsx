@@ -100,10 +100,6 @@ function CredentialFlow({
         provider={provider}
         model={model}
         configurationMethod={configurationMethod}
-        currentCustomConfigurationModelFixedFields={{
-          __model_name: model.model,
-          __model_type: model.model_type,
-        }}
         draftConfig={draftConfig}
         setDraftConfig={setDraftConfig}
         modelCredential={{

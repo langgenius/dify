@@ -16,7 +16,10 @@ function renderFooter(help: unknown) {
     <Dialog defaultOpen>
       <DialogContent>
         <CredentialFooter
-          provider={createCredentialProvider({ help: help as ModelProvider['help'] })}
+          payload={{
+            type: 'provider-credential',
+            provider: createCredentialProvider({ help: help as ModelProvider['help'] }),
+          }}
         />
       </DialogContent>
     </Dialog>,

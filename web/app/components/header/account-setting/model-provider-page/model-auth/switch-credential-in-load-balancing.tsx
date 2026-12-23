@@ -9,10 +9,6 @@ import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  ConfigurationMethodEnum,
-  ModelModalModeEnum,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import Authorized from './authorized'
 
@@ -113,21 +109,10 @@ const SwitchCredentialInLoadBalancing = ({
   return (
     <Authorized
       provider={provider}
-      configurationMethod={ConfigurationMethodEnum.customizableModel}
-      currentCustomConfigurationModelFixedFields={
-        model
-          ? {
-              __model_name: model.model,
-              __model_type: model.model_type,
-            }
-          : undefined
-      }
-      authParams={{
-        isModelCredential: true,
-        mode: ModelModalModeEnum.configModelCredential,
-        onUpdate,
-        onRemove,
-      }}
+      isModelCredential
+      model={model}
+      onUpdate={onUpdate}
+      onRemove={onRemove}
       items={[
         {
           model,

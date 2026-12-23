@@ -1,14 +1,7 @@
 'use client'
 
 import type { ParserCredentialCreate } from '@dify/contracts/api/console/workspaces/types.gen'
-import type {
-  ConfigurationMethodEnum,
-  Credential,
-  CustomConfigurationModelFixedFields,
-  CustomModel,
-  ModelModalModeEnum,
-  ModelProvider,
-} from '../declarations'
+import type { Credential, CustomModel, ModelProvider } from '../declarations'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { CredentialForm } from './lazy-form'
 
@@ -18,16 +11,43 @@ export type CredentialSaved = (
   saved: ParserCredentialCreate,
 ) => void
 
-export type CredentialDialogPayload = {
+/** Adds or edits an API key of the provider itself. */
+export type ProviderCredentialPayload = {
+  type: 'provider-credential'
   provider: ModelProvider
-  configurateMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-  isModelCredential?: boolean
-  mode?: ModelModalModeEnum
-  model?: CustomModel
+  credential?: Credential
+  /** Opened from one model's settings, where the dialog calls it that model's credential. */
+  inModelSettings?: boolean
+  onSave?: CredentialSaved
+}
+
+/** Adds or edits a credential of one custom model. */
+export type ModelCredentialPayload = {
+  type: 'model-credential'
+  provider: ModelProvider
+  model: CustomModel
   credential?: Credential
   onSave?: CredentialSaved
 }
+
+/** Adds a custom model that the form asks for, together with its credential. */
+export type NewModelPayload = {
+  type: 'new-model'
+  provider: ModelProvider
+}
+
+/** Adds a model the workspace already has credentials for, with one of them or a new one. */
+export type KnownModelPayload = {
+  type: 'known-model'
+  provider: ModelProvider
+  model: CustomModel
+}
+
+export type CredentialDialogPayload =
+  | ProviderCredentialPayload
+  | ModelCredentialPayload
+  | NewModelPayload
+  | KnownModelPayload
 
 export const modelCredentialDialog = createDialogHandle<CredentialDialogPayload>()
 

@@ -3,33 +3,31 @@ import type { ReactNode } from 'react'
 import type { CredentialDialogPayload } from './handle'
 import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
+import { useIsMutating } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
 import { getModelLanguage } from '@/i18n/metadata'
-import { ModelModalModeEnum } from '../declarations'
-import { useIsCredentialSubmitting } from './submission'
+import { credentialSubmissionFilter } from './submission'
 
-type CredentialFooterProps = Pick<ButtonProps, 'type' | 'form' | 'onClick' | 'disabled'> &
-  Pick<CredentialDialogPayload, 'provider' | 'mode'> & {
-    /** Actions placed before Cancel. */
-    children?: ReactNode
-  }
+type CredentialFooterProps = Pick<ButtonProps, 'form' | 'onClick' | 'disabled'> & {
+  payload: CredentialDialogPayload
+  /** Actions placed before Cancel. */
+  children?: ReactNode
+}
 
-/** Help link, Cancel and the submit button, which takes the remaining button props. */
+/** Help link, Cancel and the submit button. The button submits `form`, or runs `onClick`. */
 export function CredentialFooter({
-  provider: { help },
-  mode,
+  payload,
+  form,
+  onClick,
   disabled,
   children,
-  ...submitProps
 }: CredentialFooterProps) {
   const { t } = useTranslation(['common'])
-  const isSubmitting = useIsCredentialSubmitting()
+  const isSubmitting = useIsMutating(credentialSubmissionFilter) > 0
   const language = getModelLanguage(useLocale())
-  const isAdding =
-    mode === ModelModalModeEnum.configCustomModel ||
-    mode === ModelModalModeEnum.addCustomModelToModelList
+  const { help } = payload.provider
 
   return (
     <DialogFooter>
@@ -47,8 +45,14 @@ export function CredentialFooter({
       <DialogClose render={<Button disabled={isSubmitting} />}>
         {t(($) => $['operation.cancel'], { ns: 'common' })}
       </DialogClose>
-      <Button variant="primary" disabled={isSubmitting || disabled} {...submitProps}>
-        {isAdding
+      <Button
+        variant="primary"
+        type={form ? 'submit' : 'button'}
+        form={form}
+        disabled={isSubmitting || disabled}
+        onClick={onClick}
+      >
+        {payload.type === 'new-model' || payload.type === 'known-model'
           ? t(($) => $['operation.add'], { ns: 'common' })
           : t(($) => $['operation.save'], { ns: 'common' })}
       </Button>

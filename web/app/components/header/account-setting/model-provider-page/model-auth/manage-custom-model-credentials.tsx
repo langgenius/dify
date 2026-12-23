@@ -1,28 +1,19 @@
 import type { PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ComponentProps } from 'react'
-import type {
-  CustomConfigurationModelFixedFields,
-  ModelProvider,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ModelProvider } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  ConfigurationMethodEnum,
-  ModelModalModeEnum,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import Authorized from './authorized'
 import { getCustomModels } from './hooks/get-custom-models'
 
 type ManageCustomModelCredentialsProps = Pick<PopoverProps, 'onOpenChange'> & {
   provider: ModelProvider
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   isOpen?: PopoverProps['open']
 }
 const ManageCustomModelCredentials = ({
   provider,
-  currentCustomConfigurationModelFixedFields,
   isOpen,
   onOpenChange,
 }: ManageCustomModelCredentialsProps) => {
@@ -52,8 +43,7 @@ const ManageCustomModelCredentials = ({
   return (
     <Authorized
       provider={provider}
-      configurationMethod={ConfigurationMethodEnum.customizableModel}
-      currentCustomConfigurationModelFixedFields={currentCustomConfigurationModelFixedFields}
+      isModelCredential
       items={customModels.map((model) => ({
         model,
         credentials: model.available_model_credentials ?? [],
@@ -67,10 +57,6 @@ const ManageCustomModelCredentials = ({
       renderTrigger={renderTrigger}
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      authParams={{
-        isModelCredential: true,
-        mode: ModelModalModeEnum.configModelCredential,
-      }}
       hideAddAction
       disableItemClick
       popupTitle={t(($) => $['modelProvider.auth.customModelCredentials'], { ns: 'modelProvider' })}

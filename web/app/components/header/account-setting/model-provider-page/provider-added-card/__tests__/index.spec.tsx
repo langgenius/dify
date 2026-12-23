@@ -15,7 +15,7 @@ import {
 } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { useExpandModelProviderList } from '../../atoms'
+import { useSetModelProviderListExpanded } from '../../atoms'
 import { ConfigurationMethodEnum } from '../../declarations'
 import ProviderAddedCard from '../index'
 
@@ -76,13 +76,14 @@ const pluginSummary: ModelProviderPluginSummary = {
   version: '1.0.0',
 }
 function ExternalExpandControls() {
-  const expand = useExpandModelProviderList()
+  const setAnthropicExpanded = useSetModelProviderListExpanded('langgenius/anthropic/anthropic')
+  const setOpenAIExpanded = useSetModelProviderListExpanded(providerId)
   return (
     <>
-      <button type="button" onClick={() => expand('langgenius/anthropic/anthropic')}>
+      <button type="button" onClick={() => setAnthropicExpanded(true)}>
         Expand Anthropic
       </button>
-      <button type="button" onClick={() => expand(providerId)}>
+      <button type="button" onClick={() => setOpenAIExpanded(true)}>
         Expand OpenAI
       </button>
     </>

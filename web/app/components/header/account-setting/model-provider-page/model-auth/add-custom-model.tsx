@@ -1,17 +1,11 @@
 import type { PopoverActions, PopoverProps } from '@langgenius/dify-ui/popover'
-import type {
-  ConfigurationMethodEnum,
-  CustomConfigurationModelFixedFields,
-  CustomModel,
-  ModelProvider,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ModelProvider } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ModelModalModeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import ModelIcon from '../model-icon'
 import { modelCredentialDialog, preloadModelCredentialDialog } from '../model-modal/handle'
@@ -19,43 +13,15 @@ import { getCanAddedModels } from './hooks/get-custom-models'
 
 type AddCustomModelProps = Pick<PopoverProps, 'open' | 'onOpenChange'> & {
   provider: ModelProvider
-  configurationMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
 }
-const AddCustomModel = ({
-  provider,
-  configurationMethod,
-  currentCustomConfigurationModelFixedFields,
-  open: controlledOpen,
-  onOpenChange,
-}: AddCustomModelProps) => {
+const AddCustomModel = ({ provider, open: controlledOpen, onOpenChange }: AddCustomModelProps) => {
   const { t } = useTranslation(['common', 'plugin', 'modelProvider'])
   const actionsRef = useRef<PopoverActions>(null)
   const canAddedModels = getCanAddedModels(provider)
   const noModels = !canAddedModels.length
   const { canUseCredential, canCreateCredential } = useCredentialPermissions()
-  const handleOpenModalForAddNewCustomModel = useCallback(() => {
-    modelCredentialDialog.openWithPayload({
-      provider,
-      configurateMethod: configurationMethod,
-      currentCustomConfigurationModelFixedFields,
-      isModelCredential: true,
-      mode: ModelModalModeEnum.configCustomModel,
-    })
-  }, [provider, configurationMethod, currentCustomConfigurationModelFixedFields])
-  const handleOpenModalForAddCustomModelToModelList = useCallback(
-    (model: CustomModel) => {
-      modelCredentialDialog.openWithPayload({
-        provider,
-        configurateMethod: configurationMethod,
-        currentCustomConfigurationModelFixedFields,
-        isModelCredential: true,
-        mode: ModelModalModeEnum.addCustomModelToModelList,
-        model,
-      })
-    },
-    [provider, configurationMethod, currentCustomConfigurationModelFixedFields],
-  )
+  const openNewModelDialog = () =>
+    modelCredentialDialog.openWithPayload({ type: 'new-model', provider })
   const notAllowCustomCredential = provider.allow_custom_token === false
   const renderTrigger = useCallback(
     (open?: boolean, onClick?: () => void) => {
@@ -96,9 +62,7 @@ const AddCustomModel = ({
   if (noModels) {
     return renderTrigger(
       false,
-      notAllowCustomCredential || !canCreateCredential
-        ? undefined
-        : handleOpenModalForAddNewCustomModel,
+      notAllowCustomCredential || !canCreateCredential ? undefined : openNewModelDialog,
     )
   }
 
@@ -132,7 +96,7 @@ const AddCustomModel = ({
                   if (!canUseCredential) return
 
                   actionsRef.current?.close()
-                  handleOpenModalForAddCustomModelToModelList(model)
+                  modelCredentialDialog.openWithPayload({ type: 'known-model', provider, model })
                 }}
               >
                 <ModelIcon
@@ -155,7 +119,7 @@ const AddCustomModel = ({
               className="flex w-full items-center border-t border-t-divider-subtle p-3 system-xs-medium text-text-accent-light-mode-only"
               onClick={() => {
                 actionsRef.current?.close()
-                handleOpenModalForAddNewCustomModel()
+                openNewModelDialog()
               }}
             >
               <span className="me-1 i-ri-add-line size-4" />

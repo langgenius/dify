@@ -8,7 +8,7 @@ import {
   customModel,
   renderCredentialComponent,
 } from '../../../__tests__/credential-test-env'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../../../declarations'
+import { FormTypeEnum } from '../../../declarations'
 import Authorized from '../index'
 
 const requests = vi.hoisted(() => ({ remove: vi.fn() }))
@@ -40,7 +40,6 @@ function renderMenu(
   return renderCredentialComponent(
     <Authorized
       provider={createCredentialProvider()}
-      configurationMethod={ConfigurationMethodEnum.predefinedModel}
       items={items}
       renderTrigger={(open, props) => (
         <button {...props} type="button">
@@ -73,17 +72,40 @@ it('opens an empty API-key form directly from the trigger', async () => {
 it('opens model credential creation with the fixed model fields', async () => {
   const user = userEvent.setup()
   renderMenu({
-    configurationMethod: ConfigurationMethodEnum.customizableModel,
-    authParams: { isModelCredential: true, mode: ModelModalModeEnum.configModelCredential },
-    currentCustomConfigurationModelFixedFields: {
-      __model_name: customModel.model,
-      __model_type: customModel.model_type,
-    },
+    isModelCredential: true,
+    model: customModel,
   })
   await openMenu(user)
   await user.click(screen.getByRole('button', { name: /addModelCredential/ }))
   expect(await screen.findByLabelText(/API key/)).toHaveValue('')
   expect(screen.getByRole('dialog')).toHaveTextContent('gpt-4')
+})
+it('shows the fields that depend on the model type when the trigger opens the form', async () => {
+  const user = userEvent.setup()
+  const dependentField = {
+    name: 'context_size',
+    variable: 'context_size',
+    label: { en_US: 'Context size', zh_Hans: 'Context size' },
+    type: FormTypeEnum.textInput,
+    required: false,
+    show_on: [{ variable: '__model_type', value: customModel.model_type }],
+  }
+  const provider = createCredentialProvider()
+  renderMenu({
+    provider: {
+      ...provider,
+      model_credential_schema: {
+        ...provider.model_credential_schema!,
+        credential_form_schemas: [dependentField],
+      },
+    },
+    isModelCredential: true,
+    model: customModel,
+    triggerOnlyOpenModal: true,
+    items: [],
+  })
+  await openMenu(user)
+  expect(await screen.findByRole('textbox', { name: 'Context size' })).toBeInTheDocument()
 })
 async function openMenuWithoutCreation(
   props: Partial<ComponentProps<typeof Authorized>>,

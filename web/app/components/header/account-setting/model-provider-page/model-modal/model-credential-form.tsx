@@ -1,117 +1,111 @@
 import type { ParserCredentialCreate } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { CredentialDialogPayload } from './handle'
-import { zModelType } from '@dify/contracts/api/console/workspaces/zod.gen'
+import type { ModelCredentialPayload } from './handle'
 import { DialogBody } from '@langgenius/dify-ui/dialog'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import { AuthFormSkeleton } from '@/app/components/base/form/form-scenarios/auth/skeleton'
+import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
-import { useRefreshModel } from '../hooks'
-import { hasCredentialValues, resolveCredentialModel } from '../utils'
+import { useRevealProviderModels } from '../atoms'
+import { modelProviderWrite } from '../write-options'
 import { CredentialFields } from './credential-fields'
 import { DeleteCredential } from './delete-credential'
 import { CredentialFooter } from './footer'
 import { modelCredentialDialog } from './handle'
-import { credentialSubmission } from './submission'
-import { useCreateModelCredential } from './use-create-model-credential'
+import { CredentialLoadError } from './load-error'
 import { useCredentialFields } from './use-credential-fields'
-import { useCredentialSaved } from './use-credential-saved'
 
 const { credentials } = consoleQuery.workspaces.current.modelProviders.byProvider.models
 
-/** The custom model named in the submitted form itself. */
-function readSubmittedModel({ __model_name: model, __model_type }: Record<string, unknown>) {
-  const { data: model_type } = zModelType.safeParse(__model_type)
-  if (typeof model === 'string' && model && model_type) return { model, model_type }
-}
-
-/** Adds a custom model with its credential, or edits a credential of an existing model. */
-export function ModelCredentialForm(payload: CredentialDialogPayload) {
-  const { provider, configurateMethod, mode, credential } = payload
+export function ModelCredentialForm({ payload }: { payload: ModelCredentialPayload }) {
+  const { provider, credential, onSave } = payload
+  const model = { model: payload.model.model, model_type: payload.model.model_type }
   const params = { provider: provider.provider }
-  const model = resolveCredentialModel(
-    payload.model,
-    payload.currentCustomConfigurationModelFixedFields,
-  )
   const formId = useId()
+  const { t } = useTranslation(['common'])
   const { canCreateCredential, canManageCredential } = useCredentialPermissions()
-  const { handleRefreshModel } = useRefreshModel()
-  const handleSaved = useCredentialSaved(payload)
-  const { data: saved, isLoading } = useQuery(
+  const revealProviderModels = useRevealProviderModels()
+  const savedQuery = useQuery(
     credentials.get.queryOptions({
-      input:
-        credential && model
-          ? {
-              params,
-              query: {
-                ...model,
-                credential_id: credential.credential_id,
-                config_from:
-                  configurateMethod === ConfigurationMethodEnum.predefinedModel
-                    ? 'predefined-model'
-                    : 'custom-model',
-              },
-            }
-          : skipToken,
+      input: credential
+        ? {
+            params,
+            query: {
+              ...model,
+              config_from: 'custom-model',
+              credential_id: credential.credential_id,
+            },
+          }
+        : skipToken,
+      meta: { errorToast: false },
     }),
   )
-  const creation = useCreateModelCredential(payload)
+  const creation = useMutation(
+    credentials.post.mutationOptions({
+      ...modelProviderWrite,
+      onSuccess: (_data, { body }) => {
+        onSave?.(undefined, body)
+      },
+    }),
+  )
   const update = useMutation(
     credentials.put.mutationOptions({
-      ...credentialSubmission,
-      onSuccess: (_data, { body }) => handleSaved(body),
+      ...modelProviderWrite,
+      onSuccess: (_data, { body }) => {
+        onSave?.(credential, body)
+      },
     }),
   )
-  const deletion = useMutation(
-    credentials.delete.mutationOptions({
-      ...credentialSubmission,
-      onSuccess: () => handleRefreshModel(provider, undefined, true),
-    }),
-  )
+  const deletion = useMutation(credentials.delete.mutationOptions(modelProviderWrite))
+  const saved = savedQuery.data?.credentials
+  const fields = useCredentialFields(payload, saved)
+  const isReady = !credential || savedQuery.data !== undefined
   const isPending = creation.isPending || update.isPending || deletion.isPending
   const canSubmit = credential ? canManageCredential : canCreateCredential
-  const fields = useCredentialFields(payload, saved?.credentials)
 
+  const handleSaved = () => {
+    toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+    if (!credential) revealProviderModels(provider)
+    modelCredentialDialog.close()
+  }
   const handleSubmit = (submitted: ParserCredentialCreate) => {
     if (isPending || !canSubmit) return
-    const target =
-      mode === ModelModalModeEnum.configCustomModel
-        ? readSubmittedModel(submitted.credentials)
-        : model
-    if (!target) return
-    const body = { ...submitted, ...target }
-    const options = { onSuccess: () => modelCredentialDialog.close() }
+    const body = { ...submitted, ...model }
     if (credential)
-      update.mutate({ params, body: { ...body, credential_id: credential.credential_id } }, options)
-    else creation.mutate({ params, body }, options)
+      update.mutate(
+        { params, body: { ...body, credential_id: credential.credential_id } },
+        { onSuccess: handleSaved },
+      )
+    else creation.mutate({ params, body }, { onSuccess: handleSaved })
   }
 
   return (
     <>
       <DialogBody>
-        {isLoading ? (
-          <AuthFormSkeleton {...fields} />
-        ) : (
+        {isReady ? (
           <CredentialFields {...fields} id={formId} disabled={isPending} onSubmit={handleSubmit} />
+        ) : savedQuery.isError ? (
+          <CredentialLoadError error={savedQuery.error} onRetry={() => void savedQuery.refetch()} />
+        ) : (
+          <AuthFormSkeleton {...fields} />
         )}
       </DialogBody>
-      <CredentialFooter
-        provider={provider}
-        mode={mode}
-        type="submit"
-        form={formId}
-        disabled={isLoading || !canSubmit}
-      >
-        {credential && model && canManageCredential && hasCredentialValues(saved?.credentials) && (
+      <CredentialFooter payload={payload} form={formId} disabled={!isReady || !canSubmit}>
+        {credential && canManageCredential && Object.values(saved ?? {}).some(Boolean) && (
           <DeleteCredential
             disabled={isPending}
             isDeleting={deletion.isPending}
-            onDelete={(options) =>
+            onDelete={({ onSuccess }) =>
               deletion.mutate(
                 { params, query: { ...model, credential_id: credential.credential_id } },
-                options,
+                {
+                  onSuccess: () => {
+                    revealProviderModels(provider)
+                    onSuccess()
+                  },
+                },
               )
             }
           />

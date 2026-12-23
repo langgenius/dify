@@ -18,7 +18,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { ConfigurationMethodEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   modelCredentialDialog,
   preloadModelCredentialDialog,
@@ -99,8 +98,8 @@ const ProviderDetailContent = ({ collection, onRefreshData }: ContentProps) => {
       const provider = response.data.find((item) => item.provider === modelProvider.provider)
       if (!provider) return
       modelCredentialDialog.openWithPayload({
+        type: 'provider-credential',
         provider,
-        configurateMethod: ConfigurationMethodEnum.predefinedModel,
         onSave: () => {
           onRefreshData()
         },

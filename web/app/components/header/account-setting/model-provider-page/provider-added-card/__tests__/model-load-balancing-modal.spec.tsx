@@ -112,10 +112,6 @@ const renderModal = (
           provider={mockProvider}
           model={{ ...mockModel, fetch_from: configurateMethod }}
           configurateMethod={configurateMethod}
-          currentCustomConfigurationModelFixedFields={{
-            __model_name: mockModel.model,
-            __model_type: mockModel.model_type,
-          }}
           open
           onSave={onSave}
           onClose={onClose}

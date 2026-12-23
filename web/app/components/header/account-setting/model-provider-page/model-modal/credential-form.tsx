@@ -1,14 +1,18 @@
 import type { CredentialDialogPayload } from './handle'
-import { ModelModalModeEnum } from '../declarations'
-import { AddModelForm } from './add-model-form'
+import { KnownModelForm } from './known-model-form'
 import { ModelCredentialForm } from './model-credential-form'
+import { NewModelForm } from './new-model-form'
 import { ProviderCredentialForm } from './provider-credential-form'
 
-export default function CredentialForm(payload: CredentialDialogPayload) {
-  const { isModelCredential, mode, model } = payload
-
-  if (!isModelCredential) return <ProviderCredentialForm {...payload} />
-  if (mode === ModelModalModeEnum.addCustomModelToModelList && model)
-    return <AddModelForm {...payload} model={model} />
-  return <ModelCredentialForm {...payload} />
+export default function CredentialForm({ payload }: { payload: CredentialDialogPayload }) {
+  switch (payload.type) {
+    case 'provider-credential':
+      return <ProviderCredentialForm payload={payload} />
+    case 'model-credential':
+      return <ModelCredentialForm payload={payload} />
+    case 'new-model':
+      return <NewModelForm payload={payload} />
+    case 'known-model':
+      return <KnownModelForm payload={payload} />
+  }
 }

@@ -10,63 +10,59 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 import ModelIcon from '../model-icon'
-import { modelTypeFormat, resolveCredentialModel } from '../utils'
+import { modelTypeFormat } from '../utils'
 import { modelCredentialDialog } from './handle'
 import { CredentialForm } from './lazy-form'
 import { CredentialFormLoading } from './loading'
-import { credentialSubmissionFilter, useIsCredentialSubmitting } from './submission'
+import { credentialSubmissionFilter } from './submission'
 
-function CredentialDialogTitle({ mode, credential }: CredentialDialogPayload) {
+function CredentialDialogTitle({ payload }: { payload: CredentialDialogPayload }) {
   const { t } = useTranslation(['modelProvider'])
 
-  if (
-    mode === ModelModalModeEnum.configCustomModel ||
-    mode === ModelModalModeEnum.addCustomModelToModelList
-  )
+  if (payload.type === 'new-model' || payload.type === 'known-model')
     return (
       <DialogTitle>
         {t(($) => $['modelProvider.auth.addModel'], { ns: 'modelProvider' })}
       </DialogTitle>
     )
 
-  if (mode === ModelModalModeEnum.configModelCredential)
+  if (payload.type === 'provider-credential' && !payload.inModelSettings)
     return (
       <DialogTitle>
-        {credential
-          ? t(($) => $['modelProvider.auth.editModelCredential'], { ns: 'modelProvider' })
-          : t(($) => $['modelProvider.auth.addModelCredential'], { ns: 'modelProvider' })}
+        {t(($) => $['modelProvider.auth.apiKeyModal.title'], { ns: 'modelProvider' })}
       </DialogTitle>
     )
 
   return (
     <DialogTitle>
-      {t(($) => $['modelProvider.auth.apiKeyModal.title'], { ns: 'modelProvider' })}
+      {payload.credential
+        ? t(($) => $['modelProvider.auth.editModelCredential'], { ns: 'modelProvider' })
+        : t(($) => $['modelProvider.auth.addModelCredential'], { ns: 'modelProvider' })}
     </DialogTitle>
   )
 }
 
-function CredentialDialogHeader(payload: CredentialDialogPayload) {
-  const { provider, configurateMethod, mode, model } = payload
+function CredentialDialogHeader({ payload }: { payload: CredentialDialogPayload }) {
+  const { type, provider } = payload
   const { t } = useTranslation(['common', 'modelProvider'])
   const renderI18nObject = useRenderI18nObject()
-  const isSubmitting = useIsCredentialSubmitting()
+  const isSubmitting = useIsMutating(credentialSubmissionFilter) > 0
 
   return (
     <DialogHeader>
-      <CredentialDialogTitle {...payload} />
-      {configurateMethod === ConfigurationMethodEnum.predefinedModel && (
+      <CredentialDialogTitle payload={payload} />
+      {type === 'provider-credential' && (
         <DialogDescription>
           {t(($) => $['modelProvider.auth.apiKeyModal.desc'], { ns: 'modelProvider' })}
         </DialogDescription>
       )}
-      {mode === ModelModalModeEnum.configCustomModel && (
+      {type === 'new-model' && (
         <div className="mt-2 flex items-center">
           <ModelIcon size={16} className="me-2" provider={provider} />
           <div className="me-1 system-md-regular text-text-secondary">
@@ -74,15 +70,18 @@ function CredentialDialogHeader(payload: CredentialDialogPayload) {
           </div>
         </div>
       )}
-      {model &&
-        (mode === ModelModalModeEnum.configModelCredential ||
-          mode === ModelModalModeEnum.addCustomModelToModelList) && (
-          <div className="mt-2 flex items-center">
-            <ModelIcon size={16} className="me-2" provider={provider} modelName={model.model} />
-            <div className="me-1 system-md-regular text-text-secondary">{model.model}</div>
-            <Badge>{modelTypeFormat(model.model_type)}</Badge>
-          </div>
-        )}
+      {(type === 'model-credential' || type === 'known-model') && (
+        <div className="mt-2 flex items-center">
+          <ModelIcon
+            size={16}
+            className="me-2"
+            provider={provider}
+            modelName={payload.model.model}
+          />
+          <div className="me-1 system-md-regular text-text-secondary">{payload.model.model}</div>
+          <Badge>{modelTypeFormat(payload.model.model_type)}</Badge>
+        </div>
+      )}
       <DialogHeaderCloseButton
         disabled={isSubmitting}
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
@@ -105,10 +104,10 @@ function EncryptionNotice() {
 /** Identifies what a payload edits, so opening another target never inherits the previous draft. */
 const getSessionKey = (payload: CredentialDialogPayload) =>
   JSON.stringify([
+    payload.type,
     payload.provider.provider,
-    payload.mode,
-    resolveCredentialModel(payload.model, payload.currentCustomConfigurationModelFixedFields),
-    payload.credential?.credential_id,
+    'model' in payload && [payload.model.model, payload.model.model_type],
+    'credential' in payload && payload.credential?.credential_id,
   ])
 
 export function ModelCredentialDialog() {
@@ -131,13 +130,14 @@ export function ModelCredentialDialog() {
         <DialogContent className="w-160">
           {payload && (
             <>
-              <CredentialDialogHeader {...payload} />
-              <Suspense fallback={<CredentialFormLoading {...payload} />}>
-                <CredentialForm key={getSessionKey(payload)} {...payload} />
+              <CredentialDialogHeader payload={payload} />
+              <Suspense fallback={<CredentialFormLoading payload={payload} />}>
+                <CredentialForm key={getSessionKey(payload)} payload={payload} />
               </Suspense>
-              {(!payload.mode ||
-                payload.mode === ModelModalModeEnum.configProviderCredential ||
-                payload.mode === ModelModalModeEnum.configCustomModel) && <EncryptionNotice />}
+              {(payload.type === 'new-model' ||
+                (payload.type === 'provider-credential' && !payload.inModelSettings)) && (
+                <EncryptionNotice />
+              )}
             </>
           )}
         </DialogContent>

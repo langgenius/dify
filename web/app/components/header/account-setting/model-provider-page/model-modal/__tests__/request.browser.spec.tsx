@@ -1,3 +1,4 @@
+import type { CredentialDialogPayload } from '../handle'
 import { onlineManager } from '@tanstack/react-query'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -12,7 +13,6 @@ import {
   credential,
   customModel,
 } from '../../__tests__/credential-test-env'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../../declarations'
 import { ModelCredentialDialog } from '../dialog'
 import { modelCredentialDialog } from '../handle'
 
@@ -46,13 +46,10 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
-type Payload = Parameters<typeof modelCredentialDialog.openWithPayload>[0]
-async function setup(options: Partial<Payload> = {}) {
-  const payload = {
-    provider: createCredentialProvider(),
-    configurateMethod: ConfigurationMethodEnum.predefinedModel,
-    ...options,
-  }
+const providerCredential = () =>
+  ({ type: 'provider-credential', provider: createCredentialProvider() }) as const
+
+async function setup(payload: CredentialDialogPayload = providerCredential()) {
   const { queryClient, wrapper: Wrapper } = createConsoleQueryWrapper({
     // Failed saves are reported by the app's mutation cache.
     queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
@@ -93,7 +90,7 @@ it.each([
     .mockReturnValueOnce(failed.promise)
     .mockResolvedValueOnce({ result: 'success' })
   const onSave = vi.fn()
-  const screen = await setup({ onSave })
+  const screen = await setup({ ...providerCredential(), onSave })
   const key = screen.getByLabelText(/API key/)
   const save = screen.getByRole('button', { name: 'common.operation.save' })
   onlineManager.setOnline(false)
@@ -131,9 +128,8 @@ it.each([
 
 it('submits the custom model and key together with Enter and focuses the first missing field', async () => {
   const screen = await setup({
-    mode: ModelModalModeEnum.configCustomModel,
-    isModelCredential: true,
-    configurateMethod: ConfigurationMethodEnum.customizableModel,
+    type: 'new-model',
+    provider: createCredentialProvider(),
   })
   const name = screen.getByRole('textbox', { name: /Model/ })
   await screen.getByLabelText(/API key/).fill('secret')
@@ -171,7 +167,7 @@ it('keeps the replacement credential draft when an earlier request succeeds', as
     pending.promise,
   )
   const onSave = vi.fn()
-  const screen = await setup({ onSave })
+  const screen = await setup({ ...providerCredential(), onSave })
   const key = screen.getByLabelText(/API key/)
   await key.fill('first-key')
   await screen.getByRole('button', { name: 'common.operation.save' }).click()
@@ -200,7 +196,7 @@ it('leaves the new dialog host open when a save from the previous host completes
     pending.promise,
   )
   const onSave = vi.fn()
-  const previous = await setup({ onSave })
+  const previous = await setup({ ...providerCredential(), onSave })
   await previous.getByLabelText(/API key/).fill('first-key')
   await previous.getByRole('button', { name: 'common.operation.save' }).click()
   await expect.element(previous.getByLabelText(/API key/)).toBeDisabled()
@@ -219,8 +215,8 @@ it('starts an empty form when another provider replaces the open one', async () 
   const key = screen.getByLabelText(/API key/)
   await key.fill('key-for-the-first-provider')
   modelCredentialDialog.openWithPayload({
+    type: 'provider-credential',
     provider: createCredentialProvider({ provider: 'second-provider' }),
-    configurateMethod: ConfigurationMethodEnum.predefinedModel,
   })
   await expect.element(key).toHaveValue('')
 })
@@ -232,9 +228,9 @@ it('keeps an existing credential selected when activation fails and closes after
     )
     .mockResolvedValueOnce({ result: 'success' })
   const screen = await setup({
-    isModelCredential: true,
+    type: 'known-model',
+    provider: createCredentialProvider(),
     model: customModel,
-    mode: ModelModalModeEnum.addCustomModelToModelList,
   })
   await screen.getByRole('button', { name: /selectModelCredential/ }).click()
   await screen.getByRole('button', { name: 'Key 1' }).click()
@@ -259,9 +255,8 @@ it('keeps an existing credential selected when activation fails and closes after
 
 it('removes a model credential through its own endpoint and closes the dialog', async () => {
   const screen = await setup({
-    isModelCredential: true,
-    configurateMethod: ConfigurationMethodEnum.customizableModel,
-    mode: ModelModalModeEnum.configModelCredential,
+    type: 'model-credential',
+    provider: createCredentialProvider(),
     model: customModel,
     credential,
   })
@@ -283,7 +278,7 @@ it('keeps deletion confirmation pending, then allows retry after a failure', asy
   fake.console.workspaces.current.modelProviders.byProvider.credentials.delete
     .mockReturnValueOnce(failed.promise)
     .mockResolvedValueOnce(undefined)
-  const screen = await setup({ credential })
+  const screen = await setup({ ...providerCredential(), credential })
   await screen.getByRole('button', { name: 'common.operation.remove' }).click()
   const confirm = screen.getByRole('button', { name: 'common.operation.confirm' })
   await confirm.click()

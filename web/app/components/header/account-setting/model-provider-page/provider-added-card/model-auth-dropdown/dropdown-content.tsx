@@ -13,10 +13,9 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
-import { ConfigurationMethodEnum } from '../../declarations'
+import { useRevealProviderModels } from '../../atoms'
 import { modelCredentialDialog } from '../../model-modal/handle'
 import { modelProviderWrite } from '../../write-options'
 import ApiKeySection from './api-key-section'
@@ -46,13 +45,12 @@ function DropdownContent({
   const { available_credentials } = provider.custom_configuration
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
 
-  const { handleRefreshModel } = useRefreshModel()
+  const revealProviderModels = useRevealProviderModels()
   const [deleteDialog] = useState(() => createAlertDialogHandle<Credential>())
   const deletion = useMutation(
-    consoleQuery.workspaces.current.modelProviders.byProvider.credentials.delete.mutationOptions({
-      ...modelProviderWrite,
-      onSuccess: () => handleRefreshModel(provider, undefined, true),
-    }),
+    consoleQuery.workspaces.current.modelProviders.byProvider.credentials.delete.mutationOptions(
+      modelProviderWrite,
+    ),
   )
 
   const { selectedCredentialId, isActivating, activate } = useActivateCredential(provider)
@@ -62,8 +60,8 @@ function DropdownContent({
       if (credential ? !canManageCredential : !canCreateCredential) return
 
       modelCredentialDialog.openWithPayload({
+        type: 'provider-credential',
         provider,
-        configurateMethod: ConfigurationMethodEnum.predefinedModel,
         credential,
       })
       onClose()
@@ -81,10 +79,7 @@ function DropdownContent({
   const handleAdd = useCallback(() => {
     if (!canCreateCredential) return
 
-    modelCredentialDialog.openWithPayload({
-      provider,
-      configurateMethod: ConfigurationMethodEnum.predefinedModel,
-    })
+    modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider })
     onClose()
   }, [canCreateCredential, onClose, provider])
 
@@ -150,7 +145,12 @@ function DropdownContent({
                       params: { provider: provider.provider },
                       body: { credential_id: credential.credential_id },
                     },
-                    { onSuccess: () => deleteDialog.close() },
+                    {
+                      onSuccess: () => {
+                        revealProviderModels(provider)
+                        deleteDialog.close()
+                      },
+                    },
                   )
                 }}
               >

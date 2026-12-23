@@ -5,7 +5,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AddCustomModel from '@/app/components/header/account-setting/model-provider-page/model-auth/add-custom-model'
 import ManageCustomModelCredentials from '@/app/components/header/account-setting/model-provider-page/model-auth/manage-custom-model-credentials'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import { modelCredentialDialog, preloadModelCredentialDialog } from '../model-modal/handle'
 
@@ -32,12 +31,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
       return
     }
 
-    modelCredentialDialog.openWithPayload({
-      provider: detail,
-      configurateMethod: ConfigurationMethodEnum.customizableModel,
-      isModelCredential: true,
-      mode: ModelModalModeEnum.configCustomModel,
-    })
+    modelCredentialDialog.openWithPayload({ type: 'new-model', provider: detail })
   }
 
   const handleManageClick = async () => {
@@ -54,18 +48,11 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
         {hasCustomModels && (
           <ManageCustomModelCredentials
             provider={providerDetail}
-            currentCustomConfigurationModelFixedFields={undefined}
             isOpen={isManageOpen}
             onOpenChange={setIsManageOpen}
           />
         )}
-        <AddCustomModel
-          provider={providerDetail}
-          configurationMethod={ConfigurationMethodEnum.customizableModel}
-          currentCustomConfigurationModelFixedFields={undefined}
-          open={isAddOpen}
-          onOpenChange={setIsAddOpen}
-        />
+        <AddCustomModel provider={providerDetail} open={isAddOpen} onOpenChange={setIsAddOpen} />
       </>
     )
   }

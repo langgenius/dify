@@ -1,7 +1,6 @@
 import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import type {
   Credential,
-  CustomConfigurationModelFixedFields,
   ModelCredential,
   ModelItem,
   ModelLoadBalancingConfig,
@@ -36,8 +35,8 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import SwitchCredentialInLoadBalancing from '@/app/components/header/account-setting/model-provider-page/model-auth/switch-credential-in-load-balancing'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { useRevealProviderModels } from '../atoms'
 import { ConfigurationMethodEnum, FormTypeEnum } from '../declarations'
-import { useRefreshModel } from '../hooks'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 import { modelProviderWrite } from '../write-options'
@@ -46,7 +45,6 @@ import ModelLoadBalancingConfigs from './model-load-balancing-configs'
 export type ModelLoadBalancingModalProps = {
   provider: ModelProvider
   configurateMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   model: ModelItem
   credential?: Credential
   open?: boolean
@@ -57,7 +55,6 @@ export type ModelLoadBalancingModalProps = {
 const ModelLoadBalancingModal = ({
   provider,
   configurateMethod,
-  currentCustomConfigurationModelFixedFields,
   model,
   credential,
   open = false,
@@ -66,13 +63,12 @@ const ModelLoadBalancingModal = ({
 }: ModelLoadBalancingModalProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
   const modelCredentialLabelId = useId()
-  const { handleRefreshModel } = useRefreshModel()
+  const revealProviderModels = useRevealProviderModels()
   const deleteActionsRef = useRef<AlertDialogActions>(null)
   const modelDeletion = useMutation(
-    consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions({
-      ...modelProviderWrite,
-      onSuccess: () => handleRefreshModel(provider, undefined, true),
-    }),
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions(
+      modelProviderWrite,
+    ),
   )
   const isDeletingModel = modelDeletion.isPending
   const [loading, setLoading] = useState(false)
@@ -229,7 +225,6 @@ const ModelLoadBalancingModal = ({
       })
       if (res.result === 'success') {
         toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-        handleRefreshModel(provider, currentCustomConfigurationModelFixedFields, false)
         onSave?.(provider.provider)
         onClose?.()
       } else {
@@ -449,10 +444,6 @@ const ModelLoadBalancingModal = ({
                       draftConfig,
                       setDraftConfig,
                       provider,
-                      currentCustomConfigurationModelFixedFields: {
-                        __model_name: model.model,
-                        __model_type: model.model_type,
-                      },
                       configurationMethod: model.fetch_from,
                       className: cn('mt-2', loading && 'opacity-60'),
                       modelCredential,
@@ -506,6 +497,7 @@ const ModelLoadBalancingModal = ({
                               },
                               {
                                 onSuccess: () => {
+                                  revealProviderModels(provider)
                                   deleteActionsRef.current?.close()
                                   onClose?.()
                                 },

@@ -1,4 +1,3 @@
-import type { ModelType } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type {
   ModelSelectorModel,
@@ -23,13 +22,8 @@ import {
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import { ConfigurationMethodEnum, ModelStatusEnum } from '../declarations'
-import {
-  useLanguage,
-  useLazyModelProviderDetail,
-  useUpdateModelList,
-  useUpdateModelProviders,
-} from '../hooks'
+import { ModelStatusEnum } from '../declarations'
+import { useLanguage, useLazyModelProviderDetail } from '../hooks'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
 import DropdownContent from '../provider-added-card/model-auth-dropdown/dropdown-content'
@@ -73,8 +67,6 @@ function PopupItem({
       select: (response) => response.data.find((provider) => provider.provider === model.provider),
     }),
   )
-  const updateModelList = useUpdateModelList()
-  const updateModelProviders = useUpdateModelProviders()
   const { providerDetail, loadProviderDetail } = useLazyModelProviderDetail(model.provider)
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const canOpenCredentialDropdown = canUseCredential || canCreateCredential || canManageCredential
@@ -91,16 +83,7 @@ function PopupItem({
     preloadModelCredentialDialog()
     const detail = await loadProviderDetail()
     if (!detail) return
-    modelCredentialDialog.openWithPayload({
-      provider: detail,
-      configurateMethod: ConfigurationMethodEnum.predefinedModel,
-      onSave: () => {
-        updateModelProviders()
-
-        const modelType = model.models[0]!.model_type
-        if (modelType) updateModelList(modelType as ModelType)
-      },
-    })
+    modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider: detail })
   }
 
   const handleCloseDropdown = useCallback(() => {

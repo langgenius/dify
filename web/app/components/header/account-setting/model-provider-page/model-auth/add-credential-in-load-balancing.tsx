@@ -1,7 +1,6 @@
 import type { ComponentProps } from 'react'
 import type {
   Credential,
-  CustomConfigurationModelFixedFields,
   CustomModelCredential,
   ModelCredential,
   ModelProvider,
@@ -10,10 +9,7 @@ import type { CredentialSaved } from '@/app/components/header/account-setting/mo
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  ConfigurationMethodEnum,
-  ModelModalModeEnum,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { ConfigurationMethodEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import Authorized from './authorized'
 
@@ -21,7 +17,6 @@ type AddCredentialInLoadBalancingProps = {
   provider: ModelProvider
   model: CustomModelCredential
   configurationMethod: ConfigurationMethodEnum
-  currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
   modelCredential: ModelCredential
   onSelectCredential: (credential: Credential) => void
   onUpdate?: CredentialSaved
@@ -31,7 +26,6 @@ const AddCredentialInLoadBalancing = ({
   provider,
   model,
   configurationMethod,
-  currentCustomConfigurationModelFixedFields,
   modelCredential,
   onSelectCredential,
   onUpdate,
@@ -74,12 +68,10 @@ const AddCredentialInLoadBalancing = ({
     <Authorized
       provider={provider}
       renderTrigger={renderTrigger}
-      authParams={{
-        isModelCredential: isCustomModel,
-        mode: ModelModalModeEnum.configModelCredential,
-        onUpdate,
-        onRemove,
-      }}
+      isModelCredential={isCustomModel}
+      model={isCustomModel ? model : undefined}
+      onUpdate={onUpdate}
+      onRemove={onRemove}
       triggerOnlyOpenModal={
         !available_credentials?.length && !notAllowCustomCredential && canCreateCredential
       }
@@ -93,8 +85,6 @@ const AddCredentialInLoadBalancing = ({
         },
       ]}
       showModelTitle={!isCustomModel}
-      configurationMethod={configurationMethod}
-      currentCustomConfigurationModelFixedFields={currentCustomConfigurationModelFixedFields}
       onItemClick={onSelectCredential}
       hideAddAction={!canCreateCredential}
       align="start"

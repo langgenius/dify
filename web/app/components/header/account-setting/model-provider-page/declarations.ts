@@ -269,11 +269,6 @@ export type DefaultModel = {
   plugin_id?: string
 }
 
-export type CustomConfigurationModelFixedFields = {
-  __model_name: string
-  __model_type: ModelTypeEnum
-}
-
 export type ModelParameterRule = {
   default?: number | string | boolean | string[]
   help?: TypeWithI18N
@@ -317,12 +312,3 @@ export type ModelCredential = {
   current_credential_id?: string
   current_credential_name?: string
 }
-
-export const ModelModalModeEnum = {
-  configProviderCredential: 'config-provider-credential',
-  configCustomModel: 'config-custom-model',
-  addCustomModelToModelList: 'add-custom-model-to-model-list',
-  configModelCredential: 'config-model-credential',
-} as const
-
-export type ModelModalModeEnum = (typeof ModelModalModeEnum)[keyof typeof ModelModalModeEnum]

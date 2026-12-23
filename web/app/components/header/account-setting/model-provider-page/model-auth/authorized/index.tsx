@@ -1,13 +1,6 @@
 import type { PopoverActions, PopoverContentProps, PopoverProps } from '@langgenius/dify-ui/popover'
 import type { ComponentProps, MouseEvent, ReactElement } from 'react'
-import type {
-  ConfigurationMethodEnum,
-  Credential,
-  CustomConfigurationModelFixedFields,
-  CustomModel,
-  ModelModalModeEnum,
-  ModelProvider,
-} from '../../declarations'
+import type { Credential, CustomModel, ModelProvider } from '../../declarations'
 import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
 import {
   AlertDialog,
@@ -25,25 +18,22 @@ import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/pop
 import { useMutation } from '@tanstack/react-query'
 import { Fragment, memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { consoleQuery } from '@/service/console'
+import { useRevealProviderModels } from '../../atoms'
 import { modelCredentialDialog, preloadModelCredentialDialog } from '../../model-modal/handle'
-import { resolveCredentialModel } from '../../utils'
 import { modelProviderWrite } from '../../write-options'
 import AuthorizedItem from './authorized-item'
 
 type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align'> &
   Pick<PopoverProps, 'onOpenChange'> & {
     provider: ModelProvider
-    configurationMethod: ConfigurationMethodEnum
-    currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields
-    authParams?: {
-      isModelCredential?: boolean
-      onUpdate?: CredentialSaved
-      onRemove?: (credentialId: string) => void
-      mode?: ModelModalModeEnum
-    }
+    /** Whether the credentials belong to custom models instead of the provider. */
+    isModelCredential?: boolean
+    /** The custom model new credentials are for, when the list is about a single one. */
+    model?: CustomModel
+    onUpdate?: CredentialSaved
+    onRemove?: (credentialId: string) => void
     items: {
       title?: string
       model?: CustomModel
@@ -69,10 +59,11 @@ type DeleteTarget = { credential: Credential; model?: CustomModel }
 
 const Authorized = ({
   provider,
-  configurationMethod,
-  currentCustomConfigurationModelFixedFields,
+  isModelCredential,
+  model: listModel,
+  onUpdate,
+  onRemove,
   items,
-  authParams,
   disabled,
   renderTrigger,
   isOpen,
@@ -93,55 +84,58 @@ const Authorized = ({
   const { t } = useTranslation(['common', 'modelProvider'])
   const { canUseCredential, canCreateCredential, canManageCredential } = useCredentialPermissions()
   const popoverActionsRef = useRef<PopoverActions>(null)
-  const { isModelCredential, onUpdate, onRemove, mode } = authParams || {}
-  const { handleRefreshModel } = useRefreshModel()
+  const revealProviderModels = useRevealProviderModels()
   const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteTarget>())
-  const handleDeleted = (credentialId: string) => {
-    handleRefreshModel(provider, undefined, true)
-    onRemove?.(credentialId)
-  }
   const modelProvider = consoleQuery.workspaces.current.modelProviders.byProvider
   const providerCredentialDeletion = useMutation(
     modelProvider.credentials.delete.mutationOptions({
       ...modelProviderWrite,
-      onSuccess: (_data, { body }) => handleDeleted(body.credential_id),
+      onSuccess: (_data, { body }) => {
+        onRemove?.(body.credential_id)
+      },
     }),
   )
   const modelCredentialDeletion = useMutation(
     modelProvider.models.credentials.delete.mutationOptions({
       ...modelProviderWrite,
-      onSuccess: (_data, { query }) => handleDeleted(query.credential_id),
+      onSuccess: (_data, { query }) => {
+        onRemove?.(query.credential_id)
+      },
     }),
   )
   const isDeleting = providerCredentialDeletion.isPending || modelCredentialDeletion.isPending
 
   const handleOpenModal = useCallback(
-    (credential?: Credential, model?: CustomModel) => {
-      modelCredentialDialog.openWithPayload({
-        provider,
-        configurateMethod: configurationMethod,
-        currentCustomConfigurationModelFixedFields,
-        isModelCredential,
-        credential,
-        model,
-        onSave: onUpdate,
-        mode,
-      })
+    (credential?: Credential, model = listModel) => {
+      if (!isModelCredential)
+        modelCredentialDialog.openWithPayload({
+          type: 'provider-credential',
+          inModelSettings: true,
+          provider,
+          credential,
+          onSave: onUpdate,
+        })
+      else if (model)
+        modelCredentialDialog.openWithPayload({
+          type: 'model-credential',
+          provider,
+          model,
+          credential,
+          onSave: onUpdate,
+        })
     },
-    [
-      provider,
-      configurationMethod,
-      currentCustomConfigurationModelFixedFields,
-      isModelCredential,
-      onUpdate,
-      mode,
-    ],
+    [provider, listModel, isModelCredential, onUpdate],
   )
 
-  const handleConfirmDelete = ({ credential, model }: DeleteTarget) => {
+  const handleConfirmDelete = ({ credential, model = listModel }: DeleteTarget) => {
     if (isDeleting) return
     const params = { provider: provider.provider }
-    const options = { onSuccess: () => deleteDialog.close() }
+    const options = {
+      onSuccess: () => {
+        revealProviderModels(provider)
+        deleteDialog.close()
+      },
+    }
 
     if (!isModelCredential) {
       providerCredentialDeletion.mutate(
@@ -151,10 +145,16 @@ const Authorized = ({
       return
     }
 
-    const target = resolveCredentialModel(model, currentCustomConfigurationModelFixedFields)
-    if (!target) return
+    if (!model) return
     modelCredentialDeletion.mutate(
-      { params, query: { ...target, credential_id: credential.credential_id } },
+      {
+        params,
+        query: {
+          model: model.model,
+          model_type: model.model_type,
+          credential_id: credential.credential_id,
+        },
+      },
       options,
     )
   }
@@ -272,17 +272,7 @@ const Authorized = ({
                 <Button
                   variant="ghost"
                   disabled={disabled}
-                  onClick={() =>
-                    handleEdit(
-                      undefined,
-                      currentCustomConfigurationModelFixedFields
-                        ? {
-                            model: currentCustomConfigurationModelFixedFields.__model_name,
-                            model_type: currentCustomConfigurationModelFixedFields.__model_type,
-                          }
-                        : undefined,
-                    )
-                  }
+                  onClick={() => handleEdit()}
                   className="h-10 w-full justify-start px-3 system-xs-medium text-text-accent-light-mode-only"
                 >
                   <span aria-hidden="true" className="i-ri-add-line size-4" />

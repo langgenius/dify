@@ -5,7 +5,6 @@ import type {
   ModelProvider,
 } from '../../declarations'
 import { renderHook } from '@testing-library/react'
-import { ConfigurationMethodEnum, ModelModalModeEnum } from '../../declarations'
 import { useCredentialFields } from '../use-credential-fields'
 
 const field = (variable: string): CredentialFormSchema => ({
@@ -37,27 +36,19 @@ const provider: ModelProvider = {
 const credential: Credential = { credential_id: 'credential-1', credential_name: 'Production' }
 const model: CustomModelCredential = { model: 'gpt-4', model_type: 'llm' }
 
-const { predefinedModel, customizableModel } = ConfigurationMethodEnum
 const names = (fields: ReturnType<typeof useCredentialFields>) =>
   fields.formSchemas.map((schema) => schema.name)
 
-it.each([
-  { configurateMethod: predefinedModel, variable: 'api_key' },
-  { configurateMethod: customizableModel, variable: 'model_key' },
-])('uses the $configurateMethod schema and its defaults', ({ configurateMethod, variable }) => {
-  const { result } = renderHook(() => useCredentialFields({ provider, configurateMethod }))
-  expect(names(result.current)).toEqual(['__authorization_name__', variable])
-  expect(result.current.defaultValues).toEqual({ [variable]: 'default-value' })
+it('uses the provider schema and its defaults for a provider credential', () => {
+  const { result } = renderHook(() =>
+    useCredentialFields({ type: 'provider-credential', provider }),
+  )
+  expect(names(result.current)).toEqual(['__authorization_name__', 'api_key'])
+  expect(result.current.defaultValues).toEqual({ api_key: 'default-value' })
 })
 
-it('asks for the model before its credential when adding a custom model', () => {
-  const { result } = renderHook(() =>
-    useCredentialFields({
-      provider,
-      configurateMethod: customizableModel,
-      mode: ModelModalModeEnum.configCustomModel,
-    }),
-  )
+it('asks for the model before its credential when adding a new model', () => {
+  const { result } = renderHook(() => useCredentialFields({ type: 'new-model', provider }))
   expect(names(result.current)).toEqual([
     '__model_name',
     '__model_type',
@@ -69,14 +60,30 @@ it('asks for the model before its credential when adding a custom model', () => 
 it('prefills saved credentials over defaults and retains custom model identity', () => {
   const { result } = renderHook(() =>
     useCredentialFields(
-      { provider, configurateMethod: customizableModel, credential, model },
+      { type: 'model-credential', provider, credential, model },
       { model_key: 'saved-key' },
     ),
   )
+  expect(names(result.current)).toEqual(['__authorization_name__', 'model_key'])
   expect(result.current.defaultValues).toEqual({
     model_key: 'saved-key',
     __authorization_name__: 'Production',
     __model_name: 'gpt-4',
     __model_type: 'llm',
   })
+})
+
+it('leaves out declared types that have no form field', () => {
+  const { result } = renderHook(() =>
+    useCredentialFields({
+      type: 'provider-credential',
+      provider: {
+        ...provider,
+        provider_credential_schema: {
+          credential_form_schemas: [field('api_key'), { ...field('stream'), type: 'switch' }],
+        },
+      },
+    }),
+  )
+  expect(names(result.current)).toEqual(['__authorization_name__', 'api_key'])
 })
