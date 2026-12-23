@@ -128,7 +128,7 @@ vp run -r type-check
 
 The TS Common CI job runs this command after the static check to cover the files outside Oxlint's scope.
 
-Type checks use upstream TypeScript defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics. The OpenAPI content mapper is built and tested with tsrs too; only its `test:package` check installs the official TypeScript 7.1 beta, in a temporary consumer project.
+Type checks use upstream TypeScript defaults; keep default mode rather than `--fast`, whose optimizations can change diagnostics.
 
 The shared `packages/tsconfig/base.json` enforces erasable TypeScript syntax through
 `erasableSyntaxOnly`. Root tooling and TypeScript packages inherit this contract; enum
