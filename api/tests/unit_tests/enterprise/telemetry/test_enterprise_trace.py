@@ -455,10 +455,13 @@ def test_safe_payload_value(
         ([1, 2], "[1, 2]"),
         # Values JSON cannot represent are written as strings.
         (_T0, '"2024-01-10 12:00:00+00:00"'),
+        (ValueError("not a JSON type"), '"not a JSON type"'),
     ],
 )
 def test_maybe_json(
-    telemetry: _Telemetry, value: str | dict[str, int] | list[int] | datetime | None, expected: str | None
+    telemetry: _Telemetry,
+    value: str | dict[str, int] | list[int] | datetime | ValueError | None,
+    expected: str | None,
 ):
     assert telemetry.handler._maybe_json(value) == expected
 
