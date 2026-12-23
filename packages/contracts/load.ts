@@ -14,7 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
@@ -97,14 +97,29 @@ function writeAtomically(file: string, value: unknown) {
 const readJson = <T>(file: string): T | undefined =>
   existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
 
-function hashFiles(files: string[]) {
+/** The content of each input, by its path in the repository. */
+function digestFiles(files: string[]) {
+  const digests = new Map<string, string>()
+  for (const file of files)
+    digests.set(
+      relative(repo, file).replaceAll('\\', '/'),
+      existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : 'missing',
+    )
+  return digests
+}
+
+/**
+ * Identifies a set of inputs. An unread file counts only by its path: its content cannot change the
+ * result, but a file that is added or removed can change what Python imports.
+ */
+export function inputsRevision(digests: Map<string, string>, unread = new Set<string>()) {
   const hash = createHash('sha256')
-  for (const file of files) {
-    hash.update(`${file.replace(repo, '')}\0`)
-    hash.update(existsSync(file) ? readFileSync(file) : '\0missing')
-  }
+  for (const [file, digest] of digests)
+    hash.update(`${file}\0${unread.has(file) ? 'unread' : digest}\0`)
   return hash.digest('hex').slice(0, 32)
 }
+
+const hashFiles = (files: string[]) => inputsRevision(digestFiles(files))
 
 /**
  * Identifies the rendered result by the content of its inputs. The file attributes tell whether the
@@ -152,6 +167,16 @@ export function reuseDocuments(
   }
 }
 
+/** The Python files an export did not read, and the revision of its inputs without their content. */
+type ReadSources = { unread: string[]; revision: string }
+type CachedSurface = RenderedSurface & { sources?: ReadSources }
+
+function readSources(digests: Map<string, string>, sources: string[]): ReadSources {
+  const read = new Set(sources)
+  const unread = [...digests.keys()].filter((file) => file.endsWith('.py') && !read.has(file))
+  return { unread, revision: inputsRevision(digests, new Set(unread)) }
+}
+
 // Results of another renderer can have another structure, so they never serve as previous contracts.
 const cacheFormat = hashFiles(
   ['declarations.ts', 'load.ts', 'render.ts'].map((file) => join(contractsRoot, file)),
@@ -175,18 +200,24 @@ function cachedResults(surface: Surface) {
     .sort((left, right) => right.time - left.time)
 }
 
-function writeCache(surface: Surface, revision: string, rendered: RenderedSurface) {
+function writeCache(surface: Surface, revision: string, rendered: CachedSurface) {
   writeAtomically(cacheFile(surface, revision), rendered)
   for (const { file } of cachedResults(surface).slice(cachedRevisions))
     rmSync(file, { force: true })
 }
 
-function backendDocuments(): Record<string, SwaggerDocument> {
+type BackendExport = {
+  documents: Record<string, SwaggerDocument>
+  /** The Python files that were read, by their path in the repository. */
+  sources?: string[]
+}
+
+function exportBackend(): BackendExport {
   const file = documentsFile()
-  if (file) return JSON.parse(readFileSync(file, 'utf8'))
-  const script = 'api/dev/export_contract_documents.py'
+  if (file) return { documents: JSON.parse(readFileSync(file, 'utf8')) }
+  const script = ['api/dev/export_contract_documents.py', '--with-sources']
   return JSON.parse(
-    execFileSync('uv', ['run', '--frozen', '--project', 'api', 'python', script], {
+    execFileSync('uv', ['run', '--frozen', '--project', 'api', 'python', ...script], {
       cwd: repo,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
@@ -199,14 +230,16 @@ function backendDocuments(): Record<string, SwaggerDocument> {
 /** Runs in its own process because the generator is asynchronous and module loaders are not. */
 async function render(surface: Surface) {
   // Hash first: a source edited during the export then invalidates this result.
-  const revision = surfaceRevision(surface)
+  const digests = digestFiles(surfaceInputs(surface))
+  const revision = inputsRevision(digests)
   const { renderApi, renderConsole, renderDocument, renderEnterprise } = await import('./render.ts')
   if (isEnterprise(surface)) {
     const document = JSON.parse(readFileSync(enterpriseSnapshot(surface), 'utf8'))
     writeCache(surface, revision, await renderEnterprise(document))
     return
   }
-  const documents = backendDocuments()
+  const { documents, sources } = exportBackend()
+  const read = sources && readSources(digests, sources)
   const document = (name: string) => {
     if (!documents[name]) throw new Error(`The backend export has no ${name}`)
     return documents[name]
@@ -218,7 +251,7 @@ async function render(surface: Surface) {
   ) => {
     const file = join(cacheDirectory(), `${name}.documents`)
     const { current, render } = reuseDocuments(readJson(file) ?? {}, renderer, renderDocument)
-    writeCache(name, revision, await renderSurface(render))
+    writeCache(name, revision, { ...(await renderSurface(render)), sources: read })
     writeAtomically(file, current)
   }
   // Importing the backend takes most of the time, so use its one export for every surface.
@@ -242,9 +275,32 @@ const outdated = new Set<Surface>()
 /** Whether the loaded contracts may differ from the current schemas until `refreshSurface` runs. */
 export const isOutdated = (surface: Surface) => outdated.has(surface)
 
+/** A cached result that differs from the current inputs only in files its export did not read. */
+function readEquivalent(surface: Surface, revision: string): RenderedSurface | undefined {
+  if (isEnterprise(surface) || documentsFile()) return undefined
+  const digests = digestFiles(surfaceInputs(surface))
+  // Another edit happened since, so the caller has to start over.
+  if (inputsRevision(digests) !== revision) return undefined
+  for (const { file, current } of cachedResults(surface)) {
+    const rendered = current ? readJson<CachedSurface>(file) : undefined
+    if (!rendered?.sources) continue
+    const { sources } = rendered
+    if (inputsRevision(digests, new Set(sources.unread)) !== sources.revision) continue
+    try {
+      // Moving it keeps the other results, and the earlier inputs find it the same way.
+      renameSync(file, cacheFile(surface, revision))
+    } catch {
+      // Another process moved it after this one read it.
+    }
+    return rendered
+  }
+  return undefined
+}
+
 function readCache(surface: Surface): RenderedSurface | undefined {
-  const file = cacheFile(surface, surfaceRevision(surface))
-  const rendered = readJson<RenderedSurface>(file)
+  const revision = surfaceRevision(surface)
+  const file = cacheFile(surface, revision)
+  const rendered = readJson<RenderedSurface>(file) ?? readEquivalent(surface, revision)
   if (rendered) {
     const now = new Date()
     try {

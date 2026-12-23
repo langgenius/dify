@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { renderDeclarations } from './declarations.ts'
-import { loadSurface, parseContractSpecifier, reuseDocuments } from './load.ts'
+import { inputsRevision, loadSurface, parseContractSpecifier, reuseDocuments } from './load.ts'
 import { renderApi, renderConsole, renderDocument } from './render.ts'
 
 const response = (name: string) => ({
@@ -186,4 +186,16 @@ it('renders only the segments whose document changed', async () => {
   const upgraded = reuseDocuments(cached, 'new generator', renderDocuments)
   await renderConsole(document, fast, upgraded.render)
   expect(renderDocuments).toHaveBeenCalledTimes(segments * 2 + 1)
+})
+
+it('ignores the content of files the export did not read, but not their presence', () => {
+  const unread = new Set(['api/tasks/mail.py'])
+  const inputs = { 'api/controllers/pets.py': 'one', 'api/tasks/mail.py': 'one' }
+  const revision = (files: Record<string, string>) =>
+    inputsRevision(new Map(Object.entries(files)), unread)
+  const original = revision(inputs)
+  expect(revision({ ...inputs, 'api/tasks/mail.py': 'two' })).toBe(original)
+  expect(revision({ ...inputs, 'api/controllers/pets.py': 'two' })).not.toBe(original)
+  expect(revision({ ...inputs, 'api/tasks/new.py': 'one' })).not.toBe(original)
+  expect(revision({ 'api/controllers/pets.py': 'one' })).not.toBe(original)
 })
