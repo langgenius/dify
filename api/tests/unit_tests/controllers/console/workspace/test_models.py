@@ -19,6 +19,7 @@ from controllers.console.workspace.models import (
     ModelCredentialResponse,
     ModelProviderModelApi,
     ModelProviderModelCredentialApi,
+    ModelProviderModelCredentialSwitchApi,
     ModelProviderModelDisableApi,
     ModelProviderModelEnableApi,
     ModelProviderModelValidateApi,
@@ -29,6 +30,7 @@ from controllers.console.workspace.models import (
     ParserGetDefault,
     ParserPostDefault,
     ParserPostModels,
+    ParserSwitch,
     ParserValidate,
 )
 from controllers.console.wraps import _is_setup_completed
@@ -408,6 +410,26 @@ class TestModelProviderModelCredentialApi:
             result, status = method(api, ParserDeleteCredential.model_validate(payload), "t1", "openai")
 
         assert status == 204
+
+
+class TestModelProviderModelCredentialSwitchApi:
+    def test_switch_success(self, app: Flask) -> None:
+        api = ModelProviderModelCredentialSwitchApi()
+        method = unwrap(api.post)
+
+        payload = {
+            "model": "gpt-4",
+            "model_type": ModelType.LLM,
+            "credential_id": "abc",
+        }
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch("controllers.console.workspace.models.ModelProviderService"),
+        ):
+            result = method(api, ParserSwitch.model_validate(payload), "tenant1", "openai")
+
+        assert result["result"] == "success"
 
 
 class TestModelConfigurationPermission:

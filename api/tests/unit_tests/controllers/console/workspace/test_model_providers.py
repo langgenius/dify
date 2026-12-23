@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from flask import Flask, g, request
+from pydantic_core import ValidationError
 from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from configs import dify_config
@@ -487,6 +488,16 @@ class TestModelProviderCredentialApi:
         )
         assert result == {"result": "success"}
 
+    def test_put_invalid_uuid(self, app: Flask) -> None:
+        api = ModelProviderCredentialApi()
+        method = unwrap(api.put)
+
+        payload = {"credential_id": INVALID_UUID, "credentials": {"a": "b"}}
+
+        with app.test_request_context("/", json=payload):
+            with pytest.raises(ValidationError):
+                method(api, ParserCredentialUpdate.model_validate(_payload()), "tenant1", provider="openai")
+
     def test_delete_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
         method = unwrap(api.delete)
@@ -533,6 +544,16 @@ class TestModelProviderCredentialSwitchApi:
             credential_id=VALID_UUID,
         )
         assert result == {"result": "success"}
+
+    def test_switch_invalid_uuid(self, app: Flask) -> None:
+        api = ModelProviderCredentialSwitchApi()
+        method = unwrap(api.post)
+
+        payload = {"credential_id": INVALID_UUID}
+
+        with app.test_request_context("/", json=payload):
+            with pytest.raises(ValidationError):
+                method(api, ParserCredentialSwitch.model_validate(_payload()), "tenant1", provider="openai")
 
 
 class TestModelProviderValidateApi:

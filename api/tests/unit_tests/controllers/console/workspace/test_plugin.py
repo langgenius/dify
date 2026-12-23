@@ -63,8 +63,10 @@ from controllers.console.workspace.plugin import (
     PluginUploadFromPkgApi,
     _list_hardcoded_builtin_tool_providers,
 )
-from core.plugin.entities.plugin import PluginCategory, PluginEntity
+from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallation
+from core.plugin.entities.plugin_daemon import PluginInstallTask
 from core.plugin.impl.exc import PluginDaemonClientSideError
+from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
@@ -240,6 +242,14 @@ def _plugin_entity_payload() -> dict[str, Any]:
     }
 
 
+def _plugin_declaration() -> PluginDeclaration:
+    return PluginDeclaration.model_validate(_plugin_declaration_payload())
+
+
+def _plugin_installation() -> PluginInstallation:
+    return PluginInstallation.model_validate(_plugin_installation_payload())
+
+
 def _plugin_entity() -> PluginEntity:
     return PluginEntity.model_validate(_plugin_entity_payload())
 
@@ -271,8 +281,83 @@ def _expected_plugin_entity_dump() -> dict[str, Any]:
     }
 
 
+def _plugin_task_payload() -> dict[str, Any]:
+    return {
+        "id": "task-1",
+        "created_at": "2024-02-03T04:05:06",
+        "updated_at": "2024-02-03T04:06:07",
+        "status": "running",
+        "total_plugins": 2,
+        "completed_plugins": 1,
+        "plugins": [
+            {
+                "plugin_unique_identifier": "langgenius/demo_plugin:1.2.3@sha256:abc",
+                "plugin_id": "langgenius/demo_plugin",
+                "status": "success",
+                "message": "installed",
+                "icon": "icon.svg",
+                "labels": {"en_US": "Demo Plugin"},
+                "source": "marketplace",
+            }
+        ],
+    }
+
+
+def _plugin_task() -> PluginInstallTask:
+    return PluginInstallTask.model_validate(_plugin_task_payload())
+
+
+def _expected_plugin_task_dump() -> dict[str, Any]:
+    return {
+        "id": "task-1",
+        "created_at": "2024-02-03T04:05:06",
+        "updated_at": "2024-02-03T04:06:07",
+        "status": "running",
+        "total_plugins": 2,
+        "completed_plugins": 1,
+        "plugins": [
+            {
+                "plugin_unique_identifier": "langgenius/demo_plugin:1.2.3@sha256:abc",
+                "plugin_id": "langgenius/demo_plugin",
+                "status": "success",
+                "message": "installed",
+                "icon": "icon.svg",
+                "labels": _expected_i18n("Demo Plugin"),
+                "source": "marketplace",
+            }
+        ],
+    }
+
+
+def _latest_plugin_cache() -> PluginService.LatestPluginCache:
+    return PluginService.LatestPluginCache(
+        plugin_id="langgenius/demo_plugin",
+        version="1.3.0",
+        unique_identifier="langgenius/demo_plugin:1.3.0@sha256:def",
+        status="active",
+        deprecated_reason="",
+        alternative_plugin_id="",
+    )
+
+
+def _expected_latest_plugin_cache_dump() -> dict[str, str]:
+    return {
+        "plugin_id": "langgenius/demo_plugin",
+        "version": "1.3.0",
+        "unique_identifier": "langgenius/demo_plugin:1.3.0@sha256:def",
+        "status": "active",
+        "deprecated_reason": "",
+        "alternative_plugin_id": "",
+    }
+
+
 def _account(role: TenantAccountRole = TenantAccountRole.OWNER) -> Account:
     return make_account(account_id="u1", name="Test User", email="u1@example.com", role=role)
+
+
+@pytest.fixture
+def user() -> Account:
+    return _account()
 
 
 @pytest.mark.parametrize(
@@ -358,6 +443,31 @@ def test_daemon_errors_reach_the_caller(
         result = raised_error(lambda: unwrap(handler)(Resource(), *args))
 
     assert result == ({"code": "plugin_error", "message": "Failed to download file: HTTP 403"}, 400)
+
+
+class TestPluginListLatestVersionsApi:
+    def test_success(self, app: Flask) -> None:
+        api = PluginListLatestVersionsApi()
+        method = unwrap(api.post)
+
+        payload = {"plugin_ids": ["langgenius/demo_plugin", "langgenius/missing_plugin"]}
+        versions = {
+            "langgenius/demo_plugin": _latest_plugin_cache(),
+            "langgenius/missing_plugin": None,
+        }
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch("controllers.console.workspace.plugin.PluginService.list_latest_versions", return_value=versions),
+        ):
+            result = method(api, ParserLatest.model_validate(payload))
+
+        assert result == {
+            "versions": {
+                "langgenius/demo_plugin": _expected_latest_plugin_cache_dump(),
+                "langgenius/missing_plugin": None,
+            }
+        }
 
 
 class TestPluginListApi:
@@ -588,6 +698,25 @@ class TestPluginFetchPermissionApi:
         assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
 
 
+class TestPluginListInstallationsFromIdsApi:
+    def test_success(self, app: Flask, user: Account) -> None:
+        api = PluginListInstallationsFromIdsApi()
+        method = unwrap(api.post)
+
+        payload = {"plugin_ids": ["langgenius/demo_plugin"]}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch(
+                "controllers.console.workspace.plugin.PluginService.list_installations_from_ids",
+                return_value=[_plugin_installation()],
+            ),
+        ):
+            result = method(api, ParserLatest.model_validate(payload), "t1")
+
+        assert result == {"plugins": [_expected_plugin_installation_dump()]}
+
+
 class TestPluginInstalledIdsApi:
     def test_success(self, app: Flask) -> None:
         api = PluginInstalledIdsApi()
@@ -631,6 +760,70 @@ class TestPluginUploadFromBundleApi:
             assert "File size exceeds the maximum allowed size" in str(exc_info.value)
 
         upload_bundle_mock.assert_not_called()
+
+
+class TestPluginFetchMarketplacePkgApi:
+    def test_success(self, app: Flask) -> None:
+        api = PluginFetchMarketplacePkgApi()
+        method = unwrap(api.get)
+
+        with (
+            app.test_request_context("/?plugin_unique_identifier=p"),
+            patch(
+                "controllers.console.workspace.plugin.PluginService.fetch_marketplace_pkg",
+                return_value=_plugin_declaration(),
+            ),
+        ):
+            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+
+        assert result == {"manifest": _expected_plugin_declaration_dump()}
+
+
+class TestPluginFetchManifestApi:
+    def test_success(self, app: Flask) -> None:
+        api = PluginFetchManifestApi()
+        method = unwrap(api.get)
+
+        manifest = _plugin_declaration()
+
+        with (
+            app.test_request_context("/?plugin_unique_identifier=p"),
+            patch("controllers.console.workspace.plugin.PluginService.fetch_plugin_manifest", return_value=manifest),
+        ):
+            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+
+        assert result == {"manifest": _expected_plugin_declaration_dump()}
+
+
+class TestPluginFetchInstallTasksApi:
+    def test_success(self, app: Flask) -> None:
+        api = PluginFetchInstallTasksApi()
+        method = unwrap(api.get)
+
+        with (
+            app.test_request_context("/?page=1&page_size=10"),
+            patch(
+                "controllers.console.workspace.plugin.PluginService.fetch_install_tasks",
+                return_value=[_plugin_task()],
+            ),
+        ):
+            result = method(api, ParserTasks(), "t1")
+
+        assert result == {"tasks": [_expected_plugin_task_dump()]}
+
+
+class TestPluginFetchInstallTaskApi:
+    def test_success(self, app: Flask) -> None:
+        api = PluginFetchInstallTaskApi()
+        method = unwrap(api.get)
+
+        with (
+            app.test_request_context("/"),
+            patch("controllers.console.workspace.plugin.PluginService.fetch_install_task", return_value=_plugin_task()),
+        ):
+            result = method(api, "t1", "x")
+
+        assert result == {"task": _expected_plugin_task_dump()}
 
 
 class TestPluginChangeAutoUpgradeApi:

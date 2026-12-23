@@ -32,7 +32,9 @@ from controllers.console.workspace.account import (
     AccountAvatarQuery,
     AccountDeleteApi,
     AccountDeletePayload,
+    AccountDeleteUpdateFeedbackApi,
     AccountDeleteVerifyApi,
+    AccountDeletionFeedbackPayload,
     AccountInitApi,
     AccountInitPayload,
     AccountIntegrateApi,
@@ -495,6 +497,29 @@ class TestWorkspaceAccountCases:
                     inspect.unwrap(api.post)(
                         api, ChangeEmailResetPayload.model_validate(request.get_json() or {}), _change_email_context()
                     )
+
+    class TestAccountDeletionFeedback:
+        def test_delegates_feedback_to_application_service(self, app: Flask) -> None:
+            deletion_feedback = MagicMock()
+            with (
+                app.test_request_context(
+                    "/account/delete/feedback",
+                    method="POST",
+                    json={"email": "User@Example.com", "feedback": "test"},
+                ),
+                patch(
+                    "controllers.console.workspace.account.application_services",
+                    return_value=SimpleNamespace(
+                        accounts=SimpleNamespace(deletion_feedback=deletion_feedback),
+                    ),
+                ),
+            ):
+                api = AccountDeleteUpdateFeedbackApi()
+                method = inspect.unwrap(api.post)
+                response = method(api, AccountDeletionFeedbackPayload.model_validate(request.get_json() or {}))
+
+            assert response == {"result": "success"}
+            deletion_feedback.submit.assert_called_once_with(email="User@Example.com", feedback="test")
 
     class TestCheckEmailUnique:
         @pytest.mark.parametrize(
