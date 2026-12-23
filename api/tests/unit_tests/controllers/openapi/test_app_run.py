@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
+from constants import UUID_NIL
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
 from controllers.openapi._errors import AppModeMismatch, AppNotPublished, TestCredentialsNotReady
@@ -28,6 +29,7 @@ from controllers.openapi._models import (
     WorkflowRunPayload,
 )
 from controllers.openapi.app_run import (
+    AdvancedChatDraftRunApi,
     AdvancedChatRunApi,
     AppTaskStopApi,
     ChatRunApi,
@@ -45,6 +47,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
+from graphon.nodes.llm.exc import ModelNotExistError
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, EndUser, UploadFile
@@ -462,4 +465,26 @@ def test_draft_runs_do_not_hint_the_form_submit_op() -> None:
     assert draft_routes
     for route in draft_routes:
         assert app_run._form_layer not in route.hints
-        assert "cannot be resumed over openapi" in route.summary
+        assert "the hints say how to answer the form" in route.summary
+
+
+def test_translate_names_a_model_that_is_gone() -> None:
+    with pytest.raises(BadRequest) as exc:
+        with _translate_service_errors():
+            raise ModelNotExistError("Model deepseek-chat not exist.")
+    assert exc.value.description == "Model deepseek-chat not exist."
+
+
+@pytest.mark.parametrize(("api", "follows"), [(AdvancedChatDraftRunApi(), UUID_NIL), (AdvancedChatRunApi(), None)])
+def test_a_draft_chat_follows_every_earlier_message_of_its_conversation(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, api: Resource, follows: str | None
+) -> None:
+    generation = _generate_stub(monkeypatch, [])
+    body = AdvancedChatRunPayload(inputs={}, query="And now?")
+
+    with app.test_request_context("/openapi/v1/apps/app-1/run", method="POST"):
+        _post_handler(api)(api, _ctx(AppMode.ADVANCED_CHAT, unbound_session), app_id=_TEST_APP_ID, body=body)
+
+    args = generation.calls[0]["args"]
+    assert isinstance(args, dict)
+    assert (args["query"], args.get("parent_message_id")) == ("And now?", follows)

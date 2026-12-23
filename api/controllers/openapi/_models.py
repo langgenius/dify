@@ -920,9 +920,16 @@ class RunListQuery(BaseModel):
         ]
         | None
     ) = None
-    triggered_from: Literal[WorkflowRunTriggeredFrom.DEBUGGING, WorkflowRunTriggeredFrom.APP_RUN] = Field(
+    triggered_from: Literal[
         WorkflowRunTriggeredFrom.DEBUGGING,
-        description="debugging: draft test runs, as in the console; app-run: real use",
+        WorkflowRunTriggeredFrom.APP_RUN,
+        WorkflowRunTriggeredFrom.WEBHOOK,
+        WorkflowRunTriggeredFrom.SCHEDULE,
+        WorkflowRunTriggeredFrom.PLUGIN,
+    ] = Field(
+        WorkflowRunTriggeredFrom.DEBUGGING,
+        description="debugging: draft test runs, as in the console; app-run: real use by people and other systems; "
+        "webhook, schedule and plugin: runs a trigger of the published app started",
     )
 
 

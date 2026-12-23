@@ -2231,6 +2231,7 @@ export const zOpenApiErrorCode = z.enum([
   'credential_not_found',
   'credential_oauth_only',
   'draft_changed',
+  'draft_invalid',
   'draft_not_found',
   'dsl_invalid',
   'end_user_auth_in_trigger_workflow',
@@ -2759,7 +2760,10 @@ export const zRunListQuery = z.object({
   last_id: z.uuid().nullish(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   status: z.enum(['failed', 'partial-succeeded', 'running', 'stopped', 'succeeded']).nullish(),
-  triggered_from: z.enum(['app-run', 'debugging']).optional().default('debugging'),
+  triggered_from: z
+    .enum(['app-run', 'debugging', 'plugin', 'schedule', 'webhook'])
+    .optional()
+    .default('debugging'),
 })
 
 /**
@@ -4691,7 +4695,10 @@ export const zGetAppsByAppIdRunsQuery = z.object({
   last_id: z.uuid().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
   status: z.enum(['failed', 'partial-succeeded', 'running', 'stopped', 'succeeded']).optional(),
-  triggered_from: z.enum(['app-run', 'debugging']).optional().default('debugging'),
+  triggered_from: z
+    .enum(['app-run', 'debugging', 'plugin', 'schedule', 'webhook'])
+    .optional()
+    .default('debugging'),
 })
 
 /**

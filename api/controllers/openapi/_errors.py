@@ -130,6 +130,7 @@ class OpenApiErrorCode(StrEnum):
     PLUGIN_SERVICE_UNAVAILABLE = "plugin_service_unavailable"
     DSL_INVALID = "dsl_invalid"
     DRAFT_CHANGED = "draft_changed"
+    DRAFT_INVALID = "draft_invalid"
     APP_MODE_MISMATCH = "app_mode_mismatch"
     SERVICE_API_DISABLED = "service_api_disabled"
     TEST_CREDENTIALS_NOT_READY = "test_credentials_not_ready"
@@ -668,6 +669,12 @@ class DslInvalid(OpenApiError):  # noqa: N818
     code = 422
     error_code = OpenApiErrorCode.DSL_INVALID
     description = "The DSL has problems the import refuses; each is in details with its location"
+
+
+class DraftInvalid(OpenApiError):  # noqa: N818
+    code = 422
+    error_code = OpenApiErrorCode.DRAFT_INVALID
+    description = "The draft has errors, so it was not published; each is in details with its location"
 
 
 class DraftChanged(OpenApiError):  # noqa: N818
