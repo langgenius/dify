@@ -73,7 +73,8 @@ export function Component() {
   }
 
   const getSignInUrl = () => {
-    return `/webapp-signin?redirect_url=${searchParams.get('redirect_url') || ''}`
+    const params = new URLSearchParams({ redirect_url: searchParams.get('redirect_url') || '' })
+    return `/webapp-signin?${params.toString()}`
   }
 
   const valid = () => {
