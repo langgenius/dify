@@ -35,6 +35,7 @@ from services.human_input_v2.im_channel_service import IMChannelView
 from services.rbac import resource_access
 from tests.helpers.unit.model_factories import make_tenant
 
+
 @pytest.mark.parametrize(
     ("service_error", "expected_status", "expected_error_code", "expected_description"),
     [

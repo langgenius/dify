@@ -74,6 +74,11 @@ def test_patch_step_by_step_tour_state_maps_transport_payload_to_command() -> No
     )
 
 
+def test_patch_payload_rejects_non_action_fields() -> None:
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        StepByStepTourStatePatchPayload.model_validate({"action": "skip", "skipped": True})
+
+
 def test_patch_payload_rejects_task_id_without_task_action() -> None:
     with pytest.raises(ValidationError, match="task_id is only supported for task actions"):
         StepByStepTourStatePatchPayload.model_validate({"action": "skip", "task_id": "home"})
